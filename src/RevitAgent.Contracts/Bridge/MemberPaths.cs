@@ -191,6 +191,8 @@ namespace RevitAgent.Contracts.Bridge
     /// </summary>
     public sealed class MemberReadPolicy
     {
+        private const BindingFlags InstanceMembers = BindingFlags.Public | BindingFlags.Instance;
+
         private static readonly string[] QueryPrefixes = { "Get", "Is", "Has", "Can" };
 
         private static readonly string[] DeniedPrefixes =
@@ -307,8 +309,9 @@ namespace RevitAgent.Contracts.Bridge
         }
 
         /// <summary>
-        /// Finds a member by name (case-insensitive; exact case first, then the most derived declaring type). Methods with
-        /// arguments, setters and every refused member are reported as refused, never invoked.
+        /// Finds a member by name (case-insensitive; exact case first, then the most derived declaring type that the policy
+        /// allows; a property redeclared without a public getter falls back to the nearest base declaration with one).
+        /// Methods with arguments, setters and every refused member are reported as refused, never invoked.
         /// </summary>
         public MemberLookup Find(Type type, string name) =>
             _lookups.GetOrAdd(type.AssemblyQualifiedName + "|" + name, _ => FindUncached(type, name));
@@ -395,11 +398,48 @@ namespace RevitAgent.Contracts.Bridge
 
         private static IEnumerable<MemberInfo> Candidates(Type type, string? name)
         {
-            const BindingFlags Flags = BindingFlags.Public | BindingFlags.Instance;
-            IEnumerable<MemberInfo> props = type.GetProperties(Flags);
-            IEnumerable<MemberInfo> methods = type.GetMethods(Flags);
-            var all = props.Concat(methods);
-            return name == null ? all : all.Where(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+            var props = type.GetProperties(InstanceMembers)
+                .Where(p => name == null || string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            // A redeclaration without a public getter hides the base property from GetProperties (ElementType.Name has only
+            // a setter over Element.Name): offer the nearest base declaration that has one. It is a candidate like any other,
+            // so the policy still decides, and the reader only ever calls getters.
+            var getterless = props
+                .GroupBy(p => p.Name, StringComparer.Ordinal)
+                .Where(g => g.All(p => p.GetGetMethod(false) == null))
+                .Select(g => g.Key)
+                .ToList();
+            foreach (var hidden in getterless)
+            {
+                var declaration = NearestDeclarationWithGetter(type, hidden);
+                if (declaration != null)
+                {
+                    props.Add(declaration);
+                }
+            }
+
+            IEnumerable<MemberInfo> methods = type.GetMethods(InstanceMembers)
+                .Where(m => name == null || string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+            return props.Cast<MemberInfo>().Concat(methods);
+        }
+
+        /// <summary>The property named <paramref name="name"/> with a public getter declared closest to <paramref name="type"/>.</summary>
+        private static PropertyInfo? NearestDeclarationWithGetter(Type type, string name)
+        {
+            for (var t = type; t != null; t = t.BaseType)
+            {
+                var declared = t.GetProperties(InstanceMembers | BindingFlags.DeclaredOnly)
+                    .Where(p => string.Equals(p.Name, name, StringComparison.Ordinal) && p.GetGetMethod(false) != null)
+                    .OrderBy(p => p.GetIndexParameters().Length)
+                    .FirstOrDefault();
+                if (declared != null)
+                {
+                    return declared;
+                }
+            }
+
+            return null;
         }
 
         private bool IsGeometry(Type t) => IsGeometry(t, 0);
@@ -749,7 +789,9 @@ namespace RevitAgent.Contracts.Bridge
                     typeName + "." + lookup.Refused!.Name + " is not read: " + lookup.Refusal + ". Member paths read only properties and Get/Is/Has/Can methods without arguments.");
             }
 
-            return lookup.Member is PropertyInfo p ? p.GetValue(target, null) : ((MethodInfo)lookup.Member!).Invoke(target, Array.Empty<object>());
+            // Properties are read through their getter only (the policy allowed none without one); a setter is never called.
+            var method = lookup.Member is PropertyInfo p ? p.GetGetMethod(false)! : (MethodInfo)lookup.Member!;
+            return method.Invoke(target, Array.Empty<object>());
         }
 
         private WireObject List(object target)

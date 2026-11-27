@@ -116,7 +116,8 @@ subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's d
   an uppercase letter or the end. `System.Object` members, `ApplicationServices`/`UI` types and `[Obsolete]` members are
   refused. On top: a word-boundary deny of write verbs (Close, Save, Delete, Set, Start, Create, …) and of geometry return
   types. `@BoundingBox`, `@BoundingBox(owner)`, `@BoundingBox(active)` are hand-written descriptors for
-  `get_BoundingBox(null | OwnerView | active view)`. No transaction, no setter.
+  `get_BoundingBox(null | OwnerView | active view)`. No transaction, no setter. A property redeclared with only a setter
+  (`ElementType.Name`) reads the nearest base getter (`Element.Name`), subject to the same policy.
 * Limits: 6 member segments (+ an optional trailing `*`), 200 members per `*` listing, the first 50 items of a collection,
   depth-limited nesting, 30 s per call for all member paths (checked between evaluations; a started Revit call cannot be
   interrupted).

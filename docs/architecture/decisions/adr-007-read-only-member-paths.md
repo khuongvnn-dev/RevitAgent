@@ -19,6 +19,7 @@
    - This is consistent with safety principle 5 (no tool runs arbitrary code): the agent names members, it cannot pass code or arguments.
 2. **Allowlist, not denylist.**
    - Readable: public instance members declared on types in `Autodesk.Revit.DB` or a sub-namespace: properties with a public getter and no index parameters; methods with zero parameters, a non-void return, not generic, named `Get`/`Is`/`Has`/`Can` followed by an uppercase letter or the end of the name.
+   - A property redeclared without a public getter (`ElementType.Name` has only a setter over `Element.Name`) resolves to the nearest base declaration that has one, which must pass the same policy. Properties are read through the getter method only; a setter is never invoked.
    - Refused: members declared on `System.Object` (`GetType`, `GetHashCode`) or on `Autodesk.Revit.ApplicationServices` / `Autodesk.Revit.UI` types. `[Obsolete]` members are skipped.
    - Why: members we have never seen are refused by default, and zero-argument `Get`/`Is`/`Has`/`Can` is the Revit API's query convention.
 3. **Defence in depth on top of the allowlist (not the primary guard).**

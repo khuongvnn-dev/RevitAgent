@@ -1,3 +1,4 @@
+using System.Reflection;
 using MemberPathFakes.DB;
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.Wire;
@@ -187,6 +188,61 @@ namespace RevitAgent.Tests.Bridge
             var lookup = Policy.Find(typeof(DerivedElement), "Name");
 
             Assert.Equal(typeof(DerivedElement), lookup.Member!.DeclaringType);
+        }
+
+        [Theory]
+        [InlineData("Name")]
+        [InlineData("name")]
+        [InlineData("Mark")]
+        public void Find_SetterOnlyRedeclaration_FallsBackToTheBaseGetter(string name)
+        {
+            // Revit's ElementType redeclares Name with only a setter; GridType.Name must still read Element.Name.
+            var lookup = Policy.Find(typeof(FakeGridType), name);
+
+            var property = Assert.IsAssignableFrom<PropertyInfo>(lookup.Member);
+            Assert.Equal(typeof(FakeNamedElement), property.DeclaringType);
+            Assert.NotNull(property.GetGetMethod(false));
+        }
+
+        [Fact]
+        public void Find_SetterOnlyRedeclaration_OverABaseOutsideTheAllowlist_StaysRefused()
+        {
+            var lookup = Policy.Find(typeof(HidesForeignTitle), "Title");
+
+            Assert.False(lookup.Found);
+            Assert.True(lookup.Exists);
+            Assert.Contains("no public getter", lookup.Refusal);
+        }
+
+        [Fact]
+        public void Read_SetterOnlyRedeclaration_ReadsTheBaseGetterAndNeverASetter()
+        {
+            var type = new FakeGridType();
+            var reader = Reader();
+
+            Assert.Equal("Grid 1", reader.Read(type, "@Name")["value"]);
+            Assert.Equal("A1", reader.Read(type, "@Mark")["value"]);
+            Assert.Equal("String", reader.Read(type, "@Name")["type"]);
+
+            Assert.Empty(type.SideEffects);
+        }
+
+        [Fact]
+        public void Read_TypeIdThenName_ReadsTheTypesName()
+        {
+            var result = Reader().Read(new FakeElement(), "@GetTypeId.Name");
+
+            Assert.Null(result["error"]);
+            Assert.Equal("Grid 1", result["value"]);
+        }
+
+        [Fact]
+        public void ReadableMembers_SetterOnlyRedeclaration_ListsTheBaseGetterOnce()
+        {
+            var names = Policy.ReadableMembers(typeof(FakeGridType)).Select(m => m.Name).ToList();
+
+            Assert.Single(names, n => n == "Name");
+            Assert.Single(names, n => n == "Mark");
         }
 
         [Fact]
@@ -422,7 +478,7 @@ namespace RevitAgent.Tests.Bridge
         /// <summary>A stand-in for the Revit host: ids resolve through a table, FakeXyz/FakeId have converters.</summary>
         private sealed class FakeHost : MemberHost
         {
-            private readonly Dictionary<long, object> _elements = new() { { 7, new FakeView() } };
+            private readonly Dictionary<long, object> _elements = new() { { 7, new FakeView() }, { 8, new FakeGridType() } };
 
             public override bool TryDescriptor(object target, MemberSegment segment, out object? value)
             {
@@ -566,6 +622,8 @@ namespace MemberPathFakes.DB
 
         public FakeXyz GetBoxCenter() => new();
 
+        public FakeId GetTypeId() => new(8);
+
         public bool IsHidden() => false;
 
         public bool HasValue() => true;
@@ -626,6 +684,52 @@ namespace MemberPathFakes.DB
     {
         public new string Name => "derived";
     }
+
+    /// <summary>Like Element: Name and Mark have a getter and a setter. Setters record a side effect.</summary>
+    public class FakeNamedElement
+    {
+        public List<string> SideEffects { get; } = new();
+
+        public string Name
+        {
+            get => "Grid 1";
+            set => SideEffects.Add("set_Name");
+        }
+
+        public virtual string Mark
+        {
+            get => "A1";
+            set => SideEffects.Add("set_Mark");
+        }
+    }
+
+    /// <summary>Like ElementType: Name redeclared with only a setter (hides the base), Mark overridden with only a setter.</summary>
+    public class FakeElementType : FakeNamedElement
+    {
+        public new string Name
+        {
+            set => SideEffects.Add("ElementType.set_Name");
+        }
+
+        public override string Mark
+        {
+            set => SideEffects.Add("ElementType.set_Mark");
+        }
+    }
+
+    /// <summary>Like GridType: declares nothing about Name itself.</summary>
+    public sealed class FakeGridType : FakeElementType
+    {
+    }
+
+    /// <summary>A setter-only redeclaration whose base getter is outside the allowlist.</summary>
+    public sealed class HidesForeignTitle : MemberPathFakes.Other.ForeignNamed
+    {
+        public new string Title
+        {
+            set => SideEffects.Add("set_Title");
+        }
+    }
 }
 
 namespace MemberPathFakes.Other
@@ -633,5 +737,12 @@ namespace MemberPathFakes.Other
     public sealed class Foreign
     {
         public int GetValue() => 42;
+    }
+
+    public class ForeignNamed
+    {
+        public List<string> SideEffects { get; } = new();
+
+        public string Title => "foreign";
     }
 }
