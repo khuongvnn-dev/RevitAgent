@@ -106,12 +106,12 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelQueryElements,
             ToolPermission.Read,
-            "Query model elements by category and/or class with parameter filters (name = parameter or BuiltInParameter; numbers in display units) " +
-            "and return fields: value (raw, lengths in feet), display, display_number/unit. Returns id, unique_id, name, category, class, type_id, total, truncated." + Requires,
+            "Query elements by category and/or class with filters (parameter or BuiltInParameter name; numbers in display units); " +
+            "fields return value (raw, feet), display, display_number/unit. Returns id, unique_id, name, category, class, type_id, total, truncated." + Requires,
             s => s
                 .String("document", DocArg)
                 .String("category", "OST_ name (OST_Levels) or display name.")
-                .String("class", "Revit API class (Wall, Level...).")
+                .String("class", "API class (Wall, Level...).")
                 .Raw("filters", new JsonObject
                 {
                     ["type"] = "array",
@@ -132,7 +132,7 @@ public static class BridgeToolCatalog
                         ["required"] = new JsonArray("name"),
                     },
                 })
-                .StringArray("fields", "Parameters, e.g. [Name, Elevation].")
+                .StringArray("fields", "Parameters ([Name, Elevation]) or @API members (@GetBoxCenter, @*).")
                 .Integer("view_id", "Only visible in this view.")
                 .Boolean("include_types", "Include element types.", defaultValue: false)
                 .Integer("offset", "Skip (paging).", defaultValue: 0, minimum: 0)

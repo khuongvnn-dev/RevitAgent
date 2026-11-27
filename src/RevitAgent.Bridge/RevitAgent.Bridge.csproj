@@ -82,6 +82,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\BridgeWire.cs" Link="Shared\BridgeWire.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\BridgePipeNames.cs" Link="Shared\BridgePipeNames.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\CommandSafety.cs" Link="Shared\CommandSafety.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\MemberPaths.cs" Link="Shared\MemberPaths.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScheduleHeader.cs" Link="Shared\ScheduleHeader.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SandboxSaveGuard.cs" Link="Shared\SandboxSaveGuard.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireJson.cs" Link="Shared\WireJson.cs" />

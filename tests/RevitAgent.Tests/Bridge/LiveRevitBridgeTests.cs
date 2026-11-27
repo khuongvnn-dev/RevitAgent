@@ -190,6 +190,58 @@ public class LiveRevitBridgeTests
         Assert.True(run.Failures.Count == 0, "Live checks failed:\n" + string.Join("\n", run.Failures));
     }
 
+    /// <summary>
+    /// Read-only member paths (ADR-007) on viewports: @GetBoxCenter returns paper-space feet + mm, @* lists members, and a
+    /// refused member (Close: not a Get/Is/Has/Can method) is reported per field without failing the call. Needs a model
+    /// with at least one sheet that has a viewport (REVITAGENT_LIVE_MODEL or the active document).
+    /// </summary>
+    [LiveRevitFact]
+    public async Task MemberPaths_ViewportGetBoxCenter_AgainstARealRevit()
+    {
+        var pid = int.Parse(Environment.GetEnvironmentVariable("REVITAGENT_LIVE_REVIT_PID")!);
+        var model = Environment.GetEnvironmentVariable("REVITAGENT_LIVE_MODEL");
+        var evidenceRoot = Environment.GetEnvironmentVariable("REVITAGENT_LIVE_EVIDENCE_DIR");
+        var evidenceDir = evidenceRoot is null ? null : Path.Combine(evidenceRoot, "member-paths"); // own folder: no clash with the end-to-end summary
+        if (evidenceDir is not null)
+        {
+            Directory.CreateDirectory(evidenceDir);
+        }
+
+        await using var sp = GatewayServices.BuildGateway(new AgentPaths());
+        var run = new LiveRun(sp.GetRequiredService<ToolRegistry>(), pid, evidenceDir);
+        if (model is not null)
+        {
+            await run.Call("doc_open", new { path = model, activate = true });
+        }
+
+        var viewports = await run.Call(
+            "model_query_elements",
+            new { category = "OST_Viewports", fields = new[] { "@GetBoxCenter", "@ViewId.Scale", "@*", "@Close" }, limit = 5 },
+            label: "member_paths_viewports");
+        run.Expect(viewports.Ok, "model_query_elements with @ fields succeeds");
+        var first = viewports.Result?["elements"]?.AsArray().FirstOrDefault();
+        run.Expect(first is not null, "the model has at least one viewport (place a view on a sheet in the sandbox copy)");
+        if (first is not null)
+        {
+            var fields = first["fields"]!;
+            var center = fields["@GetBoxCenter"]?["value"];
+            run.Expect(center?["x"] is not null && center["mm"]?["x"] is not null, "@GetBoxCenter returns {x, y, z} in feet plus mm");
+            run.Expect(fields["@ViewId.Scale"]?["value"]?.GetValueKind() == JsonValueKind.Number, "@ViewId.Scale resolves the view and returns its scale");
+            run.Expect(fields["@*"]?["members"]?.AsArray().Any(m => m?["name"]?.GetValue<string>() == "GetBoxCenter") == true, "@* lists GetBoxCenter");
+            run.Expect(fields["@Close"]?["error"]?["code"]?.GetValue<string>() == "member_not_allowed", "@Close is refused per field");
+            run.Expect(viewports.Result?["member_paths_note"] is not null, "the result carries member_paths_note");
+        }
+
+        var titleblocks = await run.Call(
+            "model_query_elements",
+            new { category = "OST_TitleBlocks", fields = new[] { "SHEET_NUMBER", "@BoundingBox(owner)" }, limit = 5 },
+            label: "member_paths_titleblocks");
+        run.Expect(titleblocks.Ok, "titleblocks with @BoundingBox(owner) succeed (values or per-field errors)");
+
+        run.WriteSummary("member-paths");
+        Assert.True(run.Failures.Count == 0, "Live checks failed:\n" + string.Join("\n", run.Failures));
+    }
+
     private sealed record CallRecord(string Label, string Tool, bool Ok, string? ErrorCode, long Ms, JsonNode? Result);
 
     private sealed class LiveRun
