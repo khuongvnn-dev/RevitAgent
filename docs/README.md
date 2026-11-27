@@ -32,6 +32,7 @@
 | [adr-004](architecture/decisions/adr-004-gateway-v2.md) | Gateway v2 architecture. |
 | [adr-005](architecture/decisions/adr-005-agent-agnostic-gateway.md) | Agent-agnostic gateway. |
 | [adr-006](architecture/decisions/adr-006-independent-open-source.md) | Independent open-source project. |
+| [adr-007](architecture/decisions/adr-007-read-only-member-paths.md) | Read-only member paths in `model_query_elements`. |
 
 ## Components and contributing
 

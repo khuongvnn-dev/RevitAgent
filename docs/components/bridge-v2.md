@@ -80,7 +80,7 @@ Permissions: Read unless noted.
 | `doc_open` (Write) | `path` must be inside the sandbox (Host calls `GatewayPolicy.EnsureInSandbox` before forwarding). `detach_from_central` default true (workshared only), `audit` false, `activate` true, `worksets`. Returns `opened, title, path, is_active, saved_in_version, upgraded, elapsed_ms, dialogs_during_open`. |
 | `doc_close` (Write) | `path` / `title` / `document`, default active. Never saves; `save:true` → VALIDATION_FAILED. Active/only document → CONFLICT with guidance (the API cannot close the active document). |
 | `model_list_categories` | name, id, `builtin` (OST_*), type, schedulable. |
-| `model_query_elements` | `category` (OST_* or display name) and/or `class`; `filters` `[{name, op, value}]` (`equals, not_equals, contains, gt, gte, lt, lte, exists`; numbers in display units); `fields` → `{value, display, storage, display_number, unit}`; `view_id`, `include_types`, `offset`, `limit` (100/1000); returns `total`. |
+| `model_query_elements` | `category` (OST_* or display name) and/or `class`; `filters` `[{name, op, value}]` (`equals, not_equals, contains, gt, gte, lt, lte, exists`; numbers in display units); `fields` → `{value, display, storage, display_number, unit}`; `fields` entries starting with `@` are read-only member paths → `{value, type}` (see [Member paths](#member-paths), ADR-007); `view_id`, `include_types`, `offset`, `limit` (100/1000); returns `total`. |
 | `model_get_element` | by `id` or `unique_id`; all parameters (storage, value, display, read_only, builtin, group, shared_guid), type, level, workset, location, bounding box. |
 | `model_list_views` | `type` (floor_plan, ceiling_plan, section, elevation, 3d, schedule, sheet, legend, drafting, …), `name_contains`, `include_templates`. |
 | `model_get_warnings` | description, severity, failing/additional ids (read only, never resolved). |
@@ -104,6 +104,27 @@ sandbox root, so `BridgeForwardingTool` first calls `doc_info` with the agent's 
 forwards `document` pinned to that full path; the Bridge resolves a path key exactly (never by title, because a sandbox
 copy keeps the original's file name). Skipped when sandbox enforcement is off. Like every Write/Interact tool, it is also
 subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's dashboard grant).
+
+### Member paths
+
+`model_query_elements` `fields` entries that start with `@` read Revit API members by reflection, read-only
+([ADR-007](../architecture/decisions/adr-007-read-only-member-paths.md); syntax and value formats in the
+[tool catalog](../agent-guide/tool-catalog.md#member-paths-)).
+
+* Policy (allowlist): public instance members declared on `Autodesk.Revit.DB` (or sub-namespace) types: properties with a
+  public getter and no index parameters, and zero-parameter, non-void, non-generic methods named `Get`/`Is`/`Has`/`Can` +
+  an uppercase letter or the end. `System.Object` members, `ApplicationServices`/`UI` types and `[Obsolete]` members are
+  refused. On top: a word-boundary deny of write verbs (Close, Save, Delete, Set, Start, Create, …) and of geometry return
+  types. `@BoundingBox`, `@BoundingBox(owner)`, `@BoundingBox(active)` are hand-written descriptors for
+  `get_BoundingBox(null | OwnerView | active view)`. No transaction, no setter.
+* Limits: 6 member segments (+ an optional trailing `*`), 200 members per `*` listing, the first 50 items of a collection,
+  depth-limited nesting, 30 s per call for all member paths (checked between evaluations; a started Revit call cannot be
+  interrupted).
+* Per field `{value, type}` or `{error:{code, message}}` with `invalid_path`, `not_found`, `member_not_allowed`, `threw`,
+  `null`, `budget_exceeded`; one failed field never fails the call. The result adds `member_paths_note` (units).
+* Code: `src/RevitAgent.Contracts/Bridge/MemberPaths.cs` (parser + policy, pure BCL, linked as source like
+  `CommandSafety.cs`; tested without Revit in `tests/RevitAgent.Tests/Bridge/MemberPathTests.cs`) and
+  `src/RevitAgent.Bridge/Tools/MemberReader.cs` (reflection and converters).
 
 ## Installation
 

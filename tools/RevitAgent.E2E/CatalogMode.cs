@@ -12,6 +12,9 @@ internal static class CatalogMode
 {
     private const int MaxDescription = 220;
 
+    /// <summary>Everything from this line to the end of the existing file is kept when the tables are regenerated.</summary>
+    private const string HandWrittenMarker = "<!-- Hand-written below this line:";
+
     public static async Task<int> RunAsync(string[] a)
     {
         string Get(string name, string def)
@@ -54,6 +57,18 @@ internal static class CatalogMode
                 tools.TryGetValue(name, out var tool);
                 var core = RevitAgent.Core.Mcp.ToolProfiles.Lists(RevitAgent.Core.Mcp.ToolProfiles.Core, name) ? "yes" : "";
                 md.AppendLine($"| `{name}` | {core} | {permission} | {Arguments(tool?.JsonSchema)} | {Short(tool?.Description)} |");
+            }
+        }
+
+        // Hand-written notes (e.g. the model_query_elements member-path syntax) live after the marker and survive regeneration.
+        if (File.Exists(outFile))
+        {
+            var existing = await File.ReadAllTextAsync(outFile);
+            var marker = existing.IndexOf(HandWrittenMarker, StringComparison.Ordinal);
+            if (marker >= 0)
+            {
+                md.AppendLine();
+                md.Append(existing[marker..]);
             }
         }
 
