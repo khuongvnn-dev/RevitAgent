@@ -92,9 +92,13 @@ public static class DialogSafety
         "ok", "no", "details", "export", "update", "start", "reset", "info", "options",
     };
 
-    /// <summary>English / Vietnamese dialog-title words (a German "Warnung" or "Fehler" does not match).</summary>
+    /// <summary>
+    /// English / Vietnamese dialog-title words (a German "Warnung" or "Fehler" does not match). "Unresolved References" is
+    /// listed because Revit's missing-links dialog has only two long command links, neither of them a label above: without it
+    /// the built-in rule for that dialog never fires and doc_open waits until it times out.
+    /// </summary>
     private static readonly Regex TitleWords = Rx(
-        @"\bwarning\b|\berror\b|\bquestion\b|\bconfirm|\bnotice\b|\bsecurity\b|\bunsigned\b|\bcannot\b|" +
+        @"\bwarning\b|\berror\b|\bquestion\b|\bconfirm|\bnotice\b|\bsecurity\b|\bunsigned\b|\bcannot\b|\bunresolved\s+references\b|" +
         @"\bcảnh\s+báo|\blỗi\b|\bthông\s+báo|\bxác\s+nhận|\bbảo\s+mật|\bcâu\s+hỏi");
 
     /// <summary>The forbidden categories (for documentation and tool descriptions).</summary>

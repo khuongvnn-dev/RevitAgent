@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using RevitAgent.Contracts.Protocol;
+using RevitAgent.Core;
 using RevitAgent.Core.Revit;
 using RevitAgent.Core.Tools;
 using RevitAgent.Tests.Ui;
@@ -89,6 +90,50 @@ public class DialogLanguageTests
         Assert.False(verdict.IsUnrecognizedLanguage, $"{title}: {verdict.Reason}");
         Assert.False(verdict.IsForbidden, $"{title}: {verdict.Reason}");
     }
+
+    /// <summary>
+    /// Each built-in rule id with the title, text and buttons (label=id) of the Revit dialog it answers. "Unresolved References"
+    /// is as read from Revit 2024 on 2026-12-04, when the language check refused it and doc_open hung for 180 seconds.
+    /// </summary>
+    public static TheoryData<string, string, string, string> BuiltinRuleDialogs() => new()
+    {
+        { "central-model-copied", "Copied Central Model", "This central model has been copied or moved.", "Close=CommandButton_8" },
+        { "central-model-missing", "Cannot Find Central Model", "The central model cannot be found.", "Close=CommandButton_8" },
+        { "desktop-connector-missing", "Desktop Connector isn't installed", "Install it from the Autodesk Account.", "OK=CommandButton_1" },
+        {
+            "unresolved-references",
+            "Unresolved References",
+            "Revit could not find or read 62 references. What do you want to do?\nUnresolved CAD links or DWF markups will display as " +
+            "they were when the project was last saved.\n\nClick Show Details to view the list of unresolved links.",
+            "Open Manage Links to correct the problem=CommandLink_1001|Ignore and continue opening the project=CommandLink_1002"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(BuiltinRuleDialogs))]
+    public void BuiltinRule_CanAnswerItsOwnDialog(string ruleId, string title, string text, string buttons)
+    {
+        var details = new DialogDetails
+        {
+            Texts = new[] { text },
+            Buttons = buttons.Split('|').Select(b => b.Split('=')).Select(b => new DialogButton { Text = b[0], Id = b[1] }).ToArray(),
+            Complete = true,
+        };
+
+        var verdict = DialogSafety.ClassifyDialog(title, details);
+        Assert.False(verdict.IsForbidden, $"{title}: {verdict.Reason}"); // a forbidden dialog is never matched against the rules
+
+        var rule = BuiltinRules().Match("Revit", title, details.Texts);
+        Assert.Equal(ruleId, rule?.Id);
+        Assert.Single(ButtonMatcher.Find(details, rule!.Press));
+    }
+
+    [Fact]
+    public void EveryBuiltinRule_IsCoveredByADialogAbove() =>
+        Assert.Equal(BuiltinRules().Rules.Select(r => r.Id).Order(), BuiltinRuleDialogs().Select(row => (string)row[0]).Order());
+
+    private static DialogRuleSet BuiltinRules() =>
+        new DialogRuleProvider(new AgentPaths(TestGateway.NewTempDir("revitagent_home_"))).Load();
 
     [Fact]
     public void ForbiddenEnglishTerms_StillWin_OverTheLanguageCheck()
