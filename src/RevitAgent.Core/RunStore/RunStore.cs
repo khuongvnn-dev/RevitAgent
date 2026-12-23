@@ -774,10 +774,14 @@ public sealed class RunStore
         });
     }
 
+    /// <summary>How long a writer waits for the others (a batch, another gateway, a virus scan) to release the index.</summary>
+    private static readonly TimeSpan IndexWait = TimeSpan.FromSeconds(10);
+
     private static void AppendIndexLine(string indexPath, string jsonLine)
     {
         var bytes = Encoding.UTF8.GetBytes(jsonLine.TrimEnd('\r', '\n') + "\n");
-        for (var i = 0; i < 15; i++)
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
         {
             try
             {
@@ -792,7 +796,7 @@ public sealed class RunStore
                 fs.Flush();
                 return;
             }
-            catch (IOException) when (i < 14)
+            catch (IOException) when (waited.Elapsed < IndexWait)
             {
                 Thread.Sleep(20 + Random.Shared.Next(30));
             }

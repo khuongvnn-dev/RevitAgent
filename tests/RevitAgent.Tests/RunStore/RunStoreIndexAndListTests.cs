@@ -97,6 +97,22 @@ public class RunStoreIndexAndListTests
     }
 
     [Fact]
+    public async Task IndexAppend_WaitsForAnotherWriterThatHoldsTheFile()
+    {
+        var (store, _) = Create();
+        var run = store.CreateRun("busy-index");
+        Task finish;
+        using (new FileStream(store.IndexFilePath, FileMode.Create, FileAccess.Write, FileShare.Read))
+        {
+            finish = Task.Run(() => store.FinishRun(run.FolderPath, new RunFinishInfo { EndedAt = DateTimeOffset.Now, Verdict = "PASS" }));
+            await Task.Delay(1200); // a slow disk, a virus scan or a queue of other writers
+        }
+
+        await finish;
+        Assert.Single(File.ReadAllLines(store.IndexFilePath));
+    }
+
+    [Fact]
     public async Task RunsListTool_FiltersAndOrdersNewestFirst()
     {
         var (store, _) = Create();
