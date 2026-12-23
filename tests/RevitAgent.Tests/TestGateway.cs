@@ -54,6 +54,7 @@ internal static class TestGateway
         var manager = new EncryptedConfigManager(Path.Combine(NewTempDir("revitagent_cfg_"), "appsettings.enc"));
         var service = new EncryptedConfigService(manager);
         var cfg = service.LoadConfig();
+        cfg.Language = LocalizationService.CultureVietnamese; // its default follows the process culture, which parallel tests change
         cfg.IpcPipeName = "revitagent-test-" + Guid.NewGuid().ToString("N")[..8];
         service.SaveConfig(cfg);
         return service;
