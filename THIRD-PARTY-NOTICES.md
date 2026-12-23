@@ -14,6 +14,7 @@ RevitAgent is MIT licensed. It uses the NuGet packages below. Licenses are read 
 | FlaUI.UIA3 | MIT (LICENSE.txt in the package) |
 | YamlDotNet | MIT |
 | CommunityToolkit.Mvvm | MIT |
+| Velopack (library, updater and installer) | MIT |
 
 Transitive dependencies of these packages keep their own licenses.
 

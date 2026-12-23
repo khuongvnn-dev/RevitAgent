@@ -1,0 +1,72 @@
+name: Release
+
+# push to main  -> build, test and publish a pre-release (dev channel). Installed users are NOT updated to it.
+# push tag v*   -> build, test and publish a stable release. Installed users receive it through the in-app updater.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      REVITAGENT_SKIP_UI_TESTS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            8.0.x
+
+      - name: Build solution
+        run: dotnet build RevitAgent.slnx -c Release
+
+      - name: Test
+        run: dotnet test tests/RevitAgent.Tests -c Release --no-build
+
+      - name: Install Velopack CLI
+        run: |
+          # Same version as the Velopack package in src/RevitAgent.Host/RevitAgent.Host.csproj.
+          dotnet tool install -g vpk --version 1.2.161
+          echo "$HOME/.dotnet/tools" >> $env:GITHUB_PATH
+        shell: pwsh
+
+      - name: Work out the version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.TrimStart("v")
+            $tag = $env:GITHUB_REF_NAME
+            $prerelease = "false"
+          } else {
+            $version = "2.0.0-dev.$env:GITHUB_RUN_NUMBER"
+            $tag = "dev-$env:GITHUB_RUN_NUMBER"
+            $prerelease = "true"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
+
+      - name: Package (Host, Shim, Bridge for Revit 2022-2026)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -Version "${{ steps.version.outputs.version }}"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $flags = @()
+          if ("${{ steps.version.outputs.prerelease }}" -eq "true") { $flags += "--prerelease" }
+          $assets = Get-ChildItem releases -File | ForEach-Object FullName
+          gh release create "${{ steps.version.outputs.tag }}" @assets `
+            --title "RevitAgent ${{ steps.version.outputs.version }}" `
+            --notes "Built from ${{ github.sha }}." `
+            --target ${{ github.sha }} @flags

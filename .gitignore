@@ -58,3 +58,7 @@ coverage/
 
 # Developer verification output belongs in the run store (REVITAGENT_HOME/runs), never in the repo.
 docs/evidence/
+
+# Release output (scripts/package-release.ps1)
+artifacts/
+releases/

@@ -23,6 +23,14 @@ namespace RevitAgent.Host
 
         public App()
         {
+            // Velopack install/uninstall/update hooks must run first; they may exit the process.
+            // They also apply a release that is downloaded but not applied yet (Windows was shut down with the dashboard open).
+            // The updater stops every process in the install folder, so not when that would cut off a dashboard that is already
+            // running, or the Shim that started this one for an AI client.
+            Velopack.VelopackApp.Build()
+                .SetAutoApplyOnStartup(!IsStartedByShim(Environment.GetCommandLineArgs()) && !IsDashboardRunning())
+                .Run();
+
             RegisterGlobalExceptionHandlers();
 
             _host = Microsoft.Extensions.Hosting.Host.CreateDefaultBuilder()
@@ -96,12 +104,31 @@ namespace RevitAgent.Host
             services.AddSingleton<Views.ScenarioRunnerView>();
         }
 
+        private const string SingleInstanceMutexName = @"Local\RevitAgent.Host.SingleInstance";
+
         private static System.Threading.Mutex? _singleInstance;
+
+        private static bool IsStartedByShim(string[] args) =>
+            Array.Exists(args, a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
+        private static bool IsDashboardRunning()
+        {
+            try
+            {
+                var running = System.Threading.Mutex.TryOpenExisting(SingleInstanceMutexName, out var mutex);
+                mutex?.Dispose();
+                return running;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return true; // it runs as administrator and this one does not
+            }
+        }
 
         protected override async void OnStartup(StartupEventArgs e)
         {
             // One dashboard per user session: a second start (e.g. by the Shim) just exits.
-            _singleInstance = new System.Threading.Mutex(true, @"Local\RevitAgent.Host.SingleInstance", out bool isFirst);
+            _singleInstance = new System.Threading.Mutex(true, SingleInstanceMutexName, out bool isFirst);
             if (!isFirst)
             {
                 Shutdown(0);
@@ -141,7 +168,7 @@ namespace RevitAgent.Host
             GatewayPolicySettings.Apply(config, _host.Services.GetRequiredService<GatewayPolicy>());
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
-            if (Array.Exists(e.Args, a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase)))
+            if (IsStartedByShim(e.Args))
             {
                 // Started on demand by RevitAgent.Shim for an AI client: stay out of the user's way.
                 mainWindow.WindowState = WindowState.Minimized;
@@ -162,10 +189,18 @@ namespace RevitAgent.Host
 
             // Start Revit watchdog for gateway-launched Revit processes
             _host.Services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Start();
+
+            // Look for a newer release in the background; OnExit applies it.
+            _ = global::RevitAgent.Host.Services.AppUpdateService.CheckAndStageAsync(
+                _host.Services.GetService<RevitAgent.Core.Audit.AuditLog>());
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
+            // Before the services (and the audit log) are disposed; the updater waits for this process to end.
+            global::RevitAgent.Host.Services.AppUpdateService.ApplyStagedOnExit(
+                _host.Services.GetService<RevitAgent.Core.Audit.AuditLog>());
+
             try
             {
                 _host.Services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Stop();
