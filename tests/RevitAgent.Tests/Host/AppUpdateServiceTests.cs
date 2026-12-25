@@ -121,19 +121,21 @@ public class AppUpdateServiceTests
     }
 
     [Theory]
-    [InlineData("2.0.0", false, "2.1.0", "2.2.0-uat.3", "2.1.0")] // official only
-    [InlineData("2.0.0", true, "2.1.0", "2.2.0-uat.3", "2.2.0-uat.3")]
-    [InlineData("2.0.0", true, "2.1.0", "2.1.0-uat.9", "2.1.0")] // the finished one comes after its own early versions
-    [InlineData("2.0.0", true, null, "2.1.0-uat.9", "2.1.0-uat.9")] // no official release yet
-    [InlineData("2.0.0", true, "2.1.0", null, "2.1.0")] // no early release yet
+    [InlineData("2.0.0", false, "2.1.0", "2.2.0-pre.3", "2.1.0")] // Stable only
+    [InlineData("2.0.0", true, "2.1.0", "2.2.0-pre.3", "2.2.0-pre.3")]
+    [InlineData("2.0.0", true, "2.1.0", "2.1.0-pre.9", "2.1.0")] // Stable comes after its own Pre versions
+    [InlineData("2.0.0", true, null, "2.1.0-pre.9", "2.1.0-pre.9")] // no Stable release yet
+    [InlineData("2.0.0", true, "2.1.0", null, "2.1.0")] // no Pre release yet
     [InlineData("2.0.0", true, null, null, null)]
-    [InlineData("2.1.0-uat.9", false, "2.0.5", "2.2.0-uat.1", null)] // early access switched off: stays until the official one is newer
-    [InlineData("2.1.0-uat.9", false, "2.1.0", null, "2.1.0")]
-    [InlineData("2.1.0-uat.9", true, "2.0.5", "2.1.0-uat.8", null)] // never back to an older one
-    [InlineData("2.1.0-uat.9", null, null, "2.1.0-uat.10", "2.1.0-uat.10")] // a start that failed: the version itself tells the channel
-    [InlineData("2.1.0", null, null, "2.2.0-uat.1", null)]
+    [InlineData("2.1.0-pre.9", false, "2.0.5", "2.2.0-pre.1", null)] // Pre versions switched off: stays until the Stable one is newer
+    [InlineData("2.1.0-pre.9", false, "2.1.0", null, "2.1.0")]
+    [InlineData("2.1.0-pre.9", true, "2.0.5", "2.1.0-pre.8", null)] // never back to an older one
+    [InlineData("2.1.0-pre.9", null, null, "2.1.0-pre.10", "2.1.0-pre.10")] // a start that failed: the version itself tells the channel
+    [InlineData("2.1.0", null, null, "2.2.0-pre.1", null)]
     [InlineData("2.0.0-dev.2", false, "2.0.0", null, "2.0.0")] // the first pre-releases of this program
-    [InlineData("2.0.0-dev.2", true, null, "2.0.0-uat.1", "2.0.0-uat.1")]
+    [InlineData("2.0.0-dev.2", true, null, "2.0.0-pre.1", "2.0.0-pre.1")]
+    [InlineData("2.0.0-uat.8", true, null, "2.1.0-pre.1", "2.1.0-pre.1")] // what the Pre versions were called before
+    [InlineData("2.0.0-uat.8", true, null, "2.0.0-pre.9", null)] // p comes before u: another word needs a higher number
     public async Task TheHigherOfTheTwoFeeds_IsTaken(string running, bool? earlyAccess, string? official, string? early, string? expected)
     {
         _official = official is null ? FakeFeed.Empty() : new FakeFeed(official);
@@ -175,7 +177,7 @@ public class AppUpdateServiceTests
 
     /// <summary>GitHub is busy, a proxy asks for a login: the other list still counts.</summary>
     [Theory]
-    [InlineData(null, "2.1.0-uat.1")]
+    [InlineData(null, "2.1.0-pre.1")]
     [InlineData("2.0.1", null)]
     public async Task OneFeedThatFails_DoesNotHideTheOther(string? official, string? early)
     {
@@ -192,20 +194,20 @@ public class AppUpdateServiceTests
 
     /// <summary>Closing the dashboard, or its next start, would install it all the same.</summary>
     [Theory]
-    [InlineData(false, false)] // early access was switched off
+    [InlineData(false, false)] // Pre versions were switched off
     [InlineData(false, true)] // ... without a network
     [InlineData(true, false)] // a bad release was taken back
     public async Task ADownloadedReleaseThatIsNoLongerOffered_IsDropped(bool earlyAccess, bool offline)
     {
         _official = new FakeFeed("2.0.0");
-        _early = new FakeFeed("2.1.0-uat.1");
+        _early = new FakeFeed("2.1.0-pre.1");
         var install = new FakeInstall();
         var service = Service(install);
         await service.CheckAsync(true);
         Assert.Single(install.Packages);
 
         _official = offline ? FakeFeed.Offline() : _official;
-        _early = new FakeFeed("2.0.0-uat.7");
+        _early = new FakeFeed("2.0.0-pre.7");
         await service.CheckAsync(earlyAccess);
         service.ApplyOnExit();
 
@@ -214,12 +216,12 @@ public class AppUpdateServiceTests
         Assert.Empty(install.Started);
     }
 
-    /// <summary>A bad network: the daily check still waits for its answer while the owner switches early access off and closes the dashboard.</summary>
+    /// <summary>A bad network: the daily check still waits for its answer while the owner switches Pre versions off and closes the dashboard.</summary>
     [Fact]
     public async Task EarlyAccessSwitchedOff_CountsAtOnce()
     {
         _official = new FakeFeed("2.0.0");
-        _early = new FakeFeed("2.1.0-uat.1");
+        _early = new FakeFeed("2.1.0-pre.1");
         var install = new FakeInstall();
         var service = Service(install);
         await service.CheckAsync(true);
@@ -236,21 +238,21 @@ public class AppUpdateServiceTests
         await Task.WhenAll(daily, switchedOff);
     }
 
-    /// <summary>While the files of the early-access release are replaced, its list is missing for a moment.</summary>
+    /// <summary>While the files of the Pre release are replaced, its list is missing for a moment.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ADownloadedRelease_StaysReady_WhileTheListIsMissing(bool offline)
     {
         _official = new FakeFeed("2.0.0");
-        _early = new FakeFeed("2.1.0-uat.1");
+        _early = new FakeFeed("2.1.0-pre.1");
         var install = new FakeInstall();
         var service = Service(install);
         await service.CheckAsync(true);
 
         _early = offline ? FakeFeed.Offline() : FakeFeed.Empty();
         await service.CheckAsync(true);
-        Assert.Equal((UpdateState.Ready, "2.1.0-uat.1"), (service.Status.State, service.Status.Version));
+        Assert.Equal((UpdateState.Ready, "2.1.0-pre.1"), (service.Status.State, service.Status.Version));
         service.ApplyOnExit();
 
         Assert.Single(install.Started);

@@ -19,15 +19,19 @@ public class InstallerAndUpdateTests
         Assert.NotEqual("RevitAgent", packId, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The label in the bar goes by the version, so the workflow and the program must agree on how an early one is named.</summary>
+    [Theory]
+    [InlineData("2.1.0", "2.1.0 Stable")]
+    [InlineData("2.1.0-pre.12", "2.1.0 Pre 12")]
+    [InlineData("2.1.0-dev", "2.1.0-dev")] // built from the source
+    [InlineData("2.0.0-uat.8", "2.0.0-uat.8")] // an older Bridge
+    public void AVersion_SaysWhetherItIsStableOrPre(string version, string readable) => Assert.Equal(readable, ProgramInfo.Readable(version));
+
+    /// <summary>The program tells a Pre version by its name, so the workflow must name it that way.</summary>
     [Fact]
-    public void OnlyAReleaseFromUat_IsLabelledEarlyAccess()
+    public void TheWorkflow_NamesAPreVersion_AsTheProgramReadsIt()
     {
         var workflow = File.ReadAllText(Path.Combine(CoreHintTests.FindRepoRoot(), ".github", "workflows", "release.yml"));
-        var early = Regex.Match(workflow, @"version=""\$version(-\S+)""").Groups[1].Value;
-        Assert.NotEmpty(early);
-        Assert.True(ProgramInfo.IsEarly("2.1.0" + early.Replace("$GITHUB_RUN_NUMBER", "7")));
-        Assert.False(ProgramInfo.IsEarly("2.1.0")); // official
-        Assert.False(ProgramInfo.IsEarly("2.1.0-dev")); // built from the source
+        var mark = Regex.Match(workflow, @"version=""\$version(-\w+\.)\$").Groups[1].Value;
+        Assert.Equal("2.1.0 Pre 7", ProgramInfo.Readable("2.1.0" + mark + "7"));
     }
 }

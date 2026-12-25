@@ -82,7 +82,7 @@ namespace RevitAgent.Host
         {
             try
             {
-                var text = string.Format(Texts().GetString("Str_RescueFmt"), version);
+                var text = string.Format(Texts().GetString("Str_RescueFmt"), ProgramInfo.Readable(version));
                 Task.Run(() => MessageBox.Show(text, "RevitAgent", MessageBoxButton.OK, MessageBoxImage.Information));
             }
             catch (Exception)

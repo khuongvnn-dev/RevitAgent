@@ -428,12 +428,12 @@
                         </Border>
                         <Border Style="{StaticResource FactLine}">
                             <DockPanel>
-                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_EarlyAccess}"/>
-                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="14,0,0,0" IsChecked="{Binding EarlyAccess}" ToolTip="{DynamicResource Str_EarlyAccessWhat}"
-                                          AutomationProperties.Name="{DynamicResource Str_EarlyAccess}" AutomationProperties.AutomationId="EarlyAccess"/>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_PreVersions}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="14,0,0,0" IsChecked="{Binding EarlyAccess}" ToolTip="{DynamicResource Str_PreVersionsWhat}"
+                                          AutomationProperties.Name="{DynamicResource Str_PreVersions}" AutomationProperties.AutomationId="EarlyAccess"/>
                                 <StackPanel>
-                                    <TextBlock Text="{DynamicResource Str_EarlyAccessWhat}" TextWrapping="Wrap"/>
-                                    <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_EarlyAccessMore}"/>
+                                    <TextBlock Text="{DynamicResource Str_PreVersionsWhat}" TextWrapping="Wrap"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_PreVersionsMore}"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>

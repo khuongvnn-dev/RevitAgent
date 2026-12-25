@@ -51,10 +51,10 @@ public sealed class AppUpdateService
     private static readonly string Releases =
         Environment.GetEnvironmentVariable("REVITAGENT_UPDATE_FEED") is { Length: > 0 } other ? other.TrimEnd('/') : RepoUrl + "/releases";
 
-    /// <summary>The newest official release (branch main).</summary>
+    /// <summary>The newest Stable release (branch main).</summary>
     internal static readonly string OfficialFeed = Releases + "/latest/download";
 
-    /// <summary>The early-access release (branch uat), always under the same tag.</summary>
+    /// <summary>The newest Pre release (branch uat). Its tag keeps the name from before they were called Pre: installed programs look there.</summary>
     internal static readonly string EarlyFeed = Releases + "/download/early-access";
 
     private readonly AuditLog _audit;
@@ -79,7 +79,7 @@ public sealed class AppUpdateService
 
     public UpdateStatus Status => _status;
 
-    /// <summary>The running version is an early-access release.</summary>
+    /// <summary>The running version is a Pre release.</summary>
     public bool IsEarlyRelease { get; private set; }
 
     public event Action? StatusChanged;
@@ -104,7 +104,7 @@ public sealed class AppUpdateService
 
     internal TimeSpan UntilNextCheck => Status.State == UpdateState.Failed ? IntervalAfterFailure : Interval;
 
-    /// <param name="earlyAccess">Take early-access releases too; null: only when the running version is one.</param>
+    /// <param name="earlyAccess">Take Pre releases too; null: only when the running version is one.</param>
     public async Task CheckAsync(bool? earlyAccess = null)
     {
         _officialOnly = earlyAccess == false; // counts at once, also while another check is still waiting for an answer
@@ -182,7 +182,7 @@ public sealed class AppUpdateService
     }
 
     /// <summary>
-    /// A downloaded release that is no longer offered (early access was switched off, a bad release was taken back): without its
+    /// A downloaded release that is no longer offered (Pre versions were switched off, a bad release was taken back): without its
     /// file, neither closing nor the next start applies it.
     /// </summary>
     private void Withdraw(VelopackAsset downloaded)

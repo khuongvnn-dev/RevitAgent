@@ -65,7 +65,7 @@ public sealed partial class AboutViewModel : ObservableObject
         };
     }
 
-    public static string Version => ProgramInfo.Version;
+    public static string Version => ProgramInfo.Readable(ProgramInfo.Version);
 
     public static string RepoText => AppUpdateService.RepoUrl["https://".Length..];
 
@@ -81,10 +81,10 @@ public sealed partial class AboutViewModel : ObservableObject
             return status.State switch
             {
                 UpdateState.Checking => L("Str_UpdChecking"),
-                UpdateState.Downloading => L("Str_UpdDownloadingFmt", status.Version!),
-                UpdateState.UpToDate when _updates.IsEarlyRelease && !EarlyAccess => L("Str_UpdStaysEarly"),
+                UpdateState.Downloading => L("Str_UpdDownloadingFmt", ProgramInfo.Readable(status.Version!)),
+                UpdateState.UpToDate when _updates.IsEarlyRelease && !EarlyAccess => L("Str_UpdStaysPre"),
                 UpdateState.UpToDate => L("Str_UpdLatestFmt", status.At!.Value.ToString("HH:mm", CultureInfo.InvariantCulture)),
-                UpdateState.Ready => L("Str_UpdReadyFmt", status.Version!),
+                UpdateState.Ready => L("Str_UpdReadyFmt", ProgramInfo.Readable(status.Version!)),
                 UpdateState.Failed => L("Str_UpdFailed"),
                 _ => L("Str_UpdNotInstalled"),
             };
@@ -95,7 +95,7 @@ public sealed partial class AboutViewModel : ObservableObject
     {
         get
         {
-            var bridges = _dashboard.InstalledVersions.Where(v => v.BridgeVersion is not null).Select(v => $"Revit {v.Year}: {v.BridgeVersion}").ToArray();
+            var bridges = _dashboard.InstalledVersions.Where(v => v.BridgeVersion is not null).Select(v => $"Revit {v.Year}: {ProgramInfo.Readable(v.BridgeVersion!)}").ToArray();
             return bridges.Length > 0 ? string.Join(Environment.NewLine, bridges) : L("Str_AboutNoBridge");
         }
     }
@@ -115,11 +115,11 @@ public sealed partial class AboutViewModel : ObservableObject
             var config = _config.CurrentConfig;
             config.EarlyAccess = value;
             _config.SaveConfig(config);
-            _log.AddLog("CONFIG", "Early Access", value ? "On" : "Off");
+            _log.AddLog("CONFIG", "Pre Versions", value ? "On" : "Off");
         }
         catch (Exception ex)
         {
-            _log.AddLog("ERROR", "Save Early Access Failed", ex.Message);
+            _log.AddLog("ERROR", "Save Pre Versions Failed", ex.Message);
         }
 
         _ = _updates.CheckAsync(value);

@@ -13,11 +13,11 @@
     Requires the .NET 10 SDK, the .NET 8 SDK and .NET Framework 4.8 targeting pack (for the Revit 2022-2024 Bridge),
     and vpk in the version of the Velopack package in RevitAgent.Host.csproj:  dotnet tool install -g vpk --version 1.2.161
 .PARAMETER Version
-    Semantic version of the release, for example 2.0.0 or 2.1.0-uat.42.
+    Semantic version of the release, for example 2.1.0 (Stable) or 2.1.0-pre.3 (Pre).
 .PARAMETER OutDir
     Where the packaged files go. Default: <repo>\releases.
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -Version 2.0.0
+    powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -Version 2.1.0
 #>
 [CmdletBinding()]
 param(

@@ -6,8 +6,8 @@ Short-lived feature branches merged into `uat`, with [Conventional Commits](http
 
 ## 1. Branches
 
-- **`main`**: the official releases. Always builds with 0 errors and passes the test suite.
-- **`uat`**: the early-access releases. Working branches start from `uat` and go back to it by pull request. See [releasing.md](releasing.md).
+- **`main`**: the Stable releases. Always builds with 0 errors and passes the test suite.
+- **`uat`**: the Pre releases. Working branches start from `uat` and go back to it by pull request. See [releasing.md](releasing.md).
 - Working branches:
 
 | Prefix | Use |

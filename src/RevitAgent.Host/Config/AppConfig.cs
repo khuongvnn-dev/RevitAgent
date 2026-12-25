@@ -72,7 +72,10 @@ public sealed class AppConfig
     /// <summary>The AI may use Autodesk's online family library (default: no). Applied to <c>GatewayPolicy.AllowOnlineFamilies</c>.</summary>
     public bool GatewayAllowOnlineFamilies { get; set; }
 
-    /// <summary>Also take the releases of branch uat, which come before the official ones (default: no). Switched in the About box.</summary>
+    /// <summary>
+    /// Also take the Pre releases (branch uat), which come before the Stable ones (default: no). Switched in the About box.
+    /// The name is the one from before they were called Pre: it stands in the settings files.
+    /// </summary>
     public bool EarlyAccess { get; set; }
 
     public string IpcPipeName { get; set; } = HostInstance.PipeName;

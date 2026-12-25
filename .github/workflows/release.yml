@@ -1,14 +1,14 @@
 name: Release
 
-# push to uat   -> early-access release <Version>-uat.<run>, published at once.
-# push to main  -> official release <Version>, published after the owner approves it on GitHub.
+# push to uat   -> Pre release <Version>-pre.<n>, published at once.
+# push to main  -> Stable release <Version>, published after the owner approves it on GitHub.
 # <Version> is the one in Directory.Build.props. How to release: docs/contributing/releasing.md
 on:
   push:
     branches: [main, uat]
 
 # main: the newest push wins, also over a release that still waits for its approval.
-# uat: one after the other, because stopping halfway would leave the early-access release without its list.
+# uat: one after the other, because stopping halfway would leave the Pre release without its list.
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: ${{ github.ref_name == 'main' }}
@@ -42,7 +42,16 @@ jobs:
               echo "::error file=Directory.Build.props::$version is already released. Raise <Version> to the next one."
               exit 1
             fi
-            version="$version-uat.$GITHUB_RUN_NUMBER"
+            newest=$(git ls-remote origin refs/heads/uat | cut -f1)
+            if [ "$newest" != "$GITHUB_SHA" ]; then
+              # An old run that is started again would put old code out under a new number.
+              echo "::notice::uat has a newer commit: nothing to publish here, the run of that commit does it."
+              exit 0
+            fi
+            # Pre 1, Pre 2, ... of this <Version>: one more than the newest that is out.
+            last=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == "early-access") | .assets[].name' |
+              sed -n "s/^RevitAgentApp-$version-pre\.\([0-9]*\)-full\.nupkg$/\1/p" | sort -n | tail -n 1)
+            version="$version-pre.$((${last:-0} + 1))"
           elif [ -n "$released" ]; then
             echo "::notice::$version is already released: nothing to publish. Raise <Version> in Directory.Build.props for the next release."
             exit 0
@@ -111,7 +120,7 @@ jobs:
             echo "Download and run **RevitAgentApp-win-Setup.exe**. An installed RevitAgent updates itself."
             if [ "$GITHUB_REF_NAME" = uat ]; then
               echo
-              echo "This is an early-access version and may still have faults. An installed RevitAgent takes it when **Early access** is switched on in its About box. Built from $GITHUB_SHA."
+              echo "This is a Pre version: it comes before the Stable one and may still have faults. An installed RevitAgent takes it when **Pre versions** is switched on in its About box. Built from $GITHUB_SHA."
             fi
             if [ -n "$last" ]; then
               printf '\nChanges since %s:\n\n```\n' "$last"
@@ -119,13 +128,13 @@ jobs:
               printf '```\n'
             fi
           } | tee notes.md
-      - name: Publish the official release
+      - name: Publish the Stable release
         if: github.ref_name == 'main'
-        run: gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "RevitAgent $VERSION" --notes-file notes.md --latest
-      - name: Publish the early-access release
+        run: gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "RevitAgent $VERSION Stable" --notes-file notes.md --latest
+      - name: Publish the Pre release
         if: github.ref_name == 'uat'
         run: |
-          # One release whose files are replaced, because installed programs look at a fixed address.
+          # One release whose files are replaced, because installed programs look at a fixed address. Its tag is from before the name Pre.
           put() { # gh deletes the old file before it uploads the new one, so one refusal must not be the end
             for _ in 1 2 3 4 5; do
               gh release upload early-access "$1" --clobber && return
@@ -133,11 +142,11 @@ jobs:
             done
             return 1
           }
-          gh release view early-access > /dev/null 2>&1 || gh release create early-access --prerelease --title "Early access" --notes-file notes.md
+          gh release view early-access > /dev/null 2>&1 || gh release create early-access --prerelease --title "RevitAgent Pre" --notes-file notes.md
           put release/*.nupkg
           put release/releases.win.json # from here on programs find the new version
           put release/RevitAgentApp-win-Setup.exe
-          gh release edit early-access --title "Early access $VERSION" --notes-file notes.md
+          gh release edit early-access --title "RevitAgent ${VERSION/-pre./ Pre }" --notes-file notes.md
           gh api --silent --method PATCH "repos/$GH_REPO/git/refs/tags/early-access" -f sha="$GITHUB_SHA" -F force=true ||
             echo "::warning::The tag early-access still points to an older commit."
           # Somebody may still be downloading the version before this one. Older ones can go.

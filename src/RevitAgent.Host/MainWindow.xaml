@@ -27,10 +27,10 @@
             <Border DockPanel.Dock="Top" Background="{DynamicResource BrushSheet}" BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="20,0">
                 <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <!-- In an early-access release only. It says what this program is; it is no button -->
+                    <!-- In a Pre release only. It says what this program is; it is no button -->
                     <Border Background="Transparent" BorderBrush="{DynamicResource BrushAct}" BorderThickness="1" CornerRadius="9" Padding="8,0,8,1" Margin="0,0,7,0" VerticalAlignment="Center"
-                            ToolTip="{DynamicResource Str_Tip_EarlyVersion}" Visibility="{Binding Source={x:Static core:ProgramInfo.IsEarlyAccess}, Converter={StaticResource ShowIf}}">
-                        <TextBlock Text="{DynamicResource Str_EarlyVersion}" Foreground="{DynamicResource BrushAct}" FontSize="12.5" AutomationProperties.AutomationId="EarlyVersion"/>
+                            ToolTip="{DynamicResource Str_Tip_PreVersion}" Visibility="{Binding Source={x:Static core:ProgramInfo.IsPre}, Converter={StaticResource ShowIf}}">
+                        <TextBlock Text="{x:Static vm:AboutViewModel.Version}" Foreground="{DynamicResource BrushAct}" FontSize="12.5" AutomationProperties.AutomationId="PreVersion"/>
                     </Border>
                     <Button Style="{StaticResource BtnBar}" Content="{DynamicResource Str_BtnProblem}" ToolTip="{DynamicResource Str_Tip_Problem}" AutomationProperties.AutomationId="OpenReport"
                             Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.Report}"/>

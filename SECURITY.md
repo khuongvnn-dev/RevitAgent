@@ -18,4 +18,4 @@ Bugs that need the owner to approve a dangerous prompt on purpose are not vulner
 
 ## Supported versions
 
-Only the newest official release and the newest early-access release are supported. Older ones update themselves to these.
+Only the newest Stable release and the newest Pre release are supported. Older ones update themselves to these.

@@ -31,7 +31,7 @@ public class AboutViewModelTests
 
         Assert.True(about.HasUpdate);
         Assert.False(about.CanCheck);
-        Assert.Contains("2.1.0", about.UpdateText);
+        Assert.Contains("2.1.0 Stable", about.UpdateText);
         Assert.True(about.InstallCommand.CanExecute(null));
         about.InstallCommand.Execute(null);
         Assert.Equal(1, rig.Shutdowns);
@@ -89,12 +89,12 @@ public class AboutViewModelTests
         Assert.Equal(2, told);
     }
 
-    /// <summary>Nobody is taken back to an older version, so the box must not call an early one "the newest".</summary>
+    /// <summary>Nobody is taken back to an older version, so the box must not call a Pre one "the newest".</summary>
     [Fact]
-    public async Task AnEarlyVersion_WithEarlyAccessOff_SaysHowLongItStays()
+    public async Task APreVersion_WithPreVersionsOff_SaysHowLongItStays()
     {
         using var rig = new HostRig();
-        var updates = Updates(rig, new FakeInstall("2.1.0-uat.9"), new FakeFeed("2.0.5"));
+        var updates = Updates(rig, new FakeInstall("2.1.0-pre.9"), new FakeFeed("2.0.5"));
         var about = rig.NewAbout(updates);
 
         await updates.CheckAsync(false);
@@ -110,14 +110,15 @@ public class AboutViewModelTests
     public async Task EarlyAccess_IsSavedAtOnce_AndLooksForItsReleases()
     {
         using var rig = new HostRig();
-        var early = new FakeFeed("2.1.0-uat.1");
+        var early = new FakeFeed("2.1.0-pre.1");
         var updates = Updates(rig, new FakeInstall(), new FakeFeed("2.0.0"), early);
         var about = rig.NewAbout(updates);
         Assert.False(about.EarlyAccess);
 
         about.EarlyAccess = true;
         await WaitFor(() => updates.Status.State == UpdateState.Ready);
-        Assert.Equal("2.1.0-uat.1", updates.Status.Version);
+        Assert.Equal("2.1.0-pre.1", updates.Status.Version);
+        Assert.Contains("2.1.0 Pre 1", about.UpdateText);
         Assert.True(new EncryptedConfigService(new RevitAgent.Host.Config.EncryptedConfigManager(rig.Config.ConfigFilePath)).LoadConfig().EarlyAccess);
         Assert.True(rig.NewAbout().EarlyAccess);
 
@@ -153,7 +154,7 @@ public class AboutViewModelTests
         Assert.All(rig.OpenedLinks, l => Assert.StartsWith("https://github.com/khuongvnn-dev", l));
         Assert.Equal(5, rig.OpenedLinks.Distinct().Count());
         Assert.Equal("github.com/khuongvnn-dev/RevitAgent", AboutViewModel.RepoText);
-        Assert.Equal(ProgramInfo.Version, AboutViewModel.Version);
+        Assert.Equal(ProgramInfo.Readable(ProgramInfo.Version), AboutViewModel.Version);
         Assert.DoesNotContain("+", AboutViewModel.Version);
         var root = CoreHintTests.FindRepoRoot();
         Assert.True(File.Exists(Path.Combine(root, "LICENSE")));

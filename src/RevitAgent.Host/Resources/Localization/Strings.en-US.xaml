@@ -17,8 +17,7 @@
     <sys:String x:Key="Str_BtnAbout">About</sys:String>
     <sys:String x:Key="Str_Tip_About">Version, updates, author and where to ask</sys:String>
     <sys:String x:Key="Str_NewVersion">New version</sys:String>
-    <sys:String x:Key="Str_EarlyVersion">Early access</sys:String>
-    <sys:String x:Key="Str_Tip_EarlyVersion">This version is out before the official one and may still have faults</sys:String>
+    <sys:String x:Key="Str_Tip_PreVersion">A Pre version comes before the Stable one, for you to try, and may still have faults</sys:String>
     <sys:String x:Key="Str_RescueFmt">RevitAgent did not open last time. Version {0} is downloading; it will be installed and opened by itself.</sys:String>
     <sys:String x:Key="Str_StartFailedFmt" xml:space="preserve">RevitAgent could not start.&#10;&#10;{0}&#10;&#10;Make a report (logs, versions, error codes) for you to send to the author?</sys:String>
     <sys:String x:Key="Str_BtnClose">Close</sys:String>
@@ -549,7 +548,7 @@
     <sys:String x:Key="Str_UpdChecking">Looking for a new version…</sys:String>
     <sys:String x:Key="Str_UpdDownloadingFmt">Downloading {0}…</sys:String>
     <sys:String x:Key="Str_UpdLatestFmt">The newest version, checked at {0}.</sys:String>
-    <sys:String x:Key="Str_UpdStaysEarly">An early-access version. It stays until a newer official one is out.</sys:String>
+    <sys:String x:Key="Str_UpdStaysPre">This is a Pre version. It stays until a newer Stable one is out.</sys:String>
     <sys:String x:Key="Str_UpdReadyFmt">{0} is downloaded and installs when you close RevitAgent. An AI at work is cut off.</sys:String>
     <sys:String x:Key="Str_UpdFailed">Could not look for a new version. Check the network and try again.</sys:String>
     <sys:String x:Key="Str_BtnCheckUpdate">Check again</sys:String>
@@ -559,9 +558,9 @@
     <sys:String x:Key="Str_AboutNoBridge">Not installed for any Revit</sys:String>
     <sys:String x:Key="Str_AboutBridgeNote">Updates together with RevitAgent; works after Revit is opened again. If Revit asks about RevitAgent Bridge, choose Always Load.</sys:String>
     <sys:String x:Key="Str_AboutBridgeOutdated">One does not match this RevitAgent. Go to Settings and press Update Bridge.</sys:String>
-    <sys:String x:Key="Str_EarlyAccess">Early access</sys:String>
-    <sys:String x:Key="Str_EarlyAccessWhat">Get new features before the official version</sys:String>
-    <sys:String x:Key="Str_EarlyAccessMore">May still have faults. Switch it off at any time.</sys:String>
+    <sys:String x:Key="Str_PreVersions">Pre versions</sys:String>
+    <sys:String x:Key="Str_PreVersionsWhat">Get new features before the Stable version</sys:String>
+    <sys:String x:Key="Str_PreVersionsMore">May still have faults. Switch it off at any time.</sys:String>
     <sys:String x:Key="Str_AboutAuthor">Author</sys:String>
     <sys:String x:Key="Str_AboutSource">Source code</sys:String>
     <sys:String x:Key="Str_AboutAsk">Ideas, questions</sys:String>

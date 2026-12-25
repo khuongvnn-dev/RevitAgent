@@ -17,8 +17,7 @@
     <sys:String x:Key="Str_BtnAbout">Giới thiệu</sys:String>
     <sys:String x:Key="Str_Tip_About">Phiên bản, bản mới, tác giả và nơi hỏi đáp</sys:String>
     <sys:String x:Key="Str_NewVersion">Có bản mới</sys:String>
-    <sys:String x:Key="Str_EarlyVersion">Bản truy cập sớm</sys:String>
-    <sys:String x:Key="Str_Tip_EarlyVersion">Bản này ra trước bản chính thức, có thể còn lỗi</sys:String>
+    <sys:String x:Key="Str_Tip_PreVersion">Bản Pre ra trước bản Stable để dùng thử, có thể còn lỗi</sys:String>
     <sys:String x:Key="Str_RescueFmt">Lần trước RevitAgent không mở lên được. Đang tải bản {0}, tải xong sẽ tự cài rồi tự mở lại.</sys:String>
     <sys:String x:Key="Str_StartFailedFmt" xml:space="preserve">RevitAgent không mở được.&#10;&#10;{0}&#10;&#10;Tạo một tệp báo lỗi (nhật ký, phiên bản, mã lỗi) để bạn gửi cho tác giả?</sys:String>
     <sys:String x:Key="Str_BtnClose">Đóng</sys:String>
@@ -549,7 +548,7 @@
     <sys:String x:Key="Str_UpdChecking">Đang tìm bản mới…</sys:String>
     <sys:String x:Key="Str_UpdDownloadingFmt">Đang tải bản {0}…</sys:String>
     <sys:String x:Key="Str_UpdLatestFmt">Bản mới nhất, kiểm tra lúc {0}.</sys:String>
-    <sys:String x:Key="Str_UpdStaysEarly">Bản truy cập sớm. Sẽ được thay khi có bản chính thức mới hơn.</sys:String>
+    <sys:String x:Key="Str_UpdStaysPre">Đây là bản Pre, sẽ được thay khi có bản Stable mới hơn.</sys:String>
     <sys:String x:Key="Str_UpdReadyFmt">Đã tải bản {0}, tự cài khi bạn đóng RevitAgent. AI đang làm việc sẽ bị ngắt.</sys:String>
     <sys:String x:Key="Str_UpdFailed">Không tìm được bản mới. Xem lại mạng rồi thử lại.</sys:String>
     <sys:String x:Key="Str_BtnCheckUpdate">Kiểm tra lại</sys:String>
@@ -559,9 +558,9 @@
     <sys:String x:Key="Str_AboutNoBridge">Chưa cài cho bản Revit nào</sys:String>
     <sys:String x:Key="Str_AboutBridgeNote">Tự cập nhật cùng RevitAgent, dùng được sau khi mở lại Revit. Nếu Revit hỏi về RevitAgent Bridge, chọn Always Load.</sys:String>
     <sys:String x:Key="Str_AboutBridgeOutdated">Có bản không khớp với RevitAgent. Vào Cài đặt, bấm Cập nhật Bridge.</sys:String>
-    <sys:String x:Key="Str_EarlyAccess">Truy cập sớm</sys:String>
-    <sys:String x:Key="Str_EarlyAccessWhat">Nhận tính năng mới trước bản chính thức</sys:String>
-    <sys:String x:Key="Str_EarlyAccessMore">Có thể còn lỗi. Tắt lúc nào cũng được.</sys:String>
+    <sys:String x:Key="Str_PreVersions">Nhận bản Pre</sys:String>
+    <sys:String x:Key="Str_PreVersionsWhat">Có tính năng mới sớm hơn bản Stable</sys:String>
+    <sys:String x:Key="Str_PreVersionsMore">Có thể còn lỗi. Tắt lúc nào cũng được.</sys:String>
     <sys:String x:Key="Str_AboutAuthor">Tác giả</sys:String>
     <sys:String x:Key="Str_AboutSource">Mã nguồn</sys:String>
     <sys:String x:Key="Str_AboutAsk">Góp ý, hỏi đáp</sys:String>
