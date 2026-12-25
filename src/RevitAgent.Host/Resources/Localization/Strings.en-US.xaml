@@ -17,6 +17,8 @@
     <sys:String x:Key="Str_BtnAbout">About</sys:String>
     <sys:String x:Key="Str_Tip_About">Version, updates, author and where to ask</sys:String>
     <sys:String x:Key="Str_NewVersion">New version</sys:String>
+    <sys:String x:Key="Str_EarlyVersion">Early access</sys:String>
+    <sys:String x:Key="Str_Tip_EarlyVersion">This version is out before the official one and may still have faults</sys:String>
     <sys:String x:Key="Str_RescueFmt">RevitAgent did not open last time. Version {0} is downloading; it will be installed and opened by itself.</sys:String>
     <sys:String x:Key="Str_StartFailedFmt" xml:space="preserve">RevitAgent could not start.&#10;&#10;{0}&#10;&#10;Make a report (logs, versions, error codes) for you to send to the author?</sys:String>
     <sys:String x:Key="Str_BtnClose">Close</sys:String>

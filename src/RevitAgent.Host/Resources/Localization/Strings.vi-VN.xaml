@@ -17,6 +17,8 @@
     <sys:String x:Key="Str_BtnAbout">Giới thiệu</sys:String>
     <sys:String x:Key="Str_Tip_About">Phiên bản, bản mới, tác giả và nơi hỏi đáp</sys:String>
     <sys:String x:Key="Str_NewVersion">Có bản mới</sys:String>
+    <sys:String x:Key="Str_EarlyVersion">Bản truy cập sớm</sys:String>
+    <sys:String x:Key="Str_Tip_EarlyVersion">Bản này ra trước bản chính thức, có thể còn lỗi</sys:String>
     <sys:String x:Key="Str_RescueFmt">Lần trước RevitAgent không mở lên được. Đang tải bản {0}, tải xong sẽ tự cài rồi tự mở lại.</sys:String>
     <sys:String x:Key="Str_StartFailedFmt" xml:space="preserve">RevitAgent không mở được.&#10;&#10;{0}&#10;&#10;Tạo một tệp báo lỗi (nhật ký, phiên bản, mã lỗi) để bạn gửi cho tác giả?</sys:String>
     <sys:String x:Key="Str_BtnClose">Đóng</sys:String>
