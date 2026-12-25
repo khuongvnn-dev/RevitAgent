@@ -1,0 +1,29 @@
+name: User guide
+
+# The folder site/ as a web page: https://khuongvnn-dev.github.io/RevitAgent/
+on:
+  push:
+    branches: [uat]
+    paths: [site/**]
+
+concurrency:
+  group: pages
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: page

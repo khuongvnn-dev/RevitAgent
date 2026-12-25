@@ -49,7 +49,7 @@ Cần Windows và Revit 2022-2026.
 3. Bấm *Kết nối AI* và làm theo hướng dẫn.
 
 - **Cập nhật:** RevitAgent tìm bản mới khi khởi động và mỗi ngày một lần, rồi cài khi bạn đóng nó. Các Bridge do nó cài được cập nhật cùng, và dùng được sau khi mở lại Revit.
-- **Stable và Pre:** *2.1.0 Stable* là bản chính thức. *2.1.0 Pre 3* là bản thử thứ ba trước khi ra bản đó: có tính năng mới sớm hơn, có thể còn lỗi. Muốn nhận bản Pre, bật *Nhận bản Pre* trong *Giới thiệu*.
+- **Stable và Pre:** *0.0.1 Stable* là bản chính thức. *0.0.1 Pre 3* là bản thử thứ ba trước khi ra bản đó: có tính năng mới sớm hơn, có thể còn lỗi. Muốn nhận bản Pre, bật *Nhận bản Pre* trong *Giới thiệu*.
 - **Báo lỗi:** tạo một tệp zip trên máy bạn và không gửi đi đâu cả. *Nhật ký đầy đủ* và *Lần chạy lỗi gần nhất* có tên tệp và tên dự án của bạn; lần chạy còn có chữ đã gõ và ảnh chụp Revit. [Trang Issues](https://github.com/khuongvnn-dev/RevitAgent/issues) là công khai: ai cũng đọc được bài và tải được tệp bạn gắn.
 
 ## Tự build từ mã nguồn

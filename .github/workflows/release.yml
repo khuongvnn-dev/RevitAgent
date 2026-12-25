@@ -42,11 +42,13 @@ jobs:
               echo "::error file=Directory.Build.props::$version is already released. Raise <Version> to the next one."
               exit 1
             fi
-            newest=$(git ls-remote origin refs/heads/uat | cut -f1)
-            if [ "$newest" != "$GITHUB_SHA" ]; then
-              # An old run that is started again would put old code out under a new number.
-              echo "::notice::uat has a newer commit: nothing to publish here, the run of that commit does it."
-              exit 0
+            if git ls-remote --exit-code --tags origin refs/tags/early-access > /dev/null; then
+              # The tag is at the commit of the newest Pre release. An old run that is started again is behind it.
+              changed=$(gh api "repos/$GH_REPO/compare/early-access...$GITHUB_SHA" --jq 'select(.status == "ahead" or .status == "diverged") | .files[].filename')
+              if ! grep -qvE '^(site|docs)/|^README|^$' <<< "$changed"; then
+                echo "::notice::Nothing in the program is newer than the newest Pre release: nothing to publish."
+                exit 0
+              fi
             fi
             # Pre 1, Pre 2, ... of this <Version>: one more than the newest that is out.
             last=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == "early-access") | .assets[].name' |

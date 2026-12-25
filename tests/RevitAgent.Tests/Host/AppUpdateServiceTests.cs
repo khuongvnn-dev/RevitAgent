@@ -134,8 +134,7 @@ public class AppUpdateServiceTests
     [InlineData("2.1.0", null, null, "2.2.0-pre.1", null)]
     [InlineData("2.0.0-dev.2", false, "2.0.0", null, "2.0.0")] // the first pre-releases of this program
     [InlineData("2.0.0-dev.2", true, null, "2.0.0-pre.1", "2.0.0-pre.1")]
-    [InlineData("2.0.0-uat.8", true, null, "2.1.0-pre.1", "2.1.0-pre.1")] // what the Pre versions were called before
-    [InlineData("2.0.0-uat.8", true, null, "2.0.0-pre.9", null)] // p comes before u: another word needs a higher number
+    [InlineData("2.0.0-uat.8", true, null, "0.0.1-pre.1", null)] // the trials before 0.0.1: only Setup brings them to it
     public async Task TheHigherOfTheTwoFeeds_IsTaken(string running, bool? earlyAccess, string? official, string? early, string? expected)
     {
         _official = official is null ? FakeFeed.Empty() : new FakeFeed(official);

@@ -47,7 +47,7 @@ Requires Windows and Revit 2022-2026.
 3. Press *Connect an AI* and follow the instructions.
 
 - **Updates:** RevitAgent looks for a new version when it starts and once a day, and installs it when you close it. The Bridges it installed are updated with it; they work after Revit is opened again.
-- **Stable and Pre:** *2.1.0 Stable* is the official version. *2.1.0 Pre 3* is the third trial on the way to it: new features earlier, and maybe faults. To get them, switch on *Pre versions* in *About*.
+- **Stable and Pre:** *0.0.1 Stable* is the official version. *0.0.1 Pre 3* is the third trial on the way to it: new features earlier, and maybe faults. To get them, switch on *Pre versions* in *About*.
 - **Report a problem:** makes one ZIP on your computer and sends nothing. *Full logs* and *Last run that failed* hold your file and project names, and the run also typed text and pictures of Revit. The [Issues page](https://github.com/khuongvnn-dev/RevitAgent/issues) is public: anybody can read what you write and download what you attach.
 
 ## Build from source

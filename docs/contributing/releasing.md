@@ -6,15 +6,16 @@ The workflow [release.yml](../../.github/workflows/release.yml) builds, tests, p
 
 | Branch | Version | People read | Published |
 |---|---|---|---|
-| `uat` | `2.1.0-pre.3` | 2.1.0 Pre 3 | At once, into one fixed pre-release with the tag `early-access`. |
-| `main` | `2.1.0` | 2.1.0 Stable | As a new release `v2.1.0`, after the owner approves the job. |
+| `uat` | `0.0.1-pre.3` | 0.0.1 Pre 3 | At once, into one fixed pre-release with the tag `early-access`. |
+| `main` | `0.0.1` | 0.0.1 Stable | As a new release `v0.0.1`, after the owner approves the job. |
 
-2.1.0 is `<Version>` in [Directory.Build.props](../../Directory.Build.props), the next Stable release: major changes, new features, fixes. 2.1.0 Pre 3 is the third trial on the way to it. The workflow counts from 1 for each `<Version>`, and a run that fails uses up no number.
+0.0.1 is `<Version>` in [Directory.Build.props](../../Directory.Build.props), the next Stable release. Its three numbers stand for major changes, new features and fixes. 0.0.1 Pre 3 is the third trial on the way to it. The workflow counts from 1 for each `<Version>`, and a run that fails uses up no number.
 
-Three things about these names cannot change freely, because installed programs compare versions:
+Four things about these names cannot change freely, because installed programs compare versions:
 
-- **"Stable" is never in the number.** Anything after a hyphen makes a version older than the same one without it: `2.1.0-stable` would come before `2.1.0`.
-- **Another word than `pre` needs a higher `<Version>`.** With the same number the alphabet decides: `2.0.0-pre.9` is older than `2.0.0-uat.8`. Until 2.0.0 the word was `uat`, so the first Pre release is 2.1.0 Pre 1.
+- **"Stable" is never in the number.** Anything after a hyphen makes a version older than the same one without it: `0.0.1-stable` would come before `0.0.1`.
+- **Another word than `pre` needs a higher `<Version>`.** With the same number the alphabet decides: `0.0.1-beta.1` is older than `0.0.1-pre.3`.
+- **A lower `<Version>` reaches no program that has a higher one.** The numbers began again at 0.0.1 on 2026-12-25. A computer with an older trial (`2.0.0-uat.8` and before) needs Setup once.
 - **The tag `early-access`** is from before the name Pre. Installed programs look for updates there.
 
 ## 1. Make a release
@@ -24,7 +25,7 @@ Three things about these names cannot change freely, because installed programs 
 3. The workflow builds and tests, then the publish job waits. Approve it on the run's page on GitHub.
 4. After the release is out, raise `<Version>` on `uat`. Until then the workflow fails on `uat`, because that version is already released.
 
-A push to `main` with a version that is already released publishes nothing. A newer push to `main` cancels the run before it, also one that waits for approval. On `uat` the newest push waits until the run before it has ended. An old run that is started again publishes nothing.
+A push to `main` with a version that is already released publishes nothing. A newer push to `main` cancels the run before it, also one that waits for approval. On `uat` the newest push waits until the run before it has ended. An old run that is started again publishes nothing, and neither does a push that changes only `site/`, `docs/` or a README.
 
 ### Hotfix
 
@@ -67,7 +68,7 @@ You need what [package-release.ps1](../../scripts/package-release.ps1) lists: th
 1. Package a version into a folder with the layout of the feeds:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -Version 2.1.0-pre.1 -OutDir C:\feed\download\early-access
+   powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -Version 0.0.1-pre.1 -OutDir C:\feed\download\early-access
    ```
 
 2. Unzip `RevitAgentApp-win-Portable.zip` from there into an empty folder. That copy updates itself like an installed one and leaves the Start menu and an installed RevitAgent alone. The workflow does not publish the ZIP.
