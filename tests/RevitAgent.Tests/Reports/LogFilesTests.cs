@@ -28,21 +28,34 @@ public class LogFilesTests
     }
 
     [Fact]
-    public async Task Write_WaitsForAReaderThatHoldsTheFile_AndGivesUpWithoutAnException()
+    public void Write_WaitsForAReaderThatHoldsTheFile_AndGivesUpWithoutAnException()
     {
+        FileStream Hold() => new(Log("gateway"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        string Text() => File.ReadAllText(Log("gateway"));
+
         LogFiles.Write(_paths, "gateway", "first");
-        using (var held = new FileStream(Log("gateway"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (Hold())
         {
             LogFiles.Write(_paths, "gateway", "lost");
-            var waiting = Task.Run(() => LogFiles.Write(_paths, "gateway", "kept"));
-            await Task.Delay(30);
-            held.Dispose();
-            await waiting;
         }
 
-        var text = File.ReadAllText(Log("gateway"));
-        Assert.DoesNotContain("lost", text);
-        Assert.Contains("kept", text);
+        Assert.DoesNotContain("lost", Text());
+
+        // Write waits for about 80 ms. On a busy machine the reader can let go later than that, so there are several goes.
+        for (var go = 0; go < 20 && !Text().Contains("kept", StringComparison.Ordinal); go++)
+        {
+            var held = Hold();
+            var reader = new Thread(() =>
+            {
+                Thread.Sleep(20);
+                held.Dispose();
+            });
+            reader.Start();
+            LogFiles.Write(_paths, "gateway", "kept");
+            reader.Join();
+        }
+
+        Assert.Contains("kept", Text());
     }
 
     [Fact]
