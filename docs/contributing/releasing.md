@@ -24,6 +24,7 @@ Four things about these names cannot change freely, because installed programs c
 2. When `uat` is good, merge it into `main` by pull request, with a merge commit.
 3. The workflow builds and tests, then the publish job waits. Approve it on the run's page on GitHub.
 4. After the release is out, raise `<Version>` on `uat`. Until then the workflow fails on `uat`, because that version is already released.
+5. Only after the first Stable release: let the download links in both READMEs and in `site/` point to `releases/latest/download` instead of `releases/download/early-access`.
 
 A push to `main` with a version that is already released publishes nothing. A newer push to `main` cancels the run before it, also one that waits for approval. On `uat` the newest push waits until the run before it has ended. An old run that is started again publishes nothing, and neither does a push that changes only `site/`, `docs/` or a README.
 
@@ -60,8 +61,13 @@ Publish a fix with a higher version. Deleting the bad release does not take back
 3. Do **not** switch on immutable releases: the files of the Pre release are replaced each time.
 4. Protect the branches `main` and `uat`, and the tags `v*` against change and deletion. The workflow must still be able to create the tags.
 5. Give an AI agent an account **without write access**: it works in a fork and opens pull requests. The approval stops mistakes, not an account with write access, because that one can change the workflow on any branch and publish without it.
+6. GitHub Pages takes its source from **GitHub Actions**, and the environment `github-pages` allows the branch `uat`.
 
-## 5. Try an update on your own computer
+## 5. The user guide
+
+[pages.yml](../../.github/workflows/pages.yml) publishes the folder [site/](../../site/) at <https://khuongvnn-dev.github.io/RevitAgent/> with every push to `uat` that changes it. The pages are plain HTML in Vietnamese (`site/index.html`) and English (`site/en/index.html`): change both. Names of buttons and pages must be the ones in the program.
+
+## 6. Try an update on your own computer
 
 You need what [package-release.ps1](../../scripts/package-release.ps1) lists: the .NET 10 and .NET 8 SDKs, the .NET Framework 4.8 targeting pack and `vpk` 1.2.161.
 
@@ -71,13 +77,13 @@ You need what [package-release.ps1](../../scripts/package-release.ps1) lists: th
    powershell -ExecutionPolicy Bypass -File scripts\package-release.ps1 -Version 0.0.1-pre.1 -OutDir C:\feed\download\early-access
    ```
 
-2. Unzip `RevitAgentApp-win-Portable.zip` from there into an empty folder. That copy updates itself like an installed one and leaves the Start menu and an installed RevitAgent alone. The workflow does not publish the ZIP.
+2. Unzip `RevitAgentApp-win-Portable.zip` from there into an empty folder. That copy updates itself like an installed one and leaves the Start menu and an installed RevitAgent alone, with one exception: its update makes the entry in Windows' list of apps point to that copy. If this computer has RevitAgent installed, run its Setup again (*Repair*) afterwards. The workflow does not publish the ZIP.
 3. Package a higher version into the same folder. For the Stable feed use `C:\feed\latest\download`.
 4. Serve `C:\feed` with any static web server.
 5. In one PowerShell window, set `$env:REVITAGENT_UPDATE_FEED` (the address of that server) and `$env:REVITAGENT_HOME` (an empty data folder), then start `current\RevitAgent.Host.exe` from the unzipped copy. It runs beside your usual dashboard, with settings and a pipe of its own.
 
 Do not install the Bridge from that copy: the Revit add-in folder is shared.
 
-## 6. Code signing
+## 7. Code signing
 
 The installer is not code signed yet. Windows may warn when somebody runs it.

@@ -14,7 +14,7 @@ Bật dashboard (hoặc để AI client tự bật). Mọi agent hỗ trợ MCP,
 - **Chạy với mọi bản Revit và mọi add-in:** tầng UI Automation không cần cài gì vào Revit; add-in Bridge tuỳ chọn bổ sung đọc và sửa model ở mức API, cùng ribbon của mọi add-in.
 - **Tool trước, giao diện sau:** sáu tool tổng quát sửa model qua Revit API (sửa giá trị, tạo mới, dời/copy/xoay/xoá, True North, lưu, xuất file), chỉ trên bản sao sandbox và tự hoàn tác khi có lỗi. Giao diện chỉ dùng cho việc chưa có tool.
 - **Quan sát, hành động, kiểm chứng:** ảnh chụp/snapshot UI, dò hộp thoại, đọc model/schedule để kiểm tra kết quả thao tác UI.
-- **An toàn mặc định:** chỉ mở model từ bản sao sandbox, không bao giờ lưu đè; hộp thoại cần người quyết thì AI không bao giờ tự trả lời.
+- **An toàn mặc định:** các tool chỉ mở và sửa bản sao trong sandbox, không động tới bản gốc; hộp thoại cần người quyết thì AI không bao giờ tự trả lời.
 - **Kịch bản và macro:** kịch bản là một thư mục có `scenario.yaml` do gateway chạy; macro là công thức đã kiểm chứng, truy cập qua hai tool.
 - **Ghi và phát lại:** ghi một lần AI giải, phát lại không cần AI.
 - **Bề mặt tool nhỏ cho model nhỏ:** 75 tool; profile `core` mặc định chỉ liệt kê 27.
@@ -42,9 +42,11 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 
 ## Cài đặt
 
+**Mới dùng lần đầu? [Trang hướng dẫn](https://khuongvnn-dev.github.io/RevitAgent/) chỉ từng bước, có hình.**
+
 Cần Windows và Revit 2022-2026.
 
-1. Tải và chạy [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/latest/download/RevitAgentApp-win-Setup.exe). Không cần quyền quản trị (administrator). Windows có thể cảnh báo vì tệp chưa được ký số.
+1. Tải và chạy [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/download/early-access/RevitAgentApp-win-Setup.exe), bản Pre mới nhất (chưa có bản Stable). Không cần quyền quản trị (administrator). Windows có thể cảnh báo vì tệp chưa được ký số.
 2. Trên dashboard, bấm *Cài Bridge* cho bản Revit của bạn (Cài đặt, Revit và Bridge). Nếu Revit đang mở thì mở lại. Nếu Revit hỏi về add-in *RevitAgent Bridge*, chọn *Always Load*. Sau mỗi lần cập nhật, Revit hỏi lại một lần.
 3. Bấm *Kết nối AI* và làm theo hướng dẫn.
 
@@ -103,7 +105,7 @@ Do gateway thực thi, đúng cho mọi client:
 2. **Chỉ đóng/kill Revit do gateway mở.** Đóng Revit của chính người dùng cần chủ máy duyệt (dashboard hoặc Telegram) và chỉ đóng nhẹ nhàng: gửi một yêu cầu đóng, hộp thoại lưu của Revit để người dùng trả lời, không bao giờ kill. Với Revit của chính người dùng, AI luôn được đọc, nhưng chỉ được thao tác (click, gõ, chạy lệnh, mở/đóng tài liệu) sau khi chủ máy bấm **"Cho AI thao tác"** ở Revit đó trên dashboard. Quyền này có thời hạn, chỉ lưu trong bộ nhớ Host, thu hồi được bất cứ lúc nào, và mỗi lần dùng đều được audit.
    - Thao tác giao diện (`ui_*`, script, `revit_handle_dialog`) chỉ tới Revit và các ứng dụng chủ máy liệt kê trong cài đặt dashboard, không bao giờ tới dashboard RevitAgent hay tiến trình khác của gateway; đọc mọi cửa sổ vẫn được.
 3. **Model chỉ mở từ sandbox** (`%REVITAGENT_HOME%\runs`, mặc định `%LOCALAPPDATA%\RevitAgent\runs`) và không bao giờ lưu đè bản gốc. Trong Revit do gateway mở, Bridge huỷ mọi lần lưu ra ngoài sandbox và mọi lần đồng bộ với central; bản sao workshared luôn được mở tách khỏi central.
-   - Rủi ro còn lại: trong Revit của chính người dùng khi đã bấm "Cho AI thao tác", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
+   - Rủi ro còn lại: chỉ Bridge mới huỷ được việc lưu, nên Revit chưa có Bridge không có lớp chặn này trước thao tác giao diện. Trong Revit của chính người dùng khi đã bấm "Cho AI thao tác", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
 4. **Mọi lời gọi tool đều được audit** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); trần quyền (Read/Interact/Write/Admin) chỉnh ở dashboard.
 5. **Không có tool nào chạy mã tuỳ ý.**
 6. **Cài Bridge cần chủ máy duyệt.** `bridge_install` ghi manifest của add-in và ghi AddInId của Bridge vào khoá registry CodeSigning theo người dùng của Revit. Revit 2024 vẫn hỏi một lần cho mỗi bản Bridge mới khi bạn tự mở Revit: chọn *Always Load*. Việc cài cần chủ máy duyệt, và `bridge_uninstall` xoá mục tin cậy đó. Sau khi cập nhật, RevitAgent thay các Bridge do chính nó cài bằng bản build mới mà không hỏi lại. Nó không bao giờ thêm Bridge vào bản Revit chưa có, và không đụng tới Bridge cài từ nơi khác.

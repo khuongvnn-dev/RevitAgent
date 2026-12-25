@@ -12,7 +12,7 @@ Antigravity, can then observe Revit, act on it like a user, read the model to ve
 - **Works with any Revit and any add-in:** a UI Automation layer needs nothing installed in Revit; an optional Bridge add-in adds API-level reads and edits and the ribbon of every add-in.
 - **Tools first, UI last:** six general tools change a model through the Revit API (set values, create, move/copy/rotate/delete, True North, save, export), all or nothing and on a sandbox copy only. The UI is for what no tool covers.
 - **Observe, act, verify:** UI snapshots and screenshots, dialog detection, model/schedule reads to check what the UI did.
-- **Safe by default:** models are only opened from a sandbox copy, never saved over; dialogs that need a human are never answered by the AI.
+- **Safe by default:** the tools open and edit sandbox copies only, never the original; dialogs that need a human are never answered by the AI.
 - **Scenarios and macros:** a scenario is a folder with a `scenario.yaml` run by the gateway; macros are verified recipes exposed through two tools.
 - **Record and replay:** record one AI-solved run, replay it without an AI.
 - **Small tool surface for small models:** 75 tools; the default `core` profile lists 27.
@@ -40,9 +40,11 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 
 ## Install
 
+**New to it? The [user guide](https://khuongvnn-dev.github.io/RevitAgent/en/) shows every step with pictures.**
+
 Requires Windows and Revit 2022-2026.
 
-1. Download and run [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/latest/download/RevitAgentApp-win-Setup.exe). It needs no administrator rights. Windows may warn you because the file is not signed.
+1. Download and run [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/download/early-access/RevitAgentApp-win-Setup.exe), the newest Pre version (there is no Stable one yet). It needs no administrator rights. Windows may warn you because the file is not signed.
 2. In the dashboard, press *Install Bridge* for your Revit (Settings, Revit and Bridge). Open Revit again if it was running. If Revit asks about the add-in *RevitAgent Bridge*, choose *Always Load*. It asks once more after an update.
 3. Press *Connect an AI* and follow the instructions.
 
@@ -101,7 +103,7 @@ Enforced by the gateway for every client:
 2. **Only a Revit the gateway launched is closed or killed.** Closing the user's own Revit needs the owner's approval (dashboard or Telegram) and is graceful only: one close request, Revit's own save prompt stays for the user, never killed. For the user's own Revit the AI may always read, but may act (click, type, run commands, open/close documents) only after the owner pressed **"Let AI act"** on that Revit in the dashboard. It is time-limited, held in Host memory only, revocable at any moment, and each use is audited.
    - UI input (`ui_*` actions, scripts, `revit_handle_dialog`) reaches only Revit, plus applications the owner lists in the dashboard settings, and never the RevitAgent dashboard or other gateway processes; reading any window stays allowed.
 3. **Models are opened only from the sandbox** (`%REVITAGENT_HOME%\runs`, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
-   - Residual risk: in the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
+   - Residual risk: only the Bridge cancels saves, so a Revit without it has no such guard against UI input. In the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
 4. **Every tool call is audited** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); a permission ceiling (Read/Interact/Write/Admin) is set on the dashboard.
 5. **No tool runs arbitrary code.**
 6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and the Bridge's AddInId to Revit's per-user CodeSigning registry key. Revit 2024 still asks once about each new build when you open it yourself: choose *Always Load*. The installation needs owner approval, and `bridge_uninstall` removes the trust entry again. After an update, RevitAgent replaces the Bridges it installed itself with its new builds without asking again. It never adds a Bridge to a Revit that has none, and it leaves a Bridge from elsewhere alone.

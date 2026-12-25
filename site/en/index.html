@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RevitAgent user guide</title>
+<meta name="description" content="Install RevitAgent, connect the AI you already use to Revit and try a first job. A free, open-source program for Windows.">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A3239" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='8' fill='%230E3A44'/%3E%3Cpath d='M6 13v22l17-11ZM40 13v22L23 24ZM23 24V11M15 11h16' fill='none' stroke='%2345D3A8' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../style.css">
+<script src="../script.js" defer></script>
+<link rel="canonical" href="https://khuongvnn-dev.github.io/RevitAgent/en/">
+<link rel="alternate" hreflang="vi" href="https://khuongvnn-dev.github.io/RevitAgent/">
+<link rel="alternate" hreflang="en" href="https://khuongvnn-dev.github.io/RevitAgent/en/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="RevitAgent user guide">
+<meta property="og:description" content="RevitAgent lets your AI read, edit and operate Revit on your computer. A guide from the installation to the first job.">
+<meta property="og:url" content="https://khuongvnn-dev.github.io/RevitAgent/en/">
+<meta property="og:image" content="https://khuongvnn-dev.github.io/RevitAgent/img/en/now.png">
+</head>
+<body data-copy="Copy" data-copied="Copied">
+
+<a class="skip" href="#guide">Skip to the guide</a>
+
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="valve" viewBox="0 0 46 34">
+    <path d="M5 6v22l18-11ZM41 6v22L23 17Z"/>
+    <path d="M23 17V3M15 3h16"/>
+  </symbol>
+  <symbol id="line" viewBox="0 0 216 36">
+    <rect class="state-box" x="1" y="9" width="30" height="18" rx="3"/>
+    <path class="state-left" d="M31 18h61"/>
+    <rect class="state-gap" x="48" y="6" width="28" height="22"/>
+    <path class="state-valve" d="M50 11v14l12-7ZM74 11v14l-12-7ZM62 18V9M57 9h10"/>
+    <rect class="state-hub" x="93" y="3" width="44" height="30" rx="7"/>
+    <path class="state-right" d="M139 18h46"/>
+    <rect class="state-box" x="185" y="9" width="30" height="18" rx="3"/>
+  </symbol>
+</svg>
+
+<div class="bar">
+  <div class="in">
+    <p><b>RevitAgent</b><span>User guide</span></p>
+    <nav class="lang" aria-label="Language">
+      <a href="../index.html" lang="vi" hreflang="vi">Tiếng Việt</a>
+      <span aria-current="true">English</span>
+    </nav>
+  </div>
+</div>
+
+<header class="hero">
+  <div class="in">
+    <h1>RevitAgent lets your AI read, edit and operate Revit on your computer</h1>
+    <p class="lead">It is a free, open-source program for Windows. It connects the AI you already use, such as Claude Code, Antigravity or Cursor, to Revit: you write what you need, and the AI does it in Revit.</p>
+    <p class="get">
+      <a href="https://github.com/khuongvnn-dev/RevitAgent/releases/download/early-access/RevitAgentApp-win-Setup.exe">Download RevitAgent for Windows</a>
+      <span>About 89 MB, no administrator rights needed</span>
+    </p>
+    <p class="phone">Reading this on a phone? Open this page on the computer that has Revit to download it.</p>
+
+    <div class="plan" role="img" aria-label="Drawing: your AI connects through a gate to RevitAgent, and RevitAgent connects through the Bridge to Revit.">
+      <div class="part ai"><span class="mark">4</span><b>Your AI</b><small>Claude Code, Antigravity, Cursor</small></div>
+      <div class="pipe gate"><span class="mark">3</span><i></i><svg class="valve"><use href="#valve"/></svg><small>Gate</small></div>
+      <div class="part hub"><span class="mark">1</span><b>RevitAgent</b></div>
+      <div class="pipe bridge"><span class="mark">2</span><i></i><small>Bridge</small></div>
+      <div class="part"><b>Revit</b><small>on your computer</small></div>
+    </div>
+
+    <ol class="steps">
+      <li><a href="#install"><span class="mark">1</span><b>Install RevitAgent</b><small>Download it, open it, wait a few seconds.</small></a></li>
+      <li><a href="#bridge"><span class="mark">2</span><b>Install the Bridge</b><small>One button for each version of Revit.</small></a></li>
+      <li><a href="#connect"><span class="mark">3</span><b>Connect your AI</b><small>Copy and paste one command, or just press a button.</small></a></li>
+      <li><a href="#first"><span class="mark">4</span><b>Try a first job</b><small>Send the AI one sentence and see what comes back.</small></a></li>
+    </ol>
+  </div>
+</header>
+
+<div class="in page" id="guide">
+<nav class="toc" aria-label="Contents">
+  <details open>
+    <summary>Contents</summary>
+    <ul>
+      <li><a href="#need">What you need</a></li>
+      <li><a href="#install">1. Install RevitAgent</a></li>
+      <li><a href="#bridge">2. Install the Bridge</a></li>
+      <li><a href="#connect">3. Connect your AI</a></li>
+      <li><a href="#first">4. Try a first job</a></li>
+      <li><a href="#limits">What the AI may do</a></li>
+      <li><a href="#permission">When the AI needs you</a></li>
+      <li><a href="#stop">Stop the AI at once</a></li>
+      <li><a href="#updates">Updates and versions</a></li>
+      <li><a href="#report">Report a problem</a></li>
+      <li><a href="#faults">When something goes wrong</a></li>
+      <li><a href="#privacy">What leaves your computer</a></li>
+      <li><a href="#remove">Remove RevitAgent</a></li>
+    </ul>
+  </details>
+</nav>
+
+<main>
+
+<section id="need">
+  <h2>What you need</h2>
+  <ul>
+    <li><b>A Windows computer with Revit</b>, any version from 2022 to 2026. So far only Revit 2024 has been tried for real, so the other versions may have faults that nobody has met yet.</li>
+    <li><b>An AI program and an account for it</b>, for example Claude Code, Antigravity or Cursor. RevitAgent is the connection; there is no AI inside it.</li>
+    <li><b>About 264 MB of free disk space.</b> RevitAgent needs no administrator rights and no other software.</li>
+  </ul>
+</section>
+
+<section id="install">
+  <div class="head">
+    <h2><span class="mark">1</span>Install RevitAgent</h2>
+    <svg class="state s1" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <ol>
+    <li><a href="https://github.com/khuongvnn-dev/RevitAgent/releases/download/early-access/RevitAgentApp-win-Setup.exe">Download the installer</a>. If your browser asks whether to keep the file, keep it.</li>
+    <li>Open the file, RevitAgentApp-win-Setup.exe. Windows may warn you, because the file is not signed: it carries no certificate that tells Windows who made it. If you downloaded it from this page, press <b class="btn">More info</b>, then <b class="btn">Run anyway</b>.</li>
+    <li>Wait a few seconds. RevitAgent opens by itself once it is installed.</li>
+    <li>If the program speaks Vietnamese, open the page <b class="ui">Cài đặt</b>, section <b class="ui">Giao diện</b>, line <b class="ui">Ngôn ngữ</b>, and choose <b class="ui">English</b>. This guide uses the English names of the buttons.</li>
+  </ol>
+  <figure>
+    <img src="../img/en/now.png" width="960" height="620" alt="The page Now right after the installation. On the left is the button Connect an AI, in the middle the gate and RevitAgent, on the right the button Open Revit.">
+    <figcaption>The page <b class="ui">Now</b> comes up first: the AI on the left, Revit on the right.</figcaption>
+  </figure>
+  <p>Next time, open RevitAgent from the desktop or the Start menu. If you forget, an AI that is connected starts it for you, minimized to the taskbar.</p>
+  <p>If RevitAgent is already on the computer, the installer asks first: <b class="btn">Update</b> moves you to a newer version, <b class="btn">Repair</b> installs the same one again. Your settings stay.</p>
+  <p>To get the next trial version automatically, you have to turn on a switch. See <a href="#updates">Updates and versions</a>.</p>
+</section>
+
+<section id="bridge">
+  <div class="head">
+    <h2><span class="mark">2</span>Install the Bridge in Revit</h2>
+    <svg class="state s2" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <p>The Bridge is RevitAgent’s add-in, a small part that runs inside Revit. It lets the AI read and edit the model. Without it, the AI can only look at the screen and click.</p>
+  <ol>
+    <li>In RevitAgent, open the page <b class="ui">Settings</b>, section <b class="ui">Revit and Bridge</b>.</li>
+    <li>On the line of your Revit version, press <b class="btn">Install Bridge</b>. If your version is not in the list, press <b class="btn">Add a Revit version</b>.</li>
+    <li>If Revit is open, close it and open it again.</li>
+    <li>When you open Revit yourself, Revit asks about the add-in RevitAgent Bridge. Choose <b class="btn">Always Load</b>. It asks once more after each update of RevitAgent.</li>
+  </ol>
+  <figure>
+    <img src="../img/en/bridge.png" width="960" height="402" loading="lazy" alt="The page Settings, section Revit and Bridge. Each version of Revit has a line, with the button Install Bridge or Remove Bridge on the right.">
+    <figcaption>The line of each Revit version says whether it has the Bridge.</figcaption>
+  </figure>
+</section>
+
+<section id="connect">
+  <div class="head">
+    <h2><span class="mark">3</span>Connect your AI</h2>
+    <svg class="state s3" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <p>You do this once for each AI program. On the page <b class="ui">Now</b>, press <b class="btn">Connect an AI</b> and find your program.</p>
+  <dl class="rows">
+    <div>
+      <dt>Claude Code, Antigravity</dt>
+      <dd>Press <b class="btn">Copy command</b>. Open a terminal, a window where you type commands: press the Windows key, type <code>cmd</code> and press Enter. In that window, press Ctrl+V to paste, then Enter.</dd>
+    </div>
+    <div>
+      <dt>Cursor</dt>
+      <dd>Press <b class="btn">Connect</b>, then close Cursor and open it again. Since 30 November 2026 its name is Grok Build.</dd>
+    </div>
+    <div>
+      <dt>Another AI program</dt>
+      <dd>On the line <b class="ui">Manual</b>, press <b class="btn">Copy configuration</b> and paste it into the MCP configuration file of that program. MCP is the common way for AI programs to use outside tools. The manual of the AI program says where that file is.</dd>
+    </div>
+  </dl>
+  <p>Tried for real: Claude Code, Antigravity and the terminal version of Cursor. Not tried yet: the window version of Cursor and Claude Desktop.</p>
+  <figure>
+    <img src="../img/en/connect.png" width="660" height="427" loading="lazy" alt="The box Connect an AI has four lines: Claude Code, Antigravity, Cursor (Grok Build) and Manual. Each line has a button on the right.">
+    <figcaption>The button of each AI program is on the right.</figcaption>
+  </figure>
+  <h3>Check the connection</h3>
+  <p>Start a new chat in your AI program and send this:</p>
+  <ul class="say">
+    <li><q>Which version of RevitAgent is running?</q></li>
+  </ul>
+  <p>If the AI answers with a version number, you are connected. If not, close the AI program and open it again.</p>
+  <p>The AI program may ask whether it may use the tools of RevitAgent. That question comes from the AI program, so answer it there.</p>
+</section>
+
+<section id="first">
+  <div class="head">
+    <h2><span class="mark">4</span>Try a first job</h2>
+    <svg class="state s4" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <h3>Read only, in the model you have open</h3>
+  <p>Open a model in Revit as you always do. Copy one of these sentences and send it to the AI.</p>
+  <ul class="say">
+    <li><q>List the levels in the open model with their elevations.</q></li>
+    <li><q>Count the doors in the open model by type.</q></li>
+    <li><q>Read the warnings of the open model, group them, and tell me which group to fix first.</q></li>
+  </ul>
+  <h3>Edit, in a copy</h3>
+  <p>The AI copies your file into a folder of its own, called the run folder, then opens and edits the copy. Your original stays as it is. Send these one after the other, and put the path of your file in place of the square brackets.</p>
+  <ul class="say">
+    <li><q>Open a new Revit, make a copy of the file [path] and open that copy. Write ‘Checked’ into Comments of every door on Level 1, then save it.</q></li>
+    <li><q>In the copy, draw four walls that make a room of 6 x 4 m on Level 1.</q></li>
+    <li><q>Export all sheets of the copy to one PDF.</q></li>
+  </ul>
+  <p>To get the path: in File Explorer, hold Shift, right-click the file and choose <b class="btn">Copy as path</b>.</p>
+  <p>You can also open a Revit for the AI beforehand, with <b class="btn">Open Revit</b> on the page <b class="ui">Now</b>. On the computer it was tried on, Revit 2024 needed about 80 seconds to be ready. When it is done, RevitAgent says <b class="ui">Revit 2024 is open.</b></p>
+  <p>The copy and the PDF are in the run folder. To open it, go to the page <b class="ui">Settings</b>, section <b class="ui">Folders</b>, line <b class="ui">Run folder</b>, and press <b class="btn">Open</b>.</p>
+  <p>The AI can misunderstand you or make mistakes. Check the result before you use it.</p>
+</section>
+
+<section id="limits">
+  <h2>What the AI may and may not do</h2>
+  <p>RevitAgent tells two kinds of Revit apart. A <b>Revit opened for the AI</b> was opened by the AI, or by you with the button <b class="btn">Open Revit</b> in RevitAgent. A <b>Revit you opened</b> is one you started from Windows, as you always do.</p>
+  <table>
+    <thead>
+      <tr><td></td><th scope="col">Revit opened for the AI</th><th scope="col">Revit you opened</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">Read the model, take pictures of the screen</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Click, type, run commands</th><td class="yes">Yes</td><td class="ask">When you allow it</td></tr>
+      <tr><th scope="row">Edit with RevitAgent’s own tools</th><td class="ask">Copies only</td><td class="ask">Copies only, when you allow it</td></tr>
+      <tr><th scope="row">Save over the original file</th><td class="no">Blocked, if the Bridge is installed</td><td class="ask">Can happen once you let it click and type</td></tr>
+      <tr><th scope="row">Close Revit</th><td class="ask">Yes, even with unsaved work</td><td class="ask">Has to ask you</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Does the AI change my original file?</h3>
+  <p>RevitAgent’s editing tools do not: they only accept copies in the run folder and refuse every other file. But in a Revit opened for the AI it can also click and type, so the original needs the Bridge as a guard.</p>
+  <p>When that Revit has the Bridge, saving a model outside the run folder and synchronizing with a central file are blocked, even when you press Save yourself. Without the Bridge nothing blocks them, so <a href="#bridge">install the Bridge</a> before you let the AI open Revit.</p>
+<p>Do your own work in a Revit you opened. The AI can close its Revit at any time and discard what is not saved.</p>
+
+  <h3>What about the Revit I am working in?</h3>
+  <p>The AI can read the model, take pictures of the screen and export files such as PDFs into RevitAgent’s own folders, but it cannot click, type or edit anything. To let it, find that Revit on the page <b class="ui">Now</b>, choose for how long (preset: 1 hour) and press <b class="btn">Let AI act</b>. Press <b class="btn">Take back</b> to end this at any moment. It also ends when RevitAgent closes.</p>
+  <div class="note">
+    <p><b>Once you allow it, the AI can click and type like a person at the keyboard.</b> It can change the open model, save over your original file, synchronize with your team’s central file or close Revit. Allow it only while you watch, or while a copy is open in that Revit.</p>
+  </div>
+
+  <h3>Set a general limit for the AI</h3>
+  <p>Go to the page <b class="ui">Settings</b>, section <b class="ui">What the AI may do</b>. The line <b class="ui">How far the AI may go</b> has four levels, from <b class="ui">Look only</b> to <b class="ui">Everything, also open and close Revit</b>. The default is everything. If you are new to this and only want the AI to read, choose <b class="ui">Look only</b> and press <b class="btn">Save changes</b>.</p>
+  <p>In the same section, <b class="ui">Edit copies only</b> is on. Leave it on: the editing tools keep to copies, and the Bridge blocks saving over originals, only while it is on.</p>
+  <p>These limits cover what the AI does through RevitAgent. The AI program may have rights of its own on your computer, for example to read and change files: look at its own settings.</p>
+<p>The limits hold only while RevitAgent can start. If it does not start but the AI can still use its tools, <a href="#remove">remove the connection</a> in the AI program until that is fixed.</p>
+  <p>The page <b class="ui">Log</b> shows what the AI and RevitAgent did. At first it shows only what is worth noting: choose <b class="btn">All</b> to see reading and clicking too.</p>
+</section>
+
+<section id="permission">
+  <h2>When the AI needs your permission</h2>
+  <p>The AI has to ask you before it uses the command to close a Revit you opened, and before it installs or removes the Bridge.</p>
+  <p>The question appears in a yellow box on the page <b class="ui">Now</b>. Press <b class="btn">Allow</b> or <b class="btn">Refuse</b>. If you do not answer within 5 minutes, RevitAgent refuses.</p>
+  <figure>
+    <img src="../img/en/approve.png" width="960" height="620" loading="lazy" alt="The page Now while an AI asks to install the Bridge for Revit 2022: a yellow box with the buttons Allow and Refuse.">
+    <figcaption>An AI asks to install the Bridge for Revit 2022 and waits for your answer.</figcaption>
+  </figure>
+  <p>The RevitAgent window does not come up by itself. If the AI has been silent for a while, open the window and see whether something waits for you.</p>
+  <p>Some questions come from Revit itself, and the AI may not answer them for you: licence, sign-in, unsigned add-ins, recovery, deleting, overwriting and saving. When a Revit opened for the AI, or one you let it act in, stops at such a question, the page <b class="ui">Now</b> tells you. Press <b class="btn">Bring Revit to front</b> and answer in Revit.</p>
+<p>There are two exceptions in a Revit opened for the AI. For an unsigned add-in, RevitAgent answers from the list <b class="ui">Allowed add-ins</b>. When the AI closes that Revit, it may choose not to save.</p>
+  <p>You can also allow or refuse from your phone, through the messaging app Telegram. You set it up on the page <b class="ui">Settings</b>, section <b class="ui">Telegram</b>.</p>
+</section>
+
+<section id="stop">
+  <h2>Stop the AI at once</h2>
+  <p>On the page <b class="ui">Now</b>, press <b class="btn">Close gate</b>. Every AI is cut off immediately and can give no more commands. If Revit is in the middle of a command, that command still runs to its end.</p>
+  <div class="valves">
+    <p><svg class="valve" aria-hidden="true"><use href="#valve"/></svg>Hollow valve: the gate is open</p>
+    <p><svg class="valve shut" aria-hidden="true"><use href="#valve"/></svg>Solid valve: the gate is closed</p>
+  </div>
+  <div class="note">
+<p><b>The gate stays closed only while RevitAgent is open.</b> Every time RevitAgent starts, also when an AI program starts it, the gate is open again. To keep an AI out for longer, leave RevitAgent open with the gate closed, or <a href="#remove">remove the connection</a> in the AI program.</p>
+</div>
+<p>To go on later, press <b class="btn">Open gate</b>, then close the AI program and open it again so that it reconnects.</p>
+  <p>To take back only one Revit that you let the AI act in, press <b class="btn">Take back</b> on that Revit. The valve on the line to it turns solid: the AI can only read.</p>
+</section>
+
+<section id="updates">
+  <h2>Updates and versions</h2>
+  <p>RevitAgent looks for a new version when it starts and once a day, downloads it, and installs it when you close RevitAgent. If you do not want to wait, press <b class="btn">About</b> at the top right, then <b class="btn">Install and reopen</b>. An AI that is working at that moment is cut off.</p>
+  <p>The Bridge is updated when the new version opens for the first time. Close Revit and open it again to use the new one. When Revit asks about RevitAgent Bridge again, choose <b class="btn">Always Load</b>.</p>
+  <h3>Stable and Pre</h3>
+  <p><b>Stable</b> is the official version. <b>Pre</b> is a trial version: it has new features earlier and may still have faults. For example, 0.0.1 Pre 3 is the third trial on the way to 0.0.1 Stable.</p>
+  <p>There is no Stable version yet, so what you download here is a Pre version. To get the next Pre version, open the box <b class="ui">About</b> and turn on <b class="ui">Pre versions</b>. The switch is off after a fresh installation. If you leave it off, the program stays at the version you installed until the first Stable version is out.</p>
+  <figure>
+    <img src="../img/en/about.png" width="660" height="637" loading="lazy" alt="The box About with the version number, the state of the updates and the switch Pre versions.">
+    <figcaption>The box <b class="ui">About</b> says which version you have.</figcaption>
+  </figure>
+</section>
+
+<section id="report">
+  <h2>Report a problem</h2>
+  <ol>
+    <li>Press <b class="btn">Report a problem</b> at the top right.</li>
+    <li>Write what you did and what you saw. If you have a screenshot, press <b class="btn">Add files</b>.</li>
+    <li>Press <b class="btn">Make the ZIP</b>.</li>
+    <li>Press <b class="btn">Copy the file</b>, then paste it into a message to the person who gave you RevitAgent.</li>
+  </ol>
+  <p>RevitAgent only makes the file on your computer. It sends nothing.</p>
+  <figure>
+    <img src="../img/en/report.png" width="660" height="589" loading="lazy" alt="The box Report a problem, with a field for what happened, the button Add files, two parts you can untick and the button Make the ZIP.">
+    <figcaption>You can leave out the two parts that have a tick.</figcaption>
+  </figure>
+  <p><b class="ui">Full logs</b> and <b class="ui">Last run that failed</b> hold the names of your files and projects. The failed run also holds typed text and pictures of Revit. Untick what you do not want to send. Your model is not in the ZIP unless you add it yourself.</p>
+  <p>You can also write on the <a href="https://github.com/khuongvnn-dev/RevitAgent/issues">Issues page on GitHub</a>. That page is public: anybody can read what you write and download what you attach. To attach the ZIP there, untick both parts before you make it.</p>
+</section>
+
+<section id="faults">
+  <h2>When something goes wrong</h2>
+  <p>Text in quotation marks is what you see on the page <b class="ui">Now</b>.</p>
+  <dl class="rows wide">
+    <div>
+      <dt>The AI says it has no RevitAgent tools</dt>
+      <dd>Close the AI program and open it again. If that does not help, check that the page <b class="ui">Now</b> says <b class="ui">Gate open</b>, then go through <a href="#connect">Connect your AI</a> again.</dd>
+    </div>
+    <div>
+      <dt>“No Bridge, the AI cannot read the model”</dt>
+      <dd><a href="#bridge">Install the Bridge</a> for that Revit version, then close Revit and open it again.</dd>
+    </div>
+    <div>
+      <dt>“Not connected to the Bridge yet, the AI cannot read the model”</dt>
+      <dd>Wait until Revit has finished opening. If nothing changes, close Revit, open it again and choose <b class="btn">Always Load</b> when Revit asks.</dd>
+    </div>
+    <div>
+      <dt>“Runs as administrator, the AI cannot click”</dt>
+      <dd>Close Revit and open it the normal way, not with <b class="btn">Run as administrator</b>.</dd>
+    </div>
+    <div>
+      <dt>“Stuck at a dialog”</dt>
+      <dd>Press <b class="btn">Bring Revit to front</b> and answer the dialog in Revit.</dd>
+    </div>
+    <div>
+      <dt>“The Windows screen is locked.”</dt>
+      <dd>The AI can still read the model, but it cannot click or type. Unlock the computer so that it can go on.</dd>
+    </div>
+    <div>
+      <dt>The AI refuses to edit the model you have open</dt>
+      <dd>That protects your original file. Tell the AI to make a copy and edit the copy.</dd>
+    </div>
+    <div>
+      <dt>An add-in of yours is missing in the Revit the AI opened</dt>
+      <dd>Go to the page <b class="ui">Settings</b>, section <b class="ui">Allowed add-ins</b>, and press <b class="btn">Add an add-in</b>. Of the unsigned add-ins, a Revit opened for the AI loads only those on this list. Signed add-ins, and those you chose Always Load for, are loaded anyway.</dd>
+    </div>
+    <div>
+      <dt>RevitAgent does not start</dt>
+      <dd>It asks whether to make a report. Choose <b class="btn">Yes</b> and send that file to the person who gave you RevitAgent. It always holds the full logs, with the names of your files and projects: do not attach it to the public Issues page.</dd>
+    </div>
+    <div>
+      <dt>The computer has a trial version numbered 2.0.0</dt>
+      <dd>It does not move to the current version by itself, because its number is higher. <a href="#install">Download the installer</a> and run it once. It says that a newer version is installed and advises against going on: in this case press <b class="btn">Downgrade</b> anyway. Your settings stay.</dd>
+    </div>
+  </dl>
+</section>
+
+<section id="privacy">
+  <h2>What leaves your computer</h2>
+  <p>RevitAgent works on your own computer. Data leaves it only in these cases.</p>
+  <ul>
+    <li><b>The AI you connect.</b> What the AI reads in Revit, such as names, parameters and pictures of the screen, goes into the AI program and from there to the company that makes it. Through RevitAgent the AI can also look at the windows of other programs, so close what it should not see. For a confidential project, check the rules of that company and of your own office first.</li>
+    <li><b>Looking for updates.</b> RevitAgent asks GitHub for new versions and downloads them from there.</li>
+    <li><b>Telegram</b>, only if you turn it on. The questions and messages of RevitAgent, sometimes with a picture, go through Telegram.</li>
+    <li><b>Autodesk’s online families</b>, only if you turn them on. The AI searches Autodesk’s library with your Autodesk sign-in in Revit.</li>
+    <li><b>The ZIP of a problem report</b>, only if you send it yourself.</li>
+  </ul>
+  <p>The logs stay on your computer. When it starts, RevitAgent deletes logs older than 90 days. Pictures of the screen and copies of models are not deleted by themselves: delete them when you no longer need them.</p>
+</section>
+
+<section id="remove">
+  <h2>Remove RevitAgent</h2>
+  <p>Keep to this order, because removing RevitAgent does not remove the Bridge from Revit.</p>
+  <ol>
+    <li>Close Revit. In RevitAgent, go to the page <b class="ui">Settings</b>, section <b class="ui">Revit and Bridge</b>, and press <b class="btn">Remove Bridge</b> for each Revit version. A version you took off with <b class="btn">Remove from list</b> still has the Bridge: add it again with <b class="btn">Add a Revit version</b> first.</li>
+    <li>Open the run folder (page <b class="ui">Settings</b>, section <b class="ui">Folders</b>) and copy what you want to keep to another place.</li>
+    <li>Remove the connection in your AI program. For Claude Code or Antigravity, run its command in a terminal:
+      <ul class="say">
+        <li><span>Claude Code</span><code>claude mcp remove revitagent</code></li>
+        <li><span>Antigravity</span><code>agy mcp remove revitagent</code></li>
+      </ul>
+      For Cursor, open the file <code>%USERPROFILE%\.cursor\mcp.json</code> and delete the entry <code>revitagent</code>. For another program, delete that entry in its own MCP configuration file.</li>
+    <li>Close the AI program and RevitAgent. In the Windows settings, open the list of apps, choose RevitAgent and uninstall it.</li>
+    <li>Delete the remaining data: press the Windows key and R, type <code>%LOCALAPPDATA%</code>, press Enter, then delete the folder <b>RevitAgent</b>. In the same place, in the folder <b>velopack</b>, delete the file <b>velopack_RevitAgentApp.log</b>. If you chose another run folder, delete that folder too.</li>
+  </ol>
+<p>Did you remove RevitAgent before the Bridge? Close Revit, press the Windows key and R, type <code>%APPDATA%\Autodesk\Revit\Addins</code>, press Enter, and delete the file <b>RevitAgent.Bridge.addin</b> in the folder of each Revit version.</p>
+</section>
+
+</main>
+</div>
+
+<footer>
+  <div class="in">
+    <p>RevitAgent is open-source software under the <a href="https://github.com/khuongvnn-dev/RevitAgent/blob/main/LICENSE">MIT license</a>. Author: khuongvnn-dev. <a href="https://github.com/khuongvnn-dev/RevitAgent">Source code on GitHub</a>.</p>
+    <p>Autodesk and Revit are trademarks of Autodesk, Inc. RevitAgent is not part of Autodesk.</p>
+  </div>
+</footer>
+
+</body>
+</html>

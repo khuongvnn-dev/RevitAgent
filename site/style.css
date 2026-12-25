@@ -1,0 +1,293 @@
+/* User guide of RevitAgent. Colours, typefaces and shapes are those of the program
+   (src/RevitAgent.Host/Resources/Themes). One file for both languages. */
+
+:root {
+  color-scheme: light dark;
+
+  --film: #F3F6F5;
+  --sheet: #FFFFFF;
+  --ink: #14282E;
+  --soft: #52666B;
+  --rule: #CCD7D6;
+  --fill: #E3EBEA;
+  --act: #0F5563;
+  --ok: #0B7455;
+  --wait: #855600;
+  --stop: #AE301C;
+
+  /* The dark band with the pipes looks the same in both themes */
+  --band: #0E3A44;
+  --band-ink: #EAF4F3;
+  --band-soft: #A9C6C9;
+  --band-rule: #4A7681;
+  --hub: #164E5A;
+  --flow: #45D3A8;
+  --shut: #7FA1A7;
+  --amber: #F6BC4A;
+
+  --din: Bahnschrift, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --text: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --code: Consolas, ui-monospace, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --film: #13262C;
+    --sheet: #1A3239;
+    --ink: #E7F0EF;
+    --soft: #A3B8BB;
+    --rule: #33505A;
+    --fill: #24424B;
+    --act: #7FD0DE;
+    --ok: #5FD9B2;
+    --wait: #F6BC4A;
+    --stop: #FF9A85;
+    --band: #0A2E37;
+  }
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--film);
+  color: var(--ink);
+  font: 1rem/1.62 var(--text);
+}
+
+h1, h2, h3 { margin: 0; font-family: var(--din); font-weight: 600; line-height: 1.25; text-wrap: balance; }
+p, ul, ol, dl, table, figure { margin: 0 0 1.1rem; }
+ul, ol { padding-left: 1.5rem; }
+li { margin-bottom: .55rem; padding-left: .2rem; }
+b { font-weight: 600; }
+img { display: block; max-width: 100%; height: auto; }
+
+/* The line stays clear of the dots under Vietnamese letters */
+a { color: var(--act); text-decoration-thickness: 1px; text-underline-offset: .28em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--act); outline-offset: 3px; border-radius: 4px; }
+a, button { scroll-margin-block: 1rem; }
+
+.in { width: min(100% - 2.5rem, 72rem); margin-inline: auto; }
+
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 1; padding: .5rem 1rem; background: var(--sheet); }
+.skip:focus { top: .5rem; }
+
+/* ---- Top bar ---- */
+
+.bar { background: var(--sheet); border-bottom: 1px solid var(--rule); }
+.bar .in { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+.bar p { margin: 0; color: var(--soft); }
+.bar p b { margin-right: .75rem; color: var(--ink); font: 600 1.2rem/1 var(--din); }
+
+.lang { display: flex; margin-left: auto; padding: 3px; background: var(--fill); border-radius: 5px; font: 500 .95rem/1.4 var(--din); }
+.lang > * { padding: .3rem .75rem; border-radius: 3px; color: var(--ink); text-decoration: none; }
+.lang a:hover { text-decoration: underline; }
+.lang span { background: var(--sheet); }
+
+/* ---- First screen ---- */
+
+.hero { background: var(--band); color: var(--band-ink); }
+.hero .in { padding-block: 3rem 2.75rem; }
+.hero h1 { max-width: 46rem; font-size: clamp(1.8rem, 1.2rem + 2.4vw, 2.8rem); line-height: 1.22; }
+.hero :focus-visible { outline-color: var(--amber); }
+
+.lead { max-width: 42rem; margin: 1rem 0 1.6rem; color: var(--band-soft); font-size: 1.15rem; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 0; }
+.get a { padding: .8rem 1.4rem; border-radius: 4px; background: var(--band-ink); color: #0E3A44; font: 600 1.1rem/1.3 var(--din); text-decoration: none; }
+.get a:hover { background: #FFFFFF; }
+.get span, .phone { color: var(--band-soft); }
+.phone { display: none; margin: .9rem 0 0; }
+
+/* The drawing: AI, gate valve, RevitAgent, Bridge, Revit. The numbers are those of the steps below it. */
+
+.plan {
+  --node: 4.75rem;
+  --center: 6rem;
+  --gap: .9rem;
+  display: grid;
+  grid-template-columns: auto minmax(5.5rem, 1fr) auto minmax(5.5rem, 1fr) auto;
+  align-items: center;
+  margin: 5.4rem 0 3rem;
+}
+
+.part { position: relative; display: flex; flex-direction: column; justify-content: center; height: var(--node); padding: 0 1.25rem; border: 1px solid var(--band-rule); border-radius: 6px; --lead: calc(var(--gap) + (var(--center) - var(--node)) / 2); --up: calc(var(--lead) + 1px); }
+.part b { font: 600 1.15rem/1.35 var(--din); }
+.part small { color: var(--band-soft); font-size: .875rem; line-height: 1.4; text-wrap: balance; }
+.part.hub { height: var(--center); padding: 0 1.9rem; border: 4px solid var(--flow); border-radius: 14px; background: var(--hub); --lead: var(--gap); --up: calc(var(--lead) + 4px); }
+.part.hub b { font-size: 1.5rem; }
+
+.pipe { position: relative; height: 34px; --dir: 90deg; --up: calc(var(--gap) + var(--center) / 2 - 17px); --lead: var(--up); }
+.pipe::before, .pipe::after, .pipe i { content: ""; position: absolute; inset: 14px 0; }
+.pipe::before { inset: 16px 0; background: repeating-linear-gradient(var(--dir), var(--shut) 0 9px, transparent 9px 16px); }
+.pipe::after { background: var(--flow); }
+.pipe.bridge { --lead: calc(var(--up) + 14px); }
+.pipe i { z-index: 1; background: linear-gradient(var(--dir), transparent 29px, var(--band) 29px) 0 0 / 34px 34px; opacity: 0; }
+
+.valve { fill: var(--band); stroke: var(--flow); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.valve.shut { fill: var(--shut); stroke: var(--shut); }
+.pipe .valve { position: absolute; z-index: 2; left: calc(50% - 23px); top: 0; width: 46px; height: 34px; background: var(--band); }
+
+.pipe small { position: absolute; top: calc(100% + .2rem); left: 50%; translate: -50%; color: var(--band-soft); font-size: .95rem; white-space: nowrap; }
+
+.mark { display: inline-grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border: 1.5px solid; border-radius: 50%; font: 600 1rem/1 var(--din); }
+.plan .mark { position: absolute; left: calc(50% - .95rem); bottom: calc(100% + var(--up)); }
+.plan .mark::after { content: ""; position: absolute; top: 100%; left: calc(50% - .75px); height: var(--lead); border-left: 1.5px solid; }
+
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem 2rem; margin: 0; padding: 0; list-style: none; }
+.steps li { margin: 0; padding: 1rem 0 0; border-top: 1px solid var(--band-rule); }
+.steps a { display: grid; grid-template-columns: auto 1fr; gap: .15rem .75rem; align-items: center; color: inherit; text-decoration: none; }
+.steps b { font: 600 1.15rem/1.35 var(--din); }
+.steps a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .28em; }
+.steps small { grid-column: 2; color: var(--band-soft); font-size: .95rem; line-height: 1.5; }
+
+/* On load the parts come to life in the order of the steps, then something flows for three seconds */
+@media (prefers-reduced-motion: no-preference) {
+  .hub { animation: hub .4s .3s both; }
+  .bridge::after { transform-origin: 0 0; animation: grow .5s .9s both; }
+  .gate::after { transform-origin: 100% 100%; animation: grow .5s 1.6s both; }
+  .gate .valve { animation: open .3s 1.7s both; }
+  .pipe i { animation: flow 1.1s linear 2.3s 3, show 3.3s 2.3s both; }
+  .plan .mark { animation: light .4s both; }
+  .hub .mark { animation-delay: .3s; }
+  .bridge .mark { animation-delay: .9s; }
+  .gate .mark { animation-delay: 1.6s; }
+  .ai .mark { animation-delay: 2.3s; }
+}
+
+@keyframes hub { from { border-color: var(--shut); border-style: dashed; background: transparent; } }
+@keyframes grow { from { transform: var(--flat, scaleX(0)); } }
+@keyframes open { from { fill: var(--shut); stroke: var(--shut); } }
+@keyframes flow { to { background-position: var(--by, 34px 0); } }
+@keyframes show { 0%, 100% { opacity: 0; } 8%, 92% { opacity: 1; } }
+@keyframes light { from { opacity: .35; } }
+
+/* ---- Index and text ---- */
+
+.page { display: grid; grid-template-columns: 14.5rem minmax(0, 50rem); gap: 4rem; padding-block: 3.25rem 3rem; }
+
+.toc { position: sticky; top: 1.5rem; align-self: start; max-height: calc(100vh - 3rem); overflow-y: auto; font: 500 .97rem/1.35 var(--din); }
+.toc summary { display: none; }
+.toc ul { margin: 0; padding: 0; list-style: none; }
+.toc li { margin: 0; padding: 0; }
+.toc a { display: block; padding: .42rem .75rem; border-left: 3px solid transparent; color: var(--soft); text-decoration: none; }
+.toc a:hover { color: var(--ink); }
+.toc a:focus-visible { outline-offset: -2px; }
+.toc [aria-current] { border-color: var(--act); color: var(--ink); font-weight: 600; }
+
+main > section { margin-bottom: 4rem; scroll-margin-top: 1.5rem; }
+main :is(p, ul, ol) { max-width: 42rem; }
+main h2 { font-size: 1.75rem; }
+main h3 { margin: 2.1rem 0 .6rem; font-size: 1.25rem; }
+main > section > h2 { margin-bottom: 1.1rem; }
+
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1.1rem; }
+.head h2 { display: flex; align-items: center; gap: .75rem; }
+
+/* The same drawing, small: what is connected after this step */
+.state { flex: none; width: 13.5rem; padding: .3rem .75rem; border-radius: 6px; background: var(--band); fill: none; --hub-line: var(--shut); --hub-width: 1.5; --hub-dash: 4 3; --right: var(--shut); --right-width: 1.5; --right-dash: 5 4; --left: var(--shut); --left-width: 1.5; --left-dash: 5 4; --valve: var(--shut); --valve-line: var(--shut); }
+.state { --hub-line: var(--flow); --hub-width: 3; --hub-dash: none; }
+.state:is(.s2, .s3, .s4) { --right: var(--flow); --right-width: 4; --right-dash: none; }
+.state:is(.s3, .s4) { --left: var(--flow); --left-width: 4; --left-dash: none; --valve: var(--band); --valve-line: var(--flow); }
+.state.s4 { --left-dash: 8 2; --right-dash: 8 2; }
+.state-box { stroke: var(--band-soft); stroke-width: 1.5; }
+.state-left { stroke: var(--left); stroke-width: var(--left-width); stroke-dasharray: var(--left-dash); }
+.state-right { stroke: var(--right); stroke-width: var(--right-width); stroke-dasharray: var(--right-dash); }
+.state-valve { fill: var(--valve); stroke: var(--valve-line); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.state-gap { fill: var(--band); }
+.state-hub { fill: var(--hub); stroke: var(--hub-line); stroke-width: var(--hub-width); stroke-dasharray: var(--hub-dash); }
+
+/* Names of the program: .ui is a page, a line or a message, .btn a button */
+.btn { padding: .06em .45em .1em; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); white-space: nowrap; }
+code { padding: .1em .35em; border-radius: 3px; background: var(--fill); font: .94em/1.5 var(--code); overflow-wrap: anywhere; }
+
+figure { margin: 1.5rem 0; }
+figure img { border: 1px solid var(--rule); border-radius: 6px; }
+figcaption { margin-top: .5rem; color: var(--soft); font-size: .92rem; }
+
+/* Rows: a name on the left, what to do on the right */
+.rows > div { display: grid; grid-template-columns: 13rem 1fr; gap: .2rem 2rem; padding: .9rem 0; border-top: 1px solid var(--rule); }
+.rows > div:last-child { border-bottom: 1px solid var(--rule); }
+.rows dt { font: 600 1.08rem/1.45 var(--din); }
+.rows dd { margin: 0; }
+.rows.wide > div { grid-template-columns: 17rem 1fr; }
+
+/* Sentences for the AI, and commands */
+main .say { max-width: none; margin-bottom: 1.4rem; padding: 0; list-style: none; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); }
+.say li { display: flex; align-items: baseline; gap: 1rem; margin: 0; padding: .8rem 1rem; }
+.say li + li { border-top: 1px solid var(--rule); }
+.say q { quotes: "“" "”" "‘" "’"; }
+.say span { flex: none; width: 6.5rem; color: var(--soft); }
+.say code { padding: 0; background: none; }
+li .say { margin-block: .75rem; }
+.copy { flex: none; margin-left: auto; min-width: 5.2rem; padding: .3rem .75rem .35rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); color: var(--act); font: 600 .92rem/1.4 var(--text); cursor: pointer; }
+.copy:hover { border-color: var(--act); }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .7rem 1rem .7rem 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+th:last-child, td:last-child { padding-right: 0; }
+thead :is(th, td) { border-bottom: 2px solid var(--ink); }
+thead th { font: 600 1.08rem/1.4 var(--din); }
+tbody th { font-weight: 400; }
+td { font-weight: 600; }
+.yes { color: var(--ok); }
+.ask { color: var(--wait); }
+.no { color: var(--stop); }
+
+/* The amber card is what the program shows when it needs you */
+.note { max-width: 42rem; margin: 1.3rem 0; padding: .9rem 1.1rem; border-radius: 6px; background: #FFF3D6; color: #14282E; }
+.note p { margin: 0; }
+
+.valves { display: flex; flex-wrap: wrap; gap: .75rem 3rem; max-width: 42rem; margin: 1.4rem 0; padding: 1rem 1.25rem; border-radius: 6px; background: var(--band); color: var(--band-ink); }
+.valves p { display: flex; align-items: center; gap: .9rem; margin: 0; }
+.valves svg { flex: none; width: 46px; height: 34px; }
+
+footer { border-top: 1px solid var(--rule); color: var(--soft); font-size: .92rem; }
+footer .in { padding-block: 1.5rem 2.5rem; }
+footer p { max-width: 50rem; margin: 0 0 .4rem; }
+
+/* ---- Smaller screens ---- */
+
+@media (max-width: 67.99rem) {
+  .page { display: block; padding-top: 1.75rem; }
+  .toc { position: static; max-height: none; margin-bottom: 2.75rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); font-size: 1.05rem; }
+  .toc summary { display: block; padding: .8rem 1rem; font-weight: 600; cursor: pointer; }
+  .toc summary::after { content: ""; float: right; width: .55rem; height: .55rem; margin: .3rem .2rem 0; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
+  .toc [open] summary::after { margin-top: .6rem; rotate: 225deg; }
+  .toc ul { padding: 0 .25rem .75rem; }
+  main { max-width: 50rem; }
+}
+
+@media (max-width: 55.99rem) {
+  .steps { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 47.99rem) {
+  .hero .in { padding-block: 2.25rem; }
+  .phone { display: block; }
+
+  .plan { grid-template-columns: minmax(0, 1fr); max-width: 24rem; margin: 2.5rem 0; padding-left: 3.1rem; }
+  .part, .part.hub { height: auto; padding-block: .75rem; --lead: 1.2rem; }
+  .pipe { width: 34px; height: 4.75rem; margin-left: 1.5rem; --dir: 180deg; --flat: scaleY(0); --by: 0 34px; --up: 2.7rem; --lead: 2.7rem; }
+  .pipe.bridge { --lead: calc(2.7rem + 14px); }
+  .pipe::before { inset: 0 16px; }
+  .pipe::after, .pipe i { inset: 0 14px; }
+  .pipe .valve { left: -6px; top: calc(50% - 17px); rotate: 90deg; }
+  .pipe small { top: 50%; left: calc(100% + 1.1rem); translate: 0 -50%; }
+  .plan .mark { left: auto; right: calc(100% + var(--up)); bottom: auto; top: calc(50% - .95rem); }
+  .plan .mark::after { top: calc(50% - .75px); left: 100%; width: var(--lead); height: 0; border: 0; border-top: 1.5px solid; }
+
+  .rows > div, .rows.wide > div { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 35.99rem) {
+  .in { width: calc(100% - 2rem); }
+  .bar p span { display: none; }
+  .steps { grid-template-columns: 1fr; gap: .9rem; }
+  main h2 { font-size: 1.55rem; }
+  th, td { padding-right: .6rem; }
+  .say li { flex-direction: column; gap: .5rem; }
+  .copy { margin-left: 0; }
+}

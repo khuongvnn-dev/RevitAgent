@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn sử dụng RevitAgent</title>
+<meta name="description" content="Cài RevitAgent, kết nối AI bạn đang dùng với Revit và thử việc đầu tiên. Chương trình miễn phí, mã nguồn mở, chạy trên Windows.">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A3239" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='8' fill='%230E3A44'/%3E%3Cpath d='M6 13v22l17-11ZM40 13v22L23 24ZM23 24V11M15 11h16' fill='none' stroke='%2345D3A8' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+<link rel="canonical" href="https://khuongvnn-dev.github.io/RevitAgent/">
+<link rel="alternate" hreflang="vi" href="https://khuongvnn-dev.github.io/RevitAgent/">
+<link rel="alternate" hreflang="en" href="https://khuongvnn-dev.github.io/RevitAgent/en/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="vi_VN">
+<meta property="og:title" content="Hướng dẫn sử dụng RevitAgent">
+<meta property="og:description" content="RevitAgent cho AI đọc, sửa và điều khiển Revit trên máy bạn. Hướng dẫn từ lúc cài đến việc đầu tiên.">
+<meta property="og:url" content="https://khuongvnn-dev.github.io/RevitAgent/">
+<meta property="og:image" content="https://khuongvnn-dev.github.io/RevitAgent/img/vi/now.png">
+</head>
+<body data-copy="Chép" data-copied="Đã chép">
+
+<a class="skip" href="#guide">Tới phần hướng dẫn</a>
+
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="valve" viewBox="0 0 46 34">
+    <path d="M5 6v22l18-11ZM41 6v22L23 17Z"/>
+    <path d="M23 17V3M15 3h16"/>
+  </symbol>
+  <symbol id="line" viewBox="0 0 216 36">
+    <rect class="state-box" x="1" y="9" width="30" height="18" rx="3"/>
+    <path class="state-left" d="M31 18h61"/>
+    <rect class="state-gap" x="48" y="6" width="28" height="22"/>
+    <path class="state-valve" d="M50 11v14l12-7ZM74 11v14l-12-7ZM62 18V9M57 9h10"/>
+    <rect class="state-hub" x="93" y="3" width="44" height="30" rx="7"/>
+    <path class="state-right" d="M139 18h46"/>
+    <rect class="state-box" x="185" y="9" width="30" height="18" rx="3"/>
+  </symbol>
+</svg>
+
+<div class="bar">
+  <div class="in">
+    <p><b>RevitAgent</b><span>Hướng dẫn sử dụng</span></p>
+    <nav class="lang" aria-label="Ngôn ngữ">
+      <span aria-current="true">Tiếng Việt</span>
+      <a href="en/index.html" lang="en" hreflang="en">English</a>
+    </nav>
+  </div>
+</div>
+
+<header class="hero">
+  <div class="in">
+    <h1>RevitAgent cho AI đọc, sửa và điều khiển Revit trên máy bạn</h1>
+    <p class="lead">Đây là chương trình miễn phí, mã nguồn mở, chạy trên Windows. Nó nối AI bạn đang dùng, như Claude Code, Antigravity hoặc Cursor, với Revit: bạn viết điều mình cần, AI làm trong Revit.</p>
+    <p class="get">
+      <a href="https://github.com/khuongvnn-dev/RevitAgent/releases/download/early-access/RevitAgentApp-win-Setup.exe">Tải RevitAgent cho Windows</a>
+      <span>Khoảng 89 MB, không cần quyền quản trị</span>
+    </p>
+    <p class="phone">Bạn đang xem trên điện thoại? Hãy mở trang này trên máy tính có Revit để tải.</p>
+
+    <div class="plan" role="img" aria-label="Sơ đồ: AI của bạn nối qua một cái cổng tới RevitAgent, rồi từ RevitAgent qua Bridge tới Revit.">
+      <div class="part ai"><span class="mark">4</span><b>AI của bạn</b><small>Claude Code, Antigravity, Cursor</small></div>
+      <div class="pipe gate"><span class="mark">3</span><i></i><svg class="valve"><use href="#valve"/></svg><small>Cổng</small></div>
+      <div class="part hub"><span class="mark">1</span><b>RevitAgent</b></div>
+      <div class="pipe bridge"><span class="mark">2</span><i></i><small>Bridge</small></div>
+      <div class="part"><b>Revit</b><small>trên máy bạn</small></div>
+    </div>
+
+    <ol class="steps">
+      <li><a href="#install"><span class="mark">1</span><b>Cài RevitAgent</b><small>Tải về, mở tệp và chờ vài giây.</small></a></li>
+      <li><a href="#bridge"><span class="mark">2</span><b>Cài Bridge vào Revit</b><small>Một nút bấm cho mỗi bản Revit.</small></a></li>
+      <li><a href="#connect"><span class="mark">3</span><b>Kết nối AI</b><small>Chép rồi dán một lệnh, hoặc chỉ bấm một nút.</small></a></li>
+      <li><a href="#first"><span class="mark">4</span><b>Thử việc đầu tiên</b><small>Gửi cho AI một câu và xem kết quả.</small></a></li>
+    </ol>
+  </div>
+</header>
+
+<div class="in page" id="guide">
+<nav class="toc" aria-label="Mục lục">
+  <details open>
+    <summary>Mục lục</summary>
+    <ul>
+      <li><a href="#need">Bạn cần có gì</a></li>
+      <li><a href="#install">1. Cài RevitAgent</a></li>
+      <li><a href="#bridge">2. Cài Bridge vào Revit</a></li>
+      <li><a href="#connect">3. Kết nối AI</a></li>
+      <li><a href="#first">4. Thử việc đầu tiên</a></li>
+      <li><a href="#limits">AI được làm gì</a></li>
+      <li><a href="#permission">Khi AI cần bạn cho phép</a></li>
+      <li><a href="#stop">Dừng AI ngay</a></li>
+      <li><a href="#updates">Cập nhật và phiên bản</a></li>
+      <li><a href="#report">Báo lỗi</a></li>
+      <li><a href="#faults">Khi có trục trặc</a></li>
+      <li><a href="#privacy">Dữ liệu nào rời khỏi máy bạn</a></li>
+      <li><a href="#remove">Gỡ RevitAgent</a></li>
+    </ul>
+  </details>
+</nav>
+
+<main>
+
+<section id="need">
+  <h2>Bạn cần có gì</h2>
+  <ul>
+    <li><b>Máy tính Windows có Revit</b>, bản 2022 đến 2026. Đến nay chỉ Revit 2024 đã được thử thật, nên các bản khác có thể còn lỗi chưa biết.</li>
+    <li><b>Một chương trình AI và tài khoản của nó</b>, ví dụ Claude Code, Antigravity hoặc Cursor. RevitAgent là cầu nối, bên trong không có AI.</li>
+    <li><b>Khoảng 264 MB trống trên ổ đĩa.</b> RevitAgent không cần quyền quản trị và không cần phần mềm đi kèm.</li>
+  </ul>
+</section>
+
+<section id="install">
+  <div class="head">
+    <h2><span class="mark">1</span>Cài RevitAgent</h2>
+    <svg class="state s1" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <ol>
+    <li><a href="https://github.com/khuongvnn-dev/RevitAgent/releases/download/early-access/RevitAgentApp-win-Setup.exe">Tải bộ cài</a>. Nếu trình duyệt hỏi có giữ tệp này không, hãy chọn giữ lại.</li>
+    <li>Mở tệp vừa tải, tên là RevitAgentApp-win-Setup.exe. Windows có thể cảnh báo, vì tệp chưa có chữ ký số, tức là chứng nhận cho Windows biết ai làm ra nó. Nếu bạn tải tệp từ trang này, bấm <b class="btn">More info</b> rồi bấm <b class="btn">Run anyway</b>.</li>
+    <li>Chờ vài giây. Cài xong, RevitAgent tự mở.</li>
+    <li>Nếu chữ trong chương trình là tiếng Anh, mở trang <b class="ui">Settings</b>, mục <b class="ui">Appearance</b>, dòng <b class="ui">Language</b> và chọn <b class="ui">Tiếng Việt</b>. Trang này gọi tên các nút theo bản tiếng Việt.</li>
+  </ol>
+  <figure>
+    <img src="img/vi/now.png" width="960" height="620" alt="Trang Hiện tại lúc vừa cài xong. Bên trái là nút Kết nối AI, ở giữa là cổng và RevitAgent, bên phải là nút Mở Revit.">
+    <figcaption>Trang <b class="ui">Hiện tại</b> hiện ra đầu tiên: AI ở bên trái, Revit ở bên phải.</figcaption>
+  </figure>
+  <p>Lần sau, mở RevitAgent từ màn hình desktop hoặc menu Start. Nếu bạn quên, AI đã kết nối sẽ tự mở nó, thu nhỏ dưới thanh tác vụ.</p>
+  <p>Máy đã có RevitAgent thì bộ cài hỏi trước: <b class="btn">Update</b> để lên bản mới hơn, <b class="btn">Repair</b> để cài lại đúng bản đang có. Cài đặt của bạn được giữ lại.</p>
+  <p>Muốn tự động nhận bản thử tiếp theo, bạn cần bật một công tắc. Xem phần <a href="#updates">Cập nhật và phiên bản</a>.</p>
+</section>
+
+<section id="bridge">
+  <div class="head">
+    <h2><span class="mark">2</span>Cài Bridge vào Revit</h2>
+    <svg class="state s2" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <p>Bridge là add-in của RevitAgent, một phần nhỏ chạy bên trong Revit. Nhờ nó, AI đọc và sửa được mô hình. Không có nó, AI chỉ nhìn và bấm trên màn hình.</p>
+  <ol>
+    <li>Trong RevitAgent, mở trang <b class="ui">Cài đặt</b>, mục <b class="ui">Revit và Bridge</b>.</li>
+    <li>Ở dòng bản Revit bạn dùng, bấm <b class="btn">Cài Bridge</b>. Nếu bản đó không có trong danh sách, bấm <b class="btn">Thêm bản Revit</b>.</li>
+    <li>Nếu Revit đang mở, đóng nó rồi mở lại.</li>
+    <li>Khi bạn tự mở Revit, Revit hỏi về add-in RevitAgent Bridge. Chọn <b class="btn">Always Load</b>. Sau mỗi lần RevitAgent cập nhật, Revit hỏi lại một lần.</li>
+  </ol>
+  <figure>
+    <img src="img/vi/bridge.png" width="960" height="386" loading="lazy" alt="Trang Cài đặt, mục Revit và Bridge. Mỗi bản Revit có một dòng, bên phải là nút Cài Bridge hoặc Gỡ Bridge.">
+    <figcaption>Dòng của mỗi bản Revit cho biết nó đã có Bridge hay chưa.</figcaption>
+  </figure>
+</section>
+
+<section id="connect">
+  <div class="head">
+    <h2><span class="mark">3</span>Kết nối AI</h2>
+    <svg class="state s3" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <p>Mỗi chương trình AI chỉ cần kết nối một lần. Trên trang <b class="ui">Hiện tại</b>, bấm <b class="btn">Kết nối AI</b> rồi tìm chương trình bạn dùng.</p>
+  <dl class="rows">
+    <div>
+      <dt>Claude Code, Antigravity</dt>
+      <dd>Bấm <b class="btn">Chép lệnh</b>. Mở cửa sổ dòng lệnh, nơi ra lệnh cho máy tính bằng chữ: nhấn phím Windows, gõ <code>cmd</code>, nhấn Enter. Trong cửa sổ đó, nhấn Ctrl+V để dán rồi nhấn Enter.</dd>
+    </div>
+    <div>
+      <dt>Cursor</dt>
+      <dd>Bấm <b class="btn">Nối</b>, rồi đóng Cursor và mở lại. Từ ngày 30/11/2026, Cursor có tên mới là Grok Build.</dd>
+    </div>
+    <div>
+      <dt>Chương trình AI khác</dt>
+      <dd>Ở dòng <b class="ui">Thủ công</b>, bấm <b class="btn">Chép cấu hình</b> rồi dán vào tệp cấu hình MCP của chương trình đó. MCP là cách chung để các chương trình AI dùng công cụ bên ngoài. Hướng dẫn của chương trình AI cho biết tệp này nằm ở đâu.</dd>
+    </div>
+  </dl>
+  <p>Đã thử thật: Claude Code, Antigravity và Cursor bản dòng lệnh. Chưa thử: Cursor bản có cửa sổ và Claude Desktop.</p>
+  <figure>
+    <img src="img/vi/connect.png" width="660" height="427" loading="lazy" alt="Hộp Kết nối AI có bốn dòng: Claude Code, Antigravity, Cursor (Grok Build) và Thủ công. Mỗi dòng có một nút ở bên phải.">
+    <figcaption>Nút của mỗi chương trình AI nằm ở bên phải.</figcaption>
+  </figure>
+  <h3>Kiểm tra đã nối được chưa</h3>
+  <p>Mở một cuộc trò chuyện mới trong chương trình AI và gửi câu này:</p>
+  <ul class="say">
+    <li><q>Phiên bản RevitAgent nào đang chạy?</q></li>
+  </ul>
+  <p>AI trả lời được số phiên bản là đã nối xong. Nếu chưa được, đóng chương trình AI rồi mở lại.</p>
+  <p>Chương trình AI có thể hỏi bạn có cho nó dùng công cụ của RevitAgent không. Đó là câu hỏi của chương trình AI, bạn trả lời ngay ở đó.</p>
+</section>
+
+<section id="first">
+  <div class="head">
+    <h2><span class="mark">4</span>Thử việc đầu tiên</h2>
+    <svg class="state s4" viewBox="0 0 216 36" aria-hidden="true"><use href="#line"/></svg>
+  </div>
+  <h3>Chỉ đọc, trên mô hình đang mở</h3>
+  <p>Mở một mô hình trong Revit như mọi ngày. Chép một câu dưới đây và gửi cho AI.</p>
+  <ul class="say">
+    <li><q>Liệt kê các tầng (level) trong mô hình đang mở, kèm cao độ.</q></li>
+    <li><q>Đếm cửa đi trong mô hình đang mở, chia theo loại.</q></li>
+    <li><q>Đọc các cảnh báo của mô hình đang mở, gom chúng theo nhóm và cho tôi biết nên xử lý nhóm nào trước.</q></li>
+  </ul>
+  <h3>Sửa, trên bản sao</h3>
+  <p>AI chép tệp của bạn vào một thư mục riêng, gọi là thư mục chạy, rồi mở và sửa bản sao. Tệp gốc giữ nguyên. Gửi các câu này lần lượt, và thay phần trong ngoặc vuông bằng đường dẫn tới tệp của bạn.</p>
+  <ul class="say">
+    <li><q>Mở một Revit mới, tạo bản sao của tệp [đường dẫn] và mở bản sao đó. Ghi ‘Đã kiểm tra’ vào Comments của mọi cửa đi ở tầng 1 rồi lưu lại.</q></li>
+    <li><q>Trong bản sao, vẽ bốn bức tường thành một phòng 6 x 4 m ở tầng 1.</q></li>
+    <li><q>Xuất tất cả sheet của bản sao ra một tệp PDF.</q></li>
+  </ul>
+  <p>Để lấy đường dẫn: trong File Explorer, giữ phím Shift, bấm chuột phải vào tệp và chọn <b class="btn">Copy as path</b>.</p>
+  <p>Bạn cũng có thể mở sẵn Revit cho AI bằng nút <b class="btn">Mở Revit</b> trên trang <b class="ui">Hiện tại</b>. Trên máy đã thử, Revit 2024 cần khoảng 80 giây để sẵn sàng. Khi xong, RevitAgent báo <b class="ui">Revit 2024 đã mở xong.</b></p>
+  <p>Bản sao và tệp PDF nằm trong thư mục chạy. Để mở nó, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>, dòng <b class="ui">Thư mục chạy</b> và bấm <b class="btn">Mở</b>.</p>
+  <p>AI có thể hiểu sai hoặc làm sai. Hãy xem lại kết quả trước khi dùng.</p>
+</section>
+
+<section id="limits">
+  <h2>AI được làm gì, không được làm gì</h2>
+  <p>RevitAgent phân biệt hai loại Revit. <b>Revit mở cho AI</b> là Revit do AI mở, hoặc bạn mở bằng nút <b class="btn">Mở Revit</b> trong RevitAgent. <b>Revit bạn tự mở</b> là Revit bạn mở từ Windows như mọi ngày.</p>
+  <table>
+    <thead>
+      <tr><td></td><th scope="col">Revit mở cho AI</th><th scope="col">Revit bạn tự mở</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">Đọc mô hình, chụp ảnh màn hình</th><td class="yes">Được</td><td class="yes">Được</td></tr>
+      <tr><th scope="row">Bấm, gõ, chạy lệnh</th><td class="yes">Được</td><td class="ask">Khi bạn cho</td></tr>
+      <tr><th scope="row">Sửa bằng công cụ của RevitAgent</th><td class="ask">Chỉ bản sao</td><td class="ask">Chỉ bản sao, khi bạn cho</td></tr>
+      <tr><th scope="row">Lưu đè lên tệp gốc</th><td class="no">Bị chặn, nếu đã có Bridge</td><td class="ask">Có thể xảy ra khi bạn cho bấm và gõ</td></tr>
+      <tr><th scope="row">Đóng Revit</th><td class="ask">Được, kể cả khi chưa lưu</td><td class="ask">Phải xin phép</td></tr>
+    </tbody>
+  </table>
+
+  <h3>AI có sửa tệp gốc của tôi không?</h3>
+  <p>Các công cụ sửa của RevitAgent thì không: chúng chỉ nhận bản sao trong thư mục chạy và từ chối mọi tệp khác. Nhưng AI còn bấm và gõ được trong Revit mở cho AI, nên tệp gốc cần thêm Bridge bảo vệ.</p>
+  <p>Khi Revit đó có Bridge, việc lưu mô hình ra ngoài thư mục chạy và đồng bộ với tệp trung tâm bị chặn, kể cả khi chính bạn bấm Save. Không có Bridge thì không có gì chặn, nên hãy <a href="#bridge">cài Bridge</a> trước khi cho AI mở Revit.</p>
+<p>Hãy làm việc của bạn trong Revit bạn tự mở. AI có thể đóng Revit của nó bất cứ lúc nào và bỏ những gì chưa lưu.</p>
+
+  <h3>Còn Revit tôi đang mở thì sao?</h3>
+  <p>AI đọc được mô hình, chụp được màn hình và xuất được tệp như PDF vào thư mục của RevitAgent, nhưng không bấm, gõ hay sửa gì. Muốn cho AI làm, tìm Revit đó trên trang <b class="ui">Hiện tại</b>, chọn thời gian (đặt sẵn 1 giờ) rồi bấm <b class="btn">Cho AI thao tác</b>. Bấm <b class="btn">Thu hồi</b> để lấy lại quyền lúc nào cũng được. Khi RevitAgent đóng, quyền này cũng hết.</p>
+  <div class="note">
+    <p><b>Khi bạn đã cho, AI bấm và gõ được như người ngồi trước máy.</b> Nó có thể sửa mô hình đang mở, lưu đè lên tệp gốc, đồng bộ với tệp trung tâm của cả nhóm hoặc đóng Revit. Chỉ cho khi bạn ngồi xem, hoặc khi Revit đó đang mở một bản sao.</p>
+  </div>
+
+  <h3>Đặt giới hạn chung cho AI</h3>
+  <p>Vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Quyền của AI</b>. Dòng <b class="ui">AI được làm tới đâu</b> có bốn mức, từ <b class="ui">Chỉ xem</b> đến <b class="ui">Toàn quyền, gồm mở và đóng Revit</b>. Mặc định là toàn quyền. Nếu bạn mới dùng và chỉ muốn AI đọc, chọn <b class="ui">Chỉ xem</b> rồi bấm <b class="btn">Lưu thay đổi</b>.</p>
+  <p>Cũng ở mục đó, <b class="ui">Chỉ sửa trên bản sao</b> đang bật. Hãy để nguyên: các công cụ sửa chỉ làm trên bản sao, và Bridge chỉ chặn lưu đè, khi nó đang bật.</p>
+  <p>Các giới hạn này áp dụng cho những việc AI làm qua RevitAgent. Chương trình AI có thể có quyền riêng trên máy bạn, ví dụ đọc và sửa tệp: hãy xem cài đặt của chính nó.</p>
+<p>Giới hạn chỉ có hiệu lực khi RevitAgent mở được. Nếu RevitAgent không mở được mà AI vẫn dùng được công cụ của nó, hãy <a href="#remove">bỏ kết nối</a> trong chương trình AI cho tới khi sửa xong.</p>
+  <p>Trang <b class="ui">Nhật ký</b> cho xem AI và RevitAgent đã làm gì. Lúc đầu nó chỉ hiện việc đáng chú ý: chọn <b class="btn">Tất cả</b> để thấy cả những lần AI đọc và bấm.</p>
+</section>
+
+<section id="permission">
+  <h2>Khi AI cần bạn cho phép</h2>
+  <p>AI phải hỏi bạn trước khi dùng lệnh đóng một Revit bạn tự mở, và trước khi cài hoặc gỡ Bridge.</p>
+  <p>Câu hỏi hiện trong một khung màu vàng trên trang <b class="ui">Hiện tại</b>. Bấm <b class="btn">Cho phép</b> hoặc <b class="btn">Từ chối</b>. Nếu bạn không trả lời trong 5 phút, RevitAgent tự từ chối.</p>
+  <figure>
+    <img src="img/vi/approve.png" width="960" height="620" loading="lazy" alt="Trang Hiện tại khi AI xin cài Bridge cho Revit 2022: một khung màu vàng với nút Cho phép và nút Từ chối.">
+    <figcaption>AI xin cài Bridge cho Revit 2022 và đang chờ bạn trả lời.</figcaption>
+  </figure>
+  <p>Cửa sổ RevitAgent không tự bật lên. Nếu AI im lặng lâu, hãy mở nó ra xem có việc nào chờ bạn không.</p>
+  <p>Có những câu hỏi của chính Revit mà AI không được trả lời thay bạn: bản quyền, đăng nhập, add-in chưa có chữ ký, khôi phục tệp, xóa, ghi đè, lưu tệp. Khi Revit mở cho AI, hoặc Revit bạn đã cho thao tác, dừng ở một câu hỏi như vậy, trang <b class="ui">Hiện tại</b> báo cho bạn. Bấm <b class="btn">Đưa Revit lên trước</b> rồi tự trả lời trong Revit.</p>
+<p>Trong Revit mở cho AI có hai ngoại lệ. Với add-in chưa có chữ ký, RevitAgent tự trả lời theo danh sách <b class="ui">Add-in được phép</b>. Khi đóng Revit đó, AI được chọn không lưu.</p>
+  <p>Bạn cũng có thể cho phép hoặc từ chối từ điện thoại qua ứng dụng nhắn tin Telegram. Cách bật nằm ở trang <b class="ui">Cài đặt</b>, mục <b class="ui">Telegram</b>.</p>
+</section>
+
+<section id="stop">
+  <h2>Dừng AI ngay</h2>
+  <p>Trên trang <b class="ui">Hiện tại</b>, bấm <b class="btn">Tắt cổng</b>. Mọi AI bị ngắt ngay và không ra lệnh thêm được. Nếu Revit đang làm dở một lệnh, lệnh đó vẫn chạy cho xong.</p>
+  <div class="valves">
+    <p><svg class="valve" aria-hidden="true"><use href="#valve"/></svg>Van rỗng: cổng đang mở</p>
+    <p><svg class="valve shut" aria-hidden="true"><use href="#valve"/></svg>Van đặc: cổng đang tắt</p>
+  </div>
+  <div class="note">
+<p><b>Cổng chỉ tắt trong lúc RevitAgent còn mở.</b> Mỗi lần RevitAgent khởi động, kể cả khi chương trình AI tự mở nó, cổng lại mở. Muốn chặn lâu dài, hãy để RevitAgent mở với cổng tắt, hoặc <a href="#remove">bỏ kết nối</a> trong chương trình AI.</p>
+</div>
+<p>Muốn dùng lại, bấm <b class="btn">Mở cổng</b>, rồi đóng chương trình AI và mở lại để nó nối lại.</p>
+  <p>Nếu chỉ muốn lấy lại một Revit bạn đã cho AI thao tác, bấm <b class="btn">Thu hồi</b> ở Revit đó. Van trên đường tới Revit đó đặc lại: AI chỉ còn đọc được.</p>
+</section>
+
+<section id="updates">
+  <h2>Cập nhật và phiên bản</h2>
+  <p>RevitAgent tìm bản mới khi khởi động và mỗi ngày một lần, tự tải về, rồi cài khi bạn đóng nó. Không muốn chờ thì bấm <b class="btn">Giới thiệu</b> ở góc trên bên phải, rồi bấm <b class="btn">Cài và mở lại</b>. AI đang làm việc lúc đó sẽ bị ngắt.</p>
+  <p>Bridge được cập nhật khi bản mới mở lần đầu. Đóng Revit rồi mở lại để dùng Bridge mới. Khi Revit hỏi lại về RevitAgent Bridge, chọn <b class="btn">Always Load</b>.</p>
+  <h3>Stable và Pre</h3>
+  <p><b>Stable</b> là bản chính thức. <b>Pre</b> là bản thử: có tính năng mới sớm hơn và có thể còn lỗi. Ví dụ, 0.0.1 Pre 3 là bản thử thứ ba trước khi ra 0.0.1 Stable.</p>
+  <p>Hiện chưa có bản Stable nào, nên bản bạn tải ở trang này là bản Pre. Muốn nhận bản Pre tiếp theo, mở hộp <b class="ui">Giới thiệu</b> và bật <b class="ui">Nhận bản Pre</b>. Công tắc này tắt sẵn khi bạn vừa cài. Nếu để tắt, chương trình giữ nguyên bản đã cài cho tới khi có bản Stable đầu tiên.</p>
+  <figure>
+    <img src="img/vi/about.png" width="660" height="619" loading="lazy" alt="Hộp Giới thiệu, có số phiên bản, tình trạng cập nhật và công tắc Nhận bản Pre.">
+    <figcaption>Hộp <b class="ui">Giới thiệu</b> cho biết bạn đang dùng bản nào.</figcaption>
+  </figure>
+</section>
+
+<section id="report">
+  <h2>Báo lỗi</h2>
+  <ol>
+    <li>Bấm <b class="btn">Báo lỗi</b> ở góc trên bên phải.</li>
+    <li>Viết bạn đã làm gì và đã thấy gì. Có ảnh chụp thì bấm <b class="btn">Thêm tệp</b>.</li>
+    <li>Bấm <b class="btn">Tạo tệp zip</b>.</li>
+    <li>Bấm <b class="btn">Chép tệp</b>, rồi dán vào tin nhắn gửi cho người đã đưa RevitAgent cho bạn.</li>
+  </ol>
+  <p>RevitAgent chỉ tạo tệp trên máy bạn và không gửi đi đâu cả.</p>
+  <figure>
+    <img src="img/vi/report.png" width="660" height="589" loading="lazy" alt="Hộp Báo lỗi, có ô để viết chuyện gì đã xảy ra, nút Thêm tệp, hai phần có thể bỏ chọn và nút Tạo tệp zip.">
+    <figcaption>Bạn bỏ được hai phần có dấu chọn.</figcaption>
+  </figure>
+  <p>Hai phần <b class="ui">Nhật ký đầy đủ</b> và <b class="ui">Lần chạy lỗi gần nhất</b> có tên tệp và tên dự án của bạn. Lần chạy lỗi còn có chữ đã gõ và ảnh chụp Revit. Bỏ chọn phần nào bạn không muốn gửi. Mô hình không nằm trong tệp zip, trừ khi bạn tự thêm.</p>
+  <p>Bạn cũng có thể viết ở <a href="https://github.com/khuongvnn-dev/RevitAgent/issues">trang Issues trên GitHub</a>. Trang đó công khai: ai cũng đọc được bài và tải được tệp bạn gắn. Muốn gắn tệp zip ở đó thì bỏ chọn cả hai phần trên trước khi tạo.</p>
+</section>
+
+<section id="faults">
+  <h2>Khi có trục trặc</h2>
+  <p>Chữ trong ngoặc kép là dòng bạn thấy trên trang <b class="ui">Hiện tại</b>.</p>
+  <dl class="rows wide">
+    <div>
+      <dt>AI nói không có công cụ của RevitAgent</dt>
+      <dd>Đóng chương trình AI rồi mở lại. Vẫn không được thì xem trang <b class="ui">Hiện tại</b> có ghi <b class="ui">Cổng đang mở</b> không, rồi làm lại bước <a href="#connect">Kết nối AI</a>.</dd>
+    </div>
+    <div>
+      <dt>“Chưa có Bridge, AI không đọc được mô hình”</dt>
+      <dd><a href="#bridge">Cài Bridge</a> cho bản Revit đó, rồi đóng Revit và mở lại.</dd>
+    </div>
+    <div>
+      <dt>“Chưa nối được với Bridge, AI không đọc được mô hình”</dt>
+      <dd>Chờ Revit mở xong. Nếu vẫn vậy, đóng Revit, mở lại và chọn <b class="btn">Always Load</b> khi Revit hỏi.</dd>
+    </div>
+    <div>
+      <dt>“Chạy bằng quyền quản trị, AI không bấm được”</dt>
+      <dd>Đóng Revit rồi mở lại theo cách thường, không dùng <b class="btn">Run as administrator</b>.</dd>
+    </div>
+    <div>
+      <dt>“Đang kẹt ở một hộp thoại”</dt>
+      <dd>Bấm <b class="btn">Đưa Revit lên trước</b> và trả lời hộp thoại đó trong Revit.</dd>
+    </div>
+    <div>
+      <dt>“Màn hình Windows đang khóa.”</dt>
+      <dd>AI vẫn đọc được mô hình, nhưng không bấm hay gõ được. Mở khóa máy để AI làm tiếp.</dd>
+    </div>
+    <div>
+      <dt>AI không chịu sửa mô hình đang mở</dt>
+      <dd>Đó là cách giữ an toàn cho tệp gốc. Hãy bảo AI tạo một bản sao và sửa bản sao đó.</dd>
+    </div>
+    <div>
+      <dt>Revit do AI mở thiếu một add-in của bạn</dt>
+      <dd>Vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Add-in được phép</b>, và bấm <b class="btn">Thêm add-in</b>. Với add-in chưa có chữ ký, Revit mở cho AI chỉ nạp những add-in trong danh sách này. Add-in có chữ ký, hoặc add-in bạn đã chọn Always Load, vẫn được nạp.</dd>
+    </div>
+    <div>
+      <dt>RevitAgent không mở được</dt>
+      <dd>Nó hỏi bạn có muốn tạo một tệp báo lỗi không. Chọn <b class="btn">Yes</b> và gửi tệp đó cho người đã đưa RevitAgent cho bạn. Tệp này luôn có nhật ký đầy đủ, với tên tệp và tên dự án của bạn: đừng gắn nó lên trang Issues công khai.</dd>
+    </div>
+    <div>
+      <dt>Máy đang có bản thử mang số 2.0.0</dt>
+      <dd>Bản đó không tự lên bản hiện nay, vì số của nó cao hơn. Hãy <a href="#install">tải bộ cài</a> và chạy một lần. Bộ cài báo máy đang có bản mới hơn và khuyên không nên đổi: ở đây cứ bấm <b class="btn">Downgrade</b>. Cài đặt của bạn được giữ lại.</dd>
+    </div>
+  </dl>
+</section>
+
+<section id="privacy">
+  <h2>Dữ liệu nào rời khỏi máy bạn</h2>
+  <p>RevitAgent làm việc ngay trên máy bạn. Dữ liệu chỉ rời máy trong những trường hợp sau.</p>
+  <ul>
+    <li><b>AI bạn kết nối.</b> Những gì AI đọc trong Revit, như tên, thông số và ảnh chụp màn hình, đi vào chương trình AI và từ đó tới hãng làm ra nó. Qua RevitAgent, AI cũng xem được cửa sổ của chương trình khác, nên hãy đóng những gì bạn không muốn cho xem. Với dự án phải giữ kín, hãy xem quy định của hãng đó và của nơi bạn làm việc trước khi dùng.</li>
+    <li><b>Tìm bản mới.</b> RevitAgent hỏi GitHub có bản mới không và tải về từ đó.</li>
+    <li><b>Telegram</b>, chỉ khi bạn bật. Câu hỏi và thông báo của RevitAgent, có khi kèm ảnh chụp, đi qua Telegram.</li>
+    <li><b>Family trên mạng của Autodesk</b>, chỉ khi bạn bật. AI tìm family trong thư viện của Autodesk, bằng tài khoản Autodesk của bạn trong Revit.</li>
+    <li><b>Tệp zip báo lỗi</b>, chỉ khi bạn tự gửi.</li>
+  </ul>
+  <p>Nhật ký nằm trên máy bạn. Khi khởi động, RevitAgent xóa nhật ký cũ hơn 90 ngày. Ảnh chụp màn hình và bản sao mô hình thì không tự xóa: bạn xóa chúng khi không cần nữa.</p>
+</section>
+
+<section id="remove">
+  <h2>Gỡ RevitAgent</h2>
+  <p>Hãy làm theo thứ tự này, vì gỡ RevitAgent không gỡ Bridge khỏi Revit.</p>
+  <ol>
+    <li>Đóng Revit. Trong RevitAgent, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Revit và Bridge</b>, và bấm <b class="btn">Gỡ Bridge</b> ở từng bản Revit. Bản bạn đã bấm <b class="btn">Xóa khỏi danh sách</b> vẫn còn Bridge: thêm nó lại bằng <b class="btn">Thêm bản Revit</b> trước.</li>
+    <li>Mở thư mục chạy (trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>) và chép ra nơi khác những gì bạn muốn giữ.</li>
+    <li>Bỏ kết nối trong chương trình AI. Với Claude Code hoặc Antigravity, chạy lệnh của nó trong cửa sổ dòng lệnh:
+      <ul class="say">
+        <li><span>Claude Code</span><code>claude mcp remove revitagent</code></li>
+        <li><span>Antigravity</span><code>agy mcp remove revitagent</code></li>
+      </ul>
+      Với Cursor, mở tệp <code>%USERPROFILE%\.cursor\mcp.json</code> và xóa mục <code>revitagent</code>. Với chương trình khác, xóa mục đó trong tệp cấu hình MCP của nó.</li>
+    <li>Đóng chương trình AI và RevitAgent. Trong phần cài đặt của Windows, mở danh sách ứng dụng, chọn RevitAgent và gỡ nó.</li>
+    <li>Xóa dữ liệu còn lại: nhấn phím Windows và R, gõ <code>%LOCALAPPDATA%</code>, nhấn Enter, rồi xóa thư mục <b>RevitAgent</b>. Cũng ở đó, trong thư mục <b>velopack</b>, xóa tệp <b>velopack_RevitAgentApp.log</b>. Nếu bạn đã chọn thư mục chạy ở nơi khác, xóa cả thư mục đó.</li>
+  </ol>
+<p>Lỡ gỡ RevitAgent trước khi gỡ Bridge? Đóng Revit, nhấn phím Windows và R, gõ <code>%APPDATA%\Autodesk\Revit\Addins</code>, nhấn Enter, rồi xóa tệp <b>RevitAgent.Bridge.addin</b> trong thư mục của từng đời Revit.</p>
+</section>
+
+</main>
+</div>
+
+<footer>
+  <div class="in">
+    <p>RevitAgent là phần mềm mã nguồn mở theo <a href="https://github.com/khuongvnn-dev/RevitAgent/blob/main/LICENSE">giấy phép MIT</a>. Tác giả: khuongvnn-dev. <a href="https://github.com/khuongvnn-dev/RevitAgent">Mã nguồn trên GitHub</a>.</p>
+    <p>Autodesk và Revit là nhãn hiệu của Autodesk, Inc. RevitAgent không thuộc Autodesk.</p>
+  </div>
+</footer>
+
+</body>
+</html>
