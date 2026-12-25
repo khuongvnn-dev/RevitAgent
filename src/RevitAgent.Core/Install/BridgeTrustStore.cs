@@ -6,8 +6,8 @@ namespace RevitAgent.Core.Install;
 /// Revit's per-user "Always Load" trust list for unsigned add-ins. Verified on this machine (Revit 2022/2024):
 /// clicking "Always Load" in "Security - Unsigned Add-In" writes
 /// <c>HKCU\SOFTWARE\Autodesk\Revit\Autodesk Revit &lt;year&gt;\CodeSigning</c>, value name = the manifest's
-/// AddInId in lowercase without braces, REG_DWORD 1. Pre-writing that value for OUR AddInId means Revit
-/// loads the Bridge without the modal prompt.
+/// AddInId in lowercase without braces, REG_DWORD 1. We write that value for OUR AddInId. It is not enough: Revit 2024.3
+/// still asks once about each new build when a person opens it (seen live 2026-12-25), and remembers the answer elsewhere.
 /// </summary>
 public interface IBridgeTrustStore
 {

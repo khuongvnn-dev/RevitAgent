@@ -45,7 +45,7 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 Cần Windows và Revit 2022-2026.
 
 1. Tải và chạy [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/latest/download/RevitAgentApp-win-Setup.exe). Không cần quyền quản trị (administrator). Windows có thể cảnh báo vì tệp chưa được ký số.
-2. Trên dashboard, bấm *Cài Bridge* cho bản Revit của bạn (Cài đặt, Revit và Bridge). Nếu Revit đang mở thì mở lại.
+2. Trên dashboard, bấm *Cài Bridge* cho bản Revit của bạn (Cài đặt, Revit và Bridge). Nếu Revit đang mở thì mở lại. Nếu Revit hỏi về add-in *RevitAgent Bridge*, chọn *Always Load*. Sau mỗi lần cập nhật, Revit hỏi lại một lần.
 3. Bấm *Kết nối AI* và làm theo hướng dẫn.
 
 - **Cập nhật:** RevitAgent tìm bản mới khi khởi động và mỗi ngày một lần, rồi cài khi bạn đóng nó. Các Bridge do nó cài được cập nhật cùng, và dùng được sau khi mở lại Revit.
@@ -106,7 +106,7 @@ Do gateway thực thi, đúng cho mọi client:
    - Rủi ro còn lại: trong Revit của chính người dùng khi đã bấm "Cho AI thao tác", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
 4. **Mọi lời gọi tool đều được audit** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); trần quyền (Read/Interact/Write/Admin) chỉnh ở dashboard.
 5. **Không có tool nào chạy mã tuỳ ý.**
-6. **Cài Bridge cần chủ máy duyệt.** `bridge_install` ghi manifest của add-in và tin cậy trước AddInId của Bridge trong khoá registry CodeSigning theo người dùng của Revit, nên Revit không hiện hộp thoại add-in chưa ký cho Bridge. Việc này cần chủ máy duyệt, và `bridge_uninstall` xoá mục tin cậy đó. Sau khi cập nhật, RevitAgent thay các Bridge do chính nó cài bằng bản build mới mà không hỏi lại. Nó không bao giờ thêm Bridge vào bản Revit chưa có, và không đụng tới Bridge cài từ nơi khác.
+6. **Cài Bridge cần chủ máy duyệt.** `bridge_install` ghi manifest của add-in và ghi AddInId của Bridge vào khoá registry CodeSigning theo người dùng của Revit. Revit 2024 vẫn hỏi một lần cho mỗi bản Bridge mới khi bạn tự mở Revit: chọn *Always Load*. Việc cài cần chủ máy duyệt, và `bridge_uninstall` xoá mục tin cậy đó. Sau khi cập nhật, RevitAgent thay các Bridge do chính nó cài bằng bản build mới mà không hỏi lại. Nó không bao giờ thêm Bridge vào bản Revit chưa có, và không đụng tới Bridge cài từ nơi khác.
 
 ## Tài liệu
 
@@ -121,7 +121,7 @@ Do gateway thực thi, đúng cho mọi client:
 
 ## Trạng thái
 
-Đã kiểm chứng trực tiếp trên Revit 2024.3 ngày 2026-11-26 với Claude Code (Haiku và Opus) và Antigravity CLI (Gemini 3.8 Flash).
+Đã kiểm chứng trực tiếp trên Revit 2024.3 với Claude Code (Haiku và Opus, 2026-11-26) và Antigravity CLI (Gemini Helium, 2026-12-25: dựng một ngôi nhà hai tầng có vườn và nội thất từ mô tả JSON trong 12 phút).
 Bản phát hành sớm, chỉ chạy trên Windows. Đã chạy thử trực tiếp trên Revit 2024.3; Bridge build được cho Revit 2022-2026.
 
 Bridge biên dịch với các gói NuGet reference-assembly của cộng đồng `Nice3point.Revit.Api.*`, nên build không cần cài Revit, và không có DLL nào của Autodesk được đóng kèm trong repo hay trong kết quả build.

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using RevitAgent.Core.Bridge;
 using RevitAgent.Core.Families;
 using RevitAgent.Core.Revit;
 using RevitAgent.Core.Tools;
@@ -99,6 +100,41 @@ public class DocOpenDialogWatchTests
         Assert.Equal("0xD4", Assert.Single(r.Structured!.Value.GetProperty("handled_dialogs").EnumerateArray()).GetProperty("hwnd").GetString());
         Assert.Contains((Pid, tool), readiness.ReminderCalls);
         Assert.Empty(readiness.Pids); // no other dialog is looked at
+    }
+
+    /// <summary>Seen live: in a Revit that the owner had opened, doc_open waited 10 minutes behind 'Unresolved References' without a word.</summary>
+    [Theory]
+    [InlineData(false)] // a question
+    [InlineData(true)] // a window with a progress bar: Revit goes on by itself
+    public async Task ADialogThatNobodyAnswers_GivesDocOpenBack_AndSaysWhichOne(bool progress)
+    {
+        var dialog = new WindowInfo(0x5E, "Unresolved References", "#32770", true, true, false, false, 1, 400, 300, 0, 0);
+        var readiness = new WatchOnlyReadiness(null) { Clears = progress, Blocker = new RawBlocker(dialog, BlockerKinds.Dialog) };
+        var pipe = BridgeClientProtocolTests.NewPipeName();
+        var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(9)); // Revit is inside OpenDocument
+            return "{\"id\":\"x\",\"ok\":true,\"result\":{\"opened\":true}}";
+        });
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, configure: s => s.AddSingleton<IRevitReadiness>(readiness)
+            .AddSingleton(new BridgeClientOptions { PipeNameForPid = _ => pipe, DialogPatience = TimeSpan.FromSeconds(3) }));
+
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(
+            "doc_open", JsonSerializer.SerializeToElement(new { pid = Pid, path = Path.Combine(paths.RunsDir, "r1", "model.rvt") }), "t", CancellationToken.None);
+
+        if (progress)
+        {
+            Assert.False(r.IsError, (r.Content[0] as TextContent)?.Text);
+            return;
+        }
+
+        Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
+        Assert.InRange(time.Elapsed.TotalSeconds, 3, 8.5);
+        var text = Assert.IsType<TextContent>(r.Content[0]).Text;
+        Assert.Contains("'Unresolved References'", text);
+        Assert.Contains("call doc_open again", text);
+        await server.ContinueWith(_ => { }); // its answer finds nobody any more
     }
 
     private const string GivenBack =
@@ -245,8 +281,11 @@ public class DocOpenDialogWatchTests
     }
 
     /// <summary>Only the watcher entry point is real: returns <paramref name="dialog"/> on every tick unless its hwnd is skipped.</summary>
-    private sealed class WatchOnlyReadiness(HandledDialog dialog, HandledDialog? reminder = null) : IRevitReadiness
+    private sealed class WatchOnlyReadiness(HandledDialog? dialog, HandledDialog? reminder = null) : IRevitReadiness
     {
+        /// <summary>A dialog that the gateway may not answer.</summary>
+        public RawBlocker? Blocker { get; init; }
+
         public bool Clears { get; init; }
 
         public bool ClearsByItself(int pid) => Clears;
@@ -267,10 +306,10 @@ public class DocOpenDialogWatchTests
         {
             Pids.Enqueue(pid);
             Skips.Enqueue(skipHwnds is null ? new HashSet<string>() : new HashSet<string>(skipHwnds));
-            return skipHwnds?.Contains(dialog.Hwnd) == true ? Array.Empty<HandledDialog>() : new[] { dialog };
+            return dialog is null || skipHwnds?.Contains(dialog.Hwnd) == true ? Array.Empty<HandledDialog>() : new[] { dialog };
         }
 
-        public RevitSnapshot Detect(int pid) => throw new NotSupportedException();
+        public RevitSnapshot Detect(int pid) => new(pid, true, "Revit", null, Blocker is null ? [] : [Blocker]);
 
         public RevitState GetState(int pid, bool includeDetails = true, string? screenshotDir = null) => throw new NotSupportedException();
 

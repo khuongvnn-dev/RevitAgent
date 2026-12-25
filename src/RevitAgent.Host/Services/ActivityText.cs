@@ -46,7 +46,12 @@ public sealed class ActivityText
     /// <summary>"AI opened Revit 2024", "You could not install the Bridge for Revit 2022".</summary>
     public string Sentence(AuditEntry entry)
     {
-        var who = L(entry.SessionId == DashboardViewModel.SessionId ? "Str_WhoYou" : entry.SessionId.Contains("/scenario", StringComparison.OrdinalIgnoreCase) ? "Str_WhoScenario" : "Str_WhoAi");
+        var who = L(entry.SessionId switch
+        {
+            DashboardViewModel.SessionId => "Str_WhoYou",
+            DashboardViewModel.UpdateSessionId => "Str_WhoProgram",
+            _ => entry.SessionId.Contains("/scenario", StringComparison.OrdinalIgnoreCase) ? "Str_WhoScenario" : "Str_WhoAi",
+        });
         return string.Format(CultureInfo.CurrentCulture, L(entry.Ok ? "Str_DidFmt" : "Str_CouldNotFmt"), who, Phrase(entry.Tool, Subject(entry.Args), !entry.Ok));
     }
 

@@ -37,7 +37,7 @@ A profile changes the tool list sent to the model, and a direct call to a tool o
 | Client | Status on the maintainer's machine |
 |---|---|
 | Claude Code | Verified 2026-11-26 (Opus 5.5: created a Level schedule end to end in about 4 minutes) |
-| agy (Antigravity CLI 1.5.17) | Verified 2026-11-26 (Gemini 3.8 Flash: same task in about 8.5 minutes) |
+| agy (Antigravity CLI 1.6.4) | Verified 2026-12-25 (Gemini Helium, high effort: a two-storey house with garden and furniture from a JSON description in 12 minutes, 3 failed calls) |
 | Claude Desktop, Cursor | Not verified with `--profile` |
 | Codex CLI, other clients | Not verified on this machine; configuration taken from official documentation |
 

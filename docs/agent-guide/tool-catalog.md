@@ -13,7 +13,7 @@
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `bridge_install` |  | Admin | `years` | Install or update the RevitAgent Bridge add-in for the given Revit years (default: every installed Revit 2022-2026). |
-| `bridge_list_installs` |  | Read | — | Show the RevitAgent Bridge installation for every Revit version installed on this machine: manifest path, installed assembly and stamp, trusted (pre-approved so Revit shows no 'Unsigned Add-In' prompt), available build a |
+| `bridge_list_installs` |  | Read | — | Show the RevitAgent Bridge installation for every Revit version installed on this machine: manifest path, installed assembly and stamp, trusted (the value that Always Load writes is there; Revit may still ask once about a new build), available build a |
 | `bridge_status` |  | Read | `pid` | Check the RevitAgent Bridge (the in-Revit add-in behind doc_*, model_*, schedule_*, ribbon_*, command_*, view_*, selection_* and dialog_* tools). |
 | `bridge_uninstall` |  | Admin | `years` | Uninstall the RevitAgent Bridge for the given Revit years (default: every installed Revit): removes RevitAgent.Bridge.addin (and the retired v1 manifest), the Bridge's CodeSigning trust value, and the installed copies th |
 
@@ -84,7 +84,7 @@
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
 | `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `view_id`, `include_types`, `offset`, `limit` | Query model elements by category and/or class with parameter filters (name = parameter or BuiltInParameter; numbers in display units) and return fields: value (raw, lengths in feet), display, display_number/unit. |
 | `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
-| `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate or delete elements, or attach walls to a roof or floor (Revit 2026 or later), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
+| `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
 
 ## `notify_*`
 

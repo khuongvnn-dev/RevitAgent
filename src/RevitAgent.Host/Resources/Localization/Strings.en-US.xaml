@@ -239,6 +239,7 @@
     <sys:String x:Key="Str_Tip_LogLine">Click for details</sys:String>
     <sys:String x:Key="Str_Name_Detail">Details</sys:String>
     <sys:String x:Key="Str_WhoYou">You</sys:String>
+    <sys:String x:Key="Str_WhoProgram">RevitAgent</sys:String>
     <sys:String x:Key="Str_WhoScenario">A scenario</sys:String>
     <sys:String x:Key="Str_WhoAi">AI</sys:String>
     <sys:String x:Key="Str_DidFmt">{0} {1}</sys:String>
@@ -312,9 +313,9 @@
     <sys:String x:Key="Str_MsgNotRevitExe">This file is not Revit.exe, or its version cannot be read.</sys:String>
     <sys:String x:Key="Str_TitleBridge">Bridge</sys:String>
     <sys:String x:Key="Str_TitleRevit">Revit</sys:String>
-    <sys:String x:Key="Str_MsgBridgeInstalled">Bridge installed for Revit {0}. It works from the next start of Revit.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeInstalled">Bridge installed for Revit {0}. It works from the next start of Revit. If Revit asks about RevitAgent Bridge, choose Always Load.</sys:String>
     <sys:String x:Key="Str_MsgBridgeRemoved">Bridge removed from Revit {0}.</sys:String>
-    <sys:String x:Key="Str_MsgBridgeRenewed">Bridge updated for Revit {0}. It works from the next start of Revit.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeRenewed">Bridge updated for Revit {0}. It works from the next start of Revit. If Revit asks about RevitAgent Bridge, choose Always Load.</sys:String>
     <sys:String x:Key="Str_MsgBridgeNotRenewed">The Bridge for Revit {0} could not be updated: {1}</sys:String>
     <sys:String x:Key="Str_MsgToolFailed">This did not work: {1}</sys:String>
     <sys:String x:Key="Str_MsgLaunched">Revit {0} is open.</sys:String>
@@ -548,7 +549,7 @@
     <sys:String x:Key="Str_BtnInstallUpdate">Install and reopen</sys:String>
     <sys:String x:Key="Str_Tip_InstallUpdate">Close RevitAgent, install the new version and open it again. Not while a scenario runs.</sys:String>
     <sys:String x:Key="Str_AboutNoBridge">Not installed for any Revit</sys:String>
-    <sys:String x:Key="Str_AboutBridgeNote">Updates together with RevitAgent; works after Revit is opened again.</sys:String>
+    <sys:String x:Key="Str_AboutBridgeNote">Updates together with RevitAgent; works after Revit is opened again. If Revit asks about RevitAgent Bridge, choose Always Load.</sys:String>
     <sys:String x:Key="Str_AboutBridgeOutdated">One does not match this RevitAgent. Go to Settings and press Update Bridge.</sys:String>
     <sys:String x:Key="Str_EarlyAccess">Early access</sys:String>
     <sys:String x:Key="Str_EarlyAccessWhat">Get new features before the official version</sys:String>

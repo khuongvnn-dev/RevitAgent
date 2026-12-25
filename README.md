@@ -43,7 +43,7 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 Requires Windows and Revit 2022-2026.
 
 1. Download and run [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/latest/download/RevitAgentApp-win-Setup.exe). It needs no administrator rights. Windows may warn you because the file is not signed.
-2. In the dashboard, press *Install Bridge* for your Revit (Settings, Revit and Bridge). Open Revit again if it was running.
+2. In the dashboard, press *Install Bridge* for your Revit (Settings, Revit and Bridge). Open Revit again if it was running. If Revit asks about the add-in *RevitAgent Bridge*, choose *Always Load*. It asks once more after an update.
 3. Press *Connect an AI* and follow the instructions.
 
 - **Updates:** RevitAgent looks for a new version when it starts and once a day, and installs it when you close it. The Bridges it installed are updated with it; they work after Revit is opened again.
@@ -104,7 +104,7 @@ Enforced by the gateway for every client:
    - Residual risk: in the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
 4. **Every tool call is audited** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); a permission ceiling (Read/Interact/Write/Admin) is set on the dashboard.
 5. **No tool runs arbitrary code.**
-6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and pre-trusts the Bridge's AddInId in Revit's per-user CodeSigning registry key, so Revit does not show the unsigned add-in prompt for the Bridge. It needs owner approval, and `bridge_uninstall` removes the trust entry again. After an update, RevitAgent replaces the Bridges it installed itself with its new builds without asking again. It never adds a Bridge to a Revit that has none, and it leaves a Bridge from elsewhere alone.
+6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and the Bridge's AddInId to Revit's per-user CodeSigning registry key. Revit 2024 still asks once about each new build when you open it yourself: choose *Always Load*. The installation needs owner approval, and `bridge_uninstall` removes the trust entry again. After an update, RevitAgent replaces the Bridges it installed itself with its new builds without asking again. It never adds a Bridge to a Revit that has none, and it leaves a Bridge from elsewhere alone.
 
 ## Documentation
 
@@ -119,7 +119,7 @@ Enforced by the gateway for every client:
 
 ## Status
 
-Verified live on Revit 2024.3 on 2026-11-26 with Claude Code (Haiku and Opus) and Antigravity CLI (Gemini 3.8 Flash).
+Verified live on Revit 2024.3 with Claude Code (Haiku and Opus, 2026-11-26) and Antigravity CLI (Gemini Helium, 2026-12-25: a two-storey house with garden and furniture from a JSON description in 12 minutes).
 Early release, Windows only. Tested live on Revit 2024.3; the Bridge builds for Revit 2022-2026.
 
 The Bridge compiles against the community reference-assembly NuGet packages `Nice3point.Revit.Api.*`, so no Revit install is needed to build it, and no Autodesk DLL is shipped in this repository or in its build output.

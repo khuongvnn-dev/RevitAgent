@@ -153,13 +153,13 @@ public interface IRevitReadiness
     /// For a dialog that nobody has looked after for <paramref name="unattended"/> (<see cref="RevitWatchdog"/>): asks the owner on Telegram
     /// which button to press, or only tells him when the dialog cannot be answered from there. Runs in the background, once per window, and
     /// not when a readiness wait has asked about it. Without his answer nothing is pressed.
-    /// False = nothing to tell now: Telegram is off, the window is gone, or it shows progress.
+    /// False = nothing to tell now: Telegram is off, the window is gone, or Revit goes on by itself.
     /// </summary>
     bool AskOwner(int pid, IntPtr hwnd, TimeSpan unattended, CancellationToken cancellationToken) => false;
 
     /// <summary>
-    /// For a call that the Bridge gave back because of a dialog: true when it can simply be sent again, because the window in the way shows
-    /// progress (UI Automation also finds the bar of a WPF window) or nothing is in the way any more.
+    /// For a call behind a dialog: true when Revit goes on by itself, because the window in the way shows progress (UI Automation also finds
+    /// the bar of a WPF window), Revit computes behind it ("Model Upgrade" has no bar) or nothing is in the way any more.
     /// </summary>
     bool ClearsByItself(int pid) => false;
 
@@ -783,7 +783,27 @@ public sealed class RevitReadiness : IRevitReadiness
     {
         var snap = Detect(pid);
         return snap.IsClear ||
-            (snap.Blockers.FirstOrDefault() is { Kind: BlockerKinds.Dialog or BlockerKinds.ModalWindow } inTheWay && DialogInspector.Inspect(inTheWay.Window, UiaTimeout).HasProgressBar);
+            (snap.Blockers.FirstOrDefault() is { Kind: BlockerKinds.Dialog or BlockerKinds.ModalWindow } inTheWay &&
+                (DialogInspector.Inspect(inTheWay.Window, UiaTimeout).HasProgressBar || Works(pid, WorkSample)));
+    }
+
+    private static readonly TimeSpan WorkSample = TimeSpan.FromSeconds(3);
+
+    /// <summary>True when the process computes during <paramref name="sample"/>; a window that waits for an answer leaves it idle.</summary>
+    public static bool Works(int pid, TimeSpan sample)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            var before = process.TotalProcessorTime;
+            Thread.Sleep(sample);
+            process.Refresh();
+            return process.TotalProcessorTime - before > sample * 0.3;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // the process is gone
+        }
     }
 
     /// <inheritdoc />
@@ -1044,7 +1064,7 @@ public sealed class RevitReadiness : IRevitReadiness
 
         var rules = _rules.Load();
         Describe(raw, snap.ProcessName, rules, includeDetails: true, out var details);
-        if (details is null or { HasProgressBar: true })
+        if (details is null or { HasProgressBar: true } || Works(pid, WorkSample))
         {
             return false;
         }

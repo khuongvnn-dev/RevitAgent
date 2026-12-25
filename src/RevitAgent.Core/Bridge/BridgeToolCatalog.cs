@@ -230,11 +230,11 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelTransformElements,
             ToolPermission.Write,
-            "Move, copy, rotate or delete elements, or attach walls to a roof or floor (Revit 2026 or later), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. " +
-            "Returns new ids and locations; delete also counts what Revit deleted along.",
+            "Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. " +
+            "Returns new ids and locations; delete counts what Revit deleted along.",
             s => s
                 .String("document", EditDocArg)
-                .String("action", "move and copy need vector, rotate needs angle, attach_* need target.", required: true, enumValues: EditVocabulary.TransformActions)
+                .String("action", "move, copy need vector, rotate angle, attach_* target. flip_*: doors, windows (walls: facing).", required: true, enumValues: EditVocabulary.TransformActions)
                 .Raw("ids", EditToolSupport.IdsSchema("Element ids."), required: true)
                 .Raw("vector", EditToolSupport.NumbersSchema("[dx,dy,dz]"))
                 .Number("angle", "Degrees, counter-clockwise from above.")

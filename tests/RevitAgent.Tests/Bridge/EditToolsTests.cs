@@ -141,6 +141,7 @@ public class EditToolsTests
         { "model_transform_elements", """{"action":"move","ids":[1],"vector":[1,0,0]}""", "units must say" },
         { "model_transform_elements", """{"action":"rotate","ids":[1]}""", "rotate needs angle" },
         { "model_transform_elements", """{"action":"attach_top","ids":[1]}""", "attach_top needs target" },
+        { "model_transform_elements", """{"action":"flip_facing","ids":[1],"angle":180}""", "flip_facing takes ids only" },
         { "model_transform_elements", """{"action":"attach_base","ids":[1],"target":"Roof"}""", "'target' must be an integer" },
         { "model_transform_elements", """{"action":"detach","ids":[1],"target":[2,3]}""", "'target' must be an integer" },
         { "project_set_position", """{"east_west":10}""", "units must say" },

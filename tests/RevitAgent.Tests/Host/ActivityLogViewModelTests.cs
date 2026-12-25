@@ -39,6 +39,7 @@ public class ActivityLogViewModelTests
     [InlineData("revit_launch", "{\"year\":2024}", "agent-1", true, "AI opened Revit 2024")]
     [InlineData("revit_launch", "{\"year\":2024}", "agent-1", false, "AI could not open Revit 2024")]
     [InlineData("bridge_install", "{\"years\":[2022,2024]}", "dashboard", true, "You installed the Bridge for Revit 2022, 2024")]
+    [InlineData("bridge_install", "{\"years\":[2024]}", "update", true, "RevitAgent installed the Bridge for Revit 2024")] // by itself, after an update
     [InlineData("doc_open", "{\"path\":\"D:\\\\Work\\\\Tower.rvt\"}", "agent-1", true, "AI opened Tower.rvt")]
     [InlineData("doc_save", "{\"path\":\"D:\\\\cut", "agent-1", true, "AI saved")] // clipped arguments no longer parse
     [InlineData("ui_click", "{}", "agent-1/scenario-7", true, "A scenario clicked")]

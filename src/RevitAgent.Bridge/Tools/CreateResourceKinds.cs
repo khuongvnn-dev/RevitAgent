@@ -320,7 +320,7 @@ namespace RevitAgent.Bridge.Tools
             var doc = item.Doc;
             var source = (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
             var name = item.ReqStr("name");
-            item.SetsInUnits = true;
+            item.SetNeedsUnits = true;
             var type = source.Family.GetFamilySymbolIds().Select(id => (FamilySymbol)doc.GetElement(id)).FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             if (type == null)
             {

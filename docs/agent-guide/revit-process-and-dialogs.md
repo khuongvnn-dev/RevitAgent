@@ -195,6 +195,10 @@ Revit's save reminder ("Project Not Saved Recently") can open a moment after `do
 open in a Revit the gateway launched, the next tool that calls the Bridge dismisses it (`Cancel`: nothing is saved) and lists it in `handled_dialogs`; in a Revit
 the user started, the user answers it.
 
+A dialog that nobody answers (in a Revit the user started, the gateway answers only dialogs with a rule) does not hold `doc_open`, `doc_save` or `doc_export` until
+their timeout: after 20 s the call is given back with `MODAL_BLOCKED` and the title of the dialog. Revit finishes the operation when somebody has answered; then call
+`doc_open` again with the same path. Windows with a progress bar and a Revit that still computes behind its window ("Model Upgrade") do not count.
+
 Inside Revit, the edit tools of the Bridge answer three known dialogs of their own transactions, in any Revit they may change: "rename
 corresponding views?" after a level or a plan got a new name (No) and "Failed to open document." for a family file (Close). The result says so.
 

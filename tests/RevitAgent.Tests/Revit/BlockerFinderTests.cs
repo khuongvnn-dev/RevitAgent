@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Core.Revit;
 
@@ -189,6 +190,29 @@ public class BlockerFinderTests
     [InlineData("Pick a level", "Pick a level")]
     public void Label_NamesAWindowWithoutATitle(string title, string expected) =>
         Assert.Equal(expected, Window(BoxHwnd, title, Wpf, WpfNormal, 0).Label);
+
+    /// <summary>Revit's "Model Upgrade" has no progress bar and one button, like a question. Unlike a question, Revit computes behind it.</summary>
+    [Fact]
+    public void AProcessThatComputes_IsToldFromOneThatWaits()
+    {
+        var sample = TimeSpan.FromSeconds(1);
+        using var stop = new CancellationTokenSource();
+        var token = stop.Token;
+        new Thread(() =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+            }
+        }) { IsBackground = true }.Start();
+        Assert.True(RevitReadiness.Works(Environment.ProcessId, sample));
+        stop.Cancel();
+
+        using var idle = Process.Start(new ProcessStartInfo("ping", "-n 20 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        Assert.False(RevitReadiness.Works(idle.Id, sample));
+        idle.Kill();
+        idle.WaitForExit();
+        Assert.False(RevitReadiness.Works(idle.Id, sample)); // gone
+    }
 
     private static (IntPtr, string) Pair(RawBlocker b) => (b.Window.Hwnd, b.Kind);
 

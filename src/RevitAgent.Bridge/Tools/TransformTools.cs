@@ -10,7 +10,7 @@ namespace RevitAgent.Bridge.Tools
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// model_transform_elements: moves, copies, rotates or deletes elements, or attaches walls, all or nothing. Positions and
+    /// model_transform_elements: moves, copies, rotates, flips or deletes elements, or attaches walls, all or nothing. Positions and
     /// attachments are read back from the model; elements Revit held back without an error (constrained, hosted, connected) are named
     /// in <c>notes</c>.
     /// </summary>
@@ -45,6 +45,9 @@ namespace RevitAgent.Bridge.Tools
                 case "move":
                     var vector = Vector(args, action, unit);
                     return Change(doc, ids, action, set => ElementTransformUtils.MoveElements(doc, set, vector), vector, unit!);
+                case "flip_facing":
+                case "flip_hand":
+                    return Flip(doc, ids, action);
                 case "attach_top":
                 case "attach_base":
                 case "detach":
@@ -203,6 +206,61 @@ namespace RevitAgent.Bridge.Tools
             {
                 ElementTransformUtils.RotateElements(doc, turn.Ids, turn.Axis, radians);
             }
+        }
+
+        /// <summary>What the flip arrows of a door, a window or another family do, and of a wall: its outer side.</summary>
+        private static WireObject Flip(Document doc, List<ElementId> ids, string action)
+        {
+            var facing = action == "flip_facing";
+            bool Can(ElementId id) => doc.GetElement(id) is FamilyInstance f ? (facing ? f.CanFlipFacing : f.CanFlipHand) : facing && doc.GetElement(id) is Wall;
+            bool Side(ElementId id) => doc.GetElement(id) is FamilyInstance f ? (facing ? f.FacingFlipped : f.HandFlipped) : doc.GetElement(id) is Wall { Flipped: true };
+            var fixedOnes = ids.Where(id => !Can(id)).Select(id => Label(doc, id)).ToList();
+            if (fixedOnes.Count > 0)
+            {
+                throw ToolArgs.Invalid("Nothing was changed. Without the flip arrow for '" + action + "': " + Listed(fixedOnes) + ".");
+            }
+
+            var before = ids.ToDictionary(id => id, Side);
+            return ModelEdit.Run(
+                doc,
+                Tool,
+                () => Apply(doc, ids, action.Replace('_', ' '), set =>
+                {
+                    foreach (var e in set.Select(id => doc.GetElement(id)))
+                    {
+                        if (e is Wall wall)
+                        {
+                            wall.Flip();
+                        }
+                        else if (facing)
+                        {
+                            ((FamilyInstance)e).flipFacing();
+                        }
+                        else
+                        {
+                            ((FamilyInstance)e).flipHand();
+                        }
+                    }
+                }),
+                () =>
+                {
+                    var notes = new List<string>();
+                    NoteShown(notes, ids.Count);
+                    var held = ids.Where(id => Side(id) == before[id]).Select(id => Label(doc, id)).ToList();
+                    if (held.Count > 0)
+                    {
+                        notes.Add("Revit gave no error but did not " + action.Replace('_', ' ') + ": " + Listed(held) + ".");
+                    }
+
+                    return NewElements.WithNotes(
+                        new WireObject
+                        {
+                            { "action", action },
+                            { "count", ids.Count },
+                            { "elements", ids.Take(MaxShown).Select(id => new WireObject { { "id", Ids.Of(id) }, { "name", Describe.SafeName(doc.GetElement(id)) }, { "flipped", Side(id) } }).ToList() },
+                        },
+                        notes);
+                });
         }
 
         private static Line Axis(XYZ at, XYZ up) => Line.CreateBound(at, at + up);

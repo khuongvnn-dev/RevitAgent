@@ -239,6 +239,7 @@
     <sys:String x:Key="Str_Tip_LogLine">Bấm để xem chi tiết</sys:String>
     <sys:String x:Key="Str_Name_Detail">Chi tiết</sys:String>
     <sys:String x:Key="Str_WhoYou">Bạn</sys:String>
+    <sys:String x:Key="Str_WhoProgram">RevitAgent</sys:String>
     <sys:String x:Key="Str_WhoScenario">Kịch bản</sys:String>
     <sys:String x:Key="Str_WhoAi">AI</sys:String>
     <sys:String x:Key="Str_DidFmt">{0} {1}</sys:String>
@@ -312,9 +313,9 @@
     <sys:String x:Key="Str_MsgNotRevitExe">Tệp này không phải Revit.exe, hoặc không đọc được phiên bản.</sys:String>
     <sys:String x:Key="Str_TitleBridge">Bridge</sys:String>
     <sys:String x:Key="Str_TitleRevit">Revit</sys:String>
-    <sys:String x:Key="Str_MsgBridgeInstalled">Đã cài Bridge cho Revit {0}. Có tác dụng từ lần mở Revit sau.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeInstalled">Đã cài Bridge cho Revit {0}. Có tác dụng từ lần mở Revit sau. Nếu Revit hỏi về RevitAgent Bridge, chọn Always Load.</sys:String>
     <sys:String x:Key="Str_MsgBridgeRemoved">Đã gỡ Bridge khỏi Revit {0}.</sys:String>
-    <sys:String x:Key="Str_MsgBridgeRenewed">Bridge đã lên bản mới cho Revit {0}. Có tác dụng từ lần mở Revit sau.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeRenewed">Bridge đã lên bản mới cho Revit {0}. Có tác dụng từ lần mở Revit sau. Nếu Revit hỏi về RevitAgent Bridge, chọn Always Load.</sys:String>
     <sys:String x:Key="Str_MsgBridgeNotRenewed">Chưa cập nhật được Bridge cho Revit {0}: {1}</sys:String>
     <sys:String x:Key="Str_MsgToolFailed">Không làm được: {1}</sys:String>
     <sys:String x:Key="Str_MsgLaunched">Revit {0} đã mở xong.</sys:String>
@@ -548,7 +549,7 @@
     <sys:String x:Key="Str_BtnInstallUpdate">Cài và mở lại</sys:String>
     <sys:String x:Key="Str_Tip_InstallUpdate">Đóng RevitAgent, cài bản mới rồi tự mở lại. Không bấm được khi kịch bản đang chạy.</sys:String>
     <sys:String x:Key="Str_AboutNoBridge">Chưa cài cho bản Revit nào</sys:String>
-    <sys:String x:Key="Str_AboutBridgeNote">Tự cập nhật cùng RevitAgent, dùng được sau khi mở lại Revit.</sys:String>
+    <sys:String x:Key="Str_AboutBridgeNote">Tự cập nhật cùng RevitAgent, dùng được sau khi mở lại Revit. Nếu Revit hỏi về RevitAgent Bridge, chọn Always Load.</sys:String>
     <sys:String x:Key="Str_AboutBridgeOutdated">Có bản không khớp với RevitAgent. Vào Cài đặt, bấm Cập nhật Bridge.</sys:String>
     <sys:String x:Key="Str_EarlyAccess">Truy cập sớm</sys:String>
     <sys:String x:Key="Str_EarlyAccessWhat">Nhận tính năng mới trước bản chính thức</sys:String>

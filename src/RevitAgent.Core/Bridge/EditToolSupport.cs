@@ -128,7 +128,7 @@ public static class EditToolSupport
                                   "top_radius, height, axis x|y|z, rotation, tilt (lifts +x), material}; extrusion: points [[x,y],...], z, height.",
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
-            ["set"] = Values("As in model_set_values, e.g. {\"Diameter\": 100}."),
+            ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
         },
         "kind");
 
@@ -288,6 +288,10 @@ public static class EditToolSupport
         else if (action is "move" or "copy" && args["vector"] is null)
         {
             problems.Add($"{action} needs vector [dx,dy,dz]");
+        }
+        else if (action is "flip_facing" or "flip_hand" && (args["vector"] ?? args["angle"] ?? args["center"] ?? args["target"]) is not null)
+        {
+            problems.Add($"{action} takes ids only");
         }
         else if (action == "rotate" && call.GetDouble("angle") is null)
         {

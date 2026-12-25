@@ -53,6 +53,9 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// <summary>How often <see cref="BridgeToolDefinition.WatchDialogs"/> looks for rule-matched dialogs (tests shorten it).</summary>
     internal TimeSpan DialogWatchInterval { get; init; } = TimeSpan.FromSeconds(1.5);
 
+    /// <summary><see cref="BridgeClientOptions.DialogPatience"/></summary>
+    internal TimeSpan DialogPatience { get; init; } = new BridgeClientOptions().DialogPatience;
+
     public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var pid = call.RequireInt("pid");
@@ -63,24 +66,38 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         }
 
         var handled = new List<HandledDialog>();
+        WindowInfo? inTheWay = null;
+        using var callCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var watcher = _readiness is not null ? WatchDialogsAsync(pid, handled, watchCts.Token) : Task.CompletedTask;
+        var watcher = _readiness is not null ? WatchDialogsAsync(pid, handled, GiveBack, watchCts.Token) : Task.CompletedTask;
         JsonElement result;
         try
         {
-            result = await CallBridgeAsync(pid, args, cancellationToken).ConfigureAwait(false);
+            result = await CallBridgeAsync(pid, args, callCts.Token).ConfigureAwait(false);
         }
-        catch (GatewayException ex)
+        catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
         {
             watchCts.Cancel();
             await watcher.ConfigureAwait(false);
-            if (handled.Count == 0)
+            if (inTheWay is not null && !cancellationToken.IsCancellationRequested)
+            {
+                throw new GatewayException(
+                    GatewayErrorCodes.ModalBlocked,
+                    $"Revit pid {pid} shows the dialog '{inTheWay.Label}' and waits for an answer, so '{Name}' has not finished. It goes on by itself once somebody answers: " +
+                    "the user in Revit, or you with revit_handle_dialog where that is allowed (revit_list_dialogs shows text and buttons). " +
+                    (Name == BridgeToolNames.DocOpen
+                        ? "Then call doc_open again with the same path: it returns the model that is open."
+                        : $"Then look at what '{Name}' has done before you repeat it."),
+                    new { started = true, hwnd = inTheWay.HwndHex, dialog = inTheWay.Label, handled_dialogs = handled.ToArray() });
+            }
+
+            if (handled.Count == 0 || ex is not GatewayException failure)
             {
                 throw;
             }
 
             // The call failed after the gateway answered dialogs (e.g. a safe-dismissed Cancel aborted the open): say which.
-            throw new GatewayException(ex.Code, ex.Message, new { error_details = ex.Details, handled_dialogs = handled.ToArray() }, ex);
+            throw new GatewayException(failure.Code, failure.Message, new { error_details = failure.Details, handled_dialogs = handled.ToArray() }, failure);
         }
         finally
         {
@@ -102,6 +119,12 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         }
 
         return ToolResult.Json(result);
+
+        void GiveBack(WindowInfo dialog)
+        {
+            inTheWay = dialog;
+            callCts.Cancel();
+        }
     }
 
     /// <summary>
@@ -241,10 +264,14 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// Cancel / Later, <see cref="SafeDismissPolicy"/>) of a harmless dialog in the way. Forbidden dialogs are never touched.
     /// At most two tries per dialog window. A tool without <see cref="BridgeToolDefinition.WatchDialogs"/> only gets Revit's save
     /// reminder out of its way, which a call before it left open.
+    /// What stays open for <see cref="DialogPatience"/> needs a person (always so in a Revit that the owner opened): the call is given back,
+    /// or the AI would wait for minutes without knowing why.
     /// </summary>
-    private async Task WatchDialogsAsync(int pid, List<HandledDialog> handled, CancellationToken ct)
+    private async Task WatchDialogsAsync(int pid, List<HandledDialog> handled, Action<WindowInfo> giveBack, CancellationToken ct)
     {
         var attempts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var stays = Stopwatch.StartNew();
+        var last = IntPtr.Zero;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -273,6 +300,24 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 {
                     attempts[h.Hwnd] = attempts.GetValueOrDefault(h.Hwnd) + 1;
                     handled.Add(h);
+                }
+
+                var open = (await Task.Run(() => _readiness!.Detect(pid), ct).ConfigureAwait(false))
+                    .Blockers.FirstOrDefault(b => b.Kind is BlockerKinds.Dialog or BlockerKinds.ModalWindow)?.Window;
+                if (open is null || open.Hwnd != last)
+                {
+                    last = open?.Hwnd ?? IntPtr.Zero;
+                    stays.Restart();
+                }
+                else if (stays.Elapsed >= DialogPatience)
+                {
+                    if (!await Task.Run(() => _readiness!.ClearsByItself(pid), ct).ConfigureAwait(false))
+                    {
+                        giveBack(open);
+                        return;
+                    }
+
+                    stays.Restart(); // a progress window
                 }
             }
             catch (OperationCanceledException)
@@ -307,7 +352,10 @@ public sealed class BridgeModule : IGatewayModule
                 sp.GetRequiredService<BridgeClient>(),
                 sp.GetRequiredService<BridgeToolServices>(),
                 sp.GetService<IRevitReadiness>(),
-                definition.Name == BridgeToolNames.ModelCreateElements ? sp.GetRequiredService<Families.FamilyFiles>() : null));
+                definition.Name == BridgeToolNames.ModelCreateElements ? sp.GetRequiredService<Families.FamilyFiles>() : null)
+            {
+                DialogPatience = sp.GetRequiredService<BridgeClientOptions>().DialogPatience,
+            });
         }
     }
 }

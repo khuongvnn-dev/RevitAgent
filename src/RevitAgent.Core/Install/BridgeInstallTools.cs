@@ -88,7 +88,7 @@ public sealed class BridgeListInstallsTool : GatewayTool
 
     public override string Description =>
         "Show the RevitAgent Bridge installation for every Revit version installed on this machine: manifest path, installed assembly and stamp, " +
-        "trusted (pre-approved so Revit shows no 'Unsigned Add-In' prompt), available build and up_to_date, legacy v1 manifests, and running Revit pids with bridge_loaded. " +
+        "trusted (the value that Always Load writes is there; Revit may still ask once about a new build), available build and up_to_date, legacy v1 manifests, and running Revit pids with bridge_loaded. " +
         "Read-only. Use bridge_install to install or update.";
 
     public override ToolPermission Permission => ToolPermission.Read;

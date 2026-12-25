@@ -23,6 +23,9 @@ public sealed class BridgeClientOptions
 
     /// <summary>How long a call waits for the in-flight call to the same Revit before it gets BUSY.</summary>
     public TimeSpan QueueWait { get; init; } = BridgeClient.DefaultQueueWait;
+
+    /// <summary>How long a dialog may stand in the way of a call that watches dialogs (doc_open, …) before the call is given back.</summary>
+    public TimeSpan DialogPatience { get; init; } = TimeSpan.FromSeconds(20);
 }
 
 /// <summary>

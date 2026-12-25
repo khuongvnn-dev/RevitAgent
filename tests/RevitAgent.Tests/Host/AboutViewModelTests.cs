@@ -220,7 +220,7 @@ public class AboutViewModelTests
         Assert.False(rig.Bridges.States().Single(s => s.Year == 2025).Installed);
         var audited = Assert.Single(rig.Audit.Recent(), e => e.Tool == "bridge_install");
         Assert.True(audited.Ok);
-        Assert.Equal("dashboard", audited.SessionId);
+        Assert.Equal("RevitAgent cài Bridge cho Revit 2024", new ActivityText(rig.Localization).Sentence(audited)); // not "Bạn"
         var about = rig.NewAbout();
         Assert.StartsWith("Revit 2024: ", about.BridgeText);
         Assert.DoesNotContain("2025", about.BridgeText);

@@ -34,6 +34,9 @@ namespace RevitAgent.Host.ViewModels
     public partial class DashboardViewModel : ObservableObject
     {
         public const string SessionId = "dashboard";
+
+        /// <summary>Session of what the program does by itself after an update.</summary>
+        public const string UpdateSessionId = "update";
         public const string BridgeInstallTool = "bridge_install";
         public const string BridgeUninstallTool = "bridge_uninstall";
 
@@ -611,7 +614,7 @@ namespace RevitAgent.Host.ViewModels
                 var renewed = await Task.Run(() => installer.RenewFrom(Path.Combine(_baseDirectory ?? AppContext.BaseDirectory, "bridge"))).ConfigureAwait(true);
                 foreach (var bridge in renewed)
                 {
-                    AuditBridge(BridgeInstallTool, bridge.Year, bridge.Problem, 0, "renewed after an update of RevitAgent");
+                    AuditBridge(BridgeInstallTool, bridge.Year, bridge.Problem, 0, "renewed after an update of RevitAgent", UpdateSessionId);
                     if (bridge.Problem is not null)
                     {
                         Notify(NotificationKind.Warning, L("Str_TitleBridge"), L("Str_MsgBridgeNotRenewed", bridge.Year, bridge.Problem));
@@ -653,11 +656,11 @@ namespace RevitAgent.Host.ViewModels
             return failure;
         }
 
-        private void AuditBridge(string tool, int year, string? failure, long milliseconds, string why) =>
+        private void AuditBridge(string tool, int year, string? failure, long milliseconds, string why, string session = SessionId) =>
             _gatewayAudit?.Record(new AuditEntry(
                 DateTimeOffset.Now,
                 Guid.NewGuid().ToString("N")[..12],
-                SessionId,
+                session,
                 tool,
                 ToolPermission.Admin.ToString(),
                 "{\"years\":[" + year.ToString(CultureInfo.InvariantCulture) + "]}",

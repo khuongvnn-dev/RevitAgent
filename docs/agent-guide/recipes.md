@@ -224,6 +224,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "rotate", "ids": [3001], "angle": 90 } }
+   { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "flip_facing", "ids": [5001] } }
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "attach_top", "ids": [1001, 1002], "target": 4001 } }
    ```
    `attach_top`, `attach_base` and `detach` need Revit 2026: the API of older versions cannot attach walls, so give a wall its shape when you create it (step 3). The result lists what each wall is attached to.

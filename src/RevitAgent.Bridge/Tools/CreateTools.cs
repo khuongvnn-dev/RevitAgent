@@ -45,11 +45,8 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public Func<string?>? Check { get; set; }
 
-        /// <summary>
-        /// Set by a handler whose lengths in <c>set</c> are in the <c>units</c> of the call, like its other lengths. Else they are in the
-        /// project's display unit, as in model_set_values.
-        /// </summary>
-        public bool SetsInUnits { get; set; }
+        /// <summary>Set by a handler that takes no plain length in <c>set</c> from a call without <c>units</c>.</summary>
+        public bool SetNeedsUnits { get; set; }
 
         /// <summary>The properties with a value that nothing has read: misspelled, or without a meaning for this kind.</summary>
         public IEnumerable<string> Unread => _args.Raw.Keys.Where(k => _args.Raw[k] != null && !_read.Contains(k));
@@ -104,6 +101,7 @@ namespace RevitAgent.Bridge.Tools
         /// Writes the item's <c>set</c> values to <paramref name="elements"/>; only the first call has an effect. The dispatcher calls it
         /// with everything a handler returned. A handler calls it itself when its next step needs the values (a pipe gets its size
         /// before the elbows are made) or when some of its elements must not get them (the elbows).
+        /// A plain number for a length is in the <c>units</c> of the call, like its points; without units in the project's display unit, as in model_set_values.
         /// </summary>
         public void ApplySet(IReadOnlyCollection<Element> elements)
         {
@@ -118,12 +116,12 @@ namespace RevitAgent.Bridge.Tools
             {
                 foreach (var v in set)
                 {
-                    ParameterWriter.Set(Doc, e, v.Key, v.Value, SetsInUnits ? SetToFeet : null);
+                    ParameterWriter.Set(Doc, e, v.Key, v.Value, Unit != null || SetNeedsUnits ? SetToFeet : null);
                 }
             }
         }
 
-        /// <summary>Feet from a plain number for a length in <c>set</c>, for <see cref="SetsInUnits"/>.</summary>
+        /// <summary>Feet from a plain number for a length in <c>set</c>.</summary>
         public double SetToFeet(double value) => (Unit ?? throw LengthUnit.Missing("the lengths in 'set'")).ToFeet(value);
 
         private ToolArgs Args(string name)
