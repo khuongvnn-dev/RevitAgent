@@ -309,7 +309,7 @@ public class DashboardViewModelTests
     }
 
     [Fact]
-    public void ConnectCard_ClaudeCodeCommandAndJsonContainTheShimPath_AndAreCopiedToTheClipboard()
+    public void ConnectCard_CommandsAndJsonContainTheShimPath_AndAreCopiedToTheClipboard()
     {
         var baseDir = TestGateway.NewTempDir("revitagent_shim_");
         var shim = Path.Combine(baseDir, "RevitAgent.Shim.exe");
@@ -318,15 +318,48 @@ public class DashboardViewModelTests
 
         Assert.True(rig.Dashboard.IsShimAvailable);
         Assert.Equal(shim, rig.Dashboard.ShimPath);
-        Assert.Equal($"claude mcp add revitagent -- \"{shim}\"", rig.Dashboard.ClaudeCodeCommand);
+        Assert.Equal($"claude mcp add --scope user revitagent -- \"{shim}\"", rig.Dashboard.ClaudeCodeCommand);
+        Assert.Equal($"agy mcp add revitagent -- \"{shim}\"", rig.Dashboard.AntigravityCommand);
         Assert.Contains(shim.Replace("\\", "\\\\"), rig.Dashboard.ClaudeDesktopJson);
         using var doc = System.Text.Json.JsonDocument.Parse(rig.Dashboard.ClaudeDesktopJson);
         Assert.Equal(shim, doc.RootElement.GetProperty("mcpServers").GetProperty("revitagent").GetProperty("command").GetString());
         Assert.Equal(0, doc.RootElement.GetProperty("mcpServers").GetProperty("revitagent").GetProperty("args").GetArrayLength());
 
         rig.Dashboard.CopyClaudeCodeCommand.Execute(null);
+        rig.Dashboard.CopyAntigravityCommand.Execute(null);
         rig.Dashboard.CopyClaudeJsonCommand.Execute(null);
-        Assert.Equal(new[] { rig.Dashboard.ClaudeCodeCommand, rig.Dashboard.ClaudeDesktopJson }, rig.Clipboard);
+        Assert.Equal(new[] { rig.Dashboard.ClaudeCodeCommand, rig.Dashboard.AntigravityCommand, rig.Dashboard.ClaudeDesktopJson }, rig.Clipboard);
+    }
+
+    [Fact]
+    public void ConnectCursor_WritesItsFile_AndSaysWhenItCannot()
+    {
+        var baseDir = TestGateway.NewTempDir("revitagent_cursor_");
+        var shim = Path.Combine(baseDir, "RevitAgent.Shim.exe");
+        File.WriteAllText(shim, "stub");
+        using var rig = new HostRig(baseDirectory: baseDir);
+
+        rig.Dashboard.ConnectCursorCommand.Execute(null);
+        using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(rig.CursorConfigFile)))
+        {
+            Assert.Equal(shim, doc.RootElement.GetProperty("mcpServers").GetProperty("revitagent").GetProperty("command").GetString());
+        }
+
+        Assert.Contains(rig.Notifications.History, n => n.Message == rig.Localization.GetString("Str_MsgCursorConnected"));
+
+        File.WriteAllText(rig.CursorConfigFile, "{ broken");
+        rig.Dashboard.ConnectCursorCommand.Execute(null);
+        Assert.Equal("{ broken", File.ReadAllText(rig.CursorConfigFile));
+        Assert.Contains(rig.Notifications.History, n => n.Message == rig.Localization.GetString("Str_MsgCursorUnreadable").Replace("{0}", rig.CursorConfigFile));
+    }
+
+    [Fact]
+    public void ConnectCursor_WithoutTheShim_WritesNothing()
+    {
+        using var rig = new HostRig();
+        rig.Dashboard.ConnectCursorCommand.Execute(null);
+        Assert.False(File.Exists(rig.CursorConfigFile));
+        Assert.Contains(rig.Notifications.History, n => n.Message == rig.Localization.GetString("Str_ValShimNotFound"));
     }
 
     [Fact]

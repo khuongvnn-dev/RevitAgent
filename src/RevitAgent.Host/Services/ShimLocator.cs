@@ -45,10 +45,13 @@ namespace RevitAgent.Host.Services
             return null;
         }
 
-        /// <summary><c>claude mcp add revitagent -- "&lt;shim&gt;"</c></summary>
-        public static string ClaudeCodeCommand(string shimPath) => $"claude mcp add revitagent -- \"{shimPath}\"";
+        /// <summary><c>claude mcp add --scope user revitagent -- "&lt;shim&gt;"</c>; without the scope it holds only in the folder where it was typed.</summary>
+        public static string ClaudeCodeCommand(string shimPath) => $"claude mcp add --scope user revitagent -- \"{shimPath}\"";
 
-        /// <summary>The <c>mcpServers</c> snippet for Claude Desktop / Cursor (paths JSON-escaped).</summary>
+        /// <summary><c>agy mcp add revitagent -- "&lt;shim&gt;"</c>; replaces a server of the same name.</summary>
+        public static string AntigravityCommand(string shimPath) => $"agy mcp add revitagent -- \"{shimPath}\"";
+
+        /// <summary>The <c>mcpServers</c> snippet for Claude Desktop and others (paths JSON-escaped); for Cursor see <see cref="CursorConfig"/>.</summary>
         public static string McpServersJson(string shimPath)
         {
             var escaped = System.Text.Json.JsonSerializer.Serialize(shimPath);

@@ -19,7 +19,7 @@ Related documents:
 
 ## 1. Connect an AI client
 
-Every client launches `RevitAgent.Shim.exe` over stdio. The Shim connects to the Host (dashboard) on the pipe `\\.\pipe\revitagent-mcp`; if the Host is not running, the Shim starts it (minimized). If it still cannot connect, the Shim runs the gateway in its own process (headless). It does not do that while the dashboard runs with a closed AI gate: then the first request gets a JSON-RPC error that says so and the Shim ends with exit code 3. Ask the owner to open the gate (page **Now**) and connect again; closing the gate also ends every session that is open.
+Every client launches `RevitAgent.Shim.exe` over stdio. The Shim connects to the Host (dashboard) on the pipe `\\.\pipe\revitagent-mcp`; if the Host is not running, the Shim starts it (minimized). It lets the desktop do that when the AI program keeps its servers in a Windows job, as Cursor does: the dashboard, and the Revit opened from it, then stay open when the AI program closes. If it still cannot connect, the Shim runs the gateway in its own process (headless). It does not do that while the dashboard runs with a closed AI gate: then the first request gets a JSON-RPC error that says so and the Shim ends with exit code 3. Ask the owner to open the gate (page **Now**) and connect again; closing the gate also ends every session that is open.
 
 Shim flags: `--headless` (always run the gateway in-process, no dashboard), `--pipe <name>`, `--no-autostart`, `--host-exe <path>` (or env `REVITAGENT_HOST_EXE`), `--profile core|full` (or env `REVITAGENT_PROFILE`; the flag wins), `--check-machine [--year N]` (section 6). `RevitAgent.Shim.exe ask ...` is a separate command, not an MCP session (section 4).
 
@@ -38,7 +38,8 @@ A profile changes the tool list sent to the model, and a direct call to a tool o
 |---|---|
 | Claude Code | Verified 2026-11-26 (Opus 5.5: created a Level schedule end to end in about 4 minutes) |
 | agy (Antigravity CLI 1.6.4) | Verified 2026-12-25 (Gemini Helium, high effort: a two-storey house with garden and furniture from a JSON description in 12 minutes, 3 failed calls) |
-| Claude Desktop, Cursor | Not verified with `--profile` |
+| Cursor (called Grok Build since 2026-11-30) | Verified 2026-12-25 with its terminal program 2.0.25 (Grok 4.7, read calls only); its window not tried |
+| Claude Desktop | Not verified with `--profile` |
 | Codex CLI, other clients | Not verified on this machine; configuration taken from official documentation |
 
 In every config below, replace `<repo>` with the real path of your clone (backslashes doubled inside JSON strings).
@@ -51,7 +52,7 @@ claude mcp add revitagent -- <Shim.exe> --headless --profile core
 claude --mcp-config revitagent.json
 ```
 
-The second line runs without the dashboard. The third loads servers from a JSON file in `mcpServers` form (as in the Claude Desktop section) for this session only. Claude Code's default tool timeout is very long (`MCP_TOOL_TIMEOUT`, about 28 hours), so there is no need to raise it.
+The dashboard copies the first command with the right path and `--scope user`, so that it holds in every folder: *Connect an AI*, row *Claude Code*. The second line runs without the dashboard. The third loads servers from a JSON file in `mcpServers` form (as in the Claude Desktop section) for this session only. Claude Code's default tool timeout is very long (`MCP_TOOL_TIMEOUT`, about 28 hours), so there is no need to raise it.
 
 ### Claude Desktop
 
@@ -68,20 +69,23 @@ Edit `claude_desktop_config.json` (escape backslashes as `\\`):
 }
 ```
 
-### Cursor
+### Cursor (Grok Build)
 
-Create `.cursor/mcp.json` (in the project) or `~/.cursor/mcp.json`, same shape:
+In the dashboard: *Connect an AI*, row *Cursor*, button *Connect*. It adds RevitAgent to `~/.cursor/mcp.json` and leaves the rest of that file as it is; restart Cursor afterwards. Its window and its terminal program (`grok`, also called `agent`) both read that file. By hand, create `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project:
 
 ```json
 {
   "mcpServers": {
     "revitagent": {
+      "type": "stdio",
       "command": "<repo>\\src\\RevitAgent.Shim\\bin\\Debug\\net10.0-windows\\RevitAgent.Shim.exe",
-      "args": ["--headless", "--profile", "core"]
+      "args": ["--profile", "core"]
     }
   }
 }
 ```
+
+For the terminal program alone: `grok mcp add revitagent -- <Shim.exe> --profile core`. `grok mcp doctor revitagent` tests the connection.
 
 ### agy (Antigravity CLI)
 
@@ -89,8 +93,9 @@ Create `.cursor/mcp.json` (in the project) or `~/.cursor/mcp.json`, same shape:
 agy mcp add revitagent -- <Shim.exe> --profile core
 ```
 
+- The dashboard copies this command with the right path: *Connect an AI*, row *Antigravity*. It replaces a server of the same name.
 - Syntax: `agy mcp add [flags] <name> <command or URL> [args...]`. agy's own flags go before the name; use `--` before the command when its arguments start with `-`.
-- The configuration is written to `%USERPROFILE%\.gemini\config\mcp_config.json` as `{"mcpServers":{"revitagent":{"command":"...","args":[...]}}}`.
+- The configuration is written to `%USERPROFILE%\.gemini\config\mcp_config.json` as `{"mcpServers":{"revitagent":{"command":"...","args":[...]}}}`. The Antigravity app reads the same file, per Google's documentation (not tried here).
 - agy stores the server's instructions in `%USERPROFILE%\.gemini\antigravity-cli\mcp\revitagent\instructions.md` and reads that file.
 - Auto-approval: `%USERPROFILE%\.gemini\antigravity-cli\settings.json`, array `permissions.allow`, each entry `mcp(<server>/<tool>)` (or a regex). Auto-approve Read tools only, for example:
 

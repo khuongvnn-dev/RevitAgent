@@ -5,7 +5,7 @@
 > Lưu ý: README tiếng Anh là bản chuẩn. Nếu hai bản khác nhau, theo bản tiếng Anh.
 
 **Cổng MCP cho phép bất kỳ AI agent nào điều khiển Autodesk Revit (2022-2026) và các add-in đi kèm, không cần mã nguồn của chúng.**
-Bật dashboard (hoặc để AI client tự bật). Mọi agent hỗ trợ MCP, như Claude Code, Claude Desktop, Cursor hay Antigravity,
+Bật dashboard (hoặc để AI client tự bật). Mọi agent hỗ trợ MCP, như Claude Code, Claude Desktop, Cursor (Grok Build) hay Antigravity,
 đều có thể quan sát Revit, thao tác như người dùng, đọc model để kiểm chứng kết quả, rồi chạy theo kịch bản hoặc tự xoay xở.
 
 ## Tính năng chính
@@ -69,7 +69,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    claude mcp add revitagent -- <repo>\src\RevitAgent.Shim\bin\Debug\net10.0-windows\RevitAgent.Shim.exe --profile core
    ```
 
-   Cấu hình cho Claude Code, Claude Desktop, Cursor, Antigravity (agy), Codex CLI, client MCP khác và model mở, cùng cách chọn profile theo model: mục 1 của [docs/agent-guide/README.md](docs/agent-guide/README.md).
+   Cấu hình cho Claude Code, Claude Desktop, Cursor (Grok Build), Antigravity (agy), Codex CLI, client MCP khác và model mở, cùng cách chọn profile theo model: mục 1 của [docs/agent-guide/README.md](docs/agent-guide/README.md).
 3. **Profile tool:** `--profile core|full` (hoặc biến môi trường `REVITAGENT_PROFILE`; mặc định `core`). `core` liệt kê 27 tool, `full` liệt kê cả 75. Gọi thẳng một tool ngoài profile sẽ bị từ chối (`NOT_FOUND`); macro và kịch bản vẫn dùng được các tool đó ở bên trong.
 4. **Nghiệm thu trên Revit thật:** mở Revit 2024, rồi `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 

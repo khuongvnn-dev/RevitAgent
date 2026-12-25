@@ -70,7 +70,7 @@
     <sys:String x:Key="Str_AiCutOff">Đã bị ngắt</sys:String>
     <sys:String x:Key="Str_Tip_AiNode">Số chương trình AI đang nối vào RevitAgent</sys:String>
     <sys:String x:Key="Str_BtnConnect">Kết nối AI</sys:String>
-    <sys:String x:Key="Str_Tip_Connect">Chép lệnh để nối một AI vào RevitAgent</sys:String>
+    <sys:String x:Key="Str_Tip_Connect">Nối một AI vào RevitAgent</sys:String>
     <sys:String x:Key="Str_GateIsOpen">Cổng đang mở</sys:String>
     <sys:String x:Key="Str_GateIsClosed">Cổng đang tắt</sys:String>
     <sys:String x:Key="Str_Tip_Gate">Van rỗng: đang mở. Van đặc: đang tắt</sys:String>
@@ -127,10 +127,14 @@
 
     <!-- Connect an AI -->
     <sys:String x:Key="Str_ConnectCodeMore">Dán vào cửa sổ dòng lệnh rồi nhấn Enter.</sys:String>
-    <sys:String x:Key="Str_ConnectDesktop">Claude Desktop hoặc Cursor</sys:String>
-    <sys:String x:Key="Str_ConnectDesktopMore">Dán vào tệp cấu hình MCP của chương trình đó.</sys:String>
+    <sys:String x:Key="Str_ConnectCursorMore">Nhấn Nối, rồi mở lại Cursor.</sys:String>
+    <sys:String x:Key="Str_ConnectManual">Thủ công</sys:String>
+    <sys:String x:Key="Str_ConnectManualMore">Cho Claude Desktop và các AI khác: dán vào tệp cấu hình MCP của chương trình đó.</sys:String>
     <sys:String x:Key="Str_BtnCopyCommand">Chép lệnh</sys:String>
     <sys:String x:Key="Str_Tip_CopyCommand">Chép lệnh claude mcp add</sys:String>
+    <sys:String x:Key="Str_Tip_CopyAntigravity">Chép lệnh agy mcp add</sys:String>
+    <sys:String x:Key="Str_BtnConnectCursor">Nối</sys:String>
+    <sys:String x:Key="Str_Tip_ConnectCursor">Thêm RevitAgent vào tệp ~/.cursor/mcp.json</sys:String>
     <sys:String x:Key="Str_BtnCopyConfig">Chép cấu hình</sys:String>
     <sys:String x:Key="Str_Tip_CopyConfig">Chép đoạn cấu hình mcpServers</sys:String>
     <sys:String x:Key="Str_TechDetail">Chi tiết kỹ thuật</sys:String>
@@ -141,6 +145,8 @@
     <sys:String x:Key="Str_TitleConnectAi">Kết nối AI</sys:String>
     <sys:String x:Key="Str_MsgCopied">Đã chép. Giờ bạn dán vào chương trình AI.</sys:String>
     <sys:String x:Key="Str_MsgCopiedNoShim">Đã chép, nhưng không tìm thấy RevitAgent.Shim.exe nên lệnh này chưa chạy được.</sys:String>
+    <sys:String x:Key="Str_MsgCursorConnected">Đã nối. Mở lại Cursor để dùng.</sys:String>
+    <sys:String x:Key="Str_MsgCursorUnreadable">Không đọc được {0} nên chưa ghi gì vào đó.</sys:String>
     <sys:String x:Key="Str_BtnScreenAgain">Chụp lại</sys:String>
     <sys:String x:Key="Str_Tip_ScreenAgain">Chụp ảnh mới</sys:String>
 

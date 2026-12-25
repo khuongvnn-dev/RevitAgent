@@ -70,7 +70,7 @@
     <sys:String x:Key="Str_AiCutOff">Cut off</sys:String>
     <sys:String x:Key="Str_Tip_AiNode">How many AI programs are connected to RevitAgent</sys:String>
     <sys:String x:Key="Str_BtnConnect">Connect an AI</sys:String>
-    <sys:String x:Key="Str_Tip_Connect">Copy the command that connects an AI to RevitAgent</sys:String>
+    <sys:String x:Key="Str_Tip_Connect">Connect an AI to RevitAgent</sys:String>
     <sys:String x:Key="Str_GateIsOpen">Gate open</sys:String>
     <sys:String x:Key="Str_GateIsClosed">Gate closed</sys:String>
     <sys:String x:Key="Str_Tip_Gate">Hollow valve: open. Solid valve: closed</sys:String>
@@ -127,10 +127,14 @@
 
     <!-- Connect an AI -->
     <sys:String x:Key="Str_ConnectCodeMore">Paste it into a terminal and press Enter.</sys:String>
-    <sys:String x:Key="Str_ConnectDesktop">Claude Desktop or Cursor</sys:String>
-    <sys:String x:Key="Str_ConnectDesktopMore">Paste it into the MCP configuration file of that program.</sys:String>
+    <sys:String x:Key="Str_ConnectCursorMore">Press Connect, then restart Cursor.</sys:String>
+    <sys:String x:Key="Str_ConnectManual">Manual</sys:String>
+    <sys:String x:Key="Str_ConnectManualMore">For Claude Desktop and other AI programs: paste it into the MCP configuration file of that program.</sys:String>
     <sys:String x:Key="Str_BtnCopyCommand">Copy command</sys:String>
     <sys:String x:Key="Str_Tip_CopyCommand">Copy the claude mcp add command</sys:String>
+    <sys:String x:Key="Str_Tip_CopyAntigravity">Copy the agy mcp add command</sys:String>
+    <sys:String x:Key="Str_BtnConnectCursor">Connect</sys:String>
+    <sys:String x:Key="Str_Tip_ConnectCursor">Add RevitAgent to the file ~/.cursor/mcp.json</sys:String>
     <sys:String x:Key="Str_BtnCopyConfig">Copy configuration</sys:String>
     <sys:String x:Key="Str_Tip_CopyConfig">Copy the mcpServers block</sys:String>
     <sys:String x:Key="Str_TechDetail">Technical details</sys:String>
@@ -141,6 +145,8 @@
     <sys:String x:Key="Str_TitleConnectAi">Connect an AI</sys:String>
     <sys:String x:Key="Str_MsgCopied">Copied. Now paste it into the AI program.</sys:String>
     <sys:String x:Key="Str_MsgCopiedNoShim">Copied, but RevitAgent.Shim.exe was not found, so this will not work yet.</sys:String>
+    <sys:String x:Key="Str_MsgCursorConnected">Connected. Restart Cursor to use it.</sys:String>
+    <sys:String x:Key="Str_MsgCursorUnreadable">{0} cannot be read, so nothing was written to it.</sys:String>
     <sys:String x:Key="Str_BtnScreenAgain">Take again</sys:String>
     <sys:String x:Key="Str_Tip_ScreenAgain">Take a new picture</sys:String>
 

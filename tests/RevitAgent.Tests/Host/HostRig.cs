@@ -104,6 +104,9 @@ internal sealed class HostRig : IDisposable
     public ToolRegistry Registry { get; private set; } = null!;
     public DashboardViewModel Dashboard { get; private set; } = null!;
     public string BaseDirectory { get; }
+
+    /// <summary>In place of ~/.cursor/mcp.json; does not exist at first.</summary>
+    public string CursorConfigFile => Path.Combine(BaseDirectory, ".cursor", "mcp.json");
     public HostIpcService Ipc { get; }
     public byte[]? CaptureBytes { get; set; } = TinyPng();
 
@@ -177,6 +180,7 @@ internal sealed class HostRig : IDisposable
             },
             setClipboard: text => Clipboard.Add(text),
             baseDirectory: BaseDirectory,
+            cursorConfig: CursorConfigFile,
             bridgeInstaller: Bridges,
             gatewayAudit: Bridges is null ? null : Audit,
             grants: new ActionGrantStore(TimeProvider.System, _ => new DateTime(2026, 11, 25, 8, 0, 0)),

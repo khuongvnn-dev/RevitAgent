@@ -70,10 +70,28 @@
                     </Border>
                     <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
                         <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnCopyCommand}" ToolTip="{DynamicResource Str_Tip_CopyAntigravity}" Command="{Binding Dashboard.CopyAntigravityCommand}" AutomationProperties.AutomationId="CopyAntigravity"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Strong}" Text="Antigravity"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ConnectCodeMore}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnConnectCursor}" ToolTip="{DynamicResource Str_Tip_ConnectCursor}" Command="{Binding Dashboard.ConnectCursorCommand}" AutomationProperties.AutomationId="ConnectCursor"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Strong}" Text="Cursor (Grok Build)"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ConnectCursorMore}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                        <DockPanel>
                             <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnCopyConfig}" ToolTip="{DynamicResource Str_Tip_CopyConfig}" Command="{Binding Dashboard.CopyClaudeJsonCommand}" AutomationProperties.AutomationId="CopyConfig"/>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-                                <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ConnectDesktop}"/>
-                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ConnectDesktopMore}"/>
+                                <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ConnectManual}"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ConnectManualMore}"/>
                             </StackPanel>
                         </DockPanel>
                     </Border>

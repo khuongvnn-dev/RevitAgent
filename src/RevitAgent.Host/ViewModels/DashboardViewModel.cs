@@ -62,6 +62,7 @@ namespace RevitAgent.Host.ViewModels
         private readonly Func<IntPtr, byte[]?> _capture;
         private readonly Action<string> _setClipboard;
         private readonly string? _baseDirectory;
+        private readonly string _cursorConfig;
 
         private int _refreshing;
         private int _pollCount;
@@ -131,6 +132,9 @@ namespace RevitAgent.Host.ViewModels
         private string _claudeCodeCommand = string.Empty;
 
         [ObservableProperty]
+        private string _antigravityCommand = string.Empty;
+
+        [ObservableProperty]
         private string _claudeDesktopJson = string.Empty;
 
         [ObservableProperty]
@@ -184,7 +188,8 @@ namespace RevitAgent.Host.ViewModels
             DashboardApprovalChannel? approvalChannel = null,
             RevitListStore? revitList = null,
             Func<IReadOnlyList<string>>? discoverExes = null,
-            Func<string?>? pickExe = null)
+            Func<string?>? pickExe = null,
+            string? cursorConfig = null)
         {
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _processes = processes ?? throw new ArgumentNullException(nameof(processes));
@@ -196,6 +201,7 @@ namespace RevitAgent.Host.ViewModels
             _localizationService = localizationService ?? new LocalizationService();
             _notificationService = notificationService;
             _baseDirectory = baseDirectory;
+            _cursorConfig = cursorConfig ?? CursorConfig.DefaultPath;
             _bridgeInstaller = bridgeInstaller;
             _gatewayAudit = gatewayAudit;
             if (approvalChannel is not null)
@@ -255,6 +261,7 @@ namespace RevitAgent.Host.ViewModels
             var shown = ShimPath ?? ShimLocator.DevLayoutCandidate(_baseDirectory ?? AppContext.BaseDirectory)
                 ?? Path.Combine(_baseDirectory ?? AppContext.BaseDirectory, ShimLocator.ShimFileName);
             ClaudeCodeCommand = ShimLocator.ClaudeCodeCommand(shown);
+            AntigravityCommand = ShimLocator.AntigravityCommand(shown);
             ClaudeDesktopJson = ShimLocator.McpServersJson(shown);
         }
 
@@ -262,7 +269,35 @@ namespace RevitAgent.Host.ViewModels
         public void CopyClaudeCode() => CopyToClipboard(ClaudeCodeCommand);
 
         [RelayCommand]
+        public void CopyAntigravity() => CopyToClipboard(AntigravityCommand);
+
+        [RelayCommand]
         public void CopyClaudeJson() => CopyToClipboard(ClaudeDesktopJson);
+
+        /// <summary>Cursor has no command for this, only its file.</summary>
+        [RelayCommand]
+        public void ConnectCursor()
+        {
+            try
+            {
+                if (ShimPath is null)
+                {
+                    Notify(NotificationKind.Error, L("Str_TitleConnectAi"), L("Str_ValShimNotFound"));
+                    return;
+                }
+
+                CursorConfig.Connect(_cursorConfig, ShimPath);
+                Notify(NotificationKind.Success, L("Str_TitleConnectAi"), L("Str_MsgCursorConnected"));
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                Notify(NotificationKind.Error, L("Str_TitleConnectAi"), L("Str_MsgCursorUnreadable", _cursorConfig));
+            }
+            catch (Exception ex)
+            {
+                Notify(NotificationKind.Error, L("Str_TitleConnectAi"), ex.Message);
+            }
+        }
 
         private void CopyToClipboard(string text)
         {

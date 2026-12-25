@@ -3,7 +3,7 @@
 [Tiếng Việt](README.vi.md) (translation; this English README is authoritative)
 
 **An MCP gateway that lets any AI agent drive Autodesk Revit (2022-2026) and its add-ins, with no access to their source code.**
-Start the dashboard (or let your AI client start it). Any MCP-capable agent, such as Claude Code, Claude Desktop, Cursor or
+Start the dashboard (or let your AI client start it). Any MCP-capable agent, such as Claude Code, Claude Desktop, Cursor (Grok Build) or
 Antigravity, can then observe Revit, act on it like a user, read the model to verify the result, and follow a scenario or improvise.
 
 ## Key features
@@ -67,7 +67,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    claude mcp add revitagent -- <repo>\src\RevitAgent.Shim\bin\Debug\net10.0-windows\RevitAgent.Shim.exe --profile core
    ```
 
-   Setup for Claude Code, Claude Desktop, Cursor, Antigravity (agy), Codex CLI, other MCP clients and open models, and how to choose a profile per model: section 1 of [docs/agent-guide/README.md](docs/agent-guide/README.md).
+   Setup for Claude Code, Claude Desktop, Cursor (Grok Build), Antigravity (agy), Codex CLI, other MCP clients and open models, and how to choose a profile per model: section 1 of [docs/agent-guide/README.md](docs/agent-guide/README.md).
 3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 27 tools, `full` lists all 75. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
 4. **Acceptance on a real Revit:** open Revit 2024, then `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
