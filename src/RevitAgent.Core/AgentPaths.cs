@@ -16,6 +16,10 @@ public sealed class AgentPaths
 
     public string Root { get; }
 
+    /// <summary>The data folder that the Shim names when it starts the dashboard (<see cref="Mcp.HostInstance.ArgumentsFor"/>), or null.</summary>
+    public static string? HomeIn(string[] args) =>
+        Array.IndexOf(args, "--home") is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
+
     /// <summary>Daily JSONL audit of every tool call.</summary>
     public string AuditDir => Ensure(Path.Combine(Root, "audit"));
 

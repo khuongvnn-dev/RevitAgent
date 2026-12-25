@@ -23,19 +23,31 @@ namespace RevitAgent.Host
     /// </summary>
     public partial class App : Application
     {
-        private static readonly AgentPaths Paths = new();
+        private static readonly AgentPaths Paths;
 
         /// <summary>
         /// Stands from the beginning of a start until the first look for a newer release is over: a release that dies before that
         /// would never be replaced by a better one. Found at the next start, it says that this happened.
         /// </summary>
-        private static readonly string StartMarker = Path.Combine(Paths.Root, "starting");
+        private static readonly string StartMarker;
 
         private readonly bool _startedByShim = IsStartedByShim(Environment.GetCommandLineArgs());
         private readonly Mutex _working;
         private readonly Mutex _singleInstance;
         private readonly bool _isFirst;
         private IHost? _host;
+
+        static App()
+        {
+            // Before anything else, HostInstance above all: they take the data folder from the environment, and so does what this program starts.
+            if (AgentPaths.HomeIn(Environment.GetCommandLineArgs()) is { } home)
+            {
+                Environment.SetEnvironmentVariable("REVITAGENT_HOME", home);
+            }
+
+            Paths = new AgentPaths();
+            StartMarker = Path.Combine(Paths.Root, "starting");
+        }
 
         public App()
         {

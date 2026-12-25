@@ -30,6 +30,21 @@ public static class HostInstance
         ? name
         : name + "." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant())))[..16];
 
+    /// <summary>How the Shim starts the dashboard.</summary>
+    public static string StartArguments { get; } = ArgumentsFor(Home);
+
+    /// <param name="folder">Null for the usual data folder. Another one is named: a program that the desktop starts does not get the environment of the one that asked for it.</param>
+    public static string ArgumentsFor(string? folder)
+    {
+        if (string.IsNullOrEmpty(folder))
+        {
+            return "--minimized";
+        }
+
+        var full = Path.GetFullPath(folder);
+        return $"--minimized --home \"{full}{(full.EndsWith('\\') ? "\\" : string.Empty)}\"";
+    }
+
     public static bool IsRunning(string? mutexName = null)
     {
         try

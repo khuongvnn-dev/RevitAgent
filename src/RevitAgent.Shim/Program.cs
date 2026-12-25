@@ -280,8 +280,13 @@ namespace RevitAgent.Shim
 
             try
             {
-                Process.Start(new ProcessStartInfo(exe, "--minimized") { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
-                Log($"started {exe}");
+                var fromDesktop = DesktopShell.InJob && DesktopShell.TryStart(exe, HostInstance.StartArguments, Log);
+                if (!fromDesktop)
+                {
+                    Process.Start(new ProcessStartInfo(exe, HostInstance.StartArguments) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+                }
+
+                Log($"started {exe}{(fromDesktop ? " from the desktop" : string.Empty)}");
                 return true;
             }
             catch (Exception ex)
