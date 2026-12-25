@@ -13,16 +13,18 @@ public sealed class TelegramNotifier : INotifier
     private readonly TelegramConfigStore _configStore;
     private readonly TelegramClient _client;
     private readonly AuditLog _auditLog;
+    private readonly OwnerLanguage _language;
 
     private readonly object _rateGate = new();
     private readonly Queue<DateTimeOffset> _sendTimestamps = new();
     private const int MaxPerMinute = 20;
 
-    public TelegramNotifier(TelegramConfigStore configStore, TelegramClient client, AuditLog auditLog)
+    public TelegramNotifier(TelegramConfigStore configStore, TelegramClient client, AuditLog auditLog, OwnerLanguage? language = null)
     {
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _auditLog = auditLog ?? throw new ArgumentNullException(nameof(auditLog));
+        _language = language ?? new OwnerLanguage();
     }
 
     public bool TryAcquireRateLimit()
@@ -156,13 +158,13 @@ public sealed class TelegramNotifier : INotifier
         }
     }
 
-    private static string FormatKindHeader(NotificationKind kind) => kind switch
+    private string FormatKindHeader(NotificationKind kind) => kind switch
     {
-        NotificationKind.RunResult => "🏁 <b>[RunResult] Scenario result</b>",
-        NotificationKind.RevitHang => "⚠️ <b>[RevitHang] Revit is not responding</b>",
-        NotificationKind.RevitCrash => "🔥 <b>[RevitCrash] Revit crashed</b>",
-        NotificationKind.AddinBlocked => "🛡️ <b>[AddinBlocked] Unregistered add-in blocked</b>",
-        NotificationKind.AgentNeedsHuman => "🙋 <b>[AgentNeedsHuman] The AI agent needs your help</b>",
-        _ => $"📢 <b>[{kind}] RevitAgent notification</b>"
+        NotificationKind.RunResult => $"🏁 <b>[RunResult] {_language.Say("Scenario result", "Kết quả kịch bản")}</b>",
+        NotificationKind.RevitHang => $"⚠️ <b>[RevitHang] {_language.Say("Revit is not responding", "Revit không phản hồi")}</b>",
+        NotificationKind.RevitCrash => $"🔥 <b>[RevitCrash] {_language.Say("Revit crashed", "Revit dừng đột ngột")}</b>",
+        NotificationKind.AddinBlocked => $"🛡️ <b>[AddinBlocked] {_language.Say("Unregistered add-in blocked", "Đã chặn add-in chưa đăng ký")}</b>",
+        NotificationKind.AgentNeedsHuman => $"🙋 <b>[AgentNeedsHuman] {_language.Say("The AI agent needs your help", "AI cần bạn giúp")}</b>",
+        _ => $"📢 <b>[{kind}] {_language.Say("RevitAgent notification", "Thông báo từ RevitAgent")}</b>"
     };
 }

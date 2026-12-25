@@ -12,8 +12,9 @@ namespace RevitAgent.Bridge
     /// <summary>
     /// RevitAgent Bridge add-in (v2). Always on when loaded: at startup it opens the per-process pipe
     /// <c>\\.\pipe\revitagent-bridge-&lt;pid&gt;</c> (current user only) and serves Bridge tools to the
-    /// RevitAgent gateway. In a Revit the user started it does not change Revit's behaviour: no dialog overrides,
-    /// no sync blocking, no failure processing; DialogBoxShowing is only recorded. Only in a Revit the gateway launched
+    /// RevitAgent gateway. In a Revit the user started it does not change Revit's behaviour: no dialog overrides and no failure
+    /// processing outside its own calls (<see cref="OwnDialogs"/>, <see cref="ModelEdit"/>), no sync blocking; every
+    /// DialogBoxShowing is recorded. Only in a Revit the gateway launched
     /// with sandbox enforcement on, <see cref="SaveGuardEvents"/> cancels saves outside the sandbox and sync with central.
     /// Startup is fast and never throws.
     /// </summary>
@@ -44,7 +45,12 @@ namespace RevitAgent.Bridge
                 var pipeName = BridgePipeNames.ForProcess(pid);
                 _server = new BridgeServerCore(pipeName, BridgePipeFactory.Create(pipeName), _executor, _log);
                 var server = _server;
-                _dialogs.CurrentTool = () => server.BusyTool;
+                _dialogs.CurrentTool = () => server.RunningTool;
+
+                // Asked from other threads later: the handle is read here, on Revit's thread, and again once the main window is there for sure.
+                var mainWindow = application.MainWindowHandle;
+                ca.ApplicationInitialized += (_, _) => mainWindow = application.MainWindowHandle;
+                _server.ModalDialog = () => ModalDialogs.Find(mainWindow);
                 _server.Start();
 
                 _log.Info("Bridge " + runtime.BridgeVersion + " started in " + runtime.RevitVersionName + " " + runtime.RevitSubVersion + " (" + runtime.RevitVersionBuild + "), " +

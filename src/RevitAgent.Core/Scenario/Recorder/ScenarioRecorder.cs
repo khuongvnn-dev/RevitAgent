@@ -76,7 +76,8 @@ public sealed class RecordingSession
 /// sessions that called recorder_start, keeps the successful calls that matter for a replay: Interact/Write/Admin tools
 /// (clicks, typing, commands, document/sandbox calls) plus the verification reads the agent made (ui_expect, ui_wait,
 /// ui_read_table, model_query_elements, schedule_read, doc_info). Never recorded: failed calls, recorder_* / scenario_* /
-/// gateway_* tools and tool-forwarding wrappers (their inner calls are recorded instead). recorder_export turns a
+/// gateway_* tools and macro_* (the steps of a macro_run are tool calls of their own and are recorded instead, else a replay
+/// would do the work twice). recorder_export turns a
 /// recording into a draft scenario folder.
 /// </summary>
 public sealed class ScenarioRecorder : IToolCallObserver
@@ -91,7 +92,7 @@ public sealed class ScenarioRecorder : IToolCallObserver
         "ui_expect", "ui_wait", "ui_read_table", "model_query_elements", "schedule_read", "doc_info",
     };
 
-    public static readonly IReadOnlyList<string> ExcludedPrefixes = new[] { "recorder_", "scenario_", "gateway_" };
+    public static readonly IReadOnlyList<string> ExcludedPrefixes = new[] { "recorder_", "scenario_", "gateway_", "macro_" };
 
     private readonly ConcurrentDictionary<string, RecordingSession> _sessions = new(StringComparer.Ordinal);
 

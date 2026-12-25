@@ -12,7 +12,7 @@ public enum GrantScope
 
 /// <summary>
 /// The owner's time-limited permission for agents to ACT on a Revit the gateway did not launch
-/// ("Let AI act on my Revit"). <see cref="ExpiresAt"/> null = until the owner turns it off.
+/// ("Let AI act"). <see cref="ExpiresAt"/> null = until the owner turns it off.
 /// A pid grant also records <see cref="ProcessStart"/>: it covers that process only, not a later one that reuses the pid.
 /// </summary>
 public sealed record ActionGrant(GrantScope Scope, int? Pid, DateTimeOffset? ExpiresAt, DateTimeOffset GrantedAt, DateTime? ProcessStart = null)

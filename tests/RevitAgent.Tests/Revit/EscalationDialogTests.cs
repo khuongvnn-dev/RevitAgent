@@ -32,6 +32,8 @@ public class EscalationDialogTests
 
         public TimeSpan? DefaultTimeout { get; init; }
 
+        public bool IsAvailable { get; init; } = true;
+
         public Task<HumanAnswer> AskAsync(HumanQuestion q, CancellationToken ct = default)
         {
             Asked.Add(q);
@@ -275,6 +277,126 @@ public class EscalationDialogTests
         Assert.Equal(GatewayErrorCodes.ModalBlocked, result.Code);
         Assert.Empty(fake.Asked);
         Assert.Null(host.WaitForResult(2));
+    }
+
+    // The watchdog's question about a dialog that nobody looks after. When it is asked: UnattendedDialogTests.
+
+    private static readonly TimeSpan Unattended = TimeSpan.FromSeconds(60);
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task Unattended_TheOwnersAnswerIsPressed()
+    {
+        using var host = DialogHostProcess.TaskDialog(DeleteTitle, DeleteText);
+        var dialog = host.WaitForDialog(DeleteTitle);
+        await using var sp = TestGateway.BuildProvider(out var paths);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        var fake = new FakeEscalation { Handler = (_, _) => Task.FromResult(Answer("Yes")) };
+
+        Assert.True(Build(sp, paths, fake).AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+
+        Assert.Equal("6", host.WaitForResult());
+        var q = Assert.Single(fake.Asked);
+        Assert.Equal(DeleteTitle, q.Title);
+        Assert.Contains("Nobody has answered it for 60 s", q.Text);
+        Assert.Contains("No", q.Options);
+        Assert.Equal(string.Empty, q.SafeOption);
+        Assert.True(q.BypassQueue);
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task Unattended_WithoutAnAnswer_PressesNothing_AndIsNotAskedAgain()
+    {
+        using var host = DialogHostProcess.MessageBox("Licensing", "Your license has expired.", "OKCancel");
+        var dialog = host.WaitForDialog("Licensing");
+        await using var sp = TestGateway.BuildProvider(out var paths);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        var fake = new FakeEscalation { Handler = (q, _) => Task.FromResult(Answer(q.SafeOption, timedOut: true)) };
+        var readiness = Build(sp, paths, fake);
+
+        Assert.True(readiness.AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+        Assert.Null(host.WaitForResult(2));
+        Assert.True(readiness.AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+
+        Assert.Null(host.WaitForResult(2)); // Cancel would be the safe button of a wait with escalate_dialogs
+        Assert.Single(fake.Asked);
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task AWaitHasAsked_TheWatchdogDoesNotAskAgain()
+    {
+        using var host = DialogHostProcess.MessageBox("Licensing", "Your license has expired.", "OK");
+        var dialog = host.WaitForDialog("Licensing");
+        await using var sp = TestGateway.BuildProvider(out var paths);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        var fake = new FakeEscalation { Handler = (q, _) => Task.FromResult(Answer(q.SafeOption, timedOut: true)) };
+        var readiness = Build(sp, paths, fake);
+        Assert.False((await readiness.WaitReadyAsync(host.Pid, Options(), CancellationToken.None)).Ready);
+
+        Assert.True(readiness.AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+
+        Assert.Null(host.WaitForResult(2));
+        Assert.Single(fake.Asked);
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task TheWatchdogHasAsked_AWaitThatMayAsk_WaitsForTheSameAnswer()
+    {
+        using var host = DialogHostProcess.TaskDialog(DeleteTitle, DeleteText);
+        var dialog = host.WaitForDialog(DeleteTitle);
+        await using var sp = TestGateway.BuildProvider(out var paths);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        var owner = new TaskCompletionSource<HumanAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fake = new FakeEscalation { Handler = (_, _) => owner.Task };
+        var readiness = Build(sp, paths, fake);
+        Assert.True(readiness.AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+
+        var wait = readiness.WaitReadyAsync(host.Pid, Options(), CancellationToken.None);
+        await Task.WhenAny(wait, Task.Delay(3000)); // time to meet the dialog; an answer before that passes as well
+        Assert.False(wait.IsCompleted);
+        owner.SetResult(Answer("No"));
+
+        var result = await wait;
+        Assert.True(result.Ready || result.State == RevitStates.Exited, result.Reason);
+        Assert.Equal("7", host.WaitForResult());
+        Assert.Single(fake.Asked);
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task Unattended_NoButtonToOffer_TheOwnerIsToldOnly()
+    {
+        using var host = DialogHostProcess.ModalForm("Exporting", "Please wait for the add-in.", "!Continue");
+        var dialog = host.WaitForWindow("Exporting");
+        await using var sp = TestGateway.BuildProvider(out var paths);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        var fake = new FakeEscalation();
+        var notifier = new RevitAgent.Tests.Notify.FakeNotifier();
+        var readiness = new RevitReadiness(
+            paths, sp.GetRequiredService<DialogRuleProvider>(), sp.GetRequiredService<LaunchedProcessRegistry>(), sp.GetRequiredService<GatewayEvents>(),
+            sp.GetRequiredService<AddinAllowlist>(), sp.GetRequiredService<AuditLog>(), fake, notifier);
+
+        Assert.True(readiness.AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+
+        Assert.True(SpinWait.SpinUntil(() => notifier.Calls.Count > 0, TimeSpan.FromSeconds(20)));
+        var told = Assert.Single(notifier.Calls);
+        Assert.Equal(NotificationKind.AgentNeedsHuman, told.Kind);
+        Assert.Contains("'Exporting' for 60 s", told.Text);
+        Assert.Contains("Please wait for the add-in.", told.Text);
+        Assert.Empty(fake.Asked);
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task Unattended_TelegramOff_NotOwned_OrGone_AsksNobody()
+    {
+        using var host = DialogHostProcess.MessageBox("Licensing", "Your license has expired.", "OKCancel");
+        var dialog = host.WaitForDialog("Licensing");
+        await using var sp = TestGateway.BuildProvider(out var paths);
+        var fake = new FakeEscalation();
+        Assert.False(Build(sp, paths, fake).AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        Assert.False(Build(sp, paths, fake).AskOwner(host.Pid, dialog.Hwnd + 1, Unattended, CancellationToken.None));
+        Assert.False(Build(sp, paths, new FakeEscalation { IsAvailable = false }).AskOwner(host.Pid, dialog.Hwnd, Unattended, CancellationToken.None));
+        Assert.Empty(fake.Asked);
     }
 
     [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1

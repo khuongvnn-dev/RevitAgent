@@ -11,12 +11,16 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="RevitAgent.Tests" />
+  </ItemGroup>
+
   <Target Name="CopyLocalizationFiles" AfterTargets="Build">
     <Copy SourceFiles="Resources\Localization\Strings.vi-VN.xaml" DestinationFolder="$(TargetDir)Resources\Localization" SkipUnchangedFiles="true" />
     <Copy SourceFiles="Resources\Localization\Strings.en-US.xaml" DestinationFolder="$(TargetDir)Resources\Localization" SkipUnchangedFiles="true" />
     <Copy SourceFiles="Resources\Themes\DarkTheme.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
     <Copy SourceFiles="Resources\Themes\LightTheme.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="Resources\Themes\IconGeometries.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="Resources\Themes\Controls.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
   </Target>
 
   <PropertyGroup>

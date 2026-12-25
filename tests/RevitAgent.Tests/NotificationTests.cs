@@ -1,14 +1,10 @@
 namespace RevitAgent.Tests
 {
     using System;
-    using System.Collections.Generic;
-    using System.IO;
     using System.Linq;
     using System.Threading.Tasks;
-    using RevitAgent.Host.Config;
     using RevitAgent.Host.Models;
     using RevitAgent.Host.Services;
-    using RevitAgent.Host.ViewModels;
     using Xunit;
 
     public class NotificationTests
@@ -31,17 +27,13 @@ namespace RevitAgent.Tests
             Assert.Equal(4, service.UnreadCount);
 
             Assert.Equal(NotificationType.Success, success.Type);
-            Assert.Equal("✓", success.IconGlyph);
             Assert.Equal("Success Title", success.Title);
 
             Assert.Equal(NotificationType.Info, info.Type);
-            Assert.Equal("ℹ", info.IconGlyph);
 
             Assert.Equal(NotificationType.Warning, warn.Type);
-            Assert.Equal("⚠", warn.IconGlyph);
 
             Assert.Equal(NotificationType.Error, error.Type);
-            Assert.Equal("⛔", error.IconGlyph);
         }
 
         [Fact]
@@ -145,75 +137,17 @@ namespace RevitAgent.Tests
         }
 
         [Fact]
-        public void NotificationsViewModel_FilteringByLevel_FiltersProperly()
+        public void SettingsViewModel_Save_KeepsTheNotificationDurationOfTheFile_AndSaysSo()
         {
-            // Arrange
-            using var service = new NotificationService();
-            var vm = new NotificationsViewModel(service);
-
-            service.ShowSuccess("Success 1", "Done");
-            service.ShowInfo("Info 1", "Note");
-            service.ShowWarning("Warn 1", "Caution");
-            service.ShowError("Error 1", "Failure");
-
-            Assert.Equal(4, service.History.Count);
-            Assert.Equal("ALL", vm.CurrentLevelFilter);
-            Assert.True(vm.HasNotifications);
-
-            // Act & Assert - Filter SUCCESS
-            vm.FilterLevelCommand.Execute("SUCCESS");
-            Assert.Equal("SUCCESS", vm.CurrentLevelFilter);
-            var successList = vm.NotificationsView.Cast<NotificationItem>().ToList();
-            Assert.Single(successList);
-            Assert.Equal(NotificationType.Success, successList[0].Type);
-
-            // Act & Assert - Filter ERROR
-            vm.FilterLevelCommand.Execute("ERROR");
-            var errorList = vm.NotificationsView.Cast<NotificationItem>().ToList();
-            Assert.Single(errorList);
-            Assert.Equal(NotificationType.Error, errorList[0].Type);
-
-            // Act & Assert - Filter ALL
-            vm.FilterLevelCommand.Execute("ALL");
-            var allList = vm.NotificationsView.Cast<NotificationItem>().ToList();
-            Assert.Equal(4, allList.Count);
-
-            // Act - Clear All
-            vm.ClearAllCommand.Execute(null);
-            Assert.Empty(service.History);
-            Assert.False(vm.HasNotifications);
-        }
-
-        [Fact]
-        public void SettingsViewModel_NotificationDuration_RoundtripsThroughConfig()
-        {
-            // Arrange
             using var rig = new Host.HostRig();
-            using var notifService = new NotificationService();
-            var configService = rig.Config;
+            var stored = rig.Config.LoadConfig();
+            stored.NotificationDurationSeconds = 7; // no field in the dashboard any more
+            rig.Config.SaveConfig(stored);
 
-            var vm = new SettingsViewModel(configService, new RevitAgent.Core.Policy.GatewayPolicy(), rig.Paths, rig.Log, notificationService: notifService);
+            rig.NewSettings().SaveConfigCommand.Execute(null);
 
-            // Default is 3
-            Assert.Equal(3, vm.NotificationDurationSeconds);
-            Assert.Equal(3, notifService.DefaultDurationSeconds);
-
-            // Act - Change duration to 7 seconds and save
-            vm.NotificationDurationSeconds = 7;
-            vm.SaveConfigCommand.Execute(null);
-
-            // Assert: Service updated and SaveConfig pushed a success toast
-            Assert.Equal(7, notifService.DefaultDurationSeconds);
-            Assert.Single(notifService.ActiveToasts);
-
-            // Act - Load from disk
-            var loaded = configService.LoadConfig();
-            Assert.Equal(7, loaded.NotificationDurationSeconds);
-
-            // Act - Test toast command (adds 2nd toast)
-            vm.TestToastCommand.Execute("SUCCESS");
-            Assert.Equal(2, notifService.ActiveToasts.Count);
-            Assert.Equal(NotificationType.Success, notifService.ActiveToasts[1].Type);
+            Assert.Equal(7, rig.Config.LoadConfig().NotificationDurationSeconds);
+            Assert.Equal(NotificationType.Success, Assert.Single(rig.Notifications.ActiveToasts).Type);
         }
     }
 }

@@ -15,7 +15,7 @@ public sealed class RevitWatchdogStatusTool : GatewayTool
 
     public override string Description =>
         "Inspect the Revit watchdog background service: watched processes (PIDs launched by the gateway), " +
-        "their liveness and hang states, configuration (hang_after_sec, enabled), and recent watchdog events (hang, recovered, crash). Read-only.";
+        "their liveness and hang states, configuration (enabled, hang_after_sec, dialog_after_sec), and recent watchdog events (hang, recovered, crash, closed = closed by hand). Read-only.";
 
     public override ToolPermission Permission => ToolPermission.Read;
 
@@ -26,6 +26,7 @@ public sealed class RevitWatchdogStatusTool : GatewayTool
         {
             enabled = status.Enabled,
             hang_after_sec = status.HangAfterSec,
+            dialog_after_sec = status.DialogAfterSec,
             watched_pids = status.WatchedPids,
             processes = status.Processes.Select(p => new
             {

@@ -104,6 +104,9 @@ public sealed class TelegramMessage
 
     [JsonPropertyName("caption")]
     public string? Caption { get; set; }
+
+    [JsonPropertyName("reply_to_message")]
+    public TelegramMessage? ReplyToMessage { get; set; }
 }
 
 public sealed class TelegramCallbackQuery

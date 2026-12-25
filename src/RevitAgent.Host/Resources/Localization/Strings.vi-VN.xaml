@@ -2,399 +2,564 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
-    <!-- Window & Header -->
-    <sys:String x:Key="Str_WindowTitle">RevitAgent Host - Cổng MCP cho Revit</sys:String>
-    <sys:String x:Key="Str_HeaderBadgeHost">MÁY CHỦ</sys:String>
-    <sys:String x:Key="Str_HeaderTitle">Bảng điều khiển RevitAgent</sys:String>
-    <sys:String x:Key="Str_HeaderVersion">v2.0 Gateway MCP</sys:String>
+    <!-- Shell -->
+    <sys:String x:Key="Str_WindowTitle">RevitAgent</sys:String>
+    <sys:String x:Key="Str_NavNow">Hiện tại</sys:String>
+    <sys:String x:Key="Str_NavRuns">Lần chạy</sys:String>
+    <sys:String x:Key="Str_NavLog">Nhật ký</sys:String>
+    <sys:String x:Key="Str_NavSettings">Cài đặt</sys:String>
+    <sys:String x:Key="Str_Tip_NavNow">Đang có gì chạy và có việc gì chờ bạn</sys:String>
+    <sys:String x:Key="Str_Tip_NavRuns">Kết quả các lần chạy kịch bản và lịch chạy đêm</sys:String>
+    <sys:String x:Key="Str_Tip_NavLog">Mọi việc AI và RevitAgent đã làm</sys:String>
+    <sys:String x:Key="Str_Tip_NavSettings">Những thứ chỉnh một lần rồi thôi</sys:String>
+    <sys:String x:Key="Str_BtnProblem">Báo lỗi</sys:String>
+    <sys:String x:Key="Str_Tip_Problem">Gom nhật ký và lỗi vào một tệp zip để bạn gửi đi</sys:String>
+    <sys:String x:Key="Str_BtnAbout">Giới thiệu</sys:String>
+    <sys:String x:Key="Str_Tip_About">Phiên bản, bản mới, tác giả và nơi hỏi đáp</sys:String>
+    <sys:String x:Key="Str_NewVersion">Có bản mới</sys:String>
+    <sys:String x:Key="Str_RescueFmt">Lần trước RevitAgent không mở lên được. Đang tải bản {0}, tải xong sẽ tự cài rồi tự mở lại.</sys:String>
+    <sys:String x:Key="Str_StartFailedFmt" xml:space="preserve">RevitAgent không mở được.&#10;&#10;{0}&#10;&#10;Tạo một tệp báo lỗi (nhật ký, phiên bản, mã lỗi) để bạn gửi cho tác giả?</sys:String>
+    <sys:String x:Key="Str_BtnClose">Đóng</sys:String>
+    <sys:String x:Key="Str_Tip_Close">Đóng hộp này (phím Esc)</sys:String>
+    <sys:String x:Key="Str_BtnUndo">Hoàn tác</sys:String>
 
-    <!-- Header Status Badges -->
-    <sys:String x:Key="Str_LblSystemHealth">GIÁM SÁT HỆ THỐNG:</sys:String>
-    <sys:String x:Key="Str_BadgeDesktopInteractive">Desktop Interactive</sys:String>
-    <sys:String x:Key="Str_BadgeDesktopLocked">Desktop Bị khóa / Mất kết nối</sys:String>
-    <sys:String x:Key="Str_BadgePipeOffline">Pipe: Ngoại tuyến</sys:String>
-    <sys:String x:Key="Str_BadgeBridgeConnected">Bridge: Đã kết nối</sys:String>
-    <sys:String x:Key="Str_BadgeBridgeDisconnected">Bridge: Ngắt kết nối</sys:String>
-    <sys:String x:Key="Str_BadgeUacStandby">UAC: Chờ</sys:String>
-    <sys:String x:Key="Str_BadgeUacMatched">UAC: Đồng nhất</sys:String>
-    <sys:String x:Key="Str_BadgeUacMismatch">UAC: Lệch đặc quyền</sys:String>
+    <!-- Now: the sentence -->
+    <sys:String x:Key="Str_SayGateClosed">Cổng AI đang tắt.</sys:String>
+    <sys:String x:Key="Str_SayGateClosedMore">AI không gọi được RevitAgent. Khi bạn mở lại cổng, AI phải nối lại.</sys:String>
+    <sys:String x:Key="Str_SayLocked">Màn hình Windows đang khóa.</sys:String>
+    <sys:String x:Key="Str_SayLockedMore">AI vẫn đọc được mô hình, nhưng không bấm hay gõ được. Mở khóa máy để chạy tiếp. Lịch chạy đêm cũng cần màn hình mở.</sys:String>
+    <sys:String x:Key="Str_SayWaitingFmt">Có {0} việc chờ bạn.</sys:String>
+    <sys:String x:Key="Str_SayWaitingMore">AI dừng ở những việc này cho tới khi bạn trả lời.</sys:String>
+    <sys:String x:Key="Str_SayOpeningFmt">Đang mở Revit {0}.</sys:String>
+    <sys:String x:Key="Str_SayOpeningMore">Có thể mất vài phút.</sys:String>
+    <sys:String x:Key="Str_SayAsking">AI đang hỏi bạn trên Telegram.</sys:String>
+    <sys:String x:Key="Str_SayAskingMore">Trả lời ở điện thoại để AI làm tiếp.</sys:String>
+    <sys:String x:Key="Str_SayScenarioFmt">Đang chạy kịch bản {0}.</sys:String>
+    <sys:String x:Key="Str_SayScenarioMore">Xem tiến độ hoặc dừng ở trang Lần chạy.</sys:String>
+    <sys:String x:Key="Str_SayNoAi">Chưa có AI nào kết nối.</sys:String>
+    <sys:String x:Key="Str_SayNoAiMore">Cổng đang mở sẵn. Nối một AI, hoặc mở Revit trước cũng được.</sys:String>
+    <sys:String x:Key="Str_SayNoRevit">AI đã kết nối, chưa có Revit nào mở.</sys:String>
+    <sys:String x:Key="Str_SayNoRevitMore">AI tự mở được Revit, hoặc bạn mở ở nhánh bên dưới.</sys:String>
+    <sys:String x:Key="Str_SayWorkingFmt">AI đang làm việc trên Revit {0}.</sys:String>
+    <sys:String x:Key="Str_SayReadyFmt">Revit {0} đang mở cho AI.</sys:String>
+    <sys:String x:Key="Str_SayNothingWaits">Không có việc nào chờ bạn.</sys:String>
+    <sys:String x:Key="Str_SayReading">AI đang đọc Revit của bạn.</sys:String>
+    <sys:String x:Key="Str_SayReadOnly">AI chỉ đọc Revit của bạn.</sys:String>
+    <sys:String x:Key="Str_SayReadingMore">Muốn AI bấm hoặc sửa thì chọn Cho AI thao tác ở nhánh đó.</sys:String>
 
-    <!-- Quick Action Toolbar Buttons (Concise Modern Labels) -->
-    <sys:String x:Key="Str_BtnStartServer">Khởi động Server</sys:String>
-    <sys:String x:Key="Str_BtnStopServer">Dừng Server</sys:String>
-    <sys:String x:Key="Str_BtnLaunchRevit">Mở Revit</sys:String>
-    <sys:String x:Key="Str_BtnCaptureScreenshot">Chụp màn hình</sys:String>
-    <sys:String x:Key="Str_BtnSandboxFolder">Thư mục chạy</sys:String>
-    <sys:String x:Key="Str_BtnClearLogs">Xóa log</sys:String>
+    <!-- Now: waiting panels -->
+    <sys:String x:Key="Str_ApprovalCloseRevitFmt">AI xin đóng một Revit do bạn mở: {0}</sys:String>
+    <sys:String x:Key="Str_ApprovalInstallFmt">AI xin cài Bridge cho Revit {0}</sys:String>
+    <sys:String x:Key="Str_ApprovalUninstallFmt">AI xin gỡ Bridge khỏi Revit {0}</sys:String>
+    <sys:String x:Key="Str_ApprovalCountdownFmt">Tự từ chối sau {0} nếu bạn không trả lời.</sys:String>
+    <sys:String x:Key="Str_ToastApproval">AI xin phép bạn</sys:String>
+    <sys:String x:Key="Str_BtnAllow">Cho phép</sys:String>
+    <sys:String x:Key="Str_Tip_Allow">AI làm việc này một lần</sys:String>
+    <sys:String x:Key="Str_BtnRefuse">Từ chối</sys:String>
+    <sys:String x:Key="Str_Tip_Refuse">AI không được làm việc này</sys:String>
+    <sys:String x:Key="Str_StuckTitleFmt">Revit {0} đang dừng ở hộp thoại "{1}"</sys:String>
+    <sys:String x:Key="Str_StuckUntitledFmt">Revit {0} đang chờ ở một cửa sổ không có tên</sys:String>
+    <sys:String x:Key="Str_StuckNoText">Đưa Revit lên trước để xem và trả lời.</sys:String>
+    <sys:String x:Key="Str_StuckTextFmt">"{0}" RevitAgent không tự trả lời hộp thoại này.</sys:String>
+    <sys:String x:Key="Str_BtnFront">Đưa Revit lên trước</sys:String>
+    <sys:String x:Key="Str_Tip_Front">Mở cửa sổ Revit để bạn tự trả lời</sys:String>
 
-    <!-- Tooltips (Action - Context - Shortcut) -->
-    <sys:String x:Key="Str_Tooltip_BtnStartServer">Khởi động cổng MCP: mở named pipe cục bộ để các AI client (qua RevitAgent.Shim) gọi công cụ.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnStopServer">Dừng cổng MCP: đóng các phiên AI đang kết nối.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnLaunchRevit">Mở Revit mới (revit_launch) theo năm đang chọn trong thẻ "Phiên bản Revit &amp; Bridge". Không bao giờ chạm vào Revit đang chạy của bạn.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnCaptureScreenshot">Chụp cửa sổ chính của Revit đang chọn trong danh sách, hiển thị ở cột phải và lưu vào thư mục captures.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnSandboxFolder">Mở thư mục runs: nơi gateway lưu bản sao mô hình và kết quả mỗi lần chạy kịch bản.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnClearLogs">Xóa nhật ký hiển thị: Xóa sạch danh sách sự kiện trên bảng timeline hiển thị (không ảnh hưởng file log trên đĩa).</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnThemeToggle">Chuyển đổi giao diện: Bấm để chuyển lần lượt giữa Tự động theo Windows OS, Chế độ Tối (Dark), và Chế độ Sáng (Light).</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnLangVi">Chuyển sang Tiếng Việt: Chuyển toàn bộ ngôn ngữ giao diện sang Tiếng Việt.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnLangEn">Switch to English: Switch entire user interface to English.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeDesktop">Trạng thái tương tác Desktop: Xác định phiên Windows đang mở hay bị khóa (LockScreen/RDP) để nhận phím/chuột.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeIpc">Trạng thái cổng MCP: named pipe cục bộ đang lắng nghe các AI client.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeBridge">Trạng thái Bridge: có ít nhất một Revit đã kết nối Bridge với gateway.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeUac">Kiểm tra đồng nhất đặc quyền UAC: Host và Revit phải có cùng mức đặc quyền (Medium hoặc Elevated) để tránh bị chặn tin nhắn Win32.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnSaveConfig">Lưu cấu hình: mã hóa các thiết lập bằng Windows DPAPI và áp dụng chính sách gateway ngay.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnReloadConfig">Tải lại cấu hình: Đọc lại thiết lập mã hóa từ đĩa %LOCALAPPDATA%\RevitAgent\appsettings.enc.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnOpenConfigFolder">Mở vị trí cấu hình: Mở thư mục chứa tệp mã hóa DPAPI trong Windows Explorer.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterAll">Xem toàn bộ nhật ký sự kiện.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterInfo">Chỉ lọc và hiển thị sự kiện cấp Thông tin (INFO).</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterWarn">Chỉ lọc và hiển thị sự kiện cấp Cảnh báo (WARN).</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterError">Chỉ lọc và hiển thị sự kiện cấp Lỗi (ERROR).</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterIpc">Chỉ lọc và hiển thị các lệnh gọi IPC.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabDashboard">Chuyển sang bảng điều khiển: Revit đang chạy, phiên bản &amp; Bridge, kết nối AI.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabNotifications">Chuyển sang Lịch sử thông báo hệ thống và kết quả tác vụ.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabAuditLogs">Chuyển sang Nhật ký thực thi thời gian thực và kiểm toán IPC.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabSettings">Chuyển sang cài đặt: ngôn ngữ, theme, chính sách gateway và cấu hình mã hóa DPAPI.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnClearNotifications">Xóa sạch toàn bộ lịch sử thông báo.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnMarkAllRead">Đánh dấu tất cả thông báo là đã đọc.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnTestToast">Bắn thông báo mẫu để kiểm tra thời lượng và hiệu ứng hiển thị.</sys:String>
-
-    <!-- Tab Headers -->
-    <sys:String x:Key="Str_TabDashboard">📊 Bảng Điều Khiển</sys:String>
-    <sys:String x:Key="Str_TabNotifications">🔔 Thông Báo</sys:String>
-    <sys:String x:Key="Str_TabAuditLogs">📜 Nhật Ký Thực Thi</sys:String>
-    <sys:String x:Key="Str_TabSettings">⚙️ Cài Đặt</sys:String>
-
-    <!-- Notifications Tab & In-App Toast -->
-    <sys:String x:Key="Str_CardNotificationsHistory">LỊCH SỬ THÔNG BÁO HỆ THỐNG</sys:String>
-    <sys:String x:Key="Str_NotificationCountFmt">{0} thông báo</sys:String>
-    <sys:String x:Key="Str_BtnClearAllNotifications">Xóa tất cả</sys:String>
-    <sys:String x:Key="Str_BtnMarkAllRead">Đã đọc tất cả</sys:String>
-    <sys:String x:Key="Str_TxtNoNotifications">Chưa có thông báo nào. Các cảnh báo và kết quả tác vụ sẽ hiển thị tại đây.</sys:String>
-    <sys:String x:Key="Str_ToastConfigSavedTitle">Cấu hình Hệ thống</sys:String>
-    <sys:String x:Key="Str_SecNotificationSettings">THỜI LƯỢNG THÔNG BÁO NỘI BỘ (IN-APP TOAST)</sys:String>
-    <sys:String x:Key="Str_LblNotificationDuration">Thời gian tự đóng Toast (giây):</sys:String>
-    <sys:String x:Key="Str_BtnTestToast">Thử thông báo</sys:String>
-
-    <!-- Dashboard: Revit Process & UAC Guard -->
-
-    <!-- Dashboard: Telegram Gatekeeper -->
-
-    <!-- Dashboard: Recent Screenshot & Logs -->
-    <sys:String x:Key="Str_CardRecentScreenshot">ẢNH CHỤP GẦN NHẤT</sys:String>
-    <sys:String x:Key="Str_TxtNoScreenshot">Chưa có ảnh chụp</sys:String>
-    <sys:String x:Key="Str_CardExecutionLogs">NHẬT KÝ THỰC THI THỜI GIAN THỰC (TIMELINE &amp; IPC AUDIT)</sys:String>
-
-    <!-- Log Filters & Search -->
-    <sys:String x:Key="Str_FilterAll">Tất cả</sys:String>
-    <sys:String x:Key="Str_FilterInfo">Thông tin</sys:String>
-    <sys:String x:Key="Str_FilterSuccess">✓ Thành công</sys:String>
-    <sys:String x:Key="Str_FilterWarn">Cảnh báo</sys:String>
-    <sys:String x:Key="Str_FilterError">Lỗi</sys:String>
-    <sys:String x:Key="Str_FilterIpc">IPC</sys:String>
-    <sys:String x:Key="Str_SearchPlaceholder">Tìm kiếm sự kiện...</sys:String>
-
-    <!-- Log Table Column Headers -->
-    <sys:String x:Key="Str_ColTimestamp">Thời gian</sys:String>
-    <sys:String x:Key="Str_ColCategory">Loại</sys:String>
-    <sys:String x:Key="Str_ColAction">Hành động / Phương thức</sys:String>
-    <sys:String x:Key="Str_ColDetails">Chi tiết</sys:String>
-
-    <!-- Settings: Security Banner -->
-    <sys:String x:Key="Str_BannerSecurityTitle">Bảo mật Cấu hình Hệ thống (Hardware/CurrentUser Bound DPAPI)</sys:String>
-    <sys:String x:Key="Str_BannerSecuritySubtitle">Cấu hình được mã hóa an toàn bằng Windows DPAPI (CurrentUser + EntropySalt) tại %LOCALAPPDATA%\RevitAgent\appsettings.enc</sys:String>
-
-    <!-- Settings: Appearance & Theme -->
-    <sys:String x:Key="Str_SecTheme">CHẾ ĐỘ GIAO DIỆN (THEME)</sys:String>
-    <sys:String x:Key="Str_LblTheme">Chế độ hiển thị:</sys:String>
-    <sys:String x:Key="Str_ThemeSystem">💻 Theo hệ thống Windows (OS)</sys:String>
-    <sys:String x:Key="Str_ThemeDark">🌙 Tối (Dark Slate)</sys:String>
-    <sys:String x:Key="Str_ThemeLight">☀️ Sáng (Light Clean)</sys:String>
-
-    <!-- Settings: Language Selector -->
-    <sys:String x:Key="Str_SecLanguage">NGÔN NGỮ &amp; GIAO DIỆN (LOCALIZATION)</sys:String>
-    <sys:String x:Key="Str_LblLanguage">Ngôn ngữ hiển thị:</sys:String>
-    <sys:String x:Key="Str_LangVietnamese">🇻🇳 Tiếng Việt</sys:String>
-    <sys:String x:Key="Str_LangEnglish">🇬🇧 English</sys:String>
-    <sys:String x:Key="Str_LangSwitchTooltip">Chuyển đổi ngôn ngữ hiển thị (Tiếng Việt / English)</sys:String>
-
-    <!-- Settings: Paths & Environment -->
-
-    <!-- Settings: IPC & Isolation -->
-    <sys:String x:Key="Str_SecIpc">CỔNG MCP (NAMED PIPE)</sys:String>
-    <sys:String x:Key="Str_LblIpcPipeName">IPC Named Pipe:</sys:String>
-
-    <!-- Settings: Telegram Secrets -->
-
-    <!-- Settings: Actions -->
-    <sys:String x:Key="Str_BtnSaveConfig">Lưu cấu hình</sys:String>
-    <sys:String x:Key="Str_BadgeDpapiSecured">DPAPI Secured</sys:String>
-    <sys:String x:Key="Str_BtnReloadConfig">Tải lại cấu hình</sys:String>
-    <sys:String x:Key="Str_BtnOpenConfigFolder">Mở vị trí tệp mã hóa</sys:String>
-
-    <!-- Footer & Status -->
-    <sys:String x:Key="Str_FooterDpapiActive">DPAPI Encrypted Store Active</sys:String>
-    <sys:String x:Key="Str_StatusReady">Sẵn sàng. AI client kết nối qua RevitAgent.Shim.</sys:String>
-
-    <!-- Dialogs & Toast Alerts -->
-    <sys:String x:Key="Str_DlgExportLogsTitle">Xuất nhật ký thực thi (JSON)</sys:String>
-    <sys:String x:Key="Str_StatusConfigSaved">Đã mã hóa và lưu an toàn cấu hình qua DPAPI.</sys:String>
-    <sys:String x:Key="Str_StatusConfigReloaded">Đã nạp lại cấu hình từ đĩa.</sys:String>
-    <sys:String x:Key="Str_StatusConfigLoaded">Đã tải cấu hình bảo mật DPAPI ({0}).</sys:String>
-    <sys:String x:Key="Str_StatusConfigDefault">Chưa phát hiện tệp cấu hình enc; đang sử dụng thiết lập mặc định.</sys:String>
-    <sys:String x:Key="Str_EventsCount">{0} sự kiện</sys:String>
-
-    <sys:String x:Key="Str_BtnDialogs">Hộp thoại</sys:String>
-
-    <sys:String x:Key="Str_BtnInstallBridge">Cài Bridge</sys:String>
-
-    <sys:String x:Key="Str_BtnUninstallBridge">Gỡ Bridge</sys:String>
-
-    <sys:String x:Key="Str_BtnConnectAi">Kết nối AI</sys:String>
-
+    <!-- Now: the schematic -->
+    <sys:String x:Key="Str_AiCountFmt">{0} chương trình đang nối</sys:String>
+    <sys:String x:Key="Str_AiNone">Chưa có gì nối vào</sys:String>
+    <sys:String x:Key="Str_AiCutOff">Đã bị ngắt</sys:String>
+    <sys:String x:Key="Str_Tip_AiNode">Số chương trình AI đang nối vào RevitAgent</sys:String>
+    <sys:String x:Key="Str_BtnConnect">Kết nối AI</sys:String>
+    <sys:String x:Key="Str_Tip_Connect">Chép lệnh để nối một AI vào RevitAgent</sys:String>
+    <sys:String x:Key="Str_GateIsOpen">Cổng đang mở</sys:String>
+    <sys:String x:Key="Str_GateIsClosed">Cổng đang tắt</sys:String>
+    <sys:String x:Key="Str_Tip_Gate">Van rỗng: đang mở. Van đặc: đang tắt</sys:String>
+    <sys:String x:Key="Str_BtnGateClose">Tắt cổng</sys:String>
+    <sys:String x:Key="Str_BtnGateOpen">Mở cổng</sys:String>
+    <sys:String x:Key="Str_Tip_GateButton">Tắt: ngắt mọi AI ngay. Mở lại: AI phải tự nối lại</sys:String>
+    <sys:String x:Key="Str_HubRunning">đang chạy</sys:String>
+    <sys:String x:Key="Str_HubClosed">cổng tắt</sys:String>
+    <sys:String x:Key="Str_Tip_Hub">Chính chương trình này</sys:String>
+    <sys:String x:Key="Str_PipeOff">Chưa nối</sys:String>
+    <sys:String x:Key="Str_PipeBlocked">Đang bị chặn</sys:String>
+    <sys:String x:Key="Str_PipeLocked">Không bấm được</sys:String>
+    <sys:String x:Key="Str_PipeReadOnly">Chỉ đọc</sys:String>
+    <sys:String x:Key="Str_PipeScenario">Kịch bản đang dùng</sys:String>
+    <sys:String x:Key="Str_PipeActs">Thao tác được</sys:String>
+    <sys:String x:Key="Str_Tip_Valve">Van đặc: chỉ đọc. Van rỗng: thao tác được</sys:String>
+    <sys:String x:Key="Str_NoDocument">Chưa mở tệp nào</sys:String>
+    <sys:String x:Key="Str_OpenedByAi">Mở cho AI.</sys:String>
+    <sys:String x:Key="Str_OpenedByYou">Bạn mở.</sys:String>
+    <sys:String x:Key="Str_LastCommandFmt">Lệnh gần nhất: {0}</sys:String>
+    <sys:String x:Key="Str_BranchStuck">Đang kẹt ở một hộp thoại</sys:String>
+    <sys:String x:Key="Str_BranchHung">Không phản hồi</sys:String>
+    <sys:String x:Key="Str_BranchElevated">Chạy bằng quyền quản trị, AI không bấm được</sys:String>
+    <sys:String x:Key="Str_BranchStarting">Đang khởi động</sys:String>
+    <sys:String x:Key="Str_BranchClosing">Đang đóng</sys:String>
+    <sys:String x:Key="Str_BranchBridgeOff">Chưa nối được với Bridge, AI không đọc được mô hình</sys:String>
+    <sys:String x:Key="Str_BranchNoBridge">Chưa có Bridge, AI không đọc được mô hình</sys:String>
+    <sys:String x:Key="Str_BtnScreen">Xem màn hình</sys:String>
+    <sys:String x:Key="Str_Tip_Screen">Chụp cửa sổ Revit này ngay bây giờ</sys:String>
     <sys:String x:Key="Str_BtnCloseRevit">Đóng Revit</sys:String>
-
-    <sys:String x:Key="Str_BtnCopyClaudeCommand">Sao chép lệnh Claude Code</sys:String>
-
-    <sys:String x:Key="Str_BtnCopyClaudeJson">Sao chép JSON Claude Desktop / Cursor</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnDialogs">Liệt kê hộp thoại đang chặn Revit đã chọn (revit_list_dialogs). Chỉ đọc: không bấm nút nào.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnInstallBridge">Cài Bridge add-in cho năm Revit đang chọn (bridge_install).</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnUninstallBridge">Gỡ Bridge add-in của năm Revit đang chọn (bridge_uninstall).</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BridgeUnavailable">Bridge installer không có trong bản build này</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnConnectAi">Kết nối AI: sao chép lệnh "claude mcp add revitagent" vào clipboard.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCloseRevit">Đóng Revit đang chọn (revit_close). Chỉ dùng được với Revit do gateway mở.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCloseRevitForeign">Revit này không do gateway mở nên có thể chứa việc chưa lưu của bạn: nút đóng bị khóa.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCopyClaudeCommand">Sao chép: claude mcp add revitagent -- "&lt;đường dẫn RevitAgent.Shim.exe&gt;"</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCopyClaudeJson">Sao chép đoạn cấu hình mcpServers cho Claude Desktop hoặc Cursor.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_RevitList">Các tiến trình Revit.exe đang chạy (làm mới mỗi 3 giây, chỉ đọc). Chọn một dòng để chụp màn hình, xem hộp thoại hoặc đóng.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_YearSelector">Năm Revit đã cài: dùng cho Mở Revit, Cài Bridge và Gỡ Bridge.</sys:String>
-
-    <sys:String x:Key="Str_CardRunningRevit">REVIT ĐANG CHẠY</sys:String>
-
-    <sys:String x:Key="Str_CardRevitBridge">PHIÊN BẢN REVIT &amp; BRIDGE</sys:String>
-
-    <sys:String x:Key="Str_CardConnectAi">KẾT NỐI AI CLIENT</sys:String>
-
-    <sys:String x:Key="Str_ColPid">PID</sys:String>
-
-    <sys:String x:Key="Str_ColYear">Năm</sys:String>
-
-    <sys:String x:Key="Str_ColDocument">Tài liệu</sys:String>
-
-    <sys:String x:Key="Str_ColState">Trạng thái</sys:String>
-
-    <sys:String x:Key="Str_ColBridge">Bridge</sys:String>
-
-    <sys:String x:Key="Str_ColLaunchedByGateway">Gateway mở</sys:String>
-
-    <sys:String x:Key="Str_ColBridgeInstalled">Đã cài Bridge</sys:String>
-
-    <sys:String x:Key="Str_LblYear">Năm Revit:</sys:String>
-
-    <sys:String x:Key="Str_LblGatewayPipe">Named pipe của gateway:</sys:String>
-
-    <sys:String x:Key="Str_LblActiveSessions">Phiên MCP đang kết nối:</sys:String>
-
-    <sys:String x:Key="Str_LblShimPath">RevitAgent.Shim.exe (AI client chạy file này):</sys:String>
-
-    <sys:String x:Key="Str_ValShimNotFound">Chưa tìm thấy RevitAgent.Shim.exe - hãy build solution (dotnet build) hoặc đặt cạnh Host.</sys:String>
-
-    <sys:String x:Key="Str_TxtNoRevitRunning">Không có Revit nào đang chạy</sys:String>
-
-    <sys:String x:Key="Str_TxtNoRevitInstalled">Không tìm thấy Revit nào đã cài</sys:String>
-
-    <sys:String x:Key="Str_RevitCountFmt">{0} đang chạy</sys:String>
-
-    <sys:String x:Key="Str_TitleRevit">Revit</sys:String>
-
-    <sys:String x:Key="Str_TitleDialogs">Hộp thoại Revit</sys:String>
-
-    <sys:String x:Key="Str_TitleBridge">Revit Bridge</sys:String>
-
-    <sys:String x:Key="Str_TitleConnectAi">Kết nối AI</sys:String>
-
-    <sys:String x:Key="Str_MsgSelectRevit">Hãy chọn một Revit trong danh sách trước.</sys:String>
-
-    <sys:String x:Key="Str_MsgSelectYear">Hãy chọn một năm Revit đã cài.</sys:String>
-
-    <sys:String x:Key="Str_MsgNoMainWindow">Revit PID {0} chưa có cửa sổ chính để chụp.</sys:String>
-
-    <sys:String x:Key="Str_MsgCaptureSaved">Đã lưu ảnh chụp: {0}</sys:String>
-
-    <sys:String x:Key="Str_MsgCaptureFailed">Không chụp được cửa sổ Revit (cửa sổ đã đóng?).</sys:String>
-
-    <sys:String x:Key="Str_MsgDialogsNone">Revit PID {0} không có hộp thoại nào đang chặn.</sys:String>
-
-    <sys:String x:Key="Str_MsgDialogsCount">{0} hộp thoại đang chặn Revit PID {1}.</sys:String>
-
-    <sys:String x:Key="Str_MsgToolFailed">{0} thất bại: {1}</sys:String>
-
-    <sys:String x:Key="Str_MsgLaunching">Đang mở Revit {0}... (có thể mất vài phút)</sys:String>
-
-    <sys:String x:Key="Str_MsgLaunched">Revit {0} đã sẵn sàng (PID {1}).</sys:String>
-
-    <sys:String x:Key="Str_MsgLaunchNotReady">Revit chưa sẵn sàng: {0}</sys:String>
-
-    <sys:String x:Key="Str_MsgClosed">Đã đóng Revit PID {0}.</sys:String>
-
-    <sys:String x:Key="Str_MsgBridgeInstalled">Đã cài Bridge cho Revit {0}.</sys:String>
-
-    <sys:String x:Key="Str_MsgBridgeRemoved">Đã gỡ Bridge của Revit {0}.</sys:String>
-
-    <sys:String x:Key="Str_MsgCopied">Đã sao chép vào clipboard.</sys:String>
-
-    <sys:String x:Key="Str_MsgCopiedNoShim">Đã sao chép, nhưng chưa tìm thấy RevitAgent.Shim.exe: hãy build solution và kiểm tra đường dẫn.</sys:String>
-
-    <sys:String x:Key="Str_MsgGatewayStopped">Cổng MCP đã dừng.</sys:String>
-
-    <sys:String x:Key="Str_MsgGatewayListening">Cổng MCP đang lắng nghe tại {0}</sys:String>
-
-    <sys:String x:Key="Str_SecGatewayPolicy">CHÍNH SÁCH GATEWAY</sys:String>
-
-    <sys:String x:Key="Str_LblMaxPermission">Quyền tối đa của công cụ:</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_MaxPermission">Read &lt; Interact &lt; Write &lt; Admin. Công cụ cần quyền cao hơn mức này sẽ bị từ chối với mọi AI client (kể cả nút Mở Revit trên bảng điều khiển, cần Admin).</sys:String>
-
-    <sys:String x:Key="Str_NoteMaxPermission">Read: chỉ quan sát. Interact: thao tác giao diện. Write: sửa mô hình/tệp. Admin: mở/đóng Revit, cài Bridge.</sys:String>
-
-    <sys:String x:Key="Str_ChkEnforceSandbox">Bắt buộc sandbox</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_EnforceSandbox">Công cụ ghi chỉ được mở/sửa tài liệu nằm trong thư mục runs (bản sao). Nên bật.</sys:String>
-
-    <sys:String x:Key="Str_NoteEnforceSandbox">Công cụ ghi chỉ làm việc trên bản sao mô hình trong thư mục runs.</sys:String>
-
-    <sys:String x:Key="Str_LblAllowedInputProcesses">Ứng dụng khác AI được bấm và gõ (ngoài Revit):</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_AllowedInputProcesses">Tên tiến trình không có .exe, cách nhau bằng dấu phẩy (ví dụ notepad). Để trống = chỉ Revit. Không thể thêm chính RevitAgent.</sys:String>
-
-    <sys:String x:Key="Str_NoteAllowedInputProcesses">Nên để trống: khi đó AI chỉ thao tác được trên Revit. Việc đọc mọi cửa sổ vẫn hoạt động.</sys:String>
-
-
-
-
-    <!-- Add-in allowlist page (lane S1) -->
-    <sys:String x:Key="Str_TabAddins">🛡 Add-in được phép</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabAddins">Danh sách add-in không có chữ ký mà gateway được phép cho nạp khi tự mở Revit.</sys:String>
-    <sys:String x:Key="Str_AddinTitle">Add-in được phép (Security - Unsigned Add-In)</sys:String>
-    <sys:String x:Key="Str_AddinHelp">Khi Revit do gateway tự mở hiện hộp thoại "Security - Unsigned Add-In": add-in có trong danh sách (đúng tên và đúng đường dẫn) sẽ được bấm "Load Once"; add-in không có trong danh sách bị bấm "Do Not Load". Revit bạn tự mở thì gateway không bao giờ bấm gì. Chỉ bạn sửa được danh sách này ở đây - AI agent chỉ đọc được, không thêm được. Mọi lần gateway bấm đều ghi nhật ký kèm ảnh chụp.</sys:String>
-    <sys:String x:Key="Str_AddinLblName">Tên add-in</sys:String>
-    <sys:String x:Key="Str_AddinLblPath">File DLL / mẫu đường dẫn</sys:String>
-    <sys:String x:Key="Str_AddinLblFolder">Thư mục thay bằng *</sys:String>
-    <sys:String x:Key="Str_AddinLblPreview">Mẫu sẽ lưu</sys:String>
-    <sys:String x:Key="Str_AddinLblNote">Ghi chú</sys:String>
-    <sys:String x:Key="Str_AddinTipName">Đúng như dòng "Name:" trong hộp thoại của Revit, ví dụ MyAddin.App (không phân biệt hoa thường).</sys:String>
-    <sys:String x:Key="Str_AddinTipPath">Đường dẫn đầy đủ của file DLL, hoặc mẫu có * (một cấp thư mục), ** (nhiều cấp), ? (một ký tự).</sys:String>
-    <sys:String x:Key="Str_AddinChkPattern">Biến một thư mục thành mẫu * (ví dụ thư mục worktree thay đổi theo từng ticket)</sys:String>
-    <sys:String x:Key="Str_AddinBtnBrowse">Chọn DLL...</sys:String>
-    <sys:String x:Key="Str_AddinBtnSave">Lưu</sys:String>
-    <sys:String x:Key="Str_AddinBtnClear">Làm mới form</sys:String>
-    <sys:String x:Key="Str_AddinBtnReload">Tải lại</sys:String>
-    <sys:String x:Key="Str_AddinBtnEdit">Sửa</sys:String>
-    <sys:String x:Key="Str_AddinBtnRemove">Xóa</sys:String>
-    <sys:String x:Key="Str_AddinListTitle">Danh sách đang áp dụng</sys:String>
-    <sys:String x:Key="Str_AddinColEnabled">Bật</sys:String>
-    <sys:String x:Key="Str_AddinColName">Tên</sys:String>
-    <sys:String x:Key="Str_AddinColPattern">Đường dẫn / mẫu</sys:String>
-    <sys:String x:Key="Str_AddinColNote">Ghi chú</sys:String>
-    <sys:String x:Key="Str_AddinColAdded">Thêm lúc</sys:String>
-    <sys:String x:Key="Str_AddinErrName">Cần nhập tên add-in.</sys:String>
-    <sys:String x:Key="Str_AddinErrPattern">Đường dẫn / mẫu không hợp lệ:</sys:String>
-    <sys:String x:Key="Str_AddinErrGone">Mục này không còn trong file (đã bị sửa nơi khác). Đã tải lại danh sách.</sys:String>
-    <sys:String x:Key="Str_AddinSaved">Đã lưu danh sách add-in.</sys:String>
-    <sys:String x:Key="Str_AddinRemoved">Đã xóa khỏi danh sách.</sys:String>
-    <sys:String x:Key="Str_AddinConfirmRemove">Xóa add-in '{0}' khỏi danh sách được phép?</sys:String>
-
-    <sys:String x:Key="Str_CardActionGrant">Cho AI thao tác Revit của tôi</sys:String>
-    <sys:String x:Key="Str_NoteActionGrant">Mặc định AI chỉ được ĐỌC Revit bạn tự mở. Bật để AI được bấm/gõ/chạy lệnh trong thời gian giới hạn (chỉ lưu trong bộ nhớ Host, tắt Host là mất).</sys:String>
-    <sys:String x:Key="Str_GrantAllRevit">Tất cả Revit của tôi</sys:String>
+    <sys:String x:Key="Str_Tip_CloseRevit">Đóng Revit do AI mở. Tệp chưa lưu sẽ mất</sys:String>
+    <sys:String x:Key="Str_BtnGrant">Cho AI thao tác</sys:String>
+    <sys:String x:Key="Str_Tip_Grant">Cho AI bấm, gõ và sửa trong Revit này</sys:String>
+    <sys:String x:Key="Str_BtnRevoke">Thu hồi</sys:String>
+    <sys:String x:Key="Str_Tip_Revoke">AI trở lại chỉ đọc ngay lập tức</sys:String>
+    <sys:String x:Key="Str_Tip_Duration">AI được thao tác trong bao lâu</sys:String>
+    <sys:String x:Key="Str_Name_Duration">Thời gian cho phép</sys:String>
     <sys:String x:Key="Str_Grant15m">15 phút</sys:String>
     <sys:String x:Key="Str_Grant1h">1 giờ</sys:String>
     <sys:String x:Key="Str_Grant4h">4 giờ</sys:String>
     <sys:String x:Key="Str_GrantUntilOff">Đến khi tắt</sys:String>
-    <sys:String x:Key="Str_GrantRemainingFmt">Còn {0}</sys:String>
-    <sys:String x:Key="Str_BtnGrantAction">Cho AI thao tác</sys:String>
-    <sys:String x:Key="Str_CardOwnerApproval">Yêu cầu cần duyệt</sys:String>
-    <sys:String x:Key="Str_ApprovalInstallFmt">{0} xin cài RevitAgent Bridge cho Revit {1}.</sys:String>
-    <sys:String x:Key="Str_ApprovalUninstallFmt">{0} xin GỠ RevitAgent Bridge của Revit {1}.</sys:String>
-    <sys:String x:Key="Str_ApprovalCloseRevitFmt">{0} xin ĐÓNG một Revit do bạn mở: {1}.</sys:String>
-    <sys:String x:Key="Str_NoteOwnerApproval">Chỉ chủ máy được cho phép việc này. Không trả lời trong 5 phút = từ chối.</sys:String>
-    <sys:String x:Key="Str_BtnApprove">Cho phép</sys:String>
-    <sys:String x:Key="Str_BtnDeny">Từ chối</sys:String>
-    <sys:String x:Key="Str_BtnRevokeGrant">Thu hồi</sys:String>
+    <sys:String x:Key="Str_GrantRemainingFmt">còn {0}</sys:String>
+    <sys:String x:Key="Str_AnotherRevit">Thêm Revit</sys:String>
+    <sys:String x:Key="Str_NoRevitOpen">Chưa có Revit nào</sys:String>
+    <sys:String x:Key="Str_OpeningFmt">Đang mở Revit {0}</sys:String>
+    <sys:String x:Key="Str_AnotherRevitMore">Mở một Revit mới cho AI dùng</sys:String>
+    <sys:String x:Key="Str_OpenNoBridge">Chưa có Bridge. Cài ở trang Cài đặt trước khi mở.</sys:String>
+    <sys:String x:Key="Str_RevitVersion">Phiên bản Revit</sys:String>
+    <sys:String x:Key="Str_Tip_OpenYear">Chọn phiên bản Revit sẽ mở</sys:String>
+    <sys:String x:Key="Str_BtnOpenRevit">Mở Revit</sys:String>
+    <sys:String x:Key="Str_Tip_OpenRevit">Mở một Revit mới cho AI dùng</sys:String>
+    <sys:String x:Key="Str_JustHappened">Vừa xảy ra</sys:String>
+    <sys:String x:Key="Str_NothingYet">Chưa có việc gì đáng chú ý.</sys:String>
 
-    <!-- Telegram Channel -->
-    <sys:String x:Key="Str_SecTg">KÊNH TELEGRAM (THÔNG BÁO &amp; LEO THANG)</sys:String>
-    <sys:String x:Key="Str_ChkTgEnabled">Bật kênh Telegram</sys:String>
-    <sys:String x:Key="Str_LblTgToken">Bot Token (mã hóa DPAPI):</sys:String>
-    <sys:String x:Key="Str_LblTgChatId">Chat ID người sở hữu:</sys:String>
-    <sys:String x:Key="Str_LblTgTimeout">Thời gian chờ trả lời (phút):</sys:String>
-    <sys:String x:Key="Str_BtnTgTest">Gửi thử</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgEnabled">Bật/tắt gửi thông báo và câu hỏi leo thang tới Telegram của người sở hữu.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgToken">Token bí mật từ @BotFather. Được mã hóa an toàn bằng DPAPI người dùng hiện tại (CurrentUser).</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgChatId">Chat ID của người sở hữu. Hệ thống chỉ chấp nhận tin nhắn và phản hồi nút bấm từ chat này.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgTimeout">Thời gian chờ trả lời tối đa trước khi tự động chọn phương án an toàn (mặc định 30 phút).</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgTest">Gửi tin nhắn mẫu kiểm tra kết nối tới Telegram bot và chat ID đã cấu hình.</sys:String>
-    <sys:String x:Key="Str_MsgTgUnconfigured">Chưa cấu hình Token hoặc Chat ID.</sys:String>
-    <sys:String x:Key="Str_MsgTgTestSuccess">Gửi thử thành công!</sys:String>
-    <sys:String x:Key="Str_MsgTgTestFailed">Gửi thử thất bại: {0}</sys:String>
-    <!-- Run Data Store & History (lane G3) -->
-    <sys:String x:Key="Str_TabRunHistory">Lịch sử chạy</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabRunHistory">Xem lịch sử các lần chạy scenario và sandbox</sys:String>
-    <sys:String x:Key="Str_CardRunHistory">Lịch sử chạy</sys:String>
-    <sys:String x:Key="Str_BtnOpenReport">Mở báo cáo</sys:String>
-    <sys:String x:Key="Str_BtnOpenFolder">Mở thư mục</sys:String>
-    <sys:String x:Key="Str_FilterScenario">Lọc theo kịch bản hoặc mã...</sys:String>
-    <sys:String x:Key="Str_FilterVerdict">Kết quả</sys:String>
-    <sys:String x:Key="Str_SecRunStore">THƯ MỤC DỮ LIỆU CHẠY</sys:String>
-    <sys:String x:Key="Str_LblRunStoreRoot">Thư mục dữ liệu chạy:</sys:String>
-    <sys:String x:Key="Str_BtnBrowse">Chọn...</sys:String>
-    <sys:String x:Key="Str_TxtNoRuns">Chưa có dữ liệu lần chạy nào.</sys:String>
-    <sys:String x:Key="Str_ColRunId">Mã chạy</sys:String>
+    <!-- Connect an AI -->
+    <sys:String x:Key="Str_ConnectCodeMore">Dán vào cửa sổ dòng lệnh rồi nhấn Enter.</sys:String>
+    <sys:String x:Key="Str_ConnectDesktop">Claude Desktop hoặc Cursor</sys:String>
+    <sys:String x:Key="Str_ConnectDesktopMore">Dán vào tệp cấu hình MCP của chương trình đó.</sys:String>
+    <sys:String x:Key="Str_BtnCopyCommand">Chép lệnh</sys:String>
+    <sys:String x:Key="Str_Tip_CopyCommand">Chép lệnh claude mcp add</sys:String>
+    <sys:String x:Key="Str_BtnCopyConfig">Chép cấu hình</sys:String>
+    <sys:String x:Key="Str_Tip_CopyConfig">Chép đoạn cấu hình mcpServers</sys:String>
+    <sys:String x:Key="Str_TechDetail">Chi tiết kỹ thuật</sys:String>
+    <sys:String x:Key="Str_Tip_TechDetail">Đường dẫn dùng khi nối bằng tay</sys:String>
+    <sys:String x:Key="Str_TechPipe">Cổng</sys:String>
+    <sys:String x:Key="Str_TechShim">Tệp nối</sys:String>
+    <sys:String x:Key="Str_ValShimNotFound">Không tìm thấy RevitAgent.Shim.exe cạnh RevitAgent.Host.exe. Cài lại RevitAgent.</sys:String>
+    <sys:String x:Key="Str_TitleConnectAi">Kết nối AI</sys:String>
+    <sys:String x:Key="Str_MsgCopied">Đã chép. Giờ bạn dán vào chương trình AI.</sys:String>
+    <sys:String x:Key="Str_MsgCopiedNoShim">Đã chép, nhưng không tìm thấy RevitAgent.Shim.exe nên lệnh này chưa chạy được.</sys:String>
+    <sys:String x:Key="Str_BtnScreenAgain">Chụp lại</sys:String>
+    <sys:String x:Key="Str_Tip_ScreenAgain">Chụp ảnh mới</sys:String>
+
+    <!-- Runs -->
+    <sys:String x:Key="Str_BtnRunScenarios">Chạy kịch bản</sys:String>
+    <sys:String x:Key="Str_Tip_RunScenarios">Chọn kịch bản để chạy ngay</sys:String>
+    <sys:String x:Key="Str_BtnScheduleSet">Đặt lịch</sys:String>
+    <sys:String x:Key="Str_BtnScheduleEdit">Sửa lịch</sys:String>
+    <sys:String x:Key="Str_Tip_Schedule">Đặt giờ tự chạy kịch bản</sys:String>
+    <sys:String x:Key="Str_ScheduleOff">Lịch chạy đêm đang tắt.</sys:String>
+    <sys:String x:Key="Str_ScheduleOnFmt">Lịch chạy đêm đang bật. Lần tới: {0}. Số kịch bản: {1}.</sys:String>
+    <sys:String x:Key="Str_ScheduleOnIdle">Lịch chạy đêm đang bật nhưng chưa có ngày hoặc kịch bản nào để chạy.</sys:String>
+    <sys:String x:Key="Str_FilterAll">Tất cả</sys:String>
+    <sys:String x:Key="Str_FilterNotPassed">Chưa đạt</sys:String>
+    <sys:String x:Key="Str_Tip_RunsFilter">Xem tất cả hoặc chỉ những lần chưa đạt</sys:String>
+    <sys:String x:Key="Str_SearchRuns">Tìm theo tên</sys:String>
+    <sys:String x:Key="Str_Tip_SearchRuns">Tìm theo tên kịch bản</sys:String>
+    <sys:String x:Key="Str_ColResult">Kết quả</sys:String>
     <sys:String x:Key="Str_ColScenario">Kịch bản</sys:String>
-    <sys:String x:Key="Str_ColTrigger">Kích hoạt</sys:String>
-    <sys:String x:Key="Str_ColStarted">Bắt đầu</sys:String>
-    <sys:String x:Key="Str_ColDuration">Thời lượng</sys:String>
-    <sys:String x:Key="Str_ColActions">Thao tác</sys:String>
+    <sys:String x:Key="Str_ColWho">Ai chạy</sys:String>
+    <sys:String x:Key="Str_ColWhen">Lúc</sys:String>
+    <sys:String x:Key="Str_ColDuration">Thời gian</sys:String>
+    <sys:String x:Key="Str_BtnReport">Báo cáo</sys:String>
+    <sys:String x:Key="Str_Tip_Report">Mở báo cáo của lần chạy này</sys:String>
+    <sys:String x:Key="Str_BtnFolder">Thư mục</sys:String>
+    <sys:String x:Key="Str_Tip_RunFolder">Mở thư mục của lần chạy này</sys:String>
+    <sys:String x:Key="Str_RunsEmpty">Chưa có lần chạy nào. Bấm Chạy kịch bản để bắt đầu.</sys:String>
+    <sys:String x:Key="Str_RunsNoMatch">Không có lần chạy nào khớp. Xóa chữ trong ô tìm hoặc chọn Tất cả.</sys:String>
+    <sys:String x:Key="Str_VerdictPass">Đạt</sys:String>
+    <sys:String x:Key="Str_VerdictFail">Không đạt</sys:String>
+    <sys:String x:Key="Str_VerdictSuspect">Đáng ngờ</sys:String>
+    <sys:String x:Key="Str_VerdictError">Lỗi</sys:String>
+    <sys:String x:Key="Str_VerdictSkipped">Bỏ qua</sys:String>
+    <sys:String x:Key="Str_VerdictRunning">Đang chạy</sys:String>
+    <sys:String x:Key="Str_VerdictStopped">Đã dừng</sys:String>
+    <sys:String x:Key="Str_VerdictUnfinished">Chưa kết thúc</sys:String>
+    <sys:String x:Key="Str_VerdictUnknown">Chưa rõ</sys:String>
+    <sys:String x:Key="Str_ByAi">AI</sys:String>
+    <sys:String x:Key="Str_ByCli">Dòng lệnh</sys:String>
+    <sys:String x:Key="Str_BySchedule">Lịch</sys:String>
+    <sys:String x:Key="Str_ByYou">Bạn</sys:String>
+    <sys:String x:Key="Str_ByUnknown">Không rõ</sys:String>
+    <sys:String x:Key="Str_TodayFmt">Hôm nay {0}</sys:String>
+    <sys:String x:Key="Str_YesterdayFmt">Hôm qua {0}</sys:String>
+    <sys:String x:Key="Str_SecondsFmt">{0} giây</sys:String>
+    <sys:String x:Key="Str_MinutesFmt">{0} phút {1} giây</sys:String>
+    <sys:String x:Key="Str_RunProgressFmt">Kịch bản {0} trên {1}, {2}</sys:String>
+    <sys:String x:Key="Str_RunStarting">Đang bắt đầu</sys:String>
+    <sys:String x:Key="Str_BtnStop">Dừng</sys:String>
+    <sys:String x:Key="Str_Tip_Stop">Dừng sau bước đang chạy</sys:String>
+    <sys:String x:Key="Str_MsgRunStopped">Đã dừng.</sys:String>
+    <sys:String x:Key="Str_MsgRunFailed">Có kịch bản không đạt</sys:String>
+    <sys:String x:Key="Str_MsgRunSeeReport">Xem báo cáo ở trang Lần chạy.</sys:String>
+    <sys:String x:Key="Str_MsgRunDoneFmt">Đã chạy xong, tất cả đều đạt. Số kịch bản: {0}.</sys:String>
+    <sys:String x:Key="Str_BtnRun">Chạy</sys:String>
+    <sys:String x:Key="Str_BtnRunCountFmt">Chạy {0} kịch bản</sys:String>
+    <sys:String x:Key="Str_Tip_RunNow">Chạy các kịch bản đã đánh dấu</sys:String>
+    <sys:String x:Key="Str_Tip_PickScenario">Đánh dấu để chạy</sys:String>
+    <sys:String x:Key="Str_NeverRun">Chưa chạy lần nào</sys:String>
+    <sys:String x:Key="Str_LastResultFmt">Lần gần nhất: {0}, {1}</sys:String>
+    <sys:String x:Key="Str_NoScenarios">Chưa có kịch bản nào. Đặt kịch bản vào Thư mục kịch bản (Cài đặt, Thư mục).</sys:String>
+    <sys:String x:Key="Str_NotReady">Máy chưa sẵn sàng</sys:String>
+    <sys:String x:Key="Str_BtnRunAnyway">Vẫn chạy</sys:String>
+    <sys:String x:Key="Str_Tip_RunAnyway">Chạy dù máy chưa sẵn sàng</sys:String>
 
-    <!-- Scenario Runner & Nightly Schedule (lane W2-C) -->
-    <sys:String x:Key="Str_TabScenarioRunner">Chạy kịch bản</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabScenarioRunner">Quản lý thư viện kịch bản và lịch chạy đêm tự động</sys:String>
-    <sys:String x:Key="Str_ScenarioLibraryTitle">Thư viện kịch bản kiểm thử</sys:String>
-    <sys:String x:Key="Str_ScenarioLibraryFolder">Thư mục:</sys:String>
-    <sys:String x:Key="Str_BtnSelectAll">Chọn tất cả</sys:String>
-    <sys:String x:Key="Str_BtnSelectNone">Bỏ chọn</sys:String>
-    <sys:String x:Key="Str_ColScenarioName">Tên kịch bản</sys:String>
-    <sys:String x:Key="Str_ColRevitVer">Phiên bản</sys:String>
-    <sys:String x:Key="Str_ColLastVerdict">Kết quả trước</sys:String>
-    <sys:String x:Key="Str_ColLastRunTime">Thời gian chạy trước</sys:String>
-    <sys:String x:Key="Str_ColDescription">Mô tả</sys:String>
-    <sys:String x:Key="Str_BtnRunBatch">Chạy đã chọn</sys:String>
-    <sys:String x:Key="Str_BtnStopBatch">Dừng</sys:String>
-    <sys:String x:Key="Str_LabelElapsed">Đã chạy:</sys:String>
-    <sys:String x:Key="Str_LabelProgress">Tiến độ:</sys:String>
-    <sys:String x:Key="Str_LabelCurrentStep">Bước hiện tại:</sys:String>
-    <sys:String x:Key="Str_BtnViewHistory">Xem trong Lịch sử chạy</sys:String>
-    <sys:String x:Key="Str_BtnOpenLastRun">Mở thư mục vừa chạy</sys:String>
+    <!-- Overnight schedule -->
     <sys:String x:Key="Str_ScheduleTitle">Lịch chạy đêm</sys:String>
-    <sys:String x:Key="Str_ScheduleSubtitle">Tự động chạy các kịch bản theo giờ</sys:String>
-    <sys:String x:Key="Str_ScheduleEnableToggle">Bật lịch chạy đêm tự động</sys:String>
-    <sys:String x:Key="Str_ScheduleTimeLabel">Giờ chạy (HH:mm):</sys:String>
-    <sys:String x:Key="Str_ScheduleRevitYearLabel">Năm phiên bản Revit:</sys:String>
-    <sys:String x:Key="Str_ScheduleDaysLabel">Các ngày trong tuần:</sys:String>
-    <sys:String x:Key="Str_ScheduleNextRunLabel">LƯỢT CHẠY TIẾP THEO</sys:String>
-    <sys:String x:Key="Str_BtnSaveSchedule">Lưu cài đặt lịch chạy</sys:String>
-    <sys:String x:Key="Str_ScheduleNoticeTitle">Lưu ý chạy tự động:</sys:String>
-    <sys:String x:Key="Str_ScheduleNoticeBody">RevitAgent Host phải tiếp tục chạy và màn hình máy tính không bị khóa để Revit thao tác giao diện (chạy scripts\check-unattended.ps1 để kiểm tra).</sys:String>
-    <sys:String x:Key="Str_SecScenarioLibrary">THƯ MỤC KỊCH BẢN</sys:String>
-    <sys:String x:Key="Str_LblScenarioLibraryDir">Thư mục kịch bản:</sys:String>
+    <sys:String x:Key="Str_ScheduleEnable">Bật lịch</sys:String>
+    <sys:String x:Key="Str_ScheduleEnableMore">Máy phải bật và màn hình không khóa.</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleOn">Tự chạy kịch bản theo giờ</sys:String>
+    <sys:String x:Key="Str_ScheduleTime">Giờ chạy</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleTime">Giờ bắt đầu mỗi đêm, ví dụ 22:00</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleYear">Chạy bằng phiên bản Revit nào</sys:String>
+    <sys:String x:Key="Str_ScheduleDays">Ngày chạy</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleDays">Những ngày nào thì chạy</sys:String>
+    <sys:String x:Key="Str_ScheduleScenarios">Kịch bản sẽ chạy</sys:String>
+    <sys:String x:Key="Str_Mon">T2</sys:String>
+    <sys:String x:Key="Str_Tue">T3</sys:String>
+    <sys:String x:Key="Str_Wed">T4</sys:String>
+    <sys:String x:Key="Str_Thu">T5</sys:String>
+    <sys:String x:Key="Str_Fri">T6</sys:String>
+    <sys:String x:Key="Str_Sat">T7</sys:String>
+    <sys:String x:Key="Str_Sun">CN</sys:String>
+    <sys:String x:Key="Str_BtnSaveSchedule">Lưu lịch</sys:String>
+    <sys:String x:Key="Str_Tip_SaveSchedule">Áp dụng lịch này</sys:String>
+    <sys:String x:Key="Str_ErrTime">Giờ chạy cần dạng 22:00.</sys:String>
+    <sys:String x:Key="Str_ErrNoDay">Chọn ít nhất một ngày.</sys:String>
+    <sys:String x:Key="Str_ErrNoScenario">Chọn ít nhất một kịch bản, nếu không lịch sẽ không chạy gì.</sys:String>
+
+    <!-- Log -->
+    <sys:String x:Key="Str_FilterNotable">Đáng chú ý</sys:String>
+    <sys:String x:Key="Str_Tip_LogFilter">Chuyển giữa việc đáng chú ý và tất cả</sys:String>
+    <sys:String x:Key="Str_SearchLog">Tìm trong nhật ký</sys:String>
+    <sys:String x:Key="Str_Tip_SearchLog">Tìm theo chữ trong nhật ký</sys:String>
+    <sys:String x:Key="Str_LogNoMatch">Không có dòng nào khớp. Thử chọn Tất cả.</sys:String>
+    <sys:String x:Key="Str_Tip_LogLine">Bấm để xem chi tiết</sys:String>
+    <sys:String x:Key="Str_Name_Detail">Chi tiết</sys:String>
+    <sys:String x:Key="Str_WhoYou">Bạn</sys:String>
+    <sys:String x:Key="Str_WhoScenario">Kịch bản</sys:String>
+    <sys:String x:Key="Str_WhoAi">AI</sys:String>
+    <sys:String x:Key="Str_DidFmt">{0} {1}</sys:String>
+    <sys:String x:Key="Str_CouldNotFmt">{0} không {1} được</sys:String>
+    <sys:String x:Key="Str_TimesFmt">{0} ({1} lần)</sys:String>
+    <sys:String x:Key="Str_LogStarted">RevitAgent khởi động</sys:String>
+    <sys:String x:Key="Str_LogAiConnected">Một AI đã kết nối</sys:String>
+    <sys:String x:Key="Str_LogAiDisconnected">Một AI đã ngắt kết nối</sys:String>
+    <sys:String x:Key="Str_LogGateOpened">Cổng AI đã mở</sys:String>
+    <sys:String x:Key="Str_LogGateClosed">Cổng AI đã tắt</sys:String>
+    <sys:String x:Key="Str_LogBridgeUp">Đã nối với Bridge trong Revit</sys:String>
+    <sys:String x:Key="Str_LogBridgeDown">Đã ngắt khỏi Bridge trong Revit</sys:String>
+    <sys:String x:Key="Str_LogSettingsSaved">Bạn đã lưu cài đặt</sys:String>
+    <sys:String x:Key="Str_LogSettingsReset">Cài đặt đã trở về mặc định vì tệp cấu hình không đọc được</sys:String>
+    <sys:String x:Key="Str_LogSettingsDiscarded">Bạn đã bỏ các thay đổi chưa lưu</sys:String>
+    <sys:String x:Key="Str_LogTheme">Bạn đã đổi màu nền</sys:String>
+    <sys:String x:Key="Str_LogLanguage">Bạn đã đổi ngôn ngữ</sys:String>
+    <sys:String x:Key="Str_LogConfigFolder">Bạn đã mở thư mục cấu hình</sys:String>
+    <sys:String x:Key="Str_LogRevitList">Bạn đã đổi danh sách Revit</sys:String>
+    <sys:String x:Key="Str_LogTgTest">Bạn đã gửi một tin Telegram thử</sys:String>
+    <sys:String x:Key="Str_LogScreenshot">Bạn đã xem màn hình Revit</sys:String>
+    <sys:String x:Key="Str_LogGranted">Bạn đã cho AI thao tác trong một Revit của bạn</sys:String>
+    <sys:String x:Key="Str_LogRevoked">AI trở lại chỉ đọc Revit của bạn</sys:String>
+    <sys:String x:Key="Str_LogAsked">AI đã xin phép bạn</sys:String>
+    <sys:String x:Key="Str_LogApproved">Bạn đã cho phép</sys:String>
+    <sys:String x:Key="Str_LogDenied">Đã từ chối yêu cầu của AI</sys:String>
+    <sys:String x:Key="Str_LogDialogAnswered">RevitAgent đã trả lời một hộp thoại của Revit</sys:String>
+    <sys:String x:Key="Str_LogDialogNotAnswered">RevitAgent không trả lời được một hộp thoại của Revit</sys:String>
+    <sys:String x:Key="Str_LogTgSent">RevitAgent đã gửi bạn một tin Telegram</sys:String>
+    <sys:String x:Key="Str_LogTgNotSent">RevitAgent không gửi được tin Telegram</sys:String>
+    <sys:String x:Key="Str_LogDialogOwner">Bạn đã trả lời một hộp thoại của Revit</sys:String>
+    <sys:String x:Key="Str_LogAddinPrompt">RevitAgent đã xử lý câu hỏi về add-in</sys:String>
+    <sys:String x:Key="Str_LogRevitTrouble">Revit dừng đột ngột hoặc không phản hồi</sys:String>
+    <sys:String x:Key="Str_LogRevitProcess">Revit khởi động hoặc đóng</sys:String>
+    <sys:String x:Key="Str_LogRevitClosed">Revit đã được đóng</sys:String>
+    <sys:String x:Key="Str_LogTroubleFmt">RevitAgent gặp lỗi: {0}</sys:String>
+
+    <!-- Settings -->
+    <sys:String x:Key="Str_Tip_Toc">Nhảy tới mục này</sys:String>
+    <sys:String x:Key="Str_SetRevit">Revit và Bridge</sys:String>
+    <sys:String x:Key="Str_SetAi">Quyền của AI</sys:String>
+    <sys:String x:Key="Str_SetFolders">Thư mục</sys:String>
+    <sys:String x:Key="Str_SetLook">Giao diện</sys:String>
+    <sys:String x:Key="Str_SetAdvanced">Nâng cao</sys:String>
+    <sys:String x:Key="Str_BridgeInstalled">Bridge đã cài. AI đọc và sửa được mô hình.</sys:String>
+    <sys:String x:Key="Str_BridgeMissing">Chưa có Bridge. AI chỉ nhìn và bấm trên màn hình.</sys:String>
+    <sys:String x:Key="Str_BridgeUnsupported">RevitAgent chưa có Bridge cho bản này. AI chỉ nhìn và bấm trên màn hình.</sys:String>
+    <sys:String x:Key="Str_BridgeOutdated">Bridge không cùng bản với RevitAgent. Bấm Cập nhật Bridge rồi mở lại Revit.</sys:String>
+    <sys:String x:Key="Str_BtnBridgeInstall">Cài Bridge</sys:String>
+    <sys:String x:Key="Str_Tip_BridgeInstall">Cài phần nối cho bản Revit này</sys:String>
+    <sys:String x:Key="Str_BtnBridgeUpdate">Cập nhật Bridge</sys:String>
+    <sys:String x:Key="Str_BtnBridgeRemove">Gỡ Bridge</sys:String>
+    <sys:String x:Key="Str_Tip_BridgeRemove">Gỡ phần nối khỏi bản Revit này</sys:String>
+    <sys:String x:Key="Str_Tooltip_BridgeUnavailable">Bản RevitAgent này không kèm bộ cài Bridge</sys:String>
+    <sys:String x:Key="Str_BtnHideRevit">Xóa khỏi danh sách</sys:String>
+    <sys:String x:Key="Str_Tip_HideRevit">Chỉ ẩn khỏi RevitAgent, không gỡ Revit</sys:String>
+    <sys:String x:Key="Str_RevitListHint">Revit mới cài trên máy tự vào danh sách này.</sys:String>
+    <sys:String x:Key="Str_RevitListEmpty">Danh sách đang trống</sys:String>
+    <sys:String x:Key="Str_BtnAddRevit">Thêm bản Revit</sys:String>
+    <sys:String x:Key="Str_Tip_AddRevit">Thêm bản chưa có trong danh sách</sys:String>
+    <sys:String x:Key="Str_RevitFound">Tìm thấy trên máy, chưa có trong danh sách:</sys:String>
+    <sys:String x:Key="Str_RevitAllListed">Mọi bản Revit tìm thấy trên máy đều đã có trong danh sách.</sys:String>
+    <sys:String x:Key="Str_BtnAdd">Thêm</sys:String>
+    <sys:String x:Key="Str_Tip_ShowRevit">Đưa bản này vào danh sách</sys:String>
+    <sys:String x:Key="Str_RevitElsewhere">Revit nằm ở thư mục khác</sys:String>
+    <sys:String x:Key="Str_RevitElsewhereMore">Chỉ tới tệp Revit.exe. Phiên bản được đọc từ tệp đó.</sys:String>
+    <sys:String x:Key="Str_BtnPickRevitExe">Chọn Revit.exe</sys:String>
+    <sys:String x:Key="Str_Tip_PickRevitExe">Tìm Revit.exe trên máy</sys:String>
+    <sys:String x:Key="Str_MsgRevitHidden">Đã xóa Revit {0} khỏi danh sách. Revit vẫn còn trên máy.</sys:String>
+    <sys:String x:Key="Str_MsgRevitShown">Đã thêm Revit {0} vào danh sách.</sys:String>
+    <sys:String x:Key="Str_MsgNotRevitExe">Tệp này không phải Revit.exe, hoặc không đọc được phiên bản.</sys:String>
+    <sys:String x:Key="Str_TitleBridge">Bridge</sys:String>
+    <sys:String x:Key="Str_TitleRevit">Revit</sys:String>
+    <sys:String x:Key="Str_MsgBridgeInstalled">Đã cài Bridge cho Revit {0}. Có tác dụng từ lần mở Revit sau.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeRemoved">Đã gỡ Bridge khỏi Revit {0}.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeRenewed">Bridge đã lên bản mới cho Revit {0}. Có tác dụng từ lần mở Revit sau.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeNotRenewed">Chưa cập nhật được Bridge cho Revit {0}: {1}</sys:String>
+    <sys:String x:Key="Str_MsgToolFailed">Không làm được: {1}</sys:String>
+    <sys:String x:Key="Str_MsgLaunched">Revit {0} đã mở xong.</sys:String>
+    <sys:String x:Key="Str_MsgLaunchNotReady">Revit đã mở nhưng chưa sẵn sàng: {0}</sys:String>
+    <sys:String x:Key="Str_MsgClosed">Đã đóng Revit.</sys:String>
+    <sys:String x:Key="Str_MsgCaptureFailed">Không chụp được cửa sổ Revit. Có thể cửa sổ đã đóng.</sys:String>
+    <sys:String x:Key="Str_MsgNoMainWindow">Revit chưa có cửa sổ chính để chụp. Đợi một lúc rồi thử lại.</sys:String>
+    <sys:String x:Key="Str_MsgSelectYear">Chọn một phiên bản Revit trước.</sys:String>
+    <sys:String x:Key="Str_TgOn">Bật Telegram</sys:String>
+    <sys:String x:Key="Str_TgOnMore">Gửi câu hỏi và thông báo tới điện thoại của bạn.</sys:String>
+    <sys:String x:Key="Str_TgToken">Mã bot</sys:String>
+    <sys:String x:Key="Str_TgTokenMore">Lấy từ @BotFather. Được mã hóa trên máy này.</sys:String>
+    <sys:String x:Key="Str_TgChat">Mã trò chuyện của bạn</sys:String>
+    <sys:String x:Key="Str_TgChatMore">Chỉ chat này được trả lời.</sys:String>
+    <sys:String x:Key="Str_TgWait">Chờ trả lời (phút)</sys:String>
+    <sys:String x:Key="Str_TgWaitMore">Quá giờ thì chọn phương án an toàn.</sys:String>
+    <sys:String x:Key="Str_TgTest">Kiểm tra kết nối</sys:String>
+    <sys:String x:Key="Str_TgTestMore">Gửi một tin tới điện thoại của bạn.</sys:String>
+    <sys:String x:Key="Str_BtnTgTest">Gửi thử</sys:String>
+    <sys:String x:Key="Str_MsgTgSending">Đang gửi</sys:String>
+    <sys:String x:Key="Str_MsgTgTestFmt">🔔 Tin thử từ RevitAgent ({0})</sys:String>
+    <sys:String x:Key="Str_MsgTgTestSuccess">Đã gửi. Xem điện thoại của bạn.</sys:String>
+    <sys:String x:Key="Str_MsgTgTestFailed">Không gửi được: {0}</sys:String>
+    <sys:String x:Key="Str_MsgTgUnconfigured">Điền mã bot và mã trò chuyện trước.</sys:String>
+    <sys:String x:Key="Str_MaxLevel">AI được làm tới đâu</sys:String>
+    <sys:String x:Key="Str_MaxLevelMore">Giới hạn cho mọi AI.</sys:String>
+    <sys:String x:Key="Str_LevelRead">Chỉ xem</sys:String>
+    <sys:String x:Key="Str_LevelInteract">Bấm và gõ</sys:String>
+    <sys:String x:Key="Str_LevelWrite">Sửa mô hình</sys:String>
+    <sys:String x:Key="Str_LevelAdmin">Toàn quyền, gồm mở và đóng Revit</sys:String>
+    <sys:String x:Key="Str_CopiesOnly">Chỉ sửa trên bản sao</sys:String>
+    <sys:String x:Key="Str_CopiesOnlyMore">AI không động tới tệp gốc. Nên để bật.</sys:String>
+    <sys:String x:Key="Str_OtherApps">Ứng dụng khác AI được bấm</sys:String>
+    <sys:String x:Key="Str_OtherAppsMore">Để trống thì AI chỉ thao tác trong Revit. Nên để trống.</sys:String>
+    <sys:String x:Key="Str_OtherAppsHint">Chỉ Revit</sys:String>
+    <sys:String x:Key="Str_FamilyPlaces">Thư mục family của bạn</sys:String>
+    <sys:String x:Key="Str_FamilyPlacesMore">Các thư mục có tệp .rfa, hoặc tệp .rvt, cách nhau bằng dấu chấm phẩy. AI tìm ở đó trước khi tự vẽ một đồ vật.</sys:String>
+    <sys:String x:Key="Str_FamilyPlacesHint">Chỉ thư viện và mô hình mẫu của Revit</sys:String>
+    <sys:String x:Key="Str_OnlineFamilies">Family trên mạng của Autodesk</sys:String>
+    <sys:String x:Key="Str_OnlineFamiliesMore">AI được tìm trong thư viện của Autodesk ngay trong Revit, bằng tài khoản Autodesk của bạn, mỗi lần nạp một family. Cần có mạng.</sys:String>
+    <sys:String x:Key="Str_AddinTitle">Add-in được phép</sys:String>
+    <sys:String x:Key="Str_AddinHint">Add-in ngoài danh sách không được nạp khi AI mở Revit.</sys:String>
+    <sys:String x:Key="Str_BtnAddAddin">Thêm add-in</sys:String>
+    <sys:String x:Key="Str_Tip_AddAddin">Cho phép thêm một add-in</sys:String>
+    <sys:String x:Key="Str_Tip_AddinOn">Tạm không cho nạp mà không xóa</sys:String>
+    <sys:String x:Key="Str_BtnEdit">Sửa</sys:String>
+    <sys:String x:Key="Str_Tip_AddinEdit">Sửa đường dẫn hoặc ghi chú</sys:String>
+    <sys:String x:Key="Str_BtnDelete">Xóa</sys:String>
+    <sys:String x:Key="Str_Tip_AddinDelete">Bỏ add-in khỏi danh sách</sys:String>
+    <sys:String x:Key="Str_AddinRemovedFmt">Đã xóa {0} khỏi danh sách.</sys:String>
+    <sys:String x:Key="Str_AddinFile">Tệp DLL</sys:String>
+    <sys:String x:Key="Str_AddinFileHint">Ví dụ D:\Work\MyAddin.dll</sys:String>
+    <sys:String x:Key="Str_AddinNameHint">Ví dụ MyAddin.App</sys:String>
+    <sys:String x:Key="Str_AddinFileMore">Dùng * thay cho một thư mục hay đổi tên.</sys:String>
+    <sys:String x:Key="Str_Tip_AddinFile">Đường dẫn đầy đủ hoặc mẫu có dấu *</sys:String>
+    <sys:String x:Key="Str_BtnPickFile">Chọn tệp</sys:String>
+    <sys:String x:Key="Str_Tip_AddinPick">Tìm tệp DLL trên máy</sys:String>
+    <sys:String x:Key="Str_AddinName">Tên add-in</sys:String>
+    <sys:String x:Key="Str_AddinNameMore">Đúng như dòng Name trong hộp thoại của Revit.</sys:String>
+    <sys:String x:Key="Str_AddinNote">Ghi chú</sys:String>
+    <sys:String x:Key="Str_Tip_AddinNote">Ghi cho bạn đọc sau này</sys:String>
+    <sys:String x:Key="Str_BtnSaveAddin">Lưu add-in</sys:String>
+    <sys:String x:Key="Str_Tip_AddinSave">Lưu vào danh sách</sys:String>
+    <sys:String x:Key="Str_AddinErrName">Điền tên add-in.</sys:String>
+    <sys:String x:Key="Str_AddinErrPattern">Đường dẫn không dùng được:</sys:String>
+    <sys:String x:Key="Str_AddinErrGone">Mục này không còn trong danh sách vì đã bị sửa ở nơi khác. Danh sách vừa được đọc lại.</sys:String>
+    <sys:String x:Key="Str_AddinErrDuplicate">Add-in này đã có trong danh sách.</sys:String>
+    <sys:String x:Key="Str_ScenarioFolder">Thư mục kịch bản</sys:String>
+    <sys:String x:Key="Str_ScenarioFolderMore">RevitAgent đọc kịch bản từ đây.</sys:String>
+    <sys:String x:Key="Str_RunsFolder">Thư mục chạy</sys:String>
+    <sys:String x:Key="Str_RunsFolderMore">Nơi lưu bản sao mô hình và báo cáo.</sys:String>
+    <sys:String x:Key="Str_BtnPick">Chọn</sys:String>
+    <sys:String x:Key="Str_Tip_FolderPick">Chọn thư mục khác</sys:String>
+    <sys:String x:Key="Str_BtnOpen">Mở</sys:String>
+    <sys:String x:Key="Str_Tip_FolderOpen">Mở thư mục này</sys:String>
+    <sys:String x:Key="Str_MsgFolderNotOpened">Không mở được thư mục</sys:String>
+    <sys:String x:Key="Str_Theme">Màu nền</sys:String>
+    <sys:String x:Key="Str_ThemeMore">Đổi là thấy ngay.</sys:String>
+    <sys:String x:Key="Str_ThemeLight">Sáng</sys:String>
+    <sys:String x:Key="Str_ThemeDark">Tối</sys:String>
+    <sys:String x:Key="Str_ThemeSystem">Theo Windows</sys:String>
+    <sys:String x:Key="Str_Language">Ngôn ngữ</sys:String>
+    <sys:String x:Key="Str_LanguageMore">Đổi là thấy ngay.</sys:String>
+    <sys:String x:Key="Str_PipeName">Tên cổng</sys:String>
+    <sys:String x:Key="Str_PipeNameMore">Chỉ đổi khi chạy hai RevitAgent cùng lúc.</sys:String>
+    <sys:String x:Key="Str_ConfigFile">Tệp cấu hình</sys:String>
+    <sys:String x:Key="Str_ConfigFileMore">Đã mã hóa, chỉ tài khoản Windows của bạn đọc được.</sys:String>
+    <sys:String x:Key="Str_BtnOpenFolder">Mở thư mục</sys:String>
+    <sys:String x:Key="Str_Tip_ConfigFolder">Mở thư mục chứa tệp cấu hình</sys:String>
+    <sys:String x:Key="Str_ChangesFmt">{0} thay đổi chưa lưu</sys:String>
+    <sys:String x:Key="Str_BtnDiscard">Bỏ thay đổi</sys:String>
+    <sys:String x:Key="Str_Tip_Discard">Trả về như trước khi sửa</sys:String>
+    <sys:String x:Key="Str_BtnSave">Lưu thay đổi</sys:String>
+    <sys:String x:Key="Str_Tip_Save">Áp dụng ngay</sys:String>
+    <sys:String x:Key="Str_ErrChatId">Mã trò chuyện chỉ gồm chữ số.</sys:String>
+    <sys:String x:Key="Str_ErrMinutes">Thời gian chờ phải từ 1 tới 240 phút.</sys:String>
+    <sys:String x:Key="Str_MsgSettingsSaved">Đã lưu thay đổi.</sys:String>
+    <sys:String x:Key="Str_MsgSettingsNotSaved">Không lưu được cài đặt</sys:String>
+
+    <!-- What a tool call did. {0} is the Revit version or the file, English: "did|do". -->
+    <sys:String x:Key="Str_ActOther">dùng {1}</sys:String>
+    <sys:String x:Key="Str_Act_addin_allowlist_get">xem danh sách add-in được phép</sys:String>
+    <sys:String x:Key="Str_Act_bridge_install">cài Bridge cho Revit{0}</sys:String>
+    <sys:String x:Key="Str_Act_bridge_list_installs">xem Bridge đã cài ở đâu</sys:String>
+    <sys:String x:Key="Str_Act_bridge_status">kiểm tra Bridge</sys:String>
+    <sys:String x:Key="Str_Act_bridge_uninstall">gỡ Bridge khỏi Revit{0}</sys:String>
+    <sys:String x:Key="Str_Act_command_list_postable">xem các lệnh của Revit</sys:String>
+    <sys:String x:Key="Str_Act_command_post">chạy một lệnh của Revit</sys:String>
+    <sys:String x:Key="Str_Act_dialog_list_events">xem các hộp thoại đã hiện</sys:String>
+    <sys:String x:Key="Str_Act_doc_activate">chuyển sang tệp{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_close">đóng tệp{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_export">xuất tệp{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_info">xem thông tin tệp</sys:String>
+    <sys:String x:Key="Str_Act_doc_list_open">xem các tệp đang mở</sys:String>
+    <sys:String x:Key="Str_Act_doc_open">mở tệp{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_save">lưu tệp{0}</sys:String>
+    <sys:String x:Key="Str_Act_family_load_online">dùng family trên mạng của Autodesk</sys:String>
+    <sys:String x:Key="Str_Act_family_search">tìm family</sys:String>
+    <sys:String x:Key="Str_Act_gateway_get_info">đọc hướng dẫn của RevitAgent</sys:String>
+    <sys:String x:Key="Str_Act_human_ask">hỏi bạn</sys:String>
+    <sys:String x:Key="Str_Act_machine_check_unattended">kiểm tra máy đã sẵn sàng chưa</sys:String>
+    <sys:String x:Key="Str_Act_macro_list">xem danh sách macro</sys:String>
+    <sys:String x:Key="Str_Act_macro_run">chạy một macro</sys:String>
+    <sys:String x:Key="Str_Act_model_create_elements">tạo đối tượng trong mô hình</sys:String>
+    <sys:String x:Key="Str_Act_model_get_element">đọc một đối tượng</sys:String>
+    <sys:String x:Key="Str_Act_model_get_warnings">đọc cảnh báo của mô hình</sys:String>
+    <sys:String x:Key="Str_Act_model_list_categories">xem các loại đối tượng</sys:String>
+    <sys:String x:Key="Str_Act_model_list_views">đọc danh sách view</sys:String>
+    <sys:String x:Key="Str_Act_model_query_elements">tìm đối tượng trong mô hình</sys:String>
+    <sys:String x:Key="Str_Act_model_set_values">sửa giá trị trong mô hình</sys:String>
+    <sys:String x:Key="Str_Act_model_transform_elements">di chuyển, chép hoặc xóa đối tượng</sys:String>
+    <sys:String x:Key="Str_Act_notify_status">gửi tin cho bạn</sys:String>
+    <sys:String x:Key="Str_Act_project_set_position">đặt lại tọa độ dự án</sys:String>
+    <sys:String x:Key="Str_Act_recorder_export">xuất bản ghi thao tác</sys:String>
+    <sys:String x:Key="Str_Act_recorder_start">bắt đầu ghi thao tác</sys:String>
+    <sys:String x:Key="Str_Act_recorder_stop">dừng ghi thao tác</sys:String>
+    <sys:String x:Key="Str_Act_revit_close">đóng Revit</sys:String>
+    <sys:String x:Key="Str_Act_revit_get_state">xem trạng thái Revit</sys:String>
+    <sys:String x:Key="Str_Act_revit_handle_dialog">trả lời một hộp thoại</sys:String>
+    <sys:String x:Key="Str_Act_revit_launch">mở Revit{0}</sys:String>
+    <sys:String x:Key="Str_Act_revit_list_dialogs">xem các hộp thoại đang hiện</sys:String>
+    <sys:String x:Key="Str_Act_revit_list_installed">xem các bản Revit đã cài</sys:String>
+    <sys:String x:Key="Str_Act_revit_list_instances">xem các Revit đang mở</sys:String>
+    <sys:String x:Key="Str_Act_revit_wait_ready">đợi Revit sẵn sàng</sys:String>
+    <sys:String x:Key="Str_Act_revit_watchdog_status">xem tình trạng Revit</sys:String>
+    <sys:String x:Key="Str_Act_ribbon_list_items">xem các nút trên ribbon</sys:String>
+    <sys:String x:Key="Str_Act_runs_get">xem một lần chạy</sys:String>
+    <sys:String x:Key="Str_Act_runs_list">xem các lần chạy</sys:String>
+    <sys:String x:Key="Str_Act_sandbox_copy_model">chép{0} vào thư mục chạy</sys:String>
+    <sys:String x:Key="Str_Act_sandbox_create_run">tạo thư mục chạy mới</sys:String>
+    <sys:String x:Key="Str_Act_sandbox_list_runs">xem các thư mục chạy</sys:String>
+    <sys:String x:Key="Str_Act_scenario_list_runs">xem các lần chạy kịch bản</sys:String>
+    <sys:String x:Key="Str_Act_scenario_run">chạy kịch bản{0}</sys:String>
+    <sys:String x:Key="Str_Act_scenario_validate">kiểm tra kịch bản{0}</sys:String>
+    <sys:String x:Key="Str_Act_schedule_create">tạo bảng thống kê</sys:String>
+    <sys:String x:Key="Str_Act_schedule_list_schedulable_categories">xem loại nào thống kê được</sys:String>
+    <sys:String x:Key="Str_Act_schedule_read">đọc bảng thống kê</sys:String>
+    <sys:String x:Key="Str_Act_selection_get">xem đối tượng đang chọn</sys:String>
+    <sys:String x:Key="Str_Act_selection_set">chọn đối tượng</sys:String>
+    <sys:String x:Key="Str_Act_ui_click">bấm trong Revit</sys:String>
+    <sys:String x:Key="Str_Act_ui_expand">mở một danh sách</sys:String>
+    <sys:String x:Key="Str_Act_ui_expect">kiểm tra màn hình</sys:String>
+    <sys:String x:Key="Str_Act_ui_find">tìm một nút</sys:String>
+    <sys:String x:Key="Str_Act_ui_inspect">xem kỹ một nút</sys:String>
+    <sys:String x:Key="Str_Act_ui_keys">nhấn phím</sys:String>
+    <sys:String x:Key="Str_Act_ui_list_windows">xem các cửa sổ</sys:String>
+    <sys:String x:Key="Str_Act_ui_read_table">đọc một bảng trên màn hình</sys:String>
+    <sys:String x:Key="Str_Act_ui_run_script">làm một chuỗi thao tác</sys:String>
+    <sys:String x:Key="Str_Act_ui_screenshot">chụp màn hình</sys:String>
+    <sys:String x:Key="Str_Act_ui_scroll">cuộn</sys:String>
+    <sys:String x:Key="Str_Act_ui_select">chọn một mục</sys:String>
+    <sys:String x:Key="Str_Act_ui_snapshot">đọc màn hình</sys:String>
+    <sys:String x:Key="Str_Act_ui_toggle">bật hoặc tắt một ô</sys:String>
+    <sys:String x:Key="Str_Act_ui_type">gõ chữ</sys:String>
+    <sys:String x:Key="Str_Act_ui_wait">chờ màn hình thay đổi</sys:String>
+    <sys:String x:Key="Str_Act_view_activate">mở một view</sys:String>
+    <sys:String x:Key="Str_Act_view_create">tạo view</sys:String>
+    <sys:String x:Key="Str_Act_view_export_image">xuất ảnh một view</sys:String>
+
+    <!-- Report a problem -->
+    <sys:String x:Key="Str_ReportAsk">Chuyện gì đã xảy ra?</sys:String>
+    <sys:String x:Key="Str_ReportAskMore">Bạn đang làm gì, và thấy gì sai?</sys:String>
+    <sys:String x:Key="Str_BtnAddFiles">Thêm tệp</sys:String>
+    <sys:String x:Key="Str_Tip_AddFiles">Chọn ảnh chụp hay tệp khác để gửi kèm</sys:String>
+    <sys:String x:Key="Str_ReportDrop">hoặc kéo tệp thả vào đây</sys:String>
+    <sys:String x:Key="Str_BtnTakeOut">Bỏ</sys:String>
+    <sys:String x:Key="Str_Tip_TakeOut">Không gửi kèm tệp này</sys:String>
+    <sys:String x:Key="Str_ReportKit">RevitAgent tự gom thêm</sys:String>
+    <sys:String x:Key="Str_ReportFacts">Phiên bản, tên lệnh, mã lỗi và giờ</sys:String>
+    <sys:String x:Key="Str_ReportFactsMore">Luôn có. Không có tên dự án.</sys:String>
+    <sys:String x:Key="Str_ReportLogs">Nhật ký đầy đủ</sys:String>
+    <sys:String x:Key="Str_ReportLogsMore">Mọi lệnh AI đã gọi trong 3 ngày dùng gần nhất, có tên tệp và tên dự án của bạn.</sys:String>
+    <sys:String x:Key="Str_ReportRun">Lần chạy lỗi gần nhất</sys:String>
+    <sys:String x:Key="Str_ReportRunMoreFmt">{1}, {0}. Có kịch bản, chữ đã gõ, kết quả và ảnh chụp Revit.</sys:String>
+    <sys:String x:Key="Str_ReportRunNone">Chưa có lần chạy nào lỗi.</sys:String>
+    <sys:String x:Key="Str_ReportPublic">Trang Issues là công khai. Nếu định gắn tệp lên đó, hãy bỏ tick hai mục cuối.</sys:String>
+    <sys:String x:Key="Str_BtnMakeZip">Tạo tệp zip</sys:String>
+    <sys:String x:Key="Str_Tip_MakeZip">Gom mọi thứ ở trên vào một tệp trên máy này</sys:String>
+    <sys:String x:Key="Str_ReportLocal">Tệp nằm trên máy này, không tự gửi đi đâu. RevitAgent không tự lấy mô hình, cài đặt hay mã bot.</sys:String>
+    <sys:String x:Key="Str_ReportMadeFmt">{0}. Đã mở lại để kiểm tra, mọi tệp bên trong đều đọc được.</sys:String>
+    <sys:String x:Key="Str_ReportLeftOutFmt">Không có trong tệp: {0}.</sys:String>
+    <sys:String x:Key="Str_LeftOutGoneFmt">{0} (không còn ở chỗ cũ)</sys:String>
+    <sys:String x:Key="Str_LeftOutUnreadableFmt">{0} (không đọc được)</sys:String>
+    <sys:String x:Key="Str_LeftOutPicturesFmt">{0} ảnh cũ của lần chạy</sys:String>
+    <sys:String x:Key="Str_LeftOutJournalFmt">{0} (nhật ký riêng của Revit, có tên máy và tên mô hình khác)</sys:String>
+    <sys:String x:Key="Str_ReportHasNames">Trong tệp có tên tệp và tên dự án của bạn. Muốn gắn lên trang Issues (công khai) thì bấm Sửa lại rồi bỏ tick hai mục cuối.</sys:String>
+    <sys:String x:Key="Str_ReportTooBig">Lớn hơn 25 MB nên trang Issues của GitHub không nhận.</sys:String>
+    <sys:String x:Key="Str_ReportFailedFmt">Không tạo được tệp: {0}</sys:String>
+    <sys:String x:Key="Str_BtnCopyFile">Chép tệp</sys:String>
+    <sys:String x:Key="Str_Tip_CopyFile">Chép tệp zip để dán vào nơi bạn muốn gửi</sys:String>
+    <sys:String x:Key="Str_FileCopied">Đã chép.</sys:String>
+    <sys:String x:Key="Str_Tip_OpenFolder">Mở thư mục chứa tệp zip</sys:String>
+    <sys:String x:Key="Str_BtnChange">Sửa lại</sys:String>
+    <sys:String x:Key="Str_Tip_ChangeReport">Trở về chỗ điền, mọi thứ vẫn còn, rồi tạo tệp khác</sys:String>
+    <sys:String x:Key="Str_BtnOtherReport">Báo lỗi khác</sys:String>
+    <sys:String x:Key="Str_Tip_OtherReport">Bắt đầu lại từ trang trống. Tệp zip này vẫn còn trong thư mục.</sys:String>
+    <sys:String x:Key="Str_ReportNext">Chép rồi dán vào nơi bạn muốn gửi. Cách liên hệ tác giả nằm trong</sys:String>
+
+    <!-- About -->
+    <sys:String x:Key="Str_AboutLead">RevitAgent cho AI đọc, sửa và điều khiển Revit trên máy này.</sys:String>
+    <sys:String x:Key="Str_AboutVersion">Phiên bản</sys:String>
+    <sys:String x:Key="Str_UpdNotInstalled">Chạy từ thư mục mã nguồn nên không tự cập nhật.</sys:String>
+    <sys:String x:Key="Str_UpdChecking">Đang tìm bản mới…</sys:String>
+    <sys:String x:Key="Str_UpdDownloadingFmt">Đang tải bản {0}…</sys:String>
+    <sys:String x:Key="Str_UpdLatestFmt">Bản mới nhất, kiểm tra lúc {0}.</sys:String>
+    <sys:String x:Key="Str_UpdStaysEarly">Bản truy cập sớm. Sẽ được thay khi có bản chính thức mới hơn.</sys:String>
+    <sys:String x:Key="Str_UpdReadyFmt">Đã tải bản {0}, tự cài khi bạn đóng RevitAgent. AI đang làm việc sẽ bị ngắt.</sys:String>
+    <sys:String x:Key="Str_UpdFailed">Không tìm được bản mới. Xem lại mạng rồi thử lại.</sys:String>
+    <sys:String x:Key="Str_BtnCheckUpdate">Kiểm tra lại</sys:String>
+    <sys:String x:Key="Str_Tip_CheckUpdate">Tìm bản mới trên GitHub</sys:String>
+    <sys:String x:Key="Str_BtnInstallUpdate">Cài và mở lại</sys:String>
+    <sys:String x:Key="Str_Tip_InstallUpdate">Đóng RevitAgent, cài bản mới rồi tự mở lại. Không bấm được khi kịch bản đang chạy.</sys:String>
+    <sys:String x:Key="Str_AboutNoBridge">Chưa cài cho bản Revit nào</sys:String>
+    <sys:String x:Key="Str_AboutBridgeNote">Tự cập nhật cùng RevitAgent, dùng được sau khi mở lại Revit.</sys:String>
+    <sys:String x:Key="Str_AboutBridgeOutdated">Có bản không khớp với RevitAgent. Vào Cài đặt, bấm Cập nhật Bridge.</sys:String>
+    <sys:String x:Key="Str_EarlyAccess">Truy cập sớm</sys:String>
+    <sys:String x:Key="Str_EarlyAccessWhat">Nhận tính năng mới trước bản chính thức</sys:String>
+    <sys:String x:Key="Str_EarlyAccessMore">Có thể còn lỗi. Tắt lúc nào cũng được.</sys:String>
+    <sys:String x:Key="Str_AboutAuthor">Tác giả</sys:String>
+    <sys:String x:Key="Str_AboutSource">Mã nguồn</sys:String>
+    <sys:String x:Key="Str_AboutAsk">Góp ý, hỏi đáp</sys:String>
+    <sys:String x:Key="Str_AboutIssues">Trang Issues trên GitHub</sys:String>
+    <sys:String x:Key="Str_AboutIssuesMore">Trang công khai: ai cũng đọc được bài và tải được tệp bạn gắn.</sys:String>
+    <sys:String x:Key="Str_AboutLicense">Giấy phép</sys:String>
+    <sys:String x:Key="Str_AboutThirdParty">Thư viện dùng kèm</sys:String>
+    <sys:String x:Key="Str_AboutTrademark">Autodesk và Revit là nhãn hiệu của Autodesk, Inc. RevitAgent không thuộc Autodesk.</sys:String>
 
 </ResourceDictionary>

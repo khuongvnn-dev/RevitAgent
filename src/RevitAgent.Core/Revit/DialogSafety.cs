@@ -14,6 +14,9 @@ public sealed record DialogSafetyVerdict(string? ForbiddenTerm, bool IsSavePromp
     /// <summary>The verdict for a dialog in an unrecognized UI language (forbidden: a human answers it).</summary>
     public static DialogSafetyVerdict UnrecognizedLanguage { get; } = new(UnrecognizedLanguageCategory, false);
 
+    /// <summary>The verdict for a dialog whose message could not be read (forbidden: a human answers it).</summary>
+    public static DialogSafetyVerdict UnreadMessage { get; } = new("unread_message", false);
+
     /// <summary>Never answered automatically (rules) and refused by revit_handle_dialog (except the save-prompt exception).</summary>
     public bool IsForbidden => ForbiddenTerm is not null || IsSavePrompt;
 
@@ -28,6 +31,7 @@ public sealed record DialogSafetyVerdict(string? ForbiddenTerm, bool IsSavePromp
 
     public string? Reason =>
         IsUnrecognizedLanguage ? "is in an unrecognized UI language (only English and Vietnamese dialogs can be checked)" :
+        this == UnreadMessage ? "shows a text that could not be read, so it cannot be checked" :
         ForbiddenTerm is not null ? $"matches forbidden category '{ForbiddenTerm}'" :
         IsSavePrompt ? "save-changes prompt (only 'don't save' with discard_changes:true)" : null;
 }
@@ -111,9 +115,10 @@ public static class DialogSafety
     /// Fails closed on language: a dialog with buttons that is not recognisably English or Vietnamese
     /// (<see cref="IsRecognizedLanguage"/>) is <see cref="DialogSafetyVerdict.UnrecognizedLanguageCategory"/>, i.e. forbidden.
     /// </summary>
-    public static DialogSafetyVerdict ClassifyDialog(string? title, DialogDetails? details)
+    /// <param name="typedTextCounts">Also check what stands in the boxes somebody types into (<see cref="DialogDetails.Typed"/>): for an answer nobody asked for.</param>
+    public static DialogSafetyVerdict ClassifyDialog(string? title, DialogDetails? details, bool typedTextCounts = false)
     {
-        var verdict = Classify(title, details?.Texts, details?.Buttons.Where(b => b.Enabled).Select(b => b.Text));
+        var verdict = Classify(title, typedTextCounts ? details?.Texts : details?.Texts.Except(details.Typed), details?.Buttons.Where(b => b.Enabled).Select(b => b.Text));
         if (verdict.ForbiddenTerm is null && details is { Buttons.Count: > 0 } && !IsRecognizedLanguage(title, details.Buttons.Select(b => b.Text)))
         {
             return verdict with { ForbiddenTerm = DialogSafetyVerdict.UnrecognizedLanguageCategory };

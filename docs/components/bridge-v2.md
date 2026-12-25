@@ -1,10 +1,12 @@
 # RevitAgent Bridge v2 (in-Revit add-in)
 
 The Bridge is the part of RevitAgent that runs **inside** Revit. It gives the gateway read access to
-the Revit API (documents, elements, parameters, views, schedules, warnings, the ribbon) plus a few
-user-level actions (post a command, activate a view, set the selection, open/close sandbox copies).
-It never changes Revit's own behaviour: no dialog overriding, no Sync-with-Central blocking, no
-failure processing. `DialogBoxShowing` is only **recorded**.
+the Revit API (documents, elements, parameters, views, schedules, warnings, the ribbon), a few
+user-level actions (post a command, activate a view, set the selection, open/close sandbox copies)
+and general edits of a sandbox copy (set values, create, transform, project position, save, export).
+It never changes Revit's own behaviour: failure processing, and the answer to a known harmless dialog,
+only inside its own transactions (Revit's save reminder: while any call runs). Every other `DialogBoxShowing` is only **recorded**. (Saves outside the sandbox and every
+synchronize are cancelled in a Revit the gateway launched, see `SaveGuardEvents`.)
 
 ## Components
 
@@ -50,7 +52,7 @@ powershell -File scripts\build-bridge.ps1 -Years 2024 -Configuration Debug
 ## Runtime
 
 * `OnStartup` (fast, never throws, always returns `Succeeded`): creates one `ExternalEvent`, subscribes
-  `DialogBoxShowing` (record only), and starts the pipe server
+  `DialogBoxShowing` (recorded; answered only as described under [Tools that change the model](#tools-that-change-the-model)), and starts the pipe server
   `\\.\pipe\revitagent-bridge-<pid>`: explicit DACL, current user full control, network logons denied
   (`PipeSecurity` on net48, `NamedPipeServerStreamAcl.Create` on net8).
 * Wire format: 4-byte little-endian length + UTF-8 JSON. Request `{id, tool, args, timeout_sec}` →
@@ -59,9 +61,17 @@ powershell -File scripts\build-bridge.ps1 -Years 2024 -Configuration Debug
 * Several connections and several requests per connection are accepted. **Immediate** tools (`ping`,
   `dialog_list_events`, `command_list_postable`) run on the pipe thread and answer even while Revit is
   busy. **Revit** tools run one at a time on the UI thread through the ExternalEvent; a second Revit call
-  while one is in flight gets `BUSY` immediately (with `running_tool`, `running_sec`).
+  while one is in flight gets `BUSY` immediately (with `running_tool`, `running_sec`). The gateway waits and
+  asks again for up to 15 s, because the caller of the running one may have left.
+* A caller that cancels or disconnects is not noticed: a call that Revit has not started yet can still start until
+  its `timeout_sec` is over.
+* A modal dialog keeps Revit from starting any call. When one and the same dialog stands in the way of a waiting call for
+  10 s without a break, the call is cancelled and never runs: `MODAL_BLOCKED` with `details.started=false` and the title of
+  the dialog (`ModalDialogs`: Revit's main window is disabled; a window with a progress bar does not count). The Bridge does
+  not see the progress bar of a WPF window. So the gateway looks for one with UI Automation when a call comes back, and
+  sends the call again within the time of the tool. After that time the answer is `TIMEOUT` with `details.started=false`.
 * Timeouts never block the UI thread. If Revit has not *started* the call when `timeout_sec` elapses
-  (modal dialog, running command), the call is cancelled and never runs: `TIMEOUT` with
+  (running command), the call is cancelled and never runs: `TIMEOUT` with
   `details.started=false`. If it started, `TIMEOUT` says it "may still be running" and further calls get
   `BUSY` until it ends.
 * The SynchronizationContext is cleared while a tool runs; results are serialized on the UI thread.
@@ -79,9 +89,16 @@ Permissions: Read unless noted.
 | `doc_list_open` | title, path, active, linked, family, workshared, detached, modified. |
 | `doc_open` (Write) | `path` must be inside the sandbox (Host calls `GatewayPolicy.EnsureInSandbox` before forwarding). `detach_from_central` default true (workshared only), `audit` false, `activate` true, `worksets`. Returns `opened, title, path, is_active, saved_in_version, upgraded, elapsed_ms, dialogs_during_open`. |
 | `doc_close` (Write) | `path` / `title` / `document`, default active. Never saves; `save:true` → VALIDATION_FAILED. Active/only document → CONFLICT with guidance (the API cannot close the active document). |
+| `doc_save` (Write) | in place, or `save_as` a **new** `.rvt`/`.rfa` in the sandbox (existing file → CONFLICT). No unsaved changes and no `save_as` → `saved: false`. A detached copy without a file is written next to the file it was opened from. Returns `saved, path, title, bytes, save_as, is_modified, elapsed_ms`. |
+| `doc_export` | `format` pdf / dwg / ifc, `views` (sheet numbers, names, ids), `name`, `combine` (pdf), `setup` (DWG or PDF setup of the model; IFC version), `folder` (default: the run's `evidence\exports`). Written to a temporary folder first, then moved: an existing file is never replaced (CONFLICT). A picture next to a DWG has the same name in every export of the model: one with the same bytes is shared, another one is a CONFLICT too. In a deep folder names are shorter: `name` is cut first, number and name of the sheet stay. Each file of the answer has `path`, `bytes` and, when it shows one sheet or view, `view`. IFC runs in a transaction that is rolled back. Read permission: the model does not change. |
 | `model_list_categories` | name, id, `builtin` (OST_*), type, schedulable. |
 | `model_query_elements` | `category` (OST_* or display name) and/or `class`; `filters` `[{name, op, value}]` (`equals, not_equals, contains, gt, gte, lt, lte, exists`; numbers in display units); `fields` → `{value, display, storage, display_number, unit}`; `view_id`, `include_types`, `offset`, `limit` (100/1000); returns `total`. |
 | `model_get_element` | by `id` or `unique_id`; all parameters (storage, value, display, read_only, builtin, group, shared_guid), type, level, workset, location, bounding box. |
+| `model_set_values` (Write) | `changes: [{ids, set: {key: value}}]`; a key is `Type`, `Name`, `Pinned`, a parameter's display name or a `BuiltInParameter` name. Numbers are in the project's display unit, texts may carry a unit; choices, levels, materials... by the text Revit shows or by id. `Visual Style` of a view goes through `View.DisplayStyle` with the words of Revit's interface (`EditVocabulary.VisualStyles`). Returns `before` / `after` per value. |
+| `model_create_elements` (Write) | `items: [{kind, ...}]`, kinds in `EditVocabulary.CreateKinds`: wall (a route, or with points of different z the corners of one face, read by `Contracts/Bridge/WallOutline.cs`), pipe, duct, cable_tray, conduit (routes, joined with elbows), level, grid, family_instance, view, sheet, viewport, tag, text, floor, ceiling, ground, roof, stair, material, layered_type, family, family_type (a copy of a type of a loaded family), solid (one DirectShape of up to 200 simple shapes, read by `Contracts/Bridge/SolidPart.cs` on both sides). `set` writes values of the new elements. `notes` tell every default the tool chose, every joint it could not make and every argument it ignored. `elements` has the id of every new element, the first 100 with category, name and type (`Contracts/Bridge/NewElements.cs`); above 2000 the answer is `truncated` and `notes` tell how to get the rest. |
+| `family_read` (internal, no gateway tool) | the loadable families of an open document, or of a model file opened in the background (detached, worksets closed, never saved, always closed); `export` + `folder` save families of that file as .rfa. Used by `Core/Families/FamilyFiles.cs`, which only ever passes a copy inside the runs folder. |
+| `model_transform_elements` (Write) | `action` move / copy / rotate / delete, `ids`, `vector`, `angle` (degrees), `center`; attach_top / attach_base / detach: walls to or from `target` (`Wall.AddAttachment`, Revit 2026 and later; VALIDATION_FAILED before). Pinned elements → CONFLICT with the call that unpins them; elements Revit held back are named in `notes`; `delete` counts what went along by category. `new_ids` has every copy (`truncated` above 5000), `elements` the first 50 positions. |
+| `project_set_position` (Write) | `true_north_angle` (degrees, as Revit shows it), `east_west`, `north_south`, `elevation` of the project base point; without values it only reads. Checked against the base point after the change. |
 | `model_list_views` | `type` (floor_plan, ceiling_plan, section, elevation, 3d, schedule, sheet, legend, drafting, …), `name_contains`, `include_templates`. |
 | `model_get_warnings` | description, severity, failing/additional ids (read only, never resolved). |
 | `schedule_list_schedulable_categories` | `ViewSchedule.GetValidCategoriesForSchedule`; `category` → `check.schedulable` (false: read the elements with `model_query_elements`; true: `schedule_create`). |
@@ -92,13 +109,34 @@ Permissions: Read unless noted.
 | `command_post` (Interact) | PostableCommand name or command id (`ID_…`, `CustomCtrl_%…`); returns immediately, the command runs afterwards. |
 | `view_activate` (Interact) | by `view_id` or `name` (+`type`). |
 | `selection_get` / `selection_set` (Interact) | ids; `selection_set` is all-or-nothing. |
-| `dialog_list_events` | DialogBoxShowing records (`seq, time, kind, dialog_id, message, during_tool`); poll with `after_seq`. |
+| `dialog_list_events` | DialogBoxShowing records (`seq, time, kind, dialog_id, message, during_tool`, `answered` when the Bridge pressed a button itself); poll with `after_seq`. |
 | `bridge_status` | per Revit pid: pipe_present, reachable, ping (version, protocol, busy). No pid → every Revit. |
 
 Adding a Bridge tool = one handler in `BridgeToolRegistry` (add-in) + one `BridgeToolDefinition` in
 `BridgeToolCatalog` (name, permission, description, schema, timeout, optional Host-side `Prepare`).
 
-A tool that changes the model sets `SandboxDocument: true` (today: `schedule_create`). The Bridge does not know the
+### Tools that change the model
+
+`model_*`, `project_set_position`: one transaction per call (`ModelEdit.Run`). Every bad item is collected (up to 10)
+and any error rolls the whole call back. An `IFailuresPreprocessor` keeps Revit's failure dialogs away: warnings are
+dismissed and returned as `warnings`, errors roll back with Revit's text and the ids of the elements. Results are read back after the commit.
+
+A few dialogs are no failures, so the call would hang until somebody presses a button. While a transaction of the tool runs, the Bridge answers
+the ones listed in `Contracts/Bridge/OwnDialogs.cs` and says so in `notes` (or in the error); every other dialog is shown and stays for the user:
+
+| Dialog | Answer | Tells |
+| --- | --- | --- |
+| `TaskDialog_Confirm_Level_Rename`, `TaskDialog_Confirm_Plan_View_Rename` ("rename corresponding views?") | No, Revit's own default: only the named element is renamed | `notes` |
+| The message "Failed to open document.", which has no id: by its exact text in the 13 languages of Revit 2022 and 2024 that have one | Close, its only button | the error of the item (family file) |
+| `TaskDialog_Project_Not_Saved_Recently`, while any call runs, also without a transaction | Cancel: nothing is saved, no setting changes | `answered` in `dialog_list_events` |
+
+A new entry must be harmless and known by its id. Never answer by a part of a text, and never "everything".
+
+Coordinates and lengths need `units` (mm, cm, m, in, ft): there is no default, because a wrong guess would put geometry
+at 1/304.8 of its place. Numbers in `set` are in the project's display unit, except lengths of kind `family_type`: these are in `units`. The words of the schema (kinds, actions, formats, units) are in `Contracts/Bridge/EditVocabulary.cs`,
+compiled into both sides.
+
+A tool that changes the model or saves it sets `SandboxDocument: true`. The Bridge does not know the
 sandbox root, so `BridgeForwardingTool` first calls `doc_info` with the agent's `document` key, takes `path` (or
 `opened_from` for a detached copy), refuses with SANDBOX_VIOLATION unless `GatewayPolicy.IsInSandbox` accepts it, and
 forwards `document` pinned to that full path; the Bridge resolves a path key exactly (never by title, because a sandbox
@@ -107,9 +145,9 @@ subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's d
 
 ## Installation
 
-`bridge_install` (Admin; `years` default = every installed Revit, optional `source_dir`):
+`bridge_install` (Admin; `years` default = every installed Revit):
 
-1. Picks the newest build per year (`source_dir`, `REVITAGENT_BRIDGE_PAYLOAD`, `<app>\bridge`, repo
+1. Picks the newest build per year (`REVITAGENT_BRIDGE_PAYLOAD`, `<app>\bridge`, repo
    `src\RevitAgent.Bridge\bin\Release|Debug`).
 2. Copies it to `%LOCALAPPDATA%\RevitAgent\bridge\R<yy>\<fileversion>-<sha256[0..10]>\`. A changed build
    always goes into a **new** folder, so a DLL locked by a running Revit is never overwritten; the
@@ -126,6 +164,10 @@ subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's d
 `bridge_uninstall` removes the manifest, the trust value(s) and the unlocked copies. `bridge_list_installs`
 shows per year: installed, trusted, up_to_date vs the newest build, legacy leftovers, running pids and
 whether their Bridge is loaded. A running Revit only loads the Bridge at its next start.
+
+**Renewal after an update.** At its start the dashboard installs again, without asking, every Bridge that was installed from
+its own `<app>\bridge` folder (as `install.json` records) and differs from the build that lies there now. A Revit without a
+Bridge stays without one, and a Bridge installed from another folder is not touched. Each renewal is written to the audit log.
 
 ### Startup prompts of other add-ins (observed 2026-11-20)
 

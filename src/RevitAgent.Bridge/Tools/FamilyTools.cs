@@ -1,0 +1,125 @@
+namespace RevitAgent.Bridge.Tools
+{
+    using System;
+    using System.Collections.Generic;
+    using System.IO;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge.Wire;
+    using RevitAgent.Contracts.Protocol;
+
+    /// <summary>
+    /// family_read: the loadable families of an open document, or of a model file. The file is opened in the background, never saved
+    /// and always closed; <c>export</c> writes families of it as .rfa files into <c>folder</c>. Only the gateway calls it (family_search,
+    /// family_load_online and the kind family of model_create_elements), and it passes a copy of the file, never an original.
+    /// </summary>
+    internal static class FamilyTools
+    {
+        private const int MaxTypes = 30;
+
+        public static object? Read(ToolContext ctx)
+        {
+            var file = ctx.Args.Str("file");
+            if (file == null)
+            {
+                var result = List(ctx.Document());
+                result["journal"] = ctx.App.Application.RecordingJournalFilename;
+                return result;
+            }
+
+            var names = ctx.Args.List("export").Select(WireValues.AsString).OfType<string>().ToList();
+            var folder = names.Count > 0 ? ctx.Args.ReqStr("folder") : null;
+            var doc = Open(ctx, file);
+            try
+            {
+                var result = List(doc);
+                if (folder != null)
+                {
+                    result["exported"] = Export(doc, names, folder);
+                }
+
+                return result;
+            }
+            finally
+            {
+                doc.Close(false);
+            }
+        }
+
+        private static WireObject List(Document doc)
+        {
+            var families = Loadable(doc).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(f =>
+            {
+                var types = f.GetFamilySymbolIds().Select(id => doc.GetElement(id)?.Name).OfType<string>().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                return (object?)new WireObject
+                {
+                    { "id", Ids.Of(f.Id) },
+                    { "name", f.Name },
+                    { "category", f.FamilyCategory?.Name },
+                    { "builtin", f.FamilyCategory == null ? null : Ids.BuiltInCategoryName(f.FamilyCategory.Id) },
+                    { "types", types.Take(MaxTypes).Cast<object?>().ToList() },
+                    { "type_count", types.Count },
+                };
+            }).ToList();
+            return new WireObject { { "title", doc.Title }, { "families", families } };
+        }
+
+        private static IEnumerable<Family> Loadable(Document doc) =>
+            new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>().Where(f => !f.IsInPlace && f.IsEditable);
+
+        private static Document Open(ToolContext ctx, string file)
+        {
+            var options = new OpenOptions();
+            var info = BasicFileInfo.Extract(file);
+            if (info.IsSavedInLaterVersion)
+            {
+                throw ToolArgs.Invalid("It was saved by Revit " + info.Format + ", newer than this Revit " + ctx.Runtime.RevitVersionNumber + ".");
+            }
+
+            if (info.IsWorkshared)
+            {
+                options.DetachFromCentralOption = DetachFromCentralOption.DetachAndPreserveWorksets;
+                options.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
+            }
+
+            return ctx.App.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(file), options)
+                ?? throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit did not open '" + file + "'.");
+        }
+
+        private static List<object?> Export(Document doc, List<string> names, string folder)
+        {
+            Directory.CreateDirectory(folder);
+            var families = Loadable(doc).ToList();
+            return names.Select(name =>
+            {
+                var row = new WireObject { { "name", name } };
+                var family = families.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (family == null)
+                {
+                    row["error"] = "there is no loadable family of this name";
+                    return (object?)row;
+                }
+
+                Document? editor = null;
+                try
+                {
+                    // The file name becomes the family's name, so only characters a file cannot have are replaced.
+                    var path = Path.Combine(folder, string.Join("_", family.Name.Split(Path.GetInvalidFileNameChars())) + ".rfa");
+                    editor = doc.EditFamily(family);
+                    editor.SaveAs(path, new SaveAsOptions { OverwriteExistingFile = true, MaximumBackups = 1 });
+                    row["path"] = path;
+                }
+                catch (Exception ex)
+                {
+                    row["error"] = ModelEdit.Reason(ex);
+                }
+                finally
+                {
+                    editor?.Close(false);
+                }
+
+                return row;
+            }).ToList();
+        }
+    }
+}

@@ -17,7 +17,10 @@ internal static class NativeMethods
 
     internal const long WsExToolWindow = 0x00000080;
     internal const long WsExTopmost = 0x00000008;
+    internal const long WsExNoActivate = 0x08000000;
+    internal const long WsPopup = 0x80000000;
     internal const long WsDisabled = 0x08000000;
+    internal const long WsVisible = 0x10000000;
     internal const long WsCaption = 0x00C00000;
 
     internal const uint WmNull = 0x0000;
@@ -150,6 +153,24 @@ internal static class NativeMethods
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "QueryFullProcessImageNameW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder exeName, ref int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        public int Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+    /// <summary>Time since the last mouse or keyboard input in this Windows session; null when it cannot be read.</summary>
+    internal static TimeSpan? InputIdle()
+    {
+        var info = new LastInputInfo { Size = Marshal.SizeOf<LastInputInfo>() };
+        return GetLastInputInfo(ref info) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.Time)) : null;
+    }
 
     internal static long GetWindowLong(IntPtr hWnd, int index) =>
         IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, index).ToInt64() : GetWindowLong32(hWnd, index);

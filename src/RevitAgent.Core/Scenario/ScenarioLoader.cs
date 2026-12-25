@@ -111,11 +111,26 @@ public static class ScenarioLoader
         catch (YamlException ex)
         {
             var message = ex.InnerException?.Message ?? ex.Message;
+            var (line, column) = ((int)ex.Start.Line, (int)ex.Start.Column);
+            if (message.Contains("tab", StringComparison.OrdinalIgnoreCase))
+            {
+                // The parser names where the surrounding block began, often far above the tab itself.
+                var lines = yaml.Split('\n');
+                for (var i = Math.Max(0, line - 1); i < lines.Length; i++)
+                {
+                    if (lines[i].TakeWhile(char.IsWhiteSpace).Contains('\t'))
+                    {
+                        (line, column) = (i + 1, lines[i].IndexOf('\t') + 1);
+                        break;
+                    }
+                }
+            }
+
             result.Issues.Add(ScenarioIssue.Error(
                 "yaml-syntax",
-                $"YAML parse error at line {ex.Start.Line}, column {ex.Start.Column}: {message}. Windows paths and '{{...}}' values belong in single quotes, e.g. model: '{{dataset}}\\model.rvt'.",
+                $"YAML parse error at line {line}, column {column}: {message}. Windows paths and '{{...}}' values belong in single quotes, e.g. model: '{{dataset}}\\model.rvt'.",
                 file,
-                (int)ex.Start.Line));
+                line));
             return result;
         }
 
@@ -415,7 +430,7 @@ public static class ScenarioLoader
             return JsonValue.Create(l);
         }
 
-        if (FloatPattern.IsMatch(v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+        if (FloatPattern.IsMatch(v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)) // 1e999 stays text: JSON has no infinity
         {
             return JsonValue.Create(d);
         }

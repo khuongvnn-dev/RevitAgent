@@ -4,10 +4,12 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using System.Reflection;
     using Autodesk.Revit.DB;
     using Autodesk.Revit.UI;
     using RevitAgent.Bridge.Runtime;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -168,27 +170,8 @@ namespace RevitAgent.Bridge.Tools
             return new List<object?> { v };
         }
 
-        public List<long> IdList(string name)
-        {
-            var result = new List<long>();
-            foreach (var item in List(name))
-            {
-                try
-                {
-                    var id = WireValues.AsLong(item);
-                    if (id.HasValue)
-                    {
-                        result.Add(id.Value);
-                    }
-                }
-                catch (FormatException)
-                {
-                    throw Invalid("Argument '" + name + "' must be an array of integer element ids.");
-                }
-            }
-
-            return result;
-        }
+        public List<long> IdList(string name) =>
+            ToolInput.ElementIds(List(name)) ?? throw Invalid("Argument '" + name + "' must be an array of integer element ids.");
 
         public static BridgeToolException Invalid(string message) => new BridgeToolException(GatewayErrorCodes.ValidationFailed, message);
     }
@@ -217,9 +200,8 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>
         /// The document named by the optional <c>document</c> argument (title or full path of an open,
         /// non-linked document), else the active document. TARGET_NOT_READY when nothing is open.
-        /// <paramref name="exactPath"/>: see <see cref="FindOpenDocument"/>.
         /// </summary>
-        public Document Document(bool exactPath = false)
+        public Document Document()
         {
             var key = Args.Str("document");
             if (key == null)
@@ -229,92 +211,47 @@ namespace RevitAgent.Bridge.Tools
                     "No document is open in this Revit. Open a sandbox copy with doc_open first.");
             }
 
-            var doc = FindOpenDocument(key, exactPath);
-            return doc ?? throw new BridgeToolException(
-                GatewayErrorCodes.NotFound,
-                "No open document matches '" + key + "'. Pass the title or path of an open document as 'document' (doc_open opens one).");
+            return FindOpenDocument(key);
         }
 
         /// <summary>
-        /// Open, non-linked document by full path first (its PathName, or for a detached copy without one, the file doc_open
-        /// opened it from), then by title. With <paramref name="exactPath"/>, a path key never falls back to a title: two
-        /// documents can share a title (a sandbox copy keeps the original's file name).
+        /// The open, non-linked document <paramref name="key"/> names: a full path (its PathName, or for a detached copy
+        /// without one, the file doc_open opened it from) or a unique title (<see cref="ToolInput.MatchDocuments"/>).
+        /// NOT_FOUND or, for a shared title, CONFLICT, both listing the open documents.
         /// </summary>
-        public Document? FindOpenDocument(string key, bool exactPath = false)
+        public Document FindOpenDocument(string key)
         {
-            string? fullKey = null;
-            try
-            {
-                if (Path.IsPathRooted(key))
-                {
-                    fullKey = Path.GetFullPath(key);
-                }
-            }
-            catch (Exception)
-            {
-            }
-
-            if (fullKey != null)
-            {
-                foreach (Document d in App.Application.Documents)
-                {
-                    if (d.IsLinked)
-                    {
-                        continue;
-                    }
-
-                    var file = string.IsNullOrEmpty(d.PathName) ? DocumentOrigins.Of(d) : SafeFull(d.PathName);
-                    if (file != null && string.Equals(file, fullKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return d;
-                    }
-                }
-
-                if (exactPath)
-                {
-                    return null;
-                }
-            }
-
+            var documents = new List<Document>();
+            var open = new List<(string Title, string? File)>();
             foreach (Document d in App.Application.Documents)
             {
-                if (!d.IsLinked && TitleMatches(d.Title, key))
+                if (!d.IsLinked)
                 {
-                    return d;
+                    documents.Add(d);
+                    open.Add((d.Title, string.IsNullOrEmpty(d.PathName) ? DocumentOrigins.Of(d) : d.PathName));
                 }
             }
 
-            return null;
+            var matches = ToolInput.MatchDocuments(key, open);
+            if (matches.Count == 1)
+            {
+                return documents[matches[0]];
+            }
+
+            var list = " Open documents: " + string.Join(", ", open.Select(o => "'" + o.Title + "' (" + (o.File ?? "no file") + ")")) + ".";
+            throw matches.Count == 0
+                ? new BridgeToolException(
+                    GatewayErrorCodes.NotFound,
+                    "No open document matches '" + key + "'. Pass the title or full path of an open document (doc_open opens one)." + list)
+                : new BridgeToolException(
+                    GatewayErrorCodes.Conflict,
+                    matches.Count + " open documents are titled '" + key + "'; pass the full path instead." + list);
         }
 
         public bool IsActive(Document doc)
         {
             var active = ActiveDocument;
             return active != null && active.Equals(doc);
-        }
-
-        /// <summary>Revit's Title may or may not include the extension (Windows "hide extensions" setting).</summary>
-        public static bool TitleMatches(string title, string key)
-        {
-            if (string.Equals(title, key, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            return string.Equals(Path.GetFileNameWithoutExtension(title), Path.GetFileNameWithoutExtension(key), StringComparison.OrdinalIgnoreCase)
-                && (Path.GetExtension(title).Length == 0 || Path.GetExtension(key).Length == 0);
-        }
-
-        private static string SafeFull(string p)
-        {
-            try
-            {
-                return Path.GetFullPath(p);
-            }
-            catch (Exception)
-            {
-                return p;
-            }
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using RevitAgent.Core;
@@ -202,6 +203,118 @@ public class RevitWatchdogTests
         Assert.DoesNotContain(registry.ReadAllEntries(), e => e.Pid == pid);
     }
 
+    [Theory]
+    [InlineData(0, "closed")]
+    [InlineData(1, "crash")] // Task Manager, or a window that Windows closed because it hung
+    [InlineData(null, "crash")] // not known: as before
+    public async Task Watchdog_ExitWithoutRevitClose_IsACloseOnlyWithExitCodeZero(int? exitCode, string kind)
+    {
+        var (paths, registry, notifier, events, audit) = CreateEnv();
+        RegisterDummyPid(registry, 8823);
+        var status = new List<(string Category, string Message)>();
+        events.Status += (category, message) => status.Add((category, message));
+        var raised = new List<RevitWatchdogEvent>();
+        var alive = true;
+        using var watchdog = new RevitWatchdog(
+            registry, notifier, events, paths, audit,
+            probe: _ => alive
+                ? new ProcessProbeResult(true, false, null, true, false, "Autodesk Revit 2024", IntPtr.Zero)
+                : new ProcessProbeResult(false, true, exitCode, false, false, null, IntPtr.Zero),
+            journalFinder: _ => null);
+        watchdog.WatchdogEvent += raised.Add;
+        await watchdog.PollOnceAsync();
+
+        alive = false;
+        await watchdog.PollOnceAsync();
+        await watchdog.PollOnceAsync(); // told once
+
+        Assert.Equal(kind, Assert.Single(raised).KindString);
+        Assert.Equal(raised, watchdog.GetStatus().LastEvents);
+        Assert.Empty(registry.ReadAllEntries());
+        var line = Assert.Single(status);
+        if (exitCode == 0)
+        {
+            Assert.Equal("revit_closed", line.Category);
+            Assert.Contains("pid 8823", line.Message);
+            Assert.Empty(notifier.Calls);
+        }
+        else
+        {
+            Assert.Equal("revit_watchdog", line.Category);
+            Assert.Contains($"exit code: {exitCode?.ToString() ?? "unknown"}", Assert.Single(notifier.Calls).Text);
+        }
+    }
+
+    /// <summary>A real process without a window that runs until its input is closed.</summary>
+    private static Process StartHelper(int exitCode) =>
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c \"set /p line= & exit {exitCode}\"") { RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true })!;
+
+    private static void End(Process helper)
+    {
+        helper.StandardInput.Close();
+        Assert.True(helper.WaitForExit(30000));
+    }
+
+    [Theory]
+    [InlineData(0, false, "closed")]
+    [InlineData(0, true, "closed")] // the dashboard lists the processes every 3 s, which drops an ended one from launched.json
+    [InlineData(3, false, "crash")]
+    [InlineData(3, true, "crash")]
+    public async Task Watchdog_RealProcess_ItsExitCodeIsRead(int exitCode, bool listedBeforeThePoll, string kind)
+    {
+        var (paths, registry, notifier, events, audit) = CreateEnv();
+        using var helper = StartHelper(exitCode);
+        registry.Register(helper, 2024);
+        using var watchdog = new RevitWatchdog(registry, notifier, events, paths, audit, journalFinder: _ => null);
+        await watchdog.PollOnceAsync();
+        Assert.Empty(watchdog.GetStatus().LastEvents);
+
+        End(helper);
+        if (listedBeforeThePoll)
+        {
+            Assert.Empty(registry.List());
+            Assert.Empty(registry.ReadAllEntries());
+        }
+
+        await watchdog.PollOnceAsync();
+        await watchdog.PollOnceAsync();
+
+        var ev = Assert.Single(watchdog.GetStatus().LastEvents);
+        Assert.Equal((kind, helper.Id, 2024), (ev.KindString, ev.Pid, ev.Year));
+        Assert.Equal(exitCode == 0 ? 0 : 1, notifier.Calls.Count);
+        Assert.All(notifier.Calls, c => Assert.Contains($"exit code: {exitCode}", c.Text));
+        Assert.Empty(registry.ReadAllEntries());
+    }
+
+    [Theory]
+    [InlineData("closed by revit_close")]
+    [InlineData("removed by another gateway")] // it reports the end itself; the kill of a scenario's clean-up works the same way
+    [InlineData("never seen running")]
+    public async Task Watchdog_ProcessDroppedFromTheRegistry_IsNotReported_When(string why)
+    {
+        var (paths, registry, notifier, events, audit) = CreateEnv();
+        using var helper = StartHelper(3);
+        registry.Register(helper, 2024);
+        using var watchdog = new RevitWatchdog(registry, notifier, events, paths, audit, journalFinder: _ => null);
+        if (why != "never seen running")
+        {
+            await watchdog.PollOnceAsync();
+        }
+
+        if (why == "closed by revit_close")
+        {
+            registry.BeginGracefulClose(helper.Id);
+        }
+
+        End(helper);
+        Assert.Empty((why == "removed by another gateway" ? new LaunchedProcessRegistry(paths) : registry).List());
+        await watchdog.PollOnceAsync();
+        await watchdog.PollOnceAsync();
+
+        Assert.Empty(watchdog.GetStatus().LastEvents);
+        Assert.Empty(notifier.Calls);
+    }
+
     [Fact]
     public async Task Watchdog_NormalClose_DoesNotTriggerCrashNotification()
     {
@@ -284,6 +397,7 @@ public class RevitWatchdogTests
         var json = res.Structured!.Value.GetRawText();
         Assert.Contains("\"enabled\":true", json);
         Assert.Contains("\"hang_after_sec\":120", json);
+        Assert.Contains("\"dialog_after_sec\":60", json);
         Assert.Contains("5566", json);
         Assert.Contains("Revit Main", json);
     }

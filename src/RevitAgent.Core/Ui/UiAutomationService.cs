@@ -56,6 +56,9 @@ public sealed class UiOp
         }
     }
 
+    /// <summary>End of the auto-wait of this call or script step (its timeout_s).</summary>
+    public DateTime WaitUntil { get; set; } = DateTime.MaxValue;
+
     public void Sleep(int ms)
     {
         Token.WaitHandle.WaitOne(ms);
@@ -286,7 +289,7 @@ public sealed class UiAutomationService : IDisposable
     /// Playwright-style actionability: retries until the target exists (and is enabled) or <paramref name="wait"/>
     /// elapses. Unknown/stale refs fail fast (they never come back).
     /// </summary>
-    public UiTarget ResolveActionable(UiOp op, WindowSpec spec, string? reference, string? selector, bool needEnabled, TimeSpan wait, bool allowWindow = false)
+    public UiTarget ResolveActionable(UiOp op, WindowSpec spec, string? reference, string? selector, bool needEnabled, TimeSpan wait, bool allowWindow = false, Func<WindowSpec>? respec = null)
     {
         var deadline = DateTime.UtcNow + wait;
         GatewayException? last = null;
@@ -294,6 +297,7 @@ public sealed class UiAutomationService : IDisposable
         {
             op.Token.ThrowIfCancellationRequested();
             op.BeforeAttempt?.Invoke(op);
+            spec = respec?.Invoke() ?? spec; // a script's current window may close while we wait
             bool isRef = !string.IsNullOrWhiteSpace(reference) || Selector.LooksLikeRef(selector);
             try
             {
@@ -334,7 +338,9 @@ public sealed class UiAutomationService : IDisposable
         var root = op.Core.FromHandle(window.Hwnd);
         var sel = Selector.Parse(selector);
         var searchRoot = SearchRoot(op, spec, window, root, sel);
-        return (window, ElementSearch.Find(op.Core, searchRoot, sel, need, budget, op.Token, includeOffscreen));
+        var found = ElementSearch.Find(op.Core, searchRoot, sel, need, budget, op.Token, includeOffscreen);
+        sel.ApplyIndex(found.Matches);
+        return (window, found);
     }
 
     /// <summary>Snapshot/find bookkeeping: register an element in the window's ref set and return its ref.</summary>
@@ -485,7 +491,8 @@ public sealed class UiAutomationService : IDisposable
             var node = op.Core.ReadLive(entry.Element);
             if (entry.RuntimeId is null || node.RuntimeId is null || node.RuntimeId.AsSpan().SequenceEqual(entry.RuntimeId))
             {
-                if (node.Type == entry.Type)
+                // A removed element (the content of another tab) can still answer: offscreen ones must be found in the window.
+                if (node.Type == entry.Type && (!node.Offscreen || IsInWindow(op, window, node.RuntimeId)))
                 {
                     return new UiTarget { Window = window, Element = node.Element, Node = node, Ref = reference };
                 }
@@ -525,6 +532,24 @@ public sealed class UiAutomationService : IDisposable
         }
 
         throw GatewayException.NotFound($"Ref '{reference}' is stale (the UI changed or the element is gone). Take a new ui_snapshot.");
+    }
+
+    private static bool IsInWindow(UiOp op, TopLevelWindow window, int[]? runtimeId)
+    {
+        if (runtimeId is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            var same = op.Core.Native.CreatePropertyCondition(UIA_PropertyIds.UIA_RuntimeIdPropertyId, runtimeId);
+            return op.Core.FromHandle(window.Hwnd).FindFirst(TreeScope.TreeScope_Subtree, same) is not null;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException)
+        {
+            return true; // the check is not possible here: keep the ref
+        }
     }
 
     private IUIAutomationElement SearchRoot(UiOp op, WindowSpec spec, TopLevelWindow window, IUIAutomationElement root, Selector sel)

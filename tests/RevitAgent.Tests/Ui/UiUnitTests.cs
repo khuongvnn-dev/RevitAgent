@@ -5,6 +5,7 @@ using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
 using RevitAgent.Core.Ui.Script;
+using RevitAgent.Core.Ui.Tools;
 
 namespace RevitAgent.Tests.Ui;
 
@@ -34,6 +35,33 @@ public class UiUnitTests
         }
 
         Assert.Equal(ToolNames.Length, registry.Tools.Count(t => t.Name.StartsWith("ui_", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Seen live on 2026-12-25: with clear and a text, the field was emptied and the text dropped without a word.</summary>
+    [Theory]
+    [InlineData("new", true, false, "new", false)]
+    [InlineData("new", true, true, "new", false)] // clear wins over append
+    [InlineData(null, true, false, "", false)]
+    [InlineData("new", false, true, "new", true)]
+    [InlineData("", false, false, "", false)]
+    public void Type_ClearWithAText_ReplacesWhatTheFieldHolds(string? text, bool clear, bool append, string typed, bool appended) =>
+        Assert.Equal((typed, appended), UiTypeTool.WhatToType(text, clear, append, hasField: true));
+
+    [Fact]
+    public async Task Type_WithoutText_OrClearWithoutAField_IsRefused()
+    {
+        Assert.Throws<GatewayException>(() => UiTypeTool.WhatToType(null, clear: false, append: true, hasField: true));
+
+        // "Select all" and Delete must never go to whatever has the focus, such as a drawing.
+        await using var sp = TestGateway.BuildProvider(out _);
+        var tool = sp.GetRequiredService<ToolRegistry>().Tools.Single(t => t.Name == "ui_type");
+        foreach (var args in new object[] { new { pid = 1, clear = true }, new { pid = 1, clear = true, text = "x" } })
+        {
+            var call = new ToolCall(tool.Name, JsonSerializer.SerializeToElement(args));
+            var ex = await Assert.ThrowsAsync<GatewayException>(() => tool.ExecuteAsync(call, CancellationToken.None));
+            Assert.Equal(GatewayErrorCodes.ValidationFailed, ex.Code);
+            Assert.Contains("ref or selector", ex.Message);
+        }
     }
 
     [Theory]
@@ -102,6 +130,31 @@ public class UiUnitTests
         Assert.Equal(2, s.Index);
     }
 
+    /// <summary>A click used to fail at once when somebody nudged the mouse by 3 px (live run 2026-12-23).</summary>
+    [Fact]
+    public void PlaceCursor_PlacesAgainOnceTheMouseRests_AndGivesUpAfterItsPatience()
+    {
+        var cursor = (X: 0, Y: 0);
+        int places = 0, waited = 0;
+        InputSender.PlaceCursor(500, 300, (x, y) => cursor = ++places == 1 ? (x - 3, y + 2) : (x, y), () => cursor, ms => waited += ms, TimeSpan.FromSeconds(3));
+        Assert.Equal(2, places);
+        Assert.Equal((500, 300), cursor);
+        Assert.True(waited < 1000, $"{waited} ms");
+
+        places = waited = 0;
+        InputSender.PlaceCursor(500, 300, (_, _) => places++, () => (waited, 0), ms => waited += ms, TimeSpan.FromSeconds(3));
+        Assert.Equal(1, places); // never at rest: not fought over
+        Assert.InRange(waited, 3000, 3300);
+    }
+
+    [Theory]
+    [InlineData("Item: Acme.Models.SheetRow, Column Display Index: 2", true)]
+    [InlineData("Item: , Column Display Index: 12", true)]
+    [InlineData("Item: pump", false)]
+    [InlineData("L2", false)]
+    [InlineData("", false)]
+    public void DefaultWpfCellName_IsNotCellText(string name, bool expected) => Assert.Equal(expected, UiActions.IsDefaultCellName(name));
+
     [Fact]
     public void SendKeys_ParsesModifiersSpecialKeysAndRepeats()
     {
@@ -135,6 +188,7 @@ public class UiUnitTests
         Assert.Null(group[0].Unicode);
 
         Assert.Equal(0x71, Assert.Single(InputSender.ParseSendKeys("{F2}")).VirtualKey);
+        Assert.Equal(0x20, Assert.Single(InputSender.ParseSendKeys(" ")).VirtualKey); // the space bar, as {SPACE}: a character presses no button
         Assert.Equal(GatewayErrorCodes.ValidationFailed, Assert.Throws<GatewayException>(() => InputSender.ParseSendKeys("{")).Code);
         Assert.Equal(GatewayErrorCodes.ValidationFailed, Assert.Throws<GatewayException>(() => InputSender.ParseSendKeys("a{")).Code);
         Assert.Equal(GatewayErrorCodes.ValidationFailed, Assert.Throws<GatewayException>(() => InputSender.ParseSendKeys("{NOPE}")).Code);

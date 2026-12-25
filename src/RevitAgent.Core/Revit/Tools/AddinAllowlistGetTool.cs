@@ -16,7 +16,7 @@ public sealed class AddinAllowlistGetTool : GatewayTool
         "List the add-in allowlist: add-ins (name + path pattern) the owner trusts. When a Revit that THIS gateway launched shows the " +
         "'Security - Unsigned Add-In' prompt, the gateway itself presses 'Load Once' for a listed add-in and 'Do Not Load' for any other " +
         "(logged as audit tool 'addin_trust'); you can never answer that dialog. The list is edited only by the owner on the dashboard " +
-        "(page 'Allowed add-ins'): there is no tool to change it — if your add-in is missing, ask the user to add it. " +
+        "(Settings, Allowed add-ins): there is no tool to change it — if your add-in is missing, ask the user to add it. " +
         "Returns {path, error, count, entries[{id, name, path_pattern, enabled, note, added_at}]}; error is set when the file is unreadable " +
         "(then the gateway presses nothing). Read-only.";
 

@@ -30,11 +30,17 @@ namespace RevitAgent.Bridge.Tools
             _revit[BridgeToolNames.DocListOpen] = DocumentTools.ListOpen;
             _revit[BridgeToolNames.DocOpen] = DocumentTools.Open;
             _revit[BridgeToolNames.DocClose] = DocumentTools.Close;
+            _revit[BridgeToolNames.DocSave] = DocumentSaveTools.Save;
+            _revit[BridgeToolNames.DocExport] = DocumentExportTools.Export;
             _revit[BridgeToolNames.ModelListCategories] = ModelTools.ListCategories;
             _revit[BridgeToolNames.ModelQueryElements] = ModelTools.QueryElements;
             _revit[BridgeToolNames.ModelGetElement] = ModelTools.GetElement;
             _revit[BridgeToolNames.ModelListViews] = ModelTools.ListViews;
             _revit[BridgeToolNames.ModelGetWarnings] = ModelTools.GetWarnings;
+            _revit[BridgeToolNames.ModelSetValues] = EditTools.SetValues;
+            _revit[BridgeToolNames.ModelCreateElements] = CreateTools.Create;
+            _revit[BridgeToolNames.ModelTransformElements] = TransformTools.Transform;
+            _revit[BridgeToolNames.ProjectSetPosition] = ProjectPositionTools.SetPosition;
             _revit[BridgeToolNames.ScheduleListSchedulableCategories] = ScheduleTools.ListSchedulableCategories;
             _revit[BridgeToolNames.ScheduleRead] = ScheduleTools.Read;
             _revit[BridgeToolNames.ScheduleCreate] = ScheduleTools.Create;
@@ -44,6 +50,7 @@ namespace RevitAgent.Bridge.Tools
             _revit[BridgeToolNames.ViewExportImage] = ViewExportTools.ExportImage;
             _revit[BridgeToolNames.SelectionGet] = UiTools.GetSelection;
             _revit[BridgeToolNames.SelectionSet] = UiTools.SetSelection;
+            _revit[BridgeToolNames.FamilyRead] = FamilyTools.Read;
 
             Names = _immediate.Keys.Concat(_revit.Keys).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         }
@@ -104,7 +111,7 @@ namespace RevitAgent.Bridge.Tools
                 { "last_seq", Dialogs.LastSeq },
                 { "returned", events.Count },
                 { "events", events },
-                { "note", "Recorded from Revit's DialogBoxShowing event (record only; the Bridge never answers dialogs). Pass after_seq=last_seq to poll for new ones." },
+                { "note", "Recorded from Revit's DialogBoxShowing event. 'answered': the button the Bridge pressed itself, only on a known harmless dialog of its own transaction or on Revit's save reminder while a call runs. Pass after_seq=last_seq to poll for new ones." },
             };
         }
     }

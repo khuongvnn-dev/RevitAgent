@@ -280,7 +280,10 @@ public sealed class SandboxService
     {
         if (_runStore != null)
         {
-            var storeRuns = _runStore.ListRuns(new RunFilter { Scenario = contains, Limit = limit });
+            // "contains" means the id or the name (as in the folder scan below); the store's own filter knows the name only.
+            var storeRuns = _runStore.ListRuns(new RunFilter { Limit = int.MaxValue })
+                .Where(r => string.IsNullOrWhiteSpace(contains) || r.Id.Contains(contains, StringComparison.OrdinalIgnoreCase) || r.Scenario.Contains(contains, StringComparison.OrdinalIgnoreCase))
+                .Take(limit);
             var result = new List<SandboxRunSummary>();
             foreach (var r in storeRuns)
             {
@@ -518,10 +521,18 @@ public sealed class SandboxService
             throw GatewayException.Validation($"extra_files only accepts model-related files ({string.Join(" ", ExtraFileExtensions)}); '{full}' is not one.");
         }
 
+        if (RealPath.IsInside(full, _paths.DefaultRunsDir))
+        {
+            return full; // a run made before the owner chose another run folder
+        }
+
         // The gateway's own data (config, audit, logs, launched.json) is never copied out; the runs folder itself is fine.
         var home = System.IO.Path.GetFullPath(_paths.Root).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
         var runs = System.IO.Path.GetFullPath(RunsDir).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
-        if (full.StartsWith(home, StringComparison.OrdinalIgnoreCase) && !full.StartsWith(runs, StringComparison.OrdinalIgnoreCase))
+        // Where the file really is, so that a junction or another name of the home folder cannot get around this.
+        var real = RealPath.Resolve(full)
+            ?? throw GatewayException.Denied($"'{full}' cannot be resolved to a real path (broken link or no access) and is not copied.");
+        if (RealPath.IsInside(real, home) && !RealPath.IsInside(real, runs))
         {
             throw GatewayException.Denied($"'{full}' belongs to the gateway's own data folder and cannot be copied.");
         }
@@ -555,8 +566,11 @@ public sealed class SandboxService
             throw new GatewayException(GatewayErrorCodes.SandboxViolation, $"{what} '{path}' is not a valid path inside the sandbox.");
         }
 
-        var root = System.IO.Path.GetFullPath(RunsDir).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
-        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !_policy.IsInSandbox(full, _paths))
+        // The default folder too: runs made before the owner chose another one stay usable.
+        var root = new[] { RunsDir, _paths.DefaultRunsDir }
+            .Select(r => System.IO.Path.GetFullPath(r).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar)
+            .FirstOrDefault(r => full.StartsWith(r, StringComparison.OrdinalIgnoreCase));
+        if (root is null || !_policy.IsInSandbox(full, _paths))
         {
             throw new GatewayException(GatewayErrorCodes.SandboxViolation, $"{what} '{full}' is outside the runs folder ({RunsDir}); sandbox tools only write there.");
         }

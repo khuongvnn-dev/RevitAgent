@@ -49,6 +49,12 @@ public sealed class BridgeClient
     /// <summary>Default for <see cref="BridgeClientOptions.QueueWait"/>: Revit runs one API request at a time, so calls queue per pid.</summary>
     public static readonly TimeSpan DefaultQueueWait = TimeSpan.FromSeconds(15);
 
+    private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The Bridge refused the call because Revit runs another one (its other BUSY errors have no running_tool).</summary>
+    private static bool IsStillRunningAnother(GatewayException ex) =>
+        ex.Code == GatewayErrorCodes.Busy && ex.Details is JsonElement { ValueKind: JsonValueKind.Object } details && details.TryGetProperty("running_tool", out _);
+
     private sealed class PidSlot
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
@@ -141,7 +147,18 @@ public sealed class BridgeClient
         slot.Running = tool;
         try
         {
-            return await CallCoreAsync(pid, tool, args, budget - sw.Elapsed, cancellationToken).ConfigureAwait(false);
+            while (true)
+            {
+                try
+                {
+                    return await CallCoreAsync(pid, tool, args, budget - sw.Elapsed, cancellationToken).ConfigureAwait(false);
+                }
+                catch (GatewayException ex) when (IsStillRunningAnother(ex) && sw.Elapsed < wait)
+                {
+                    // Not started: Revit still works on a call whose caller has left (cancelled, out of time). Wait as for a queued call.
+                    await Task.Delay(BusyRetryDelay, cancellationToken).ConfigureAwait(false);
+                }
+            }
         }
         finally
         {
@@ -152,6 +169,7 @@ public sealed class BridgeClient
 
     private async Task<JsonElement> CallCoreAsync(int pid, string tool, JsonElement? args, TimeSpan budget, CancellationToken cancellationToken)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var pipeName = PipeName(pid);
         if (!await IsPipePresentSettledAsync(pid, cancellationToken).ConfigureAwait(false))
         {
@@ -209,7 +227,7 @@ public sealed class BridgeClient
         {
             throw new GatewayException(
                 GatewayErrorCodes.Timeout,
-                $"The Bridge in Revit pid {pid} did not answer '{tool}' within {budget.TotalSeconds:0}s. The call may still be running in Revit; check bridge_status and dialog_list_events before retrying.",
+                $"The Bridge in Revit pid {pid} did not answer '{tool}' within {sw.Elapsed.TotalSeconds:0}s. The call may still be running in Revit; check bridge_status and dialog_list_events before retrying.",
                 new { pid, tool });
         }
         catch (Exception ex) when (ex is IOException or EndOfStreamException or ObjectDisposedException)

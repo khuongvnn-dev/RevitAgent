@@ -99,7 +99,15 @@ public static class TreeSnapshot
     public static bool IsInteresting(UiNode n) =>
         n.CanInvoke || n.CanToggle || n.CanExpand || n.CanSelect || (n.HasValue && !n.ReadOnly) || n.HasRange ||
         (n.Focusable && n.Name.Length > 0) ||
-        (InterestingTypes.Contains(n.Type) && (n.Name.Length > 0 || n.AutomationId.Length > 0));
+        (InterestingTypes.Contains(n.Type) && (n.Name.Length > 0 || n.AutomationId.Length > 0)) ||
+        IsDataContainer(n.Type, n.CanScroll, n.AutomationId, n.Name);
+
+    /// <summary>
+    /// A tree, grid, table or list worth a ref of its own (ui_scroll, ui_select, ui_read_table): it scrolls, or has an id
+    /// or name. Anonymous static ones stay transparent, so a big window gains few lines.
+    /// </summary>
+    public static bool IsDataContainer(string type, bool canScroll, string automationId, string name) =>
+        type is "Tree" or "DataGrid" or "Table" or "List" && (canScroll || automationId.Length > 0 || name.Length > 0);
 
     public static bool NeedsLabel(UiNode n) =>
         LabelTypes.Contains(n.Type) && (n.Name.Length == 0 || TypeLikeName.IsMatch(n.Name));

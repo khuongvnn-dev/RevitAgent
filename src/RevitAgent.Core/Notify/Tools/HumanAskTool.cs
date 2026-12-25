@@ -1,3 +1,5 @@
+using RevitAgent.Contracts.Protocol;
+using RevitAgent.Core.Policy;
 using RevitAgent.Core.Tools;
 
 namespace RevitAgent.Core.Notify.Tools;
@@ -19,29 +21,54 @@ public sealed class HumanAskTool : GatewayTool
     public override string Name => "human_ask";
 
     public override string Description =>
-        "Ask the owner on Telegram with 2-6 buttons and wait. ONLY when a human must decide (forbidden dialog, risky step, ambiguity). " +
+        "Ask the owner on Telegram with 2-100 buttons and wait. ONLY when a human must decide (forbidden dialog, risky step, ambiguity). " +
         "Returns the choice, or safe_option on timeout or without Telegram.";
 
     public override ToolPermission Permission => ToolPermission.Interact;
 
-    // Default tool timeout: allow sufficient time for human response (up to 4 hours)
-    public override TimeSpan Timeout => TimeSpan.FromHours(4);
+    // The longest question (timeout_minutes 240) plus time to send it, so that its own timeout ends it, with the safe option.
+    public override TimeSpan Timeout => TimeSpan.FromHours(4) + TimeSpan.FromMinutes(5);
 
     protected override Schema BuildSchema() => Schema.Object()
         .String("question", "Question.", required: true)
-        .StringArray("options", "2-6 choices.", required: true)
+        .StringArray("options", "2-100 short choices.", required: true)
         .String("safe_option", "Used on timeout; one of options.", required: true)
         .Integer("timeout_minutes", "Minutes before safe_option.", required: false, minimum: 1, maximum: 240)
-        .String("screenshot_path", "PNG under REVITAGENT_HOME to attach.", required: false);
+        .String("screenshot_path", "PNG of a run or capture to attach.", required: false)
+        .String("title", "Heading.")
+        .String("from", "Job or project asking.")
+        .Integer("columns", "Buttons per row (default: auto).", minimum: 1, maximum: HumanQuestionKeyboard.MaxColumns)
+        .Boolean("confirm", "Ask \"is that right?\" (default: over 20 options).");
 
     public override async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var question = call.RequireString("question");
-        var options = call.GetStringList("options");
+        CheckLength("question", question, HumanQuestionForm.MaxTextChars);
+        var title = call.GetString("title");
+        CheckLength("title", title, HumanQuestionForm.MaxTitleChars);
+        var from = call.GetString("from");
+        CheckLength("from", from, HumanQuestionForm.MaxFromChars);
 
-        if (options.Count < 2 || options.Count > 6)
+        var options = call.GetStringList("options");
+        if (options.Count is < HumanQuestionKeyboard.MinOptions or > HumanQuestionKeyboard.MaxOptions)
         {
-            throw GatewayException.Validation($"Argument 'options' must contain between 2 and 6 choices (got {options.Count}).");
+            throw GatewayException.Validation(
+                $"Argument 'options' must contain between {HumanQuestionKeyboard.MinOptions} and {HumanQuestionKeyboard.MaxOptions} choices (got {options.Count}).");
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var option in options)
+        {
+            if (string.IsNullOrWhiteSpace(option))
+            {
+                throw GatewayException.Validation("Argument 'options' has an empty choice.");
+            }
+
+            CheckLength("options", option, HumanQuestionForm.MaxOptionChars);
+            if (!seen.Add(option.Trim()))
+            {
+                throw GatewayException.Validation($"Argument 'options' has the choice '{option}' twice: the owner could not tell the buttons apart.");
+            }
         }
 
         var safeOption = call.RequireString("safe_option");
@@ -55,6 +82,14 @@ public sealed class HumanAskTool : GatewayTool
         {
             throw GatewayException.Validation($"Argument 'timeout_minutes' must be between 1 and 240 (got {timeoutMinutes.Value}).");
         }
+
+        var columns = call.GetInt("columns");
+        if (columns is < 1 or > HumanQuestionKeyboard.MaxColumns)
+        {
+            throw GatewayException.Validation($"Argument 'columns' must be between 1 and {HumanQuestionKeyboard.MaxColumns} (got {columns}).");
+        }
+
+        bool? confirm = call.Has("confirm") ? call.GetBool("confirm") : null;
 
         string? screenshotPath = call.GetString("screenshot_path");
         if (!string.IsNullOrWhiteSpace(screenshotPath))
@@ -70,12 +105,13 @@ public sealed class HumanAskTool : GatewayTool
                 throw GatewayException.Validation($"Screenshot file '{screenshotPath}' does not exist.");
             }
 
-            var root = Path.GetFullPath(_paths.Root);
+            // Pictures of a run lie outside the home folder when the owner chose another run folder.
+            var root = Path.GetFullPath(Ui.UiPaths.IsUnder(fullScreenshot, _paths.RunsDir) ? _paths.RunsDir : _paths.Root);
             // Compare with a trailing separator: a sibling such as "<root>X\a.png" must not pass.
             var rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!fullScreenshot.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+            if (!fullScreenshot.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) || !RealPath.IsInside(fullScreenshot, root))
             {
-                throw GatewayException.Validation($"Argument 'screenshot_path' must be under REVITAGENT_HOME ('{root}').");
+                throw GatewayException.Validation($"Argument 'screenshot_path' must be under REVITAGENT_HOME ('{root}') or in the run folder.");
             }
 
             screenshotPath = fullScreenshot;
@@ -86,14 +122,35 @@ public sealed class HumanAskTool : GatewayTool
         }
 
         var humanQuestion = new HumanQuestion(
-            Title: "Decision requested by the agent",
+            Title: title ?? string.Empty, // empty = the form's own heading
             Text: question,
             ScreenshotPath: screenshotPath,
             Options: options,
             SafeOption: safeOption,
-            Timeout: timeoutMinutes.HasValue ? TimeSpan.FromMinutes(timeoutMinutes.Value) : null);
+            Timeout: timeoutMinutes.HasValue ? TimeSpan.FromMinutes(timeoutMinutes.Value) : null)
+        {
+            From = from,
+            Columns = columns,
+            Confirm = confirm,
+        };
 
-        var answer = await _escalation.AskAsync(humanQuestion, cancellationToken);
-        return ToolResult.Json(answer);
+        // Questions are asked one at a time: one whose asker is gone would block every later question until it times out.
+        using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, call.ClientGone);
+        try
+        {
+            return ToolResult.Json(await _escalation.AskAsync(humanQuestion, asking.Token));
+        }
+        catch (OperationCanceledException) when (call.ClientGone.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new GatewayException(GatewayErrorCodes.Timeout, "The client disconnected or cancelled before the owner answered; the question was withdrawn.");
+        }
+    }
+
+    private static void CheckLength(string argument, string? value, int max)
+    {
+        if (value is not null && value.Length > max)
+        {
+            throw GatewayException.Validation($"Argument '{argument}' is too long: {value.Length} characters, at most {max}. Nothing was sent.");
+        }
     }
 }

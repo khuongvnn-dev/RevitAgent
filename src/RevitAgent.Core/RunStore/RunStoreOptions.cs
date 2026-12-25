@@ -5,7 +5,7 @@ namespace RevitAgent.Core.RunStore;
 
 /// <summary>
 /// Persisted options for the run data store (%REVITAGENT_HOME%\config\run-store.json).
-/// Default root is AgentPaths.RunsDir (%REVITAGENT_HOME%\runs).
+/// Default root is AgentPaths.DefaultRunsDir (%REVITAGENT_HOME%\runs); AgentPaths.RunsDir is the root in use.
 /// </summary>
 public sealed record RunStoreOptions
 {
@@ -18,7 +18,7 @@ public sealed record RunStoreOptions
     /// (<see cref="Validate"/>): the root is part of the gateway sandbox, so a hand-edited file must never widen it.
     /// </summary>
     public string GetEffectiveRoot(AgentPaths paths) =>
-        string.IsNullOrWhiteSpace(Root) || Validate(Root) is not null ? paths.RunsDir : Path.GetFullPath(Root.Trim());
+        string.IsNullOrWhiteSpace(Root) || Validate(Root) is not null ? paths.DefaultRunsDir : Path.GetFullPath(Root.Trim());
 
     /// <summary>
     /// Why <paramref name="root"/> cannot hold run data (null = allowed; empty = the default folder). The root becomes part of

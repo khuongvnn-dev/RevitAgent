@@ -1,12 +1,18 @@
 namespace RevitAgent.Host
 {
     using System;
+    using System.IO;
+    using System.Threading;
+    using System.Threading.Tasks;
     using System.Windows;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Hosting;
     using RevitAgent.Core;
+    using RevitAgent.Core.Audit;
     using RevitAgent.Core.Composition;
+    using RevitAgent.Core.Mcp;
     using RevitAgent.Core.Policy;
+    using RevitAgent.Core.Report;
     using RevitAgent.Host.Config;
     using RevitAgent.Host.Services;
     using RevitAgent.Host.ViewModels;
@@ -17,30 +23,88 @@ namespace RevitAgent.Host
     /// </summary>
     public partial class App : Application
     {
-        private readonly IHost _host;
+        private static readonly AgentPaths Paths = new();
 
-        public static IServiceProvider Services { get; private set; } = null!;
+        /// <summary>
+        /// Stands from the beginning of a start until the first look for a newer release is over: a release that dies before that
+        /// would never be replaced by a better one. Found at the next start, it says that this happened.
+        /// </summary>
+        private static readonly string StartMarker = Path.Combine(Paths.Root, "starting");
+
+        private readonly bool _startedByShim = IsStartedByShim(Environment.GetCommandLineArgs());
+        private readonly Mutex _working;
+        private readonly Mutex _singleInstance;
+        private readonly bool _isFirst;
+        private IHost? _host;
 
         public App()
         {
             // Velopack install/uninstall/update hooks must run first; they may exit the process.
             // They also apply a release that is downloaded but not applied yet (Windows was shut down with the dashboard open).
-            // The updater stops every process in the install folder, so not when that would cut off a dashboard that is already
-            // running, or the Shim that started this one for an AI client.
+            // The updater stops every process in the install folder, so not when that would cut off somebody at work there, or the
+            // Shim that started this dashboard for an AI client.
             Velopack.VelopackApp.Build()
-                .SetAutoApplyOnStartup(!IsStartedByShim(Environment.GetCommandLineArgs()) && !IsDashboardRunning())
+                .SetAutoApplyOnStartup(!_startedByShim && !HostInstance.IsRunning(HostInstance.WorkName))
                 .Run();
+            _working = new Mutex(false, HostInstance.WorkName);
 
             RegisterGlobalExceptionHandlers();
 
-            _host = Microsoft.Extensions.Hosting.Host.CreateDefaultBuilder()
-                .ConfigureServices((context, services) =>
+            // One dashboard per user session: a second start (e.g. by the Shim) just exits.
+            _singleInstance = new Mutex(true, HostInstance.MutexName, out _isFirst);
+            if (_isFirst)
+            {
+                // The updater would stop the Shim that started this program for an AI client, so not then.
+                if (!_startedByShim && File.Exists(StartMarker) && new AppUpdateService(new AuditLog(Paths)).Rescue(TellAboutDownload))
                 {
-                    ConfigureAppServices(services);
-                })
-                .Build();
+                    MarkStart(underWay: false); // when the updater cannot replace the files, it opens this version again
+                    Environment.Exit(0);
+                }
 
-            Services = _host.Services;
+                MarkStart(underWay: true);
+            }
+        }
+
+        /// <summary>Beside the download, which goes on when the message is closed.</summary>
+        private static void TellAboutDownload(string version)
+        {
+            try
+            {
+                var text = string.Format(Texts().GetString("Str_RescueFmt"), version);
+                Task.Run(() => MessageBox.Show(text, "RevitAgent", MessageBoxButton.OK, MessageBoxImage.Information));
+            }
+            catch (Exception)
+            {
+                // The texts can be what is broken in this version; the download matters more.
+            }
+        }
+
+        /// <summary>For the messages that come before the settings are read.</summary>
+        private static LocalizationService Texts()
+        {
+            var texts = new LocalizationService();
+            texts.SetLanguage(AppConfig.DefaultLanguage);
+            return texts;
+        }
+
+        private static void MarkStart(bool underWay)
+        {
+            try
+            {
+                if (underWay)
+                {
+                    Directory.CreateDirectory(Paths.Root);
+                    File.WriteAllText(StartMarker, ProgramInfo.FullVersion);
+                }
+                else
+                {
+                    File.Delete(StartMarker);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The mark only decides whether the next start looks for a newer release first.
+            }
         }
 
         private void RegisterGlobalExceptionHandlers()
@@ -64,8 +128,8 @@ namespace RevitAgent.Host
         {
             try
             {
-                Services?.GetService<RevitAgent.Core.Audit.AuditLog>()?.Diagnostic($"Unhandled exception ({source})", ex);
-                Services?.GetService<IAuditLogService>()?.AddLog("Error", "UnhandledException", $"{source}: {ex?.GetType().Name}: {ex?.Message}");
+                LogFiles.Write(Paths, "gateway", $"Unhandled exception ({source})", ex); // the services may not be there yet, or no longer
+                _host?.Services.GetService<IAuditLogService>()?.AddLog("Error", "UnhandledException", $"{source}: {ex?.GetType().Name}: {ex?.Message}");
             }
             catch (Exception)
             {
@@ -87,62 +151,74 @@ namespace RevitAgent.Host
             services.AddSingleton<IAuditLogService, AuditLogService>();
             services.AddSingleton<IHostIpcService, HostIpcService>();
             services.AddSingleton<INotificationService, NotificationService>();
+            services.AddSingleton<AppUpdateService>();
+            services.AddSingleton<ProblemReport>();
+            services.AddSingleton<ActivityTracker>();
+            services.AddSingleton<RevitAgent.Core.Tools.IToolCallObserver>(sp => sp.GetRequiredService<ActivityTracker>());
 
             // ViewModels
-            services.AddSingleton<AuditLogViewModel>();
+            services.AddSingleton<ActivityLogViewModel>();
             services.AddSingleton<SettingsViewModel>();
             services.AddSingleton<DashboardViewModel>();
-            services.AddSingleton<NotificationsViewModel>();
+            services.AddSingleton<NowViewModel>();
             services.AddSingleton<AddinAllowlistViewModel>();
             services.AddSingleton<RunHistoryViewModel>();
             services.AddSingleton<ScenarioRunnerViewModel>();
+            services.AddSingleton<ReportViewModel>();
+            services.AddSingleton<AboutViewModel>();
             services.AddSingleton<MainViewModel>();
 
             // Views
             services.AddSingleton<MainWindow>();
-            services.AddSingleton<Views.RunHistoryView>();
-            services.AddSingleton<Views.ScenarioRunnerView>();
         }
-
-        private const string SingleInstanceMutexName = @"Local\RevitAgent.Host.SingleInstance";
-
-        private static System.Threading.Mutex? _singleInstance;
 
         private static bool IsStartedByShim(string[] args) =>
             Array.Exists(args, a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
-        private static bool IsDashboardRunning()
-        {
-            try
-            {
-                var running = System.Threading.Mutex.TryOpenExisting(SingleInstanceMutexName, out var mutex);
-                mutex?.Dispose();
-                return running;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return true; // it runs as administrator and this one does not
-            }
-        }
-
         protected override async void OnStartup(StartupEventArgs e)
         {
-            // One dashboard per user session: a second start (e.g. by the Shim) just exits.
-            _singleInstance = new System.Threading.Mutex(true, SingleInstanceMutexName, out bool isFirst);
-            if (!isFirst)
+            if (!_isFirst)
             {
                 Shutdown(0);
                 return;
             }
 
             base.OnStartup(e);
+            AppConfig config;
+            try
+            {
+                _host = Microsoft.Extensions.Hosting.Host.CreateDefaultBuilder()
+                    .ConfigureServices((context, services) => ConfigureAppServices(services))
+                    .Build();
+                LogFiles.Write(Paths, "gateway", ProgramInfo.Describe());
+                await _host.StartAsync();
+                config = ShowWindow(_host.Services);
+            }
+            catch (Exception ex)
+            {
+                // Not left to the handler above: it would keep a program without a window, which holds the mutex.
+                LogFiles.Write(Paths, "gateway", "The dashboard could not start", ex);
+                try
+                {
+                    OfferReport(ex);
+                }
+                finally
+                {
+                    Shutdown(1);
+                }
 
-            await _host.StartAsync();
+                return;
+            }
 
+            await StartServicesAsync(_host.Services, config);
+        }
+
+        private AppConfig ShowWindow(IServiceProvider services)
+        {
             // Initialize Localization and Theme from DPAPI encrypted config
-            var configService = _host.Services.GetRequiredService<IEncryptedConfigService>();
-            var localizationService = _host.Services.GetRequiredService<ILocalizationService>();
-            var themeService = _host.Services.GetRequiredService<IThemeService>();
+            var configService = services.GetRequiredService<IEncryptedConfigService>();
+            var localizationService = services.GetRequiredService<ILocalizationService>();
+            var themeService = services.GetRequiredService<IThemeService>();
             AppConfig config;
             try
             {
@@ -153,57 +229,106 @@ namespace RevitAgent.Host
                 // A damaged file, or one written by another user/machine (DPAPI), must not stop the app from starting:
                 // keep it aside for inspection and continue with defaults.
                 var moved = new EncryptedConfigManager(configService.ConfigFilePath).QuarantineConfigFile();
-                _host.Services.GetService<RevitAgent.Core.Audit.AuditLog>()?.Diagnostic(
+                services.GetService<AuditLog>()?.Diagnostic(
                     $"Configuration file '{configService.ConfigFilePath}' could not be read; " +
                     (moved is null ? "continuing with defaults." : $"moved to '{moved}' and continuing with defaults."), ex);
-                _host.Services.GetService<IAuditLogService>()?.AddLog("Config", "ConfigReset",
+                services.GetService<IAuditLogService>()?.AddLog("Config", "ConfigReset",
                     moved is null ? "Configuration unreadable; defaults used." : $"Configuration unreadable; saved aside as {System.IO.Path.GetFileName(moved)}; defaults used.");
                 config = new AppConfig();
             }
 
             localizationService.SetLanguage(config.Language);
+
+            // Questions sent to the owner's phone use the dashboard language.
+            var ownerLanguage = services.GetRequiredService<RevitAgent.Core.Notify.OwnerLanguage>();
+            ownerLanguage.Culture = localizationService.CurrentLanguage;
+            localizationService.LanguageChanged += culture => ownerLanguage.Culture = culture;
+
             themeService.SetThemeMode(config.ThemeMode);
 
             // Gateway policy chosen in Settings (max permission, sandbox enforcement) governs every MCP client from the first call.
-            GatewayPolicySettings.Apply(config, _host.Services.GetRequiredService<GatewayPolicy>());
+            GatewayPolicySettings.Apply(config, services.GetRequiredService<GatewayPolicy>());
 
-            var mainWindow = _host.Services.GetRequiredService<MainWindow>();
-            if (IsStartedByShim(e.Args))
+            // Revit.exe files the owner pointed at (Settings, Revit and Bridge) count as installed everywhere.
+            var revitList = services.GetRequiredService<RevitAgent.Core.Revit.RevitListStore>();
+            RevitAgent.Core.Revit.RevitInstallations.ExtraExecutables = () => revitList.Load().Executables;
+
+            var mainWindow = services.GetRequiredService<MainWindow>();
+            if (_startedByShim)
             {
                 // Started on demand by RevitAgent.Shim for an AI client: stay out of the user's way.
                 mainWindow.WindowState = WindowState.Minimized;
             }
 
             mainWindow.Show();
+            return config;
+        }
+
+        private static async Task StartServicesAsync(IServiceProvider services, AppConfig config)
+        {
+            _ = Task.Run(() => LogFiles.DeleteOld(Paths, DateTime.UtcNow));
+
+            // Look for a newer release in the background; OnExit applies it. First, so that it runs whatever fails below.
+            var configService = services.GetRequiredService<IEncryptedConfigService>();
+            var updates = services.GetRequiredService<AppUpdateService>();
+            updates.StatusChanged += () =>
+            {
+                if (updates.Status.State is not (UpdateState.Checking or UpdateState.Downloading))
+                {
+                    MarkStart(underWay: false);
+                }
+            };
+            _ = updates.KeepUpToDateAsync(() => configService.CurrentConfig.EarlyAccess);
 
             // Start the nightly schedule service if configured
-            var scheduleService = _host.Services.GetService<RevitAgent.Core.Schedule.ScheduleService>();
-            scheduleService?.Start();
+            services.GetService<RevitAgent.Core.Schedule.ScheduleService>()?.Start();
 
             // The MCP gateway must be up whenever the dashboard runs ("just turn the tool on").
-            var ipc = _host.Services.GetRequiredService<IHostIpcService>();
+            var ipc = services.GetRequiredService<IHostIpcService>();
             if (!ipc.IsRunning)
             {
                 await ipc.StartServerAsync(config.IpcPipeName);
             }
 
             // Start Revit watchdog for gateway-launched Revit processes
-            _host.Services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Start();
+            services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Start();
+        }
 
-            // Look for a newer release in the background; OnExit applies it.
-            _ = global::RevitAgent.Host.Services.AppUpdateService.CheckAndStageAsync(
-                _host.Services.GetService<RevitAgent.Core.Audit.AuditLog>());
+        /// <summary>The window is not there to report from, so this message does it. An AI client's start stays silent.</summary>
+        private void OfferReport(Exception problem)
+        {
+            if (_startedByShim)
+            {
+                return;
+            }
+
+            if (MessageBox.Show(string.Format(Texts().GetString("Str_StartFailedFmt"), problem.Message), "RevitAgent", MessageBoxButton.YesNo, MessageBoxImage.Error) == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    ReportResult.ShowInFolder(new ProblemReport(Paths).Create(new ReportRequest("The dashboard does not start.", FailedRun: false)).File);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(ex.Message, "RevitAgent", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
+            if (_isFirst && e.ApplicationExitCode == 0)
+            {
+                MarkStart(underWay: false);
+            }
+
             // Before the services (and the audit log) are disposed; the updater waits for this process to end.
-            global::RevitAgent.Host.Services.AppUpdateService.ApplyStagedOnExit(
-                _host.Services.GetService<RevitAgent.Core.Audit.AuditLog>());
+            _working.Dispose();
+            _host?.Services.GetService<AppUpdateService>()?.ApplyOnExit();
 
             try
             {
-                _host.Services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Stop();
+                _host?.Services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Stop();
             }
             catch (Exception)
             {
@@ -211,7 +336,7 @@ namespace RevitAgent.Host
 
             try
             {
-                _host.Services.GetService<RevitAgent.Core.Schedule.ScheduleService>()?.Stop();
+                _host?.Services.GetService<RevitAgent.Core.Schedule.ScheduleService>()?.Stop();
             }
             catch (Exception)
             {
@@ -224,14 +349,10 @@ namespace RevitAgent.Host
             {
                 Task.Run(async () =>
                 {
-                    await _host.StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-                    if (_host is IAsyncDisposable asyncHost)
+                    if (_host is { } host)
                     {
-                        await asyncHost.DisposeAsync().ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        _host.Dispose();
+                        await host.StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                        await ((IAsyncDisposable)host).DisposeAsync().ConfigureAwait(false);
                     }
                 }).Wait(TimeSpan.FromSeconds(10));
             }
@@ -240,7 +361,7 @@ namespace RevitAgent.Host
                 // Exiting anyway; nothing useful to report to a closing UI.
             }
 
-            _singleInstance?.Dispose();
+            _singleInstance.Dispose();
             base.OnExit(e);
         }
     }

@@ -12,19 +12,22 @@ namespace RevitAgent.Host.ViewModels
     using RevitAgent.Host.Services;
 
     /// <summary>A duration choice of the action-grant picker (null = until turned off).</summary>
-    public sealed record GrantDurationOption(string Label, TimeSpan? Duration);
+    public sealed record GrantDurationOption(string Label, TimeSpan? Duration)
+    {
+        public override string ToString() => Label;
+    }
 
     /// <summary>
-    /// One "Allow AI" row: a Revit the gateway did not launch (or the global "all my Revit" row when
-    /// <see cref="Pid"/> is null). Reads its state from the <see cref="ActionGrantStore"/> on every tick.
+    /// The permission of one Revit the gateway did not launch. Reads its state from the <see cref="ActionGrantStore"/> on every tick.
     /// </summary>
     public sealed partial class GrantRow : ObservableObject
     {
         private readonly ActionGrantStore _store;
         private readonly Func<string, string> _l;
         private readonly Func<DateTimeOffset> _now;
+        private readonly Action<GrantRow, bool>? _changed;
 
-        public GrantRow(ActionGrantStore store, int? pid, string label, IReadOnlyList<GrantDurationOption> options, Func<string, string> localize, Func<DateTimeOffset> now)
+        public GrantRow(ActionGrantStore store, int pid, string label, IReadOnlyList<GrantDurationOption> options, Func<string, string> localize, Func<DateTimeOffset> now, Action<GrantRow, bool>? changed = null)
         {
             _store = store;
             Pid = pid;
@@ -33,12 +36,13 @@ namespace RevitAgent.Host.ViewModels
             _selectedDuration = options[1];
             _l = localize;
             _now = now;
+            _changed = changed;
             Refresh();
         }
 
-        public int? Pid { get; }
+        public int Pid { get; }
 
-        public string Label { get; }
+        public string Label { get; internal set; }
 
         public IReadOnlyList<GrantDurationOption> Options { get; }
 
@@ -54,10 +58,7 @@ namespace RevitAgent.Host.ViewModels
 
         public bool IsNotGranted => !IsGranted;
 
-        public ActionGrant? Current =>
-            Pid is int p
-                ? _store.Active().FirstOrDefault(g => g.Scope == GrantScope.Pid && g.Pid == p)
-                : _store.Active().FirstOrDefault(g => g.Scope == GrantScope.All);
+        public ActionGrant? Current => _store.Active().FirstOrDefault(g => g.Scope == GrantScope.Pid && g.Pid == Pid);
 
         public void Refresh()
         {
@@ -85,21 +86,23 @@ namespace RevitAgent.Host.ViewModels
         [RelayCommand]
         private void Grant()
         {
-            _store.Grant(Pid is null ? GrantScope.All : GrantScope.Pid, Pid, SelectedDuration.Duration);
+            _store.Grant(GrantScope.Pid, Pid, SelectedDuration.Duration);
             Refresh();
+            _changed?.Invoke(this, true);
         }
 
         [RelayCommand]
         private void Revoke()
         {
-            _store.Revoke(Pid is null ? GrantScope.All : GrantScope.Pid, Pid);
+            _store.Revoke(GrantScope.Pid, Pid);
             Refresh();
+            _changed?.Invoke(this, false);
         }
     }
 
     /// <summary>
-    /// Dashboard section "Let AI act on my Revit": lets the owner allow agents to ACT (not just read) on Revit
-    /// instances the gateway did not launch, for a limited time. Grants live in Host memory only (lost on restart).
+    /// Lets the owner allow agents to ACT (not just read) on Revit instances the gateway did not launch, one by one and
+    /// for a limited time. Grants live in Host memory only (lost on restart).
     /// </summary>
     public sealed class ActionGrantViewModel : ObservableObject
     {
@@ -112,14 +115,15 @@ namespace RevitAgent.Host.ViewModels
             _store = store;
             _localization = localization;
             _now = now ?? (() => DateTimeOffset.UtcNow);
-            Rows = new ObservableCollection<GrantRow> { NewRow(null, _localization.GetString("Str_GrantAllRevit")) };
             _store.Changed += () => Tick();
+            _localization.LanguageChanged += _ => Rows.Clear(); // the durations carry text; the next Update builds them again
         }
 
-        /// <summary>First row = all of the owner's Revit; then one row per Revit not launched by the gateway.</summary>
-        public ObservableCollection<GrantRow> Rows { get; }
+        /// <summary>One row per Revit not launched by the gateway.</summary>
+        public ObservableCollection<GrantRow> Rows { get; } = new();
 
-        public bool HasInstanceRows => Rows.Count > 1;
+        /// <summary>The owner granted (true) or took back (false) the permission of a Revit.</summary>
+        public event Action<GrantRow, bool>? Changed;
 
         private IReadOnlyList<GrantDurationOption> Options() => new[]
         {
@@ -129,8 +133,8 @@ namespace RevitAgent.Host.ViewModels
             new GrantDurationOption(_localization.GetString("Str_GrantUntilOff"), null),
         };
 
-        private GrantRow NewRow(int? pid, string label) =>
-            new(_store, pid, label, Options(), key => _localization.GetString(key), _now);
+        private GrantRow NewRow(int pid, string label) =>
+            new(_store, pid, label, Options(), key => _localization.GetString(key), _now, (row, granted) => Changed?.Invoke(row, granted));
 
         /// <summary>Called with every instance snapshot: rebuilds the per-Revit rows and drops grants of Revit processes that are gone.</summary>
         public void Update(IReadOnlyList<RevitInstanceItem> instances)
@@ -142,22 +146,21 @@ namespace RevitAgent.Host.ViewModels
                 _store.Revoke(GrantScope.Pid, grant.Pid);
             }
 
-            var wanted = foreign.Select(i => (i.Pid, Label: string.Format(CultureInfo.CurrentCulture, "Revit {0} - pid {1} {2}", i.YearText, i.Pid, i.Title).Trim())).ToList();
-            var have = Rows.Skip(1).Select(r => (r.Pid, r.Label)).ToList();
-            if (wanted.Select(w => (int?)w.Pid).SequenceEqual(have.Select(h => h.Pid)) && wanted.Select(w => w.Label).SequenceEqual(have.Select(h => h.Label)))
+            var wanted = foreign.Select(i => (i.Pid, Label: string.Format(CultureInfo.CurrentCulture, "Revit {0}, {1}", i.YearText, i.Title).TrimEnd(',', ' '))).ToList();
+            if (wanted.SequenceEqual(Rows.Select(r => (r.Pid, r.Label))))
             {
                 return;
             }
 
-            var keep = Rows[0];
+            // Keep the row of a Revit that is still there: the owner may be choosing a duration in it.
+            var keep = Rows.ToDictionary(r => r.Pid);
             Rows.Clear();
-            Rows.Add(keep);
             foreach (var (pid, label) in wanted)
             {
-                Rows.Add(NewRow(pid, label));
+                var row = keep.GetValueOrDefault(pid) ?? NewRow(pid, label);
+                row.Label = label;
+                Rows.Add(row);
             }
-
-            OnPropertyChanged(nameof(HasInstanceRows));
         }
 
         /// <summary>1 s tick: refreshes countdowns and expiry.</summary>

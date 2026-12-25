@@ -76,4 +76,17 @@ public class CommandSafetyTests
     [InlineData(null)]
     public void Resolved_normal_and_addin_ids_are_allowed(string? commandId) =>
         Assert.Null(CommandSafety.ResolvedIdBlockReason(commandId));
+
+    /// <summary>
+    /// Revit 2024 names the resolved id of an add-in command "6418": command_post refused every add-in button (live run
+    /// 2026-12-23). A number stays refused when no add-in id was asked for, and a dangerous id whatever was asked for.
+    /// </summary>
+    [Theory]
+    [InlineData("6418", "CustomCtrl_%CustomCtrl_%Acme%Tools%cmdCsvImport", true)]
+    [InlineData("6418", " CustomCtrl_%CustomCtrl_%Acme%Tools%cmdCsvImport", true)]
+    [InlineData("6418", "ID_OBJECTS_WALL", false)]
+    [InlineData("6418", null, false)]
+    [InlineData("ID_FILE_SAVE", "CustomCtrl_%CustomCtrl_%Acme%Tools%cmdCsvImport", false)]
+    public void Resolved_number_is_allowed_for_an_addin_request_only(string resolved, string? requested, bool allowed) =>
+        Assert.Equal(allowed, CommandSafety.ResolvedIdBlockReason(resolved, requested) is null);
 }

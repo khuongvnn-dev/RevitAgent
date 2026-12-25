@@ -22,6 +22,31 @@ public class RunStoreIndexAndListTests
     }
 
     [Fact]
+    public void SetTrigger_SaysWhoStartedTheRun_InTheFileAndInTheList()
+    {
+        var (store, _) = Create();
+        var run = store.CreateRun("doors-audit", "agent", "scenario_run"); // sandbox_create_run knows only AI callers
+        store.SetTrigger(run.FolderPath, "manual");
+        store.FinishRun(run.FolderPath, new RunFinishInfo { EndedAt = run.StartedAt.AddSeconds(5), Verdict = "PASS" });
+
+        Assert.Equal("manual", Assert.Single(store.ListRuns(new RunFilter())).Trigger);
+        store.SetTrigger(Path.Combine(run.FolderPath, "data"), "agent"); // no run.json there: nothing is written
+        Assert.Empty(Directory.GetFiles(Path.Combine(run.FolderPath, "data")));
+    }
+
+    [Fact]
+    public void AStoppedRun_IsMarked_InTheIndexAndInTheFolder()
+    {
+        var (store, _) = Create();
+        var run = store.CreateRun("walls", "manual", "scenario_run");
+        store.FinishRun(run.FolderPath, new RunFinishInfo { EndedAt = run.StartedAt.AddSeconds(5), Verdict = "ERROR", Stopped = true });
+        Assert.True(Assert.Single(store.ListRuns(new RunFilter())).Stopped);
+
+        File.Delete(store.IndexFilePath); // the list then comes from the folders
+        Assert.True(Assert.Single(store.ListRuns(new RunFilter())).Stopped);
+    }
+
+    [Fact]
     public void FinishRun_UpdatesRunJson_AndAppendsLineToIndexJsonl()
     {
         var (store, _) = Create();

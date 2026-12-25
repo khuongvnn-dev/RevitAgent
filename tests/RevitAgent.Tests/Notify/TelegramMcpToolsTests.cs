@@ -79,7 +79,7 @@ public class TelegramMcpToolsTests : IDisposable
 
     [Theory]
     [InlineData(1)] // Too few
-    [InlineData(7)] // Too many
+    [InlineData(101)] // Too many
     public async Task HumanAsk_Validation_OptionsLength_ThrowsValidationFailed(int optionCount)
     {
         var escalation = new FakeHumanEscalation();
@@ -99,7 +99,64 @@ public class TelegramMcpToolsTests : IDisposable
             tool.ExecuteAsync(call, CancellationToken.None));
 
         Assert.Equal(GatewayErrorCodes.ValidationFailed, ex.Code);
-        Assert.Contains("between 2 and 6", ex.Message);
+        Assert.Contains("between 2 and 100", ex.Message);
+        Assert.Null(escalation.LastQuestion); // nothing was sent to the owner
+    }
+
+    public static TheoryData<string, object, string> WrongFormValues => new()
+    {
+        { "question", new string('x', HumanQuestionForm.MaxTextChars + 1), "'question' is too long" },
+        { "title", new string('x', HumanQuestionForm.MaxTitleChars + 1), "'title' is too long" },
+        { "from", new string('x', HumanQuestionForm.MaxFromChars + 1), "'from' is too long" },
+        { "options", new[] { "A", new string('x', HumanQuestionForm.MaxOptionChars + 1) }, "'options' is too long" },
+        { "options", new[] { "A", " " }, "empty choice" },
+        { "options", new[] { "A", "B", "B " }, "twice" },
+        { "columns", 0, "between 1 and 8" },
+        { "columns", 9, "between 1 and 8" },
+    };
+
+    [Theory]
+    [MemberData(nameof(WrongFormValues))]
+    public async Task HumanAsk_Validation_WrongFormValue_IsRefused_AndNothingIsSent(string argument, object value, string expected)
+    {
+        var escalation = new FakeHumanEscalation();
+        var tool = new HumanAskTool(escalation, _paths);
+        var args = new Dictionary<string, object> { ["question"] = "Pick one", ["options"] = new[] { "A", "B" }, ["safe_option"] = "A", [argument] = value };
+
+        var ex = await Assert.ThrowsAsync<GatewayException>(() =>
+            tool.ExecuteAsync(new ToolCall(tool.Name, JsonSerializer.SerializeToElement(args)), CancellationToken.None));
+
+        Assert.Equal(GatewayErrorCodes.ValidationFailed, ex.Code);
+        Assert.Contains(expected, ex.Message);
+        Assert.Null(escalation.LastQuestion);
+    }
+
+    [Fact]
+    public async Task HumanAsk_PassesTheFormValuesOn_AndLeavesTheRestAutomatic()
+    {
+        var escalation = new FakeHumanEscalation();
+        var tool = new HumanAskTool(escalation, _paths);
+        var options = Enumerable.Range(1, HumanQuestionKeyboard.MaxOptions).Select(i => $"Level {i}").ToArray();
+
+        await tool.ExecuteAsync(new ToolCall(tool.Name, JsonSerializer.SerializeToElement(new
+        {
+            question = "Which level?", options, safe_option = "Level 1", title = "Pick a level", from = "Tower A", columns = 4, confirm = false,
+        })), CancellationToken.None);
+        var full = escalation.LastQuestion!;
+        Assert.Equal("Pick a level", full.Title);
+        Assert.Equal("Tower A", full.From);
+        Assert.Equal(4, full.Columns);
+        Assert.False(full.Confirm);
+        Assert.Equal(options, full.Options);
+
+        await tool.ExecuteAsync(new ToolCall(tool.Name, JsonSerializer.SerializeToElement(new
+        {
+            question = "Go on?", options = new[] { "Yes", "No" }, safe_option = "No",
+        })), CancellationToken.None);
+        var minimal = escalation.LastQuestion!;
+        Assert.Null(minimal.From);
+        Assert.Null(minimal.Columns);
+        Assert.Null(minimal.Confirm);
     }
 
     [Theory]
@@ -179,6 +236,23 @@ public class TelegramMcpToolsTests : IDisposable
             tool.ExecuteAsync(new ToolCall(tool.Name, args3), CancellationToken.None));
         Assert.Equal(GatewayErrorCodes.ValidationFailed, ex3.Code);
         Assert.Contains("REVITAGENT_HOME", ex3.Message);
+    }
+
+    [Fact]
+    public async Task HumanAsk_ScreenshotOfARun_IsAccepted_WhenTheOwnerMovedTheRunFolder()
+    {
+        var chosen = TestGateway.NewTempDir("chosen_runs_");
+        RevitAgent.Core.RunStore.RunStoreOptions.Save(_paths, new RevitAgent.Core.RunStore.RunStoreOptions { Root = chosen });
+        var png = Path.Combine(chosen, "shot.png");
+        File.WriteAllBytes(png, new byte[] { 0x89, 0x50, 0x4E, 0x47, 1 });
+        var escalation = new FakeHumanEscalation();
+
+        await new HumanAskTool(escalation, _paths).ExecuteAsync(new ToolCall("human_ask", JsonSerializer.SerializeToElement(new
+        {
+            question = "Pick one", options = new[] { "A", "B" }, safe_option = "A", screenshot_path = png,
+        })), CancellationToken.None);
+
+        Assert.Equal(png, escalation.LastQuestion!.ScreenshotPath);
     }
 
     [Fact]

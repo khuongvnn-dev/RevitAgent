@@ -76,7 +76,7 @@ public class SafetyInvariantTests
         paths = new AgentPaths(TestGateway.NewTempDir("revitagent_home_"));
         return new ServiceCollection()
             .AddSingleton(approval)
-            .AddRevitAgentGateway(paths)
+            .AddTestGateway(paths)
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
     }
 
@@ -139,7 +139,7 @@ public class SafetyInvariantTests
         // The real service with no dashboard and no Telegram: default deny.
         using var revit = new FakeForeignRevit();
         var paths = new AgentPaths(TestGateway.NewTempDir("revitagent_home_"));
-        await using var sp = GatewayServices.BuildGateway(paths);
+        await using var sp = new ServiceCollection().AddTestGateway(paths).BuildServiceProvider();
         var ex = await Assert.ThrowsAsync<GatewayException>(() => sp.GetRequiredService<RevitProcessService>().CloseAsync(
             new CloseRequest { Pid = revit.Pid, ForceForeign = true, ConfirmPid = revit.Pid, Grace = TimeSpan.FromSeconds(2) }, CancellationToken.None));
         Assert.Equal(GatewayErrorCodes.PermissionDenied, ex.Code);
@@ -202,7 +202,7 @@ public class SafetyInvariantTests
     public void LaunchEnvironment_MarksTheProcess_AndPassesTheSandboxRootsOnlyWhileEnforced()
     {
         var paths = new AgentPaths(TestGateway.NewTempDir("revitagent_home_"));
-        using var sp = GatewayServices.BuildGateway(paths);
+        using var sp = new ServiceCollection().AddTestGateway(paths).BuildServiceProvider();
         var processes = sp.GetRequiredService<RevitProcessService>();
         var policy = sp.GetRequiredService<GatewayPolicy>();
 

@@ -10,6 +10,8 @@
     Release (default) or Debug.
 .PARAMETER Years
     Revit years to build. Default: 2022, 2023, 2024, 2025, 2026.
+.PARAMETER Version
+    Version of the release these builds go into. Default: the one in Directory.Build.props, marked -dev.
 .EXAMPLE
     pwsh scripts/build-bridge.ps1
     powershell -File scripts\build-bridge.ps1 -Configuration Debug -Years 2024
@@ -19,7 +21,9 @@ param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
 
-    [string[]]$Years = @("2022", "2023", "2024", "2025", "2026")
+    [string[]]$Years = @("2022", "2023", "2024", "2025", "2026"),
+
+    [string]$Version
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,6 +31,7 @@ $ErrorActionPreference = "Stop"
 $Years = @($Years | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { [int]$_ })
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $project = Join-Path $repoRoot "src\RevitAgent.Bridge\RevitAgent.Bridge.csproj"
+$versionArgs = @(if ($Version) { "-p:Version=$Version"; "-p:InformationalVersion=$Version" })
 $results = @()
 
 foreach ($year in $Years) {
@@ -34,7 +39,7 @@ foreach ($year in $Years) {
     $outDir = Join-Path $repoRoot "src\RevitAgent.Bridge\bin\$Configuration\R$short"
     Write-Host "=== Building Bridge for Revit $year ($Configuration) ===" -ForegroundColor Cyan
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $log = & dotnet build $project -c $Configuration "-p:RevitVersion=$year" -nologo 2>&1
+    $log = & dotnet build $project -c $Configuration "-p:RevitVersion=$year" @versionArgs -nologo 2>&1
     $code = $LASTEXITCODE
     $sw.Stop()
     $warnings = @($log | Select-String -Pattern ": warning " | ForEach-Object { $_.Line } | Sort-Object -Unique)

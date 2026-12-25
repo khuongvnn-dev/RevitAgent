@@ -31,7 +31,7 @@ Owner goal: no lock-in to any model or agent.
    - Testing across the five supported Revit versions grows only with new primitives, not with the number of macros.
 4. **Context budget at connect time: a `core` profile by default.**
    - The Shim accepts `--profile core|full` (or `REVITAGENT_PROFILE`).
-   - `core` advertises only the core tools plus `macro_list` and `macro_run`. A unit test keeps the tool list plus instructions within the budget set in decision 5.
+   - `core` advertises only the core tools plus `macro_list` and `macro_run`. A unit test keeps the tool list plus instructions within the budget set in decision 6.
    - `full` advertises every tool, for authoring scenarios, recording and administration.
    - The profile affects only the advertised list: macros, scenarios and E2E runs can still call any tool by name.
    - Reason: the 63 tools in `full` cost about 22,000 tokens before the agent does anything, which is most of the context of a 32k open model. The `core` size is fixed whether or not the client defers tool loading.
@@ -48,6 +48,18 @@ Owner goal: no lock-in to any model or agent.
    - `revit_launch` and `revit_wait_ready` descriptions now state the real behavior: the "Unsigned Add-In" dialog of a gateway-launched Revit is answered from the owner's allowlist; the agent never answers it.
    - `schedule_read` returns header rows and data rows separately; `limit` counts data rows only.
    - Messages between models, notes and internal status are written in English. Only user-facing text is Vietnamese or English.
+6. **General editing primitives, and the API before the UI (2026-12-23).**
+   - Six tools cover the common changes to a model: `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `doc_save`, `doc_export`. The aim is the 80/20 rule: a small part of the tools does most of the everyday Revit work.
+   - They are general on purpose. A new job becomes a new `kind`, `action` or `format` of an existing tool. A new tool needs a reason why no existing one can take the job.
+   - The server `instructions` give every agent the same order: a ready-made tool first, then a Revit command (`run-revit-command`), the UI only when neither exists.
+   - One call is one transaction: any error rolls all of it back, and the message names each bad item with the valid values, so that a weaker model can correct itself in one step.
+   - `core` now has 27 tools. The budget is **at most 32,600 characters** for the tool list plus instructions, 34,100 with `macro_*` (about 8,500 tokens). On 2026-12-24 it grew by 300 for the form arguments of `human_ask` (decision 7), by 1,300 for eight kinds of `model_create_elements`: `floor`, `ceiling`, `ground`, `roof`, `stair`, `material`, `layered_type`, `family`, and by 1,000 for its kinds `solid` and `family_type` and for attaching walls with `model_transform_elements`. On 2026-12-25 it grew by 2,000 for `family_search` and `family_load_online`: without them an agent drew furniture from simple shapes although fitting families were on the machine.
+   - Reason: on 2026-12-23 an agent without these tools turned True North of a sandbox copy by 30° through the UI. It needed 27 model requests, 39 clicks and keys and 2.56 million tokens (94% of them cache reads). The same change is 3 calls and about 5 seconds with `project_set_position` and `model_set_values` (measured from a script, so without the tokens of an agent).
+
+7. **One form and one entry point for questions to the owner (2026-12-24).**
+   - Every question (`human_ask`, owner approvals, dialogs of unattended runs, the `ask` command) uses the same Telegram form and button layout.
+   - `RevitAgent.Shim.exe ask` lets an agent or script without MCP ask. It is a client of the running RevitAgent and never talks to Telegram itself: a bot has one reader of answers, and the token stays in one place. The gateway checks the values, so the command and the tool cannot have different rules.
+   - A question whose asker has gone is withdrawn. Questions are asked one at a time, so an abandoned one would block the next until it times out. Other tools finish what they started when the client only disconnects. A client that cancels its call wants it stopped: every tool then gets the cancel and 2 seconds to clean up.
 
 ## Consequences
 

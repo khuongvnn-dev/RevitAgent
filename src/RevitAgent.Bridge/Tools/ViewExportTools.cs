@@ -7,6 +7,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
+    using RevitAgent.Contracts.Bridge;
 
     /// <summary>view_export_image: renders a view to PNG through the Revit API (independent of what is on screen).</summary>
     internal static class ViewExportTools
@@ -76,7 +77,7 @@ namespace RevitAgent.Bridge.Tools
                     throw new BridgeToolException(GatewayErrorCodes.TargetNotReady, "Revit produced no image for view '" + view.Name + "' (the view may be empty or not exportable).");
                 }
 
-                var source = produced.OrderByDescending(f => new FileInfo(f).Length).First();
+                var source = produced.Length == 1 ? produced[0] : produced.OrderByDescending(f => new FileInfo(f).Length).First();
                 try
                 {
                     if (File.Exists(target) && new FileInfo(target).Length == 0)
@@ -84,7 +85,7 @@ namespace RevitAgent.Bridge.Tools
                         File.Delete(target); // the empty reservation only (checked just now); never a file with content
                     }
 
-                    File.Move(source, target); // never overwrites: fails when the target appeared meanwhile
+                    ExportFiles.Move(source, target); // never overwrites: fails when the target appeared meanwhile
                 }
                 catch (IOException) when (File.Exists(target))
                 {
@@ -121,7 +122,7 @@ namespace RevitAgent.Bridge.Tools
             if (id.HasValue)
             {
                 return doc.GetElement(Ids.Make(id.Value)) as View
-                    ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "Element " + id.Value + " is not a view in '" + doc.Title + "'. Find views with model_query_elements(class: \"View3D\" or \"ViewPlan\" or \"ViewSection\", fields: [\"Name\"]).");
+                    ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "Element " + id.Value + " is not a view in '" + doc.Title + "'. " + Find.ViewHint);
             }
 
             var name = ctx.Args.Str("name");
@@ -131,12 +132,10 @@ namespace RevitAgent.Bridge.Tools
                 return active ?? throw new BridgeToolException(GatewayErrorCodes.TargetNotReady, "Document '" + doc.Title + "' has no active view; pass view_id or name.");
             }
 
-            var matches = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
-                .Where(v => !v.IsTemplate && string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var matches = Find.ViewsNamed(doc, name);
             if (matches.Count == 0)
             {
-                throw new BridgeToolException(GatewayErrorCodes.NotFound, "No view named '" + name + "'. Find views with model_query_elements(class: \"View3D\" or \"ViewPlan\" or \"ViewSection\", fields: [\"Name\"]).");
+                throw new BridgeToolException(GatewayErrorCodes.NotFound, "No view named '" + name + "'. " + Find.ViewHint);
             }
 
             if (matches.Count > 1)

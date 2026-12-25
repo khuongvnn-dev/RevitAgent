@@ -1,14 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.IO;
+using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RevitAgent.Core.Machine;
-using RevitAgent.Core.RunStore;
 using RevitAgent.Core.Scenario;
 using RevitAgent.Core.Schedule;
 using RevitAgent.Host.Models;
@@ -16,57 +16,84 @@ using RevitAgent.Host.Services;
 
 namespace RevitAgent.Host.ViewModels;
 
+/// <summary>Running scenarios by hand (drawer + live row) and the overnight schedule (drawer + one line on the Runs page).</summary>
 public partial class ScenarioRunnerViewModel : ObservableObject
 {
+    private const string DefaultTime = "22:00";
+
     private readonly ScenarioLibraryService _libraryService;
     private readonly ScenarioBatchRunner _batchRunner;
     private readonly ScheduleService _scheduleService;
-    private readonly ScheduleConfigStore _configStore;
     private readonly MachineReadiness _machineReadiness;
+    private readonly ILocalizationService _localization;
     private readonly IAuditLogService? _auditLogService;
-    private readonly IServiceProvider _services;
+    private readonly INotificationService? _notifications;
+    private readonly ActivityTracker? _activity;
+    private readonly ActivityText _text;
+    private int? _defaultYear;
+    private long _startedAt;
+    private int _index;
+    private int _total;
 
     public ObservableCollection<ScenarioItemViewModel> Scenarios { get; } = new();
 
     [ObservableProperty]
+    private bool _hasScenarios;
+
+    [ObservableProperty]
+    private string _libraryDir = string.Empty;
+
+    /// <summary>A run started here or by the schedule is going on.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RunBatchCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RunAnywayCommand))]
     private bool _isRunning;
+
+    [ObservableProperty]
+    private bool _isStopping;
 
     [ObservableProperty]
     private string _currentScenario = string.Empty;
 
+    /// <summary>"2 of 3, 01:25, opened a view".</summary>
     [ObservableProperty]
-    private string _currentStep = string.Empty;
+    private string _progressText = string.Empty;
 
-    [ObservableProperty]
-    private string _elapsedText = "00:00";
-
-    [ObservableProperty]
-    private string _statusMessage = "Ready to run scenarios.";
-
+    /// <summary>The finished part of several scenarios. One alone has no bar: nobody knows how far it is.</summary>
     [ObservableProperty]
     private double _progressPercent;
 
     [ObservableProperty]
-    private string _progressText = "0/0";
+    private bool _hasSeveral;
+
+    /// <summary>"Run 2 scenarios".</summary>
+    [ObservableProperty]
+    private string _runButtonText = string.Empty;
+
+    /// <summary>What the machine check found; the drawer shows it with "Run anyway".</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasReadinessProblems))]
+    private IReadOnlyList<string> _readinessProblems = Array.Empty<string>();
+
+    public bool HasReadinessProblems => ReadinessProblems.Count > 0;
 
     [ObservableProperty]
-    private string? _lastRunDir;
+    [NotifyCanExecuteChangedFor(nameof(RunBatchCommand))]
+    private bool _isChecking;
+
+    // The saved schedule, for the line on the page
+    [ObservableProperty]
+    private bool _isScheduleOn;
 
     [ObservableProperty]
-    private string? _lastRunId;
+    private string _scheduleSummary = string.Empty;
 
-    [ObservableProperty]
-    private bool _hasLastRun;
-
-    [ObservableProperty]
-    private string _libraryDirDisplay = string.Empty;
-
-    // Schedule properties
+    // The schedule drawer
     [ObservableProperty]
     private bool _scheduleEnabled;
 
     [ObservableProperty]
-    private string _scheduleTime = "22:00";
+    private string _scheduleTime = DefaultTime;
 
     [ObservableProperty]
     private bool _dayMon = true;
@@ -90,61 +117,285 @@ public partial class ScenarioRunnerViewModel : ObservableObject
     private bool _daySun;
 
     [ObservableProperty]
-    private int _scheduleRevitYear = 2024;
+    private int _scheduleRevitYear;
 
+    /// <summary>Why the schedule cannot be saved, or empty.</summary>
     [ObservableProperty]
-    private string _nextRunTimeText = "--";
+    private string _scheduleProblem = string.Empty;
+
+    /// <summary>A run began: the drawer can close.</summary>
+    public event Action? RunStarted;
+
+    /// <summary>The schedule was saved: the drawer can close.</summary>
+    public event Action? ScheduleSaved;
 
     public ScenarioRunnerViewModel(
         ScenarioLibraryService libraryService,
         ScenarioBatchRunner batchRunner,
         ScheduleService scheduleService,
-        ScheduleConfigStore configStore,
         MachineReadiness machineReadiness,
-        IServiceProvider services,
-        IAuditLogService? auditLogService = null)
+        ILocalizationService localization,
+        IAuditLogService? auditLogService = null,
+        INotificationService? notifications = null,
+        ActivityTracker? activity = null)
     {
         _libraryService = libraryService ?? throw new ArgumentNullException(nameof(libraryService));
         _batchRunner = batchRunner ?? throw new ArgumentNullException(nameof(batchRunner));
         _scheduleService = scheduleService ?? throw new ArgumentNullException(nameof(scheduleService));
-        _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _machineReadiness = machineReadiness ?? throw new ArgumentNullException(nameof(machineReadiness));
-        _services = services;
+        _localization = localization ?? throw new ArgumentNullException(nameof(localization));
         _auditLogService = auditLogService;
+        _notifications = notifications;
+        _activity = activity;
+        _text = new ActivityText(_localization);
 
         _batchRunner.Progress += OnBatchProgress;
+        _localization.LanguageChanged += _ => RefreshLibrary();
 
-        LoadScheduleConfig();
+        RefreshLibrary();
+        LoadSchedule();
+    }
+
+    /// <summary>The owner's Revit list: a schedule can only name one of these, and the first is used when it names another.</summary>
+    public void UseYears(IReadOnlyList<int> years)
+    {
+        _defaultYear = years.Count > 0 ? years[0] : null;
+        if (years.Count > 0 && !years.Contains(ScheduleRevitYear))
+        {
+            ScheduleRevitYear = years[0];
+        }
+    }
+
+    /// <summary>Reads the scenario folder again and keeps what is ticked.</summary>
+    public void RefreshLibrary()
+    {
+        LibraryDir = _libraryService.LibraryDir;
+        var selected = Ticked(s => s.IsSelected).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var scheduled = _scheduleService.GetConfig().Scenarios.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var old in Scenarios)
+        {
+            old.PropertyChanged -= OnScenarioChanged;
+        }
+
+        Scenarios.Clear();
+        foreach (var item in _libraryService.ListScenarios())
+        {
+            var row = new ScenarioItemViewModel(item, LastResult(item)) { IsSelected = selected.Contains(item.Directory), IsScheduled = scheduled.Contains(item.Directory) };
+            row.PropertyChanged += OnScenarioChanged;
+            Scenarios.Add(row);
+        }
+
+        HasScenarios = Scenarios.Count > 0;
+        UpdateRunButton();
+        UpdateSummary();
+    }
+
+    private string LastResult(ScenarioLibraryItem item) => string.IsNullOrWhiteSpace(item.LastVerdict)
+        ? _localization.GetString("Str_NeverRun")
+        : L("Str_LastResultFmt", RunText.Verdict(_localization, item.LastStopped ? "STOPPED" : item.LastVerdict), item.LastRunTime is { } at ? RunText.When(_localization, at, DateTime.Today) : string.Empty).TrimEnd(',', ' ');
+
+    private IEnumerable<string> Ticked(Func<ScenarioItemViewModel, bool> which) => Scenarios.Where(which).Select(s => s.Directory);
+
+    private void OnScenarioChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ScenarioItemViewModel.IsSelected))
+        {
+            ReadinessProblems = Array.Empty<string>();
+            UpdateRunButton();
+        }
+        else if (e.PropertyName == nameof(ScenarioItemViewModel.IsScheduled))
+        {
+            ScheduleProblem = string.Empty;
+        }
+    }
+
+    private void UpdateRunButton()
+    {
+        var count = Ticked(s => s.IsSelected).Count();
+        RunButtonText = count == 0 ? L("Str_BtnRun") : L("Str_BtnRunCountFmt", count);
+        RunBatchCommand.NotifyCanExecuteChanged();
+    }
+
+    // ---------------------------------------------------------------- run now
+
+    private bool CanRun() => !IsRunning && !IsChecking && Scenarios.Any(s => s.IsSelected);
+
+    /// <summary>Checks the machine first; problems are shown in the drawer and "Run anyway" goes on.</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    public async Task RunBatchAsync()
+    {
+        ReadinessProblems = Array.Empty<string>();
+        IsChecking = true;
+        MachineReadinessReport report;
+        try
+        {
+            report = await _machineReadiness.CheckAsync(new MachineCheckOptions { Year = Year() ?? new MachineCheckOptions().Year }).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsChecking = false;
+        }
+
+        var failed = report.Items.Where(i => string.Equals(i.Status, MachineCheckStatus.Fail, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (failed.Count > 0)
+        {
+            ReadinessProblems = failed.Select(f => $"{f.Title}: {f.Detail}").ToList();
+            return;
+        }
+
+        await RunNowAsync().ConfigureAwait(true);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    public Task RunAnywayAsync() => RunNowAsync();
+
+    private int? Year() => ScheduleRevitYear > 0 ? ScheduleRevitYear : _defaultYear;
+
+    private async Task RunNowAsync()
+    {
+        ReadinessProblems = Array.Empty<string>();
+        var request = new BatchRequest
+        {
+            ScenarioDirs = Ticked(s => s.IsSelected).ToList(),
+            Trigger = "manual",
+            RevitYear = Year(),
+            IgnoreReadinessErrors = true,
+            SessionId = DashboardViewModel.SessionId,
+        };
+
+        CurrentScenario = string.Join(", ", Scenarios.Where(s => s.IsSelected).Select(s => s.Name));
+        BeginRun();
+        IsRunning = true;
+        RunStarted?.Invoke();
+        try
+        {
+            var result = await _batchRunner.RunBatchAsync(request).ConfigureAwait(true);
+            if (result.Cancelled)
+            {
+                _notifications?.ShowInfo(L("Str_NavRuns"), L("Str_MsgRunStopped"));
+            }
+            else if (!result.Success)
+            {
+                _notifications?.ShowError(L("Str_MsgRunFailed"), result.ErrorMessage ?? L("Str_MsgRunSeeReport"));
+            }
+            else
+            {
+                _notifications?.ShowSuccess(L("Str_NavRuns"), L("Str_MsgRunDoneFmt", result.Runs.Count));
+            }
+        }
+        catch (Exception ex)
+        {
+            _auditLogService?.AddLog("ERROR", "Batch Execution Failed", ex.Message);
+            _notifications?.ShowError(L("Str_MsgRunFailed"), ex.Message);
+        }
+        finally
+        {
+            EndRun();
+        }
+    }
+
+    private void BeginRun()
+    {
+        _startedAt = Environment.TickCount64;
+        _index = 0;
+        _total = 0;
+        _activity?.ForgetScenario();
+        ShowProgress();
+    }
+
+    private void ShowProgress()
+    {
+        HasSeveral = _total > 1;
+        ProgressPercent = _total > 0 ? 100d * (_index - 1) / _total : 0;
+        if (_total == 0)
+        {
+            ProgressText = L("Str_RunStarting");
+            return;
+        }
+
+        var elapsed = TimeSpan.FromMilliseconds(Environment.TickCount64 - _startedAt);
+        var clock = string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}", (int)elapsed.TotalMinutes, elapsed.Seconds);
+        ProgressText = L("Str_RunProgressFmt", _index, _total, clock) + (_activity?.ScenarioTool is { } tool ? ", " + _text.Phrase(tool) : string.Empty);
+    }
+
+    private void EndRun()
+    {
+        IsRunning = false;
+        IsStopping = false;
+        _total = 0;
         RefreshLibrary();
     }
 
-    public void RefreshLibrary()
+    [RelayCommand]
+    public void StopBatch()
     {
-        LibraryDirDisplay = _libraryService.LibraryDir;
-        var selectedDirs = Scenarios.Where(s => s.IsSelected).Select(s => s.Directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        Scenarios.Clear();
-        var items = _libraryService.ListScenarios();
-        foreach (var item in items)
+        if (IsRunning)
         {
-            var vm = new ScenarioItemViewModel(item)
-            {
-                IsSelected = selectedDirs.Contains(item.Directory),
-            };
-            Scenarios.Add(vm);
+            IsStopping = true;
+            _batchRunner.Cancel();
         }
-
-        UpdateNextRunTime();
     }
 
-    private void LoadScheduleConfig()
-    {
-        var cfg = _scheduleService.GetConfig();
-        ScheduleEnabled = cfg.Enabled;
-        ScheduleTime = string.IsNullOrWhiteSpace(cfg.Time) ? "22:00" : cfg.Time;
-        ScheduleRevitYear = cfg.RevitYear > 0 ? cfg.RevitYear : 2024;
+    /// <summary>Some scenario runs now; one that an AI started does not show in the live row.</summary>
+    public bool IsAnyRunning => _batchRunner.ConcurrencyGate.CurrentCount == 0;
 
-        var days = cfg.Days ?? new List<string>();
+    /// <summary>1 s tick: the clock of the live row. A run of the schedule starts and ends without this view model.</summary>
+    public void OnTick()
+    {
+        if (IsRunning != _batchRunner.IsRunning && !RunBatchCommand.IsRunning && !RunAnywayCommand.IsRunning)
+        {
+            if (_batchRunner.IsRunning)
+            {
+                if (_total == 0)
+                {
+                    BeginRun();
+                }
+
+                IsRunning = true;
+            }
+            else
+            {
+                EndRun();
+            }
+        }
+
+        if (IsRunning)
+        {
+            ShowProgress();
+        }
+    }
+
+    private void OnBatchProgress(object? sender, BatchProgressEventArgs e)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => OnBatchProgress(sender, e));
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(e.CurrentScenario))
+        {
+            CurrentScenario = e.CurrentScenario;
+        }
+
+        _index = Math.Max(1, e.ScenarioIndex);
+        _total = Math.Max(1, e.TotalScenarios);
+        _startedAt = Environment.TickCount64 - (long)e.Elapsed.TotalMilliseconds;
+        ShowProgress();
+    }
+
+    // ---------------------------------------------------------------- overnight schedule
+
+    /// <summary>Fills the drawer with the saved schedule.</summary>
+    public void LoadSchedule()
+    {
+        var config = _scheduleService.GetConfig();
+        ScheduleEnabled = config.Enabled;
+        ScheduleTime = string.IsNullOrWhiteSpace(config.Time) ? DefaultTime : config.Time;
+        ScheduleRevitYear = config.RevitYear > 0 ? config.RevitYear : _defaultYear ?? 0;
+
+        var days = config.Days ?? new List<string>();
         DayMon = ScheduleService.IsDayMatching(DayOfWeek.Monday, days);
         DayTue = ScheduleService.IsDayMatching(DayOfWeek.Tuesday, days);
         DayWed = ScheduleService.IsDayMatching(DayOfWeek.Wednesday, days);
@@ -153,197 +404,70 @@ public partial class ScenarioRunnerViewModel : ObservableObject
         DaySat = ScheduleService.IsDayMatching(DayOfWeek.Saturday, days);
         DaySun = ScheduleService.IsDayMatching(DayOfWeek.Sunday, days);
 
-        UpdateNextRunTime();
+        var scheduled = config.Scenarios.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var scenario in Scenarios)
+        {
+            scenario.IsScheduled = scheduled.Contains(scenario.Directory);
+        }
+
+        ScheduleProblem = string.Empty;
+        UpdateSummary();
     }
 
-    private void UpdateNextRunTime()
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
-        var next = _scheduleService.CalculateNextRunTime(DateTimeOffset.Now);
-        NextRunTimeText = next.HasValue
-            ? next.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
-            : "--";
-    }
-
-    [RelayCommand]
-    public void SelectAll()
-    {
-        foreach (var s in Scenarios)
+        base.OnPropertyChanged(e);
+        if (ScheduleProblem.Length > 0 && (e.PropertyName is nameof(ScheduleTime) or nameof(ScheduleEnabled) || e.PropertyName?.StartsWith("Day", StringComparison.Ordinal) == true))
         {
-            s.IsSelected = true;
-        }
-    }
-
-    [RelayCommand]
-    public void SelectNone()
-    {
-        foreach (var s in Scenarios)
-        {
-            s.IsSelected = false;
-        }
-    }
-
-    [RelayCommand]
-    public async Task RunBatchAsync()
-    {
-        var selected = Scenarios.Where(s => s.IsSelected).Select(s => s.Directory).ToList();
-        if (selected.Count == 0)
-        {
-            StatusMessage = "Select at least one scenario to run.";
-            return;
-        }
-
-        // Check machine readiness first
-        StatusMessage = "Checking machine readiness...";
-        var report = await _machineReadiness.CheckAsync(new MachineCheckOptions { Year = ScheduleRevitYear });
-        var failed = report.Items.Where(i => string.Equals(i.Status, MachineCheckStatus.Fail, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        if (failed.Count > 0)
-        {
-            var msg = $"The machine is not ready ({failed.Count} failing checks):\n" +
-                      string.Join("\n", failed.Select(f => $"- {f.Title}: {f.Detail}")) +
-                      "\n\nIgnore this and run the scenarios anyway?";
-            var confirm = MessageBox.Show(msg, "Machine readiness warning", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (confirm != MessageBoxResult.Yes)
-            {
-                StatusMessage = "Scenario run cancelled.";
-                return;
-            }
-        }
-
-        IsRunning = true;
-        StatusMessage = $"Starting {selected.Count} scenarios...";
-
-        var request = new BatchRequest
-        {
-            ScenarioDirs = selected,
-            Trigger = "manual",
-            RevitYear = ScheduleRevitYear,
-            IgnoreReadinessErrors = true,
-            SessionId = "dashboard",
-        };
-
-        try
-        {
-            var result = await _batchRunner.RunBatchAsync(request);
-            if (result.Cancelled)
-            {
-                StatusMessage = "The run was stopped by the user.";
-            }
-            else if (!result.Success)
-            {
-                StatusMessage = $"Scenario run failed: {result.ErrorMessage}";
-            }
-            else
-            {
-                StatusMessage = $"Run finished ({result.Runs.Count} scenarios).";
-            }
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Unexpected error: {ex.Message}";
-            _auditLogService?.AddLog("ERROR", "Batch Execution Failed", ex.Message);
-        }
-        finally
-        {
-            IsRunning = false;
-            RefreshLibrary();
-        }
-    }
-
-    [RelayCommand]
-    public void StopBatch()
-    {
-        if (IsRunning)
-        {
-            StatusMessage = "Sending the stop request...";
-            _batchRunner.Cancel();
-        }
-    }
-
-    [RelayCommand]
-    public void ViewRunHistory()
-    {
-        var mainVm = _services.GetService(typeof(MainViewModel)) as MainViewModel;
-        if (mainVm != null)
-        {
-            // Switch to Run History Tab (Index 4)
-            mainVm.SelectedTabIndex = 4;
-        }
-    }
-
-    [RelayCommand]
-    public void OpenLastRunFolder()
-    {
-        if (!string.IsNullOrWhiteSpace(LastRunDir) && Directory.Exists(LastRunDir))
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = LastRunDir,
-                    UseShellExecute = true,
-                });
-            }
-            catch (Exception ex)
-            {
-                _auditLogService?.AddLog("ERROR", "Open Run Folder Failed", ex.Message);
-            }
+            ScheduleProblem = string.Empty; // what was wrong is being corrected
         }
     }
 
     [RelayCommand]
     public void SaveSchedule()
     {
-        var days = new List<string>();
-        if (DayMon) days.Add("Mon");
-        if (DayTue) days.Add("Tue");
-        if (DayWed) days.Add("Wed");
-        if (DayThu) days.Add("Thu");
-        if (DayFri) days.Add("Fri");
-        if (DaySat) days.Add("Sat");
-        if (DaySun) days.Add("Sun");
+        if (!TimeOnly.TryParseExact(ScheduleTime.Trim(), new[] { "H:mm", "HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        {
+            ScheduleProblem = L("Str_ErrTime");
+            return;
+        }
 
-        var selectedScenarios = Scenarios.Where(s => s.IsSelected).Select(s => s.Directory).ToList();
+        var days = new (bool On, string Name)[] { (DayMon, "Mon"), (DayTue, "Tue"), (DayWed, "Wed"), (DayThu, "Thu"), (DayFri, "Fri"), (DaySat, "Sat"), (DaySun, "Sun") }
+            .Where(d => d.On).Select(d => d.Name).ToList();
+        var scenarios = Ticked(s => s.IsScheduled).ToList();
+        if (ScheduleEnabled && (days.Count == 0 || scenarios.Count == 0))
+        {
+            ScheduleProblem = L(days.Count == 0 ? "Str_ErrNoDay" : "Str_ErrNoScenario");
+            return;
+        }
+
         var existing = _scheduleService.GetConfig();
-
-        var updated = new ScheduleConfig
+        _scheduleService.SaveConfig(new ScheduleConfig
         {
             Enabled = ScheduleEnabled,
-            Time = string.IsNullOrWhiteSpace(ScheduleTime) ? "22:00" : ScheduleTime.Trim(),
+            Time = time.ToString("HH:mm", CultureInfo.InvariantCulture),
             Days = days,
-            Scenarios = selectedScenarios.Count > 0 ? selectedScenarios : existing.Scenarios,
-            RevitYear = ScheduleRevitYear,
+            Scenarios = scenarios,
+            RevitYear = Year() ?? existing.RevitYear,
             LastFired = existing.LastFired,
             LastMissedNotified = existing.LastMissedNotified,
-        };
-
-        _scheduleService.SaveConfig(updated);
-        UpdateNextRunTime();
-        StatusMessage = "Overnight schedule settings saved.";
-    }
-
-    private void OnBatchProgress(object? sender, BatchProgressEventArgs e)
-    {
-        Application.Current?.Dispatcher?.Invoke(() =>
-        {
-            CurrentScenario = e.CurrentScenario ?? string.Empty;
-            CurrentStep = e.CurrentStep ?? string.Empty;
-            ElapsedText = $"{Math.Floor(e.Elapsed.TotalMinutes):00}:{e.Elapsed.Seconds:00}";
-            if (!string.IsNullOrEmpty(e.StatusMessage))
-            {
-                StatusMessage = e.StatusMessage;
-            }
-
-            ProgressText = $"{e.ScenarioIndex}/{e.TotalScenarios}";
-            ProgressPercent = e.TotalScenarios > 0 ? (double)e.ScenarioIndex / e.TotalScenarios * 100 : 0;
-
-            if (e.LastRunSummary != null)
-            {
-                LastRunDir = e.LastRunSummary.RunDir;
-                LastRunId = e.LastRunSummary.RunId;
-                HasLastRun = true;
-            }
         });
+
+        LoadSchedule();
+        _notifications?.ShowSuccess(L("Str_ScheduleTitle"), ScheduleSummary);
+        ScheduleSaved?.Invoke();
     }
+
+    private void UpdateSummary()
+    {
+        var config = _scheduleService.GetConfig();
+        IsScheduleOn = config.Enabled;
+        ScheduleSummary = !config.Enabled ? L("Str_ScheduleOff")
+            : _scheduleService.CalculateNextRunTime(DateTimeOffset.Now) is { } next ? L("Str_ScheduleOnFmt", next.ToLocalTime().ToString("HH:mm, dd/MM", CultureInfo.InvariantCulture), config.Scenarios.Count)
+            : L("Str_ScheduleOnIdle");
+    }
+
+    private string L(string key) => _localization.GetString(key);
+
+    private string L(string key, params object[] args) => string.Format(CultureInfo.CurrentCulture, _localization.GetString(key), args);
 }

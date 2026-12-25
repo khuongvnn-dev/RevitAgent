@@ -18,7 +18,7 @@ public sealed record ImageContent(byte[] Data, string MimeType = "image/png") : 
 /// </summary>
 public sealed class ToolResult
 {
-    /// <summary>Maximum characters of text returned to the agent per block; longer text is truncated with a note.</summary>
+    /// <summary>Maximum characters of text returned to the agent per block; longer JSON loses whole items (<see cref="ResultSize"/>), longer text is truncated with a note.</summary>
     public const int MaxTextChars = 120_000;
 
     private readonly List<ToolContent> _content = new();
@@ -30,7 +30,7 @@ public sealed class ToolResult
     /// <summary>Error code when <see cref="IsError"/> (for audit/policy), else null.</summary>
     public string? ErrorCode { get; private init; }
 
-    /// <summary>Structured JSON payload (also emitted as the first text block). Null for text/image-only results.</summary>
+    /// <summary>Structured JSON payload, always complete (also emitted as the first text block, within its limit). Null for text/image-only results.</summary>
     public JsonElement? Structured { get; private set; }
 
     public static ToolResult Json(object? payload)
@@ -38,7 +38,7 @@ public sealed class ToolResult
         var r = new ToolResult();
         var element = GatewayJson.ToElement(payload);
         r.Structured = element;
-        r._content.Add(new TextContent(Truncate(element.GetRawText())));
+        r._content.Add(new TextContent(ResultSize.Fit(element.GetRawText(), MaxTextChars)));
         return r;
     }
 

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -49,6 +48,58 @@ public sealed class AuditLog
         }
     }
 
+    /// <summary>The newest entries on disk (oldest first), so the dashboard has a history right after a restart.</summary>
+    public IReadOnlyList<AuditEntry> LoadRecent(int max, int days = 7)
+    {
+        var found = new List<AuditEntry>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_paths.AuditDir, "*.jsonl").OrderDescending(StringComparer.Ordinal).Take(days))
+            {
+                var lines = new List<string>();
+                using (var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+                {
+                    while (reader.ReadLine() is { } line)
+                    {
+                        lines.Add(line);
+                    }
+                }
+
+                for (var i = lines.Count - 1; i >= 0 && found.Count < max; i--)
+                {
+                    if (Parse(lines[i]) is { } entry)
+                    {
+                        found.Add(entry);
+                    }
+                }
+
+                if (found.Count >= max)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable history is an empty one.
+        }
+
+        found.Reverse();
+        return found;
+    }
+
+    private static AuditEntry? Parse(string line)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AuditEntry>(line, Tools.GatewayJson.Options);
+        }
+        catch (JsonException)
+        {
+            return null; // a half-written line
+        }
+    }
+
     public static string SummarizeArgs(JsonElement args)
     {
         var raw = args.ValueKind == JsonValueKind.Undefined ? "{}" : args.GetRawText();
@@ -69,7 +120,7 @@ public sealed class AuditLog
             try
             {
                 var file = Path.Combine(_paths.AuditDir, entry.At.ToLocalTime().ToString("yyyyMMdd") + ".jsonl");
-                File.AppendAllText(file, JsonSerializer.Serialize(entry, Tools.GatewayJson.Options) + "\n", new UTF8Encoding(false));
+                LogFiles.Append(file, JsonSerializer.Serialize(entry, Tools.GatewayJson.Options) + "\n");
             }
             catch (IOException)
             {
@@ -95,18 +146,7 @@ public sealed class AuditLog
     {
         lock (_gate)
         {
-            try
-            {
-                var file = Path.Combine(_paths.LogDir, "gateway-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
-                var line = $"[{DateTimeOffset.Now:O}] {message}{(ex is null ? string.Empty : Environment.NewLine + ex)}{Environment.NewLine}";
-                File.AppendAllText(file, line, new UTF8Encoding(false));
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            LogFiles.Write(_paths, "gateway", message, ex);
         }
     }
 }

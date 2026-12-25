@@ -3,7 +3,7 @@
 A macro is a **fixed, verified chain of tool calls** for a common task (create a schedule, run an add-in button...). A macro is **data** (one YAML file), not code:
 
 - There are exactly **two** MCP tools for all macros: `macro_list` and `macro_run`. Adding a macro adds no MCP tool (the model's context does not grow) and needs no Bridge rebuild.
-- Each step is an ordinary tool call through the registry, with the agent's `SessionId`: policy, permission ceiling, the "Let AI act on my Revit" switch, sandbox, each tool's own timeout and audit apply **exactly as if the agent called the tool itself**. `macro_run` declares permission Write (the strongest step among the built-in macros, `schedule_create`), so a client does not group it with the read-only tools it may auto-approve. It changes Revit only when a step does.
+- Each step is an ordinary tool call through the registry, with the agent's `SessionId`: policy, permission ceiling, the "Let AI act" permission, sandbox, each tool's own timeout and audit apply **exactly as if the agent called the tool itself**. `macro_run` declares permission Write (the strongest step among the built-in macros, `schedule_create`), so a client does not group it with the read-only tools it may auto-approve. It changes Revit only when a step does.
 - For a common task: call `macro_list` first; `macro_list name=<macro>` for details; then `macro_run`.
 
 ## Calling a macro

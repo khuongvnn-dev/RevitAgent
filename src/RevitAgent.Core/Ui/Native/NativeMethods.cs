@@ -247,6 +247,13 @@ internal static class NativeMethods
     public static extern IntPtr WindowFromPoint(Point point);
 
     [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>Asks a window to move, without a new size, order or focus. Never blocks.</summary>
+    public static bool MoveTo(IntPtr hwnd, int x, int y) => SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x4000 | 0x0010 | 0x0004 | 0x0001);
+
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint count, Input[] inputs, int size);
 
     [DllImport("user32.dll")]

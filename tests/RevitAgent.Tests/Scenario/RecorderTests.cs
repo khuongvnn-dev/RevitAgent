@@ -53,6 +53,7 @@ public class RecorderTests
     [InlineData("recorder_export", ToolPermission.Write, false)]
     [InlineData("scenario_run", ToolPermission.Write, false)]
     [InlineData("gateway_set_policy", ToolPermission.Admin, false)]
+    [InlineData("macro_run", ToolPermission.Write, false)] // its steps are recorded: a replay did the work twice
     public void ShouldRecord(string tool, ToolPermission permission, bool expected) =>
         Assert.Equal(expected, ScenarioRecorder.ShouldRecord(tool, permission));
 
@@ -144,7 +145,7 @@ public class RecorderTests
         await host.CallOkAsync("recorder_stop");
         var export = await host.CallOkAsync("recorder_export", new { name = "replay-me" });
         var dir = export.GetProperty("scenario_dir").GetString()!;
-        Assert.Empty(export.GetProperty("todos").EnumerateArray());
+        Assert.Contains("Revit year", Assert.Single(Todos(export))); // only needed with launch: true
 
         var validation = await host.CallOkAsync("scenario_validate", new { scenario_dir = dir });
         Assert.True(validation.GetProperty("ok").GetBoolean(), validation.GetRawText());
@@ -155,6 +156,63 @@ public class RecorderTests
 
         // the replay's own calls ran under the run's session, not the caller's (nothing new recorded)
         Assert.Equal(5, host.Recorder.Get("s1")!.Calls.Count);
+    }
+
+    private static string[] Todos(JsonElement export) => export.GetProperty("todos").EnumerateArray().Select(t => t.GetString()!).ToArray();
+
+    /// <summary>The TODO comments of the exported scenario.yaml; each must be in "todos", or the caller believes that the draft is complete.</summary>
+    private static string[] TodoLines(JsonElement export) => File.ReadAllLines(Path.Combine(export.GetProperty("scenario_dir").GetString()!, "scenario.yaml"))
+        .Where(l => l.Contains("# TODO: ")).Select(l => l[(l.IndexOf("# TODO: ", StringComparison.Ordinal) + 8)..]).ToArray();
+
+    [Theory]
+    [InlineData("a model opened without a copy", 2, "Revit year", "ORIGINAL model")]
+    [InlineData("nothing to replay", 3, "Revit year", "nothing replayable", "add checks")]
+    [InlineData("a ref without a selector", 3, "Revit year", "TODO selector(s)")]
+    [InlineData("no verification read", 2, "Revit year", "add a check")]
+    public async Task Export_ReturnsEveryTodoOfTheScenarioFile(string recording, int lines, params string[] expected)
+    {
+        await using var host = new ScenarioHost();
+        var pid = FakeRevit.ExistingPid;
+        await host.CallOkAsync("recorder_start");
+        switch (recording)
+        {
+            case "a model opened without a copy":
+                await host.CallOkAsync("doc_open", new { pid, path = @"C:\projects\tower.rvt" });
+                await host.CallOkAsync("model_query_elements", new { pid, category = "Levels" });
+                break;
+            case "nothing to replay":
+                await host.CallOkAsync("sandbox_create_run", new { name = "explore" });
+                break;
+            case "a ref without a selector":
+                await host.CallOkAsync("ui_click", new { pid, @ref = "e99" });
+                break;
+            default:
+                await host.CallOkAsync("echo", new { pid });
+                break;
+        }
+
+        var export = await host.CallOkAsync("recorder_export", new { name = "draft" });
+
+        var written = TodoLines(export);
+        Assert.Equal(lines, written.Length);
+        Assert.All(expected, e => Assert.Contains(written, w => w.Contains(e)));
+        Assert.All(written, w => Assert.Contains(Todos(export), t => t.EndsWith(w, StringComparison.Ordinal)));
+        Assert.StartsWith("Fix the TODOs", export.GetProperty("next").GetString());
+    }
+
+    [Fact]
+    public async Task Export_OfACompleteRecording_HasNoTodo()
+    {
+        await using var host = new ScenarioHost();
+        await host.CallOkAsync("recorder_start");
+        await host.CallOkAsync("revit_launch", new { year = 2024 });
+        await host.CallOkAsync("model_query_elements", new { pid = FakeRevit.LaunchedPid, category = "Levels" });
+
+        var export = await host.CallOkAsync("recorder_export", new { name = "complete" });
+
+        Assert.Empty(TodoLines(export));
+        Assert.Empty(Todos(export));
+        Assert.StartsWith("Review scenario.yaml", export.GetProperty("next").GetString());
     }
 
     [Fact]
@@ -182,5 +240,38 @@ public class RecorderTests
         Assert.True(r.GetProperty("recording_active").GetBoolean());
         // a folder the recorder created (marker) can be overwritten again
         await host.CallOkAsync("recorder_export", new { name = "scn", out_dir = custom, overwrite = true });
+    }
+
+    [Fact]
+    public async Task Export_RefusesAJunctionThatLeavesTheGatewayHome()
+    {
+        await using var host = new ScenarioHost();
+        await host.CallOkAsync("recorder_start");
+        await host.CallOkAsync("ui_click", new { pid = 1, selector = "id=X" });
+        var outside = TestGateway.NewTempDir("revitagent_outside_");
+        File.WriteAllText(Path.Combine(outside, "keep.json"), "keep me");
+        var link = Path.Combine(host.Paths.Root, "linked");
+        TestGateway.Junction(link, outside);
+        var export = Path.Combine(host.Paths.Root, "scenarios", "once");
+        await host.CallOkAsync("recorder_export", new { name = "once" });
+        var ui = Path.Combine(export, "ui");
+        if (Directory.Exists(ui))
+        {
+            Directory.Delete(ui, recursive: true);
+        }
+
+        TestGateway.Junction(ui, outside); // overwrite deletes ui\*.json
+        try
+        {
+            Assert.Equal("PERMISSION_DENIED", (await host.CallAsync("recorder_export", new { name = "x", out_dir = Path.Combine(link, "x") })).ErrorCode);
+            Assert.Equal("PERMISSION_DENIED", (await host.CallAsync("recorder_export", new { name = "once", overwrite = true })).ErrorCode);
+            Assert.Equal("keep me", File.ReadAllText(Path.Combine(outside, "keep.json")));
+            Assert.Equal(new[] { Path.Combine(outside, "keep.json") }, Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            Directory.Delete(link);
+            Directory.Delete(ui);
+        }
     }
 }

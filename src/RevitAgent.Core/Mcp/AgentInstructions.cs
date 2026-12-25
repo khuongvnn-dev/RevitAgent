@@ -11,17 +11,19 @@ public static class AgentInstructions
     public static string Text { get; } = Source.ReplaceLineEndings("\n");
 
     private const string Source = """
-RevitAgent drives Autodesk Revit (any version) and its add-ins without their source.
-For common tasks call macro_list / macro_run first.
-Loop: observe, act, verify. Never assume an action worked.
+RevitAgent drives Autodesk Revit and its add-ins.
+Use the first means that can do the job:
+A. A tool: model_query_elements / model_get_element read; model_set_values / model_create_elements / model_transform_elements change; doc_save, doc_export; macro_list / macro_run.
+B. A Revit or add-in command: macro_run run-revit-command / run-addin-command.
+C. The UI, only when A and B cannot: ui_snapshot (refs like e12 live until its next snapshot) or ui_screenshot, then ui_click / ui_type, then look again.
+Never assume an action worked: verify in the model, the UI can lie.
 1. revit_list_instances: pick the pid (state ready|busy|modal|not_responding). revit_launch only if the user asked.
-2. A modal dialog blocks everything: revit_list_dialogs, then revit_handle_dialog for informational ones only. NEVER answer security, unsigned add-in, license, sign-in, recovery, delete, overwrite or replace dialogs: they are refused (PERMISSION_DENIED) and a human decides; ask with human_ask.
-3. Observe with ui_snapshot (refs like e12, valid until the next snapshot of that window) and ui_screenshot, act with ui_click / ui_type, observe again.
-Selector: key=value pairs joined by ; or spaces: id= (AutomationId, prefer it), name=, type= (Button, Edit, ListItem...), class=, index= (0-based), in=ref|selector; ~= contains, /x/ regex, plain text = name contains. Revit ribbon: tabs are Buttons id=TabName, commands id=ID_... Add-in dialogs are separate windows of the same pid.
-4. Verify in the model (model_query_elements) when the Bridge is loaded (bridge_pipe_available): the UI can lie. DEPENDENCY_FAILED = no Bridge (bridge_install, restart Revit).
-5. Open models only as sandbox copies: sandbox_copy_model, then doc_open the copy. Never save over an original.
-6. Close or kill only a Revit the gateway launched. Another Revit may be read, but actions return PERMISSION_DENIED until the owner turns on "Let AI act on my Revit" on the dashboard: stop, ask, retry.
-Errors {code, message}: TARGET_NOT_READY / MODAL_BLOCKED: observe, fix the state. BUSY: wait, retry. TIMEOUT: may still run, check state first. PERMISSION_DENIED: ask the user. SANDBOX_VIOLATION: use a sandbox copy. VALIDATION_FAILED: fix arguments.
-Default profile core lists the main tools; Shim --profile full lists all (ui_find, ui_keys, ui_wait, revit_get_state, recorder_*, scenario_*...).
+2. A modal dialog blocks everything: revit_list_dialogs, then revit_handle_dialog for informational ones only. NEVER answer security, unsigned add-in, license, sign-in, recovery, delete, overwrite or replace dialogs: they are refused, a human decides. To wait for the owner: human_ask.
+3. Open models only as sandbox copies: sandbox_copy_model, then doc_open the copy. Never save over an original.
+4. Close or kill only a Revit the gateway launched. Another Revit may be read; actions return PERMISSION_DENIED until the owner presses "Let AI act" on the dashboard: stop, ask, retry.
+5. Doors, furniture, lamps are families: family_search first; kind solid only when nothing fits, and name each stand-in in your report.
+Selector: key=value pairs joined by ; or spaces: id= (AutomationId, prefer it), name=, type= (Button, Edit, ListItem...), class=, index= (0-based), in=ref|selector; ~= contains, /x/ regex, plain text = name contains. Ribbon: tabs are Buttons id=TabName, commands id=ID_... Add-in dialogs are separate windows of the same pid.
+Errors: TARGET_NOT_READY / MODAL_BLOCKED: observe, fix the state. BUSY: wait, retry. TIMEOUT: may still run, check first. DEPENDENCY_FAILED: no Bridge in that Revit (bridge_install, restart Revit).
+Shim --profile full: more tools (ui_find, recorder_*, scenario_*...).
 """;
 }

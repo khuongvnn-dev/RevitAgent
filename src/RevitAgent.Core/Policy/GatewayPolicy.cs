@@ -22,6 +22,12 @@ public sealed class GatewayPolicy
     /// <summary>Extra folders (besides the runs folder) treated as sandbox, e.g. a team suites_dir.</summary>
     public List<string> ExtraSandboxRoots { get; } = new();
 
+    /// <summary>The owner's folders of .rfa files and model files (.rvt) that family_search looks through first.</summary>
+    public IReadOnlyList<string> FamilyPlaces { get; set; } = [];
+
+    /// <summary>The owner lets the AI search Autodesk's online family library and load from it (family_load_online). Default: no.</summary>
+    public bool AllowOnlineFamilies { get; set; }
+
     /// <summary>
     /// Process names (without .exe) besides Revit that ui_* input may reach, set by the owner. Default empty: input goes to
     /// Revit only. The gateway's own processes are never reachable, whatever this list holds (<see cref="InputTargetGuard"/>).
@@ -139,7 +145,7 @@ public sealed class GatewayPolicy
             var configuredRoot = RunStoreOptions.Load(paths).GetEffectiveRoot(paths);
             return ExtraSandboxRoots
                 .Append(configuredRoot)
-                .Append(paths.RunsDir)
+                .Append(paths.DefaultRunsDir)
                 .Select(r => Path.GetFullPath(r).TrimEnd('\\', '/'))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();

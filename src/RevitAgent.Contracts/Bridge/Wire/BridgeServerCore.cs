@@ -46,6 +46,9 @@ namespace RevitAgent.Contracts.Bridge.Wire
         /// <summary>Completes with the result, the tool's exception, or as cancelled (never started).</summary>
         Task<object?> Completion { get; }
 
+        /// <summary>False while the work waits for Revit.</summary>
+        bool Started { get; }
+
         /// <summary>Atomically cancels the work if Revit has not started it yet. True = it will never run.</summary>
         bool TryCancelIfNotStarted();
     }
@@ -83,6 +86,8 @@ namespace RevitAgent.Contracts.Bridge.Wire
     {
         private const int LogArgsChars = 512;
 
+        private static readonly TimeSpan ModalPoll = TimeSpan.FromMilliseconds(500);
+
         private readonly Func<NamedPipeServerStream> _pipeFactory;
         private readonly IBridgeExecutor _executor;
         private readonly IBridgeLog _log;
@@ -95,6 +100,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
         private long _busyGeneration;
         private long _generationCounter;
         private string? _busyTool;
+        private IBridgeWork? _busyWork;
         private DateTime _busySinceUtc;
         private long _requestCount;
 
@@ -111,6 +117,15 @@ namespace RevitAgent.Contracts.Bridge.Wire
         /// <summary>Idle connections are closed after this long without a request.</summary>
         public TimeSpan IdleConnectionTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
+        /// <summary>
+        /// The modal dialog that keeps Revit from running calls (window handle and title), or null. Set by the add-in; asked from a pipe
+        /// thread while a call waits, so it must not wait for the Revit UI thread.
+        /// </summary>
+        public Func<(long Window, string Title)?>? ModalDialog { get; set; }
+
+        /// <summary>A call Revit has not started is given back when one and the same dialog stands in its way this long without a break.</summary>
+        public TimeSpan ModalGrace { get; set; } = TimeSpan.FromSeconds(10);
+
         public DateTime StartedUtc { get; } = DateTime.UtcNow;
 
         public long RequestCount => Interlocked.Read(ref _requestCount);
@@ -123,6 +138,18 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 lock (_busyGate)
                 {
                     return _busyGeneration != 0 ? _busyTool : null;
+                }
+            }
+        }
+
+        /// <summary><see cref="BusyTool"/> when Revit has begun with it. While the call still waits, what happens in Revit is the user's own work.</summary>
+        public string? RunningTool
+        {
+            get
+            {
+                lock (_busyGate)
+                {
+                    return _busyWork?.Started == true ? _busyTool : null;
                 }
             }
         }
@@ -478,30 +505,58 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 throw;
             }
 
+            lock (_busyGate)
+            {
+                _busyWork = work;
+            }
+
             // Released when the work really ends (it may outlive a TIMEOUT answer), and released eagerly
             // below before answering, so the Host's next call never sees a stale BUSY.
             _ = work.Completion.ContinueWith(_ => ReleaseBusy(generation), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
             using (var delayCts = new CancellationTokenSource())
             {
-                var delay = Task.Delay(timeout, delayCts.Token);
-                var finished = await Task.WhenAny(work.Completion, delay).ConfigureAwait(false);
-                if (finished == work.Completion)
+                try
                 {
-                    delayCts.Cancel();
-                    ReleaseBusy(generation);
-                    try
+                    var delay = Task.Delay(timeout, delayCts.Token);
+                    var dialog = DialogInTheWayAsync(work, delayCts.Token);
+                    var finished = await Task.WhenAny(work.Completion, delay, dialog).ConfigureAwait(false);
+                    if (finished == dialog && work.TryCancelIfNotStarted())
                     {
-                        return await work.Completion.ConfigureAwait(false);
+                        ReleaseBusy(generation);
+                        var title = await dialog.ConfigureAwait(false);
+                        throw new BridgeToolException(
+                            GatewayErrorCodes.ModalBlocked,
+                            "Revit shows the dialog '" + title + "' and runs no call until it is closed, so '" + tool + "' was cancelled and did NOT run. " +
+                            "Look at it with revit_list_dialogs, answer it (revit_handle_dialog) or ask the user, then retry. If it only shows progress, wait until it is gone and retry.",
+                            new WireObject { { "started", false }, { "dialog", title } });
                     }
-                    catch (OperationCanceledException)
+
+                    if (finished == dialog)
                     {
-                        throw new BridgeToolException(GatewayErrorCodes.Timeout, "Bridge call '" + tool + "' was cancelled before Revit ran it.");
+                        finished = await Task.WhenAny(work.Completion, delay).ConfigureAwait(false);
                     }
-                    catch (AggregateException agg) when (agg.InnerException != null)
+
+                    if (finished == work.Completion)
                     {
-                        throw agg.InnerException;
+                        ReleaseBusy(generation);
+                        try
+                        {
+                            return await work.Completion.ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw new BridgeToolException(GatewayErrorCodes.Timeout, "Bridge call '" + tool + "' was cancelled before Revit ran it.");
+                        }
+                        catch (AggregateException agg) when (agg.InnerException != null)
+                        {
+                            throw agg.InnerException;
+                        }
                     }
+                }
+                finally
+                {
+                    delayCts.Cancel(); // whatever the outcome: nobody waits any more, so the look for a dialog ends too
                 }
             }
 
@@ -523,6 +578,41 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 new WireObject { { "started", true } });
         }
 
+        /// <summary>Ends with the title of the dialog that kept Revit from starting the work for <see cref="ModalGrace"/>; until then, and for work that has started, it does not end.</summary>
+        private async Task<string> DialogInTheWayAsync(IBridgeWork work, CancellationToken token)
+        {
+            long? window = null;
+            var since = Stopwatch.StartNew();
+            while (ModalDialog is { } look && !work.Started)
+            {
+                await Task.Delay(ModalPoll, token).ConfigureAwait(false);
+                (long Window, string Title)? now;
+                try
+                {
+                    now = look();
+                }
+                catch (Exception ex)
+                {
+                    _log.Error("Could not look for a modal dialog", ex);
+                    break;
+                }
+
+                if (now?.Window != window)
+                {
+                    window = now?.Window;
+                    since.Restart(); // closed, or another one: an add-in that shows one short dialog after the other does not block Revit
+                }
+
+                if (now is { } dialog && since.Elapsed >= ModalGrace && !work.Started)
+                {
+                    return dialog.Title;
+                }
+            }
+
+            await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+            return string.Empty;
+        }
+
         private void ReleaseBusy(long generation)
         {
             lock (_busyGate)
@@ -531,6 +621,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 {
                     _busyGeneration = 0;
                     _busyTool = null;
+                    _busyWork = null;
                 }
             }
         }

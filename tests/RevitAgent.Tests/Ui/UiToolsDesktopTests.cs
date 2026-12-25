@@ -53,6 +53,32 @@ public class UiToolsDesktopTests
         Assert.False((await h.CallRawAsync("ui_list_windows", new { pid = h.Pid })).IsError);
     }
 
+    /// <summary>Seen live on 2026-12-25: Revit's warning before it deletes 319 elements has its message in a text box, and ENTER went through.</summary>
+    [DesktopTheory]
+    [InlineData("Along with the selection, 319 elements and 4 views will be deleted.", "readonly", true)]
+    [InlineData("The selection is not used anywhere else.", "readonly", false)]
+    [InlineData("Replace the filter every year.", "editable", false)] // no message: somebody typed it
+    public async Task WarningWhoseMessageIsInATextBox_IsJudgedByThatMessage(string message, string textBox, bool refused)
+    {
+        using var h = UiHarness.Start();
+        h.Services.GetRequiredService<RevitAgent.Core.Policy.GatewayPolicy>().SetAllowedInputProcesses(new[] { "powershell" });
+        using var host = RevitAgent.Tests.Revit.DialogHostProcess.ModalForm("Autodesk Revit 2024", message, "OK|Cancel", textBox);
+        var hwnd = host.WaitForWindow("Autodesk Revit 2024").HwndHex;
+
+        foreach (var (tool, args) in new (string, object)[]
+        {
+            ("ui_keys", new { pid = host.Pid, hwnd, keys = "{F24}" }),
+            ("ui_click", new { pid = host.Pid, hwnd, selector = "name=OK;type=Button" }),
+        })
+        {
+            var r = await h.CallRawAsync(tool, args);
+            Assert.Equal(refused, r.IsError);
+            Assert.Equal(refused ? "PERMISSION_DENIED" : null, r.ErrorCode);
+        }
+
+        Assert.Equal(refused ? null : "OK", host.WaitForResult(2));
+    }
+
     [DesktopFact]
     public async Task ProcessNotAllowedForInput_IsRefused_EvenThroughARefWithoutPid_ButReadsStayAllowed()
     {
@@ -104,7 +130,7 @@ public class UiToolsDesktopTests
         Assert.True(header.GetProperty("refs").GetInt32() > 10);
         Assert.Equal(UiTestApp.MainTitle, header.GetProperty("window").GetProperty("title").GetString());
         var text = ((TextContent)raw.Content[1]).Text;
-        Assert.Contains("- Window \"RevitAgent UI Test App\" [ref=e1]", text);
+        Assert.Matches("- Window \"RevitAgent UI Test App\" \\[ref=e\\d+\\]", text);
         Assert.Contains("id=btnSubmit", text);
         Assert.Matches("Button \"Never enabled\" \\[ref=e\\d+\\] id=btnDisabled disabled", text);
         Assert.Contains("id=txtName", text);
@@ -269,16 +295,12 @@ public class UiToolsDesktopTests
         Assert.InRange(y, 0, main.GetProperty("height").GetInt32() - 1);
 
         var (code, msg) = await h.CallErrorAsync("ui_click", new { pid = h.Pid, x, y });
-        Assert.Equal(GatewayErrorCodes.TargetNotReady, code);
+        Assert.Equal(GatewayErrorCodes.ModalBlocked, code);
         Assert.Contains("Child Settings", msg); // names the window in front, to be targeted explicitly
 
         foreach (var (tool, args) in new (string, object)[] { ("ui_keys", new { pid = h.Pid, keys = "zz" }), ("ui_type", new { pid = h.Pid, text = "zz" }) })
         {
-            var r = await h.CallRawAsync(tool, args);
-            if (r.IsError)
-            {
-                Assert.Equal(GatewayErrorCodes.TargetNotReady, r.ErrorCode);
-            }
+            Assert.Equal(GatewayErrorCodes.ModalBlocked, (await h.CallRawAsync(tool, args)).ErrorCode);
         }
 
         var field = await h.CallAsync("ui_inspect", new { pid = h.Pid, window = "Child Settings", selector = "id=txtChild" });

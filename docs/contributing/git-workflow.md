@@ -2,11 +2,12 @@
 
 # Git workflow and commit format
 
-Short-lived feature branches merged into `main`, with [Conventional Commits](https://www.conventionalcommits.org/).
+Short-lived feature branches merged into `uat`, with [Conventional Commits](https://www.conventionalcommits.org/).
 
 ## 1. Branches
 
-- **`main`**: always builds with 0 errors and passes the test suite.
+- **`main`**: the official releases. Always builds with 0 errors and passes the test suite.
+- **`uat`**: the early-access releases. Working branches start from `uat` and go back to it by pull request. See [releasing.md](releasing.md).
 - Working branches:
 
 | Prefix | Use |
@@ -36,11 +37,11 @@ Write the description in English, imperative mood.
 ## 3. Opening a pull request
 
 ```powershell
-git checkout main
-git pull origin main
+git checkout uat
+git pull origin uat
 git checkout -b feat/my-feature
 # change, build, test, commit
 git push -u origin feat/my-feature
 ```
 
-Then open a pull request into `main` and fill in the [checklist](pr-checklist.md).
+Then open a pull request into `uat` and fill in the [checklist](pr-checklist.md).

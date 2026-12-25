@@ -109,7 +109,7 @@ public class CoreHintTests
         Assert.True(hits.Count == 0, "Messages name tools outside the core profile (reword, or allow-list the file with a reason):\n" + string.Join("\n", hits));
     }
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RevitAgent.slnx")))

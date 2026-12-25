@@ -25,6 +25,11 @@ namespace RevitAgent.Bridge.Tools
             var all = new List<WireObject>();
             foreach (var id in valid)
             {
+                if (id == ElementId.InvalidElementId)
+                {
+                    continue; // multi-category: it has no name, and no 'category' value can ask for it
+                }
+
                 Category? cat = null;
                 try
                 {
@@ -121,7 +126,7 @@ namespace RevitAgent.Bridge.Tools
         public static object? Create(ToolContext ctx)
         {
             var args = ctx.Args;
-            var doc = ctx.Document(exactPath: true);
+            var doc = ctx.Document();
             var categoryKey = args.ReqStr("category");
             var wanted = Names(args, "fields");
             var sortBy = Names(args, "sort_by");

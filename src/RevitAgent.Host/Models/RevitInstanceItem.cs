@@ -7,14 +7,15 @@ namespace RevitAgent.Host.Models
     /// <summary>One running Revit shown in the dashboard list (a snapshot of <see cref="RevitInstance"/>).</summary>
     public sealed class RevitInstanceItem
     {
-        public const string Yes = "✓";
-        public const string No = "✗";
-
         public int Pid { get; init; }
 
         public string YearText { get; init; } = "-";
 
+        /// <summary>The active document as far as the window title tells, or the window title.</summary>
         public string Title { get; init; } = string.Empty;
+
+        /// <summary>A model or family is open (Revit's start page is not one).</summary>
+        public bool HasDocument { get; init; }
 
         /// <summary>ready | busy | modal | not_responding.</summary>
         public string State { get; init; } = "ready";
@@ -29,10 +30,6 @@ namespace RevitAgent.Host.Models
         /// <summary>True when the Host and this Revit share the same elevation (UI automation needs parity).</summary>
         public bool UacMatched { get; init; } = true;
 
-        public string BridgeText => BridgeAvailable ? Yes : No;
-
-        public string LaunchedText => LaunchedByGateway ? Yes : No;
-
         /// <summary>Identity of everything displayed; the list is only rebuilt when it changes.</summary>
         public string Signature => string.Join("|", Pid, YearText, Title, State, BridgeAvailable, LaunchedByGateway, MainWindow, UacMatched);
 
@@ -41,6 +38,7 @@ namespace RevitAgent.Host.Models
             Pid = instance.Pid,
             YearText = instance.Year?.ToString(CultureInfo.InvariantCulture) ?? "-",
             Title = FirstNonEmpty(instance.ActiveDocumentGuess, instance.MainWindowTitle),
+            HasDocument = !string.IsNullOrWhiteSpace(instance.ActiveDocumentGuess) && !string.Equals(instance.ActiveDocumentGuess, "Home", StringComparison.OrdinalIgnoreCase),
             State = string.IsNullOrWhiteSpace(instance.State) ? "ready" : instance.State,
             BridgeAvailable = instance.BridgePipeAvailable == true,
             LaunchedByGateway = instance.LaunchedByGateway,
@@ -81,15 +79,28 @@ namespace RevitAgent.Host.Models
     /// <summary>An installed Revit release (from the revit_list_installed tool).</summary>
     public sealed class InstalledRevitItem
     {
+        /// <summary>The Bridge is built for these releases (docs/components/bridge-v2.md).</summary>
+        public const int FirstBridgeYear = 2022;
+        public const int LastBridgeYear = 2026;
+
         public int Year { get; init; }
 
         public string ExePath { get; init; } = string.Empty;
 
         public bool BridgeInstalled { get; init; }
 
+        /// <summary>The version of the Bridge in this Revit, when there is one.</summary>
+        public string? BridgeVersion { get; init; }
+
+        /// <summary>It is not the build that came with this RevitAgent.</summary>
+        public bool BridgeOutdated { get; init; }
+
         public string YearText => Year.ToString(CultureInfo.InvariantCulture);
 
-        public string BridgeText => BridgeInstalled ? RevitInstanceItem.Yes : RevitInstanceItem.No;
+        public bool SupportsBridge => Year is >= FirstBridgeYear and <= LastBridgeYear;
+
+        /// <summary>To install it, or to bring it up to date.</summary>
+        public bool CanInstallBridge => SupportsBridge && (!BridgeInstalled || BridgeOutdated);
 
         public override string ToString() => $"Revit {Year}";
     }

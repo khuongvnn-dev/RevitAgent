@@ -38,7 +38,7 @@ public sealed class UiRunScriptTool : UiToolBase
             ["description"] = "Inline script: a JSON object (or a JSON string) in the UI script format. Alternative to script_path.",
             ["type"] = new System.Text.Json.Nodes.JsonArray("object", "string"),
         })
-        .String("out_dir", "Result folder (inside the gateway runs or captures folder; relative = under runs). Default: <home>\\runs\\ui-scripts\\<name>_<time>.")
+        .String("out_dir", "Result folder (inside the gateway runs or captures folder; relative = under runs). Default: evidence of the current run, else ui-scripts\\<name>_<time> under runs.")
         .AnyObject("vars", "Extra ${name} variables (override the script's vars).")
         .String("screenshots", "Override the script's screenshots setting.", enumValues: new[] { "fail", "each", "none" })
         .Boolean("validate_only", "Only validate the script (no UI is touched).", defaultValue: false)
@@ -73,7 +73,7 @@ public sealed class UiRunScriptTool : UiToolBase
         WindowSpec.EnsureProcessAlive(pid);
         UiEnvironment.EnsureDesktop();
         UiEnvironment.EnsureNotElevatedAboveUs(pid);
-        var runDir = ResolveOutDir(call.GetString("out_dir"), script.Name, call.SessionId, pid);
+        var runDir = ResolveOutDir(Ui.Paths, Ui.Evidence, call.GetString("out_dir"), script.Name, call.SessionId, pid);
         var overall = Seconds(call, "timeout_s", 600, 1800);
         var vars = ReadVars(call);
         var screenshots = call.GetString("screenshots");
@@ -137,9 +137,9 @@ public sealed class UiRunScriptTool : UiToolBase
         return v.ValueKind == JsonValueKind.String ? UiScript.Parse(v.GetString() ?? string.Empty) : UiScript.FromElement(v.Clone());
     }
 
-    private string ResolveOutDir(string? requested, string name, string sessionId, int pid)
+    /// <summary>The result folder: the requested one (<see cref="UiPaths.Evidence"/>), else a new one in the current run's evidence, else in the runs folder.</summary>
+    public static string ResolveOutDir(AgentPaths paths, Sandbox.EvidenceService evidenceService, string? requested, string name, string sessionId, int pid)
     {
-        var root = Path.GetFullPath(Ui.Paths.Root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
         string dir;
         if (string.IsNullOrWhiteSpace(requested))
         {
@@ -150,18 +150,13 @@ public sealed class UiRunScriptTool : UiToolBase
             }
 
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture);
-            dir = Ui.Evidence.EvidenceDirFor(sessionId, pid) is { } evidence
+            dir = evidenceService.EvidenceDirFor(sessionId, pid) is { } evidence
                 ? Path.Combine(evidence, "ui-scripts", $"{safe}_{stamp}")
-                : Path.Combine(Ui.Paths.RunsDir, "ui-scripts", $"{safe}_{stamp}");
+                : Path.Combine(paths.RunsDir, "ui-scripts", $"{safe}_{stamp}");
         }
         else
         {
-            dir = UiPaths.Evidence(Ui.Paths, requested, Ui.Paths.RunsDir);
-        }
-
-        if (!(dir + Path.DirectorySeparatorChar).StartsWith(root, StringComparison.OrdinalIgnoreCase))
-        {
-            throw GatewayException.Denied($"out_dir must be inside the gateway home ({root}); got '{dir}'.");
+            dir = UiPaths.Evidence(paths, requested, paths.RunsDir);
         }
 
         // Never write into an existing run: an occupied folder gets a fresh subfolder.
@@ -174,11 +169,24 @@ public sealed class UiRunScriptTool : UiToolBase
         return dir;
     }
 
-    private static Dictionary<string, string>? ReadVars(ToolCall call)
+    /// <summary>The <c>vars</c> argument, as an object or as JSON text; null when it is not given.</summary>
+    public static Dictionary<string, string>? ReadVars(ToolCall call)
     {
-        if (call.Raw("vars") is not { ValueKind: JsonValueKind.Object } v)
+        if (call.Raw("vars") is not { } v || (v.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(v.GetString())))
         {
             return null;
+        }
+
+        if (v.ValueKind == JsonValueKind.String)
+        {
+            try
+            {
+                v = JsonSerializer.Deserialize<JsonElement>(v.GetString()!); // some models send an object as JSON text
+            }
+            catch (JsonException ex)
+            {
+                throw GatewayException.Validation($"Argument 'vars' is not a valid JSON object: {ex.Message}");
+            }
         }
 
         return v.EnumerateObject().ToDictionary(

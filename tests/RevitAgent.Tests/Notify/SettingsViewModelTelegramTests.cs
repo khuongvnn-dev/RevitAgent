@@ -83,6 +83,32 @@ public class SettingsViewModelTelegramTests
         Assert.NotEmpty(vm.TelegramTestStatus);
     }
 
+    [Theory]
+    [InlineData("vi-VN", "🔔 Tin thử từ RevitAgent (")]
+    [InlineData("en-US", "🔔 Test from RevitAgent Host (")]
+    public async Task TestTelegramCommand_WritesInTheDashboardLanguage(string culture, string expected)
+    {
+        using var rig = new HostRig();
+        string? body = null;
+        using var client = new TelegramClient(new FakeHttpMessageHandler(req =>
+        {
+            body = req.Content!.ReadAsStringAsync().Result;
+            return FakeHttpMessageHandler.OkJson(new { ok = true, result = new { message_id = 999 } });
+        }));
+        var localization = new RevitAgent.Host.Services.LocalizationService();
+        var vm = new SettingsViewModel(rig.Config, rig.Policy, rig.Paths, rig.Log, localization, null, rig.Notifications, new TelegramConfigStore(rig.Paths), client)
+        {
+            TelegramBotToken = "111:valid_token",
+            TelegramChatId = 123456,
+        };
+        localization.SetLanguage(culture);
+
+        await vm.TestTelegramCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsTelegramTestSuccess);
+        Assert.StartsWith(expected, System.Text.Json.JsonDocument.Parse(body!).RootElement.GetProperty("text").GetString());
+    }
+
     [Fact]
     public async Task TestTelegramCommand_WhenConfigured_SendsMessageAndSetsSuccess()
     {

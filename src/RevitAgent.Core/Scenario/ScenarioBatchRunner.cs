@@ -76,6 +76,7 @@ public sealed class ScenarioBatchRunner
     private readonly RunStore.RunStore _runStore;
     private readonly INotifier _notifier;
     private readonly MachineReadiness _machineReadiness;
+    private readonly OwnerLanguage _language;
 
     private readonly object _stateLock = new();
     private CancellationTokenSource? _currentCts;
@@ -90,7 +91,8 @@ public sealed class ScenarioBatchRunner
         GatewayPolicy policy,
         RunStore.RunStore runStore,
         INotifier notifier,
-        MachineReadiness? machineReadiness = null)
+        MachineReadiness? machineReadiness = null,
+        OwnerLanguage? language = null)
     {
         _registry = registry;
         _paths = paths;
@@ -98,6 +100,7 @@ public sealed class ScenarioBatchRunner
         _runStore = runStore;
         _notifier = notifier;
         _machineReadiness = machineReadiness ?? new MachineReadiness(paths);
+        _language = language ?? new OwnerLanguage();
     }
 
     public bool IsRunning { get; private set; }
@@ -158,7 +161,7 @@ public sealed class ScenarioBatchRunner
                 {
                     // Skip schedule batch, notify Telegram, record skipped in run store index
                     var failedDetails = string.Join("\n", failedItems.Select(f => $"- {f.Title}: {f.Detail}"));
-                    var notifyText = $"Skipped the nightly run: the machine is not ready\n{failedDetails}";
+                    var notifyText = _language.Say("Skipped the nightly run: the machine is not ready", "Đã bỏ qua lịch chạy đêm: máy chưa sẵn sàng") + "\n" + failedDetails;
 
                     try
                     {
@@ -263,8 +266,8 @@ public sealed class ScenarioBatchRunner
                 // Format notification per run: "<scenario>: <verdict> (pass/fail counts, duration)\n<run folder>"
                 var passCount = summary.Checks.Count(r => r.Verdict == Verdicts.Pass);
                 var failCount = summary.Checks.Count(r => r.Verdict == Verdicts.Fail);
-                var countsText = $"{passCount} pass, {failCount} fail";
-                var durText = $"{Math.Round(scenarioStopwatch.Elapsed.TotalSeconds, 1)}s";
+                var countsText = _language.Say($"{passCount} pass, {failCount} fail", $"{passCount} đạt, {failCount} không đạt");
+                var durText = Math.Round(scenarioStopwatch.Elapsed.TotalSeconds, 1) + _language.Say("s", " giây");
                 var notifyText = $"{summary.ScenarioName}: {summary.Verdict} ({countsText}, {durText})\n{summary.RunDir}";
 
                 // Evidence screenshots: up to 2
@@ -285,13 +288,17 @@ public sealed class ScenarioBatchRunner
                     }
                 }
 
-                try
+                // Who stops the run sits at the machine and needs no message.
+                if (!ct.IsCancellationRequested)
                 {
-                    await _notifier.NotifyAsync(NotificationKind.RunResult, notifyText, screenshots, ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Ignore notification exceptions
+                    try
+                    {
+                        await _notifier.NotifyAsync(NotificationKind.RunResult, notifyText, screenshots, ct).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Ignore notification exceptions
+                    }
                 }
 
                 RaiseProgress(new BatchProgressEventArgs

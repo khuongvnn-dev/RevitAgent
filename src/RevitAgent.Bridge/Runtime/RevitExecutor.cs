@@ -97,6 +97,8 @@ namespace RevitAgent.Bridge.Runtime
 
         public Task<object?> Completion => _tcs.Task;
 
+        public bool Started => Volatile.Read(ref _state) is Running or Done;
+
         public bool TryCancelIfNotStarted()
         {
             if (Interlocked.CompareExchange(ref _state, Cancelled, Pending) != Pending)

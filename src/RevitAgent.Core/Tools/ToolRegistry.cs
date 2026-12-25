@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Audit;
@@ -12,11 +13,16 @@ namespace RevitAgent.Core.Tools;
 /// </summary>
 public interface IToolCallObserver
 {
+    /// <summary>The call passed the policy and permission checks and is about to run. Must be cheap and must not throw.</summary>
+    void OnStarted(ToolCall call, IGatewayTool tool)
+    {
+    }
+
     void OnCompleted(ToolCall call, IGatewayTool tool, ToolResult result, TimeSpan duration);
 }
 
 /// <summary>
-/// The single entry point for running tools: policy check → timeout → execute → error mapping →
+/// The single entry point for running tools: policy check → argument check → timeout → execute → error mapping →
 /// audit → observers. Used by the MCP server and the scenario runner.
 /// </summary>
 public sealed class ToolRegistry
@@ -51,6 +57,9 @@ public sealed class ToolRegistry
         }
     }
 
+    /// <summary>How long a cancelled call waits for its tool to stop and clean up; after that it answers without it.</summary>
+    public TimeSpan CancelGrace { get; init; } = TimeSpan.FromSeconds(2);
+
     public IReadOnlyCollection<IGatewayTool> Tools => _tools.Values;
 
     public bool TryGet(string name, out IGatewayTool tool) => _tools.TryGetValue(name, out tool!);
@@ -76,13 +85,24 @@ public sealed class ToolRegistry
         try
         {
             _policy.EnsureAllowed(tool);
+            ArgumentCheck.Ensure(tool, call);
+            cancellationToken.ThrowIfCancellationRequested();
             grantUsed = _guard.Check(tool, call);
             budget = tool.TimeoutFor(call);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(budget);
-            using (Sandbox.EvidenceService.Enter(call))
+            var toolCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            toolCts.CancelAfter(budget);
+            Notify(o => o.OnStarted(call, tool));
+            try
             {
-                work = tool.ExecuteAsync(call, timeoutCts.Token);
+                using (Sandbox.EvidenceService.Enter(call))
+                {
+                    work = tool.ExecuteAsync(call, toolCts.Token);
+                }
+            }
+            finally
+            {
+                // Lives as long as the tool, not as this method: disposing it earlier would drop the client's cancel and the time limit.
+                _ = ((Task?)work ?? Task.CompletedTask).ContinueWith(_ => toolCts.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
 
             try
@@ -96,6 +116,19 @@ public sealed class ToolRegistry
                     GatewayErrorCodes.Timeout,
                     $"Tool '{call.Name}' did not finish within {budget.TotalSeconds:0}s. It may still be running in Revit — check Revit with revit_list_instances / revit_list_dialogs before retrying.");
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The tool's own token fires with this one. What a tool that stops reports counts; one that does not listen is not waited for.
+                if (await Task.WhenAny(work, Task.Delay(CancelGrace, CancellationToken.None)).ConfigureAwait(false) != work)
+                {
+                    ObserveLate(work, call);
+                    throw new GatewayException(
+                        GatewayErrorCodes.Timeout,
+                        $"Call to '{call.Name}' was cancelled by the client, but the tool has not stopped yet. It may still be running in Revit — check Revit with revit_list_instances / revit_list_dialogs before retrying.");
+                }
+
+                result = await work.ConfigureAwait(false);
+            }
         }
         catch (GatewayException gex)
         {
@@ -103,12 +136,6 @@ public sealed class ToolRegistry
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // The tool may still be running: observe its late outcome exactly as for a timeout.
-            if (work is not null)
-            {
-                ObserveLate(work, call);
-            }
-
             result = ToolResult.Error(new GatewayException(GatewayErrorCodes.Timeout, $"Call to '{call.Name}' was cancelled by the client."));
         }
         catch (OperationCanceledException)
@@ -127,24 +154,28 @@ public sealed class ToolRegistry
 
         sw.Stop();
         Audit(call, tool, result, sw.Elapsed, grantUsed);
+        Notify(o => o.OnCompleted(call, tool, result, sw.Elapsed));
+        return result;
+    }
+
+    private void Notify(Action<IToolCallObserver> tell)
+    {
         foreach (var observer in _observers)
         {
             try
             {
-                observer.OnCompleted(call, tool, result, sw.Elapsed);
+                tell(observer);
             }
             catch (Exception ex)
             {
                 _audit.Diagnostic($"Observer {observer.GetType().Name} failed", ex);
             }
         }
-
-        return result;
     }
 
     private void ObserveLate(Task<ToolResult> work, ToolCall call) =>
         work.ContinueWith(
-            t => _audit.Diagnostic($"Tool {call.Name} (call {call.CallId}) finished after timeout: {t.Status}", t.Exception),
+            t => _audit.Diagnostic($"Tool {call.Name} (call {call.CallId}) finished after its call had ended: {t.Status}", t.Exception),
             TaskScheduler.Default);
 
     private void Audit(ToolCall call, IGatewayTool? tool, ToolResult result, TimeSpan elapsed, bool grantUsed = false) =>
@@ -153,10 +184,22 @@ public sealed class ToolRegistry
             call.CallId,
             call.SessionId,
             call.Name,
-            tool?.Permission.ToString() ?? "unknown",
+            tool?.Permission.ToString() ?? UnknownPermission,
             AuditLog.SummarizeArgs(call.Arguments),
             !result.IsError,
             result.ErrorCode,
             (long)elapsed.TotalMilliseconds,
+            Note: Reason(result),
             GrantUsed: grantUsed));
+
+    /// <summary>The permission in the audit log when there is no such tool.</summary>
+    public const string UnknownPermission = "unknown";
+
+    private const int MaxReasonChars = 500;
+
+    /// <summary>Why the call failed, as its client was told; null when it did not.</summary>
+    private static string? Reason(ToolResult result) =>
+        result is { IsError: true, Structured: { ValueKind: JsonValueKind.Object } error } && error.TryGetProperty("message", out var message) && message.GetString() is { } text
+            ? text.Length <= MaxReasonChars ? text : text[..MaxReasonChars] + "…"
+            : null;
 }

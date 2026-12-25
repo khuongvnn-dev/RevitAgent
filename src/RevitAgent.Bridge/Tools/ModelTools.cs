@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Globalization;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -46,7 +47,9 @@ namespace RevitAgent.Bridge.Tools
             var doc = ctx.Document();
             var args = ctx.Args;
             var nameContains = args.Str("name_contains");
-            var typeFilter = args.Str("type");
+            var typeArg = args.Str("type");
+            var typeFilter = typeArg == null ? null : ToolInput.CategoryType(typeArg) ?? throw ToolArgs.Invalid(
+                "Unknown category type '" + typeArg + "'. Use one of: " + string.Join(", ", ToolInput.CategoryTypes) + ".");
             var limit = args.Limit();
             var schedulable = new HashSet<long>(ViewSchedule.GetValidCategoriesForSchedule().Select(Ids.Of));
             var all = new List<WireObject>();
@@ -58,8 +61,7 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 var type = c.CategoryType.ToString().ToLowerInvariant();
-                if (typeFilter != null && !string.Equals(type, typeFilter, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(type, typeFilter.Replace("_", string.Empty), StringComparison.OrdinalIgnoreCase))
+                if (typeFilter != null && type != typeFilter)
                 {
                     continue;
                 }
@@ -126,6 +128,9 @@ namespace RevitAgent.Bridge.Tools
                 catch (Autodesk.Revit.Exceptions.ArgumentException)
                 {
                     postFilterType = type; // e.g. Room: not a native OfClass type, filter in memory
+
+                    // Revit refuses to iterate a collector with no filter (include_types, no category or view): pass everything.
+                    collector = collector.WherePasses(new LogicalOrFilter(new ElementIsElementTypeFilter(false), new ElementIsElementTypeFilter(true)));
                 }
             }
 

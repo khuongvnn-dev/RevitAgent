@@ -16,7 +16,7 @@ every model it touches inside the sandbox. Tools: `revit_*` and `sandbox_*` (`sr
 | `revit_handle_dialog` | Interact | Clicks exactly one button of one dialog and verifies it closed. Refuses forbidden dialogs. |
 | `addin_allowlist_get` | Read | Lists the add-in allowlist (see section 4a). There is no tool to change it. |
 | `revit_launch` | Admin | Starts a new gateway-owned Revit **without a model** and runs the start gate. |
-| `revit_watchdog_status` | Read | Watchdog state: watched gateway-launched processes, hang / crash events. |
+| `revit_watchdog_status` | Read | Watchdog state: watched gateway-launched processes, hang / crash / closed-by-hand events, its times. |
 | `revit_close` | Admin | Closes a gateway-owned Revit (WM_CLOSE → grace → kill). |
 | `sandbox_create_run` | Write | New run folder `runs\<yyyyMMdd-HHmmss>-<slug>\` with `data\`, `evidence\`, `run-info.json`. Optional: `sandbox_copy_model` creates its own run folder. |
 | `sandbox_copy_model` | Write | Verified copy of a model (+ extra files) into a run; SHA-256 before/after proves the original is untouched. |
@@ -32,9 +32,9 @@ wrong pid can never make the gateway read or click another application's windows
 (by `pid`, or by `window` / `hwnd` that belongs to it: `ui_click`, `ui_type`, `ui_select`, `ui_toggle`, `ui_expand`,
 `ui_keys`, `ui_scroll`, `ui_run_script`, `command_post`, `view_activate`, `selection_set`, `doc_open`, `doc_close`,
 `revit_wait_ready`, `revit_handle_dialog` and `scenario_run {pid}`) returns
-`PERMISSION_DENIED` until the user enables **"Let AI act on my Revit"** on the RevitAgent dashboard (one Revit or
-all of them; 15 min / 1 h / 4 h / until turned off; kept in Host memory only, revocable with "Revoke"). When you get it,
-stop and ask the user to enable it, then retry; read tools keep working meanwhile. Other applications (non-Revit) and
+`PERMISSION_DENIED` until the user presses **"Let AI act"** on that Revit on the first page of the RevitAgent dashboard
+(15 min / 1 h / 4 h / until turned off; kept in Host memory only, ended with "Take back"). When you get it,
+stop and ask the user to press it, then retry; read tools keep working meanwhile. Other applications (non-Revit) and
 Revits started by `revit_launch` are not affected. Calls allowed by a grant are audited with `grant_used: true`.
 
 ## 2. Standard recipe
@@ -45,6 +45,7 @@ revit_wait_ready {pid}                       → ready, or MODAL_BLOCKED / TARGE
 sandbox_copy_model {source_path}             → copy_path inside runs\<run_id>\ (original_unchanged: true)
 doc_open {pid, path: copy_path}              → (Bridge tools, package B)
 ... observe → act → verify (revit_wait_ready between long steps) ...
+doc_save  {pid}                                        → optional: saves the copy in place (save_as: a new file in the sandbox)
 doc_close {pid, path: copy_path}                       → closes the copy, never saves
 revit_close {pid, discard_changes: true}              → only for a Revit the gateway launched
 ```
@@ -63,9 +64,20 @@ UI Automation is used only to read details (TaskDialog texts and button ids, WPF
 | Blocker `kind` | Meaning |
 |---|---|
 | `dialog` | Visible `#32770` window: MessageBox, Revit TaskDialog, classic dialog. |
-| `modal_window` | Main window disabled by another enabled window (WPF/WinForms modal of an add-in). |
-| `disabled` | Main window disabled but no modal window identified — use `ui_list_windows` / `ui_screenshot`. |
+| `modal_window` | Main window disabled by another enabled window (WPF/WinForms modal of an add-in), with or without a title. |
+| `disabled` | Main window disabled but no modal window identified. **Something is waiting; Revit is not working on your step.** See below. |
 | `hung` | Main window *Not Responding* (long operation or hung). |
+
+**A dialog without a title.** The message box of an add-in can have neither a title nor an owner window. It is a `modal_window` like any other,
+with an empty `title` (messages call it `(no title)`): read its text and buttons and answer it by `hwnd`. Tooltips, menus, splash screens,
+floating panes and minimised windows are never reported as dialogs. When you see `disabled` all the same, or two screenshots in a row of a
+long step are the same: take `ui_screenshot` and look at it, call `ui_list_windows {pid, include_untitled: true}` (profile `full`), and
+if the box needs a decision, ask the owner ([README.md](README.md), section 4). A watcher script must list untitled windows too.
+
+**Closed or crashed.** When a gateway-launched Revit ends outside `revit_close`, the watchdog reads its exit code. Code 0: somebody closed it by
+hand (event `closed` and a line on the dashboard, no message). Any other code: event `crash` and a message to the owner with the code. An
+unknown code counts as a crash too; that happens when Revit ended while the gateway was off or before the watchdog saw it running. Look at the end
+of the Revit journal before you believe such a message.
 
 `state`: `ready` · `busy` (alive, no main window yet) · `modal` (a dialog / modal window / disabled main window blocks
 input) · `not_responding` · `exited`; readiness waits can also end in `timeout`. `revit_get_state` returns
@@ -93,7 +105,7 @@ automatically. With the Bridge manifest installed for that year it also waits fo
 |---|---|---|
 | `info` | Matches an informational rule (`matched_rule`). | Let `revit_wait_ready` answer it, or `revit_handle_dialog`. |
 | `unknown` | No rule. | Read title/text/buttons (and the screenshot). Answer with `revit_handle_dialog` only if it is clearly informational; otherwise ask the user. |
-| `forbidden` | Security / unsigned add-in / signature / publisher, license / licensing / entitlement, sign in / log in, recover / recovery, delete, overwrite, replace (English and Vietnamese terms, with or without diacritics), matched on title, texts **and** the labels of **enabled** buttons (a disabled button cannot be pressed, so a disabled `Delete Checked...` in Review Warnings does not make the dialog forbidden); and every *save changes?* prompt. | **Nothing.** `revit_handle_dialog` returns `PERMISSION_DENIED`: a human must answer. Show the screenshot to the user. |
+| `forbidden` | Security / unsigned add-in / signature / publisher, license / licensing / entitlement, sign in / log in, recover / recovery, delete, overwrite, replace (English and Vietnamese terms, with or without diacritics), matched on title, texts (a message in a read-only text box too, and the message of a Revit warning that was expanded, which Revit hides), but not on what somebody typed into a box, **and** the labels of **enabled** buttons (a disabled button cannot be pressed, so a disabled `Delete Checked...` in Review Warnings does not make the dialog forbidden); and every *save changes?* prompt. | **Nothing.** `revit_handle_dialog` returns `PERMISSION_DENIED`: a human must answer. Show the screenshot to the user. |
 
 The only exception: a pure *save changes?* prompt (no other forbidden term) of a Revit **the gateway launched** may be
 answered with its **don't-save** button (`No`, `Don't save`, `Discard` or the localized equivalent, id 7) when you pass
@@ -118,12 +130,12 @@ otherwise → **Do Not Load**. **Always Load** is never pressed. Each press appe
 `{by: "allowlist: Load Once", button_id, addin_trust: {name, location, matched_entry_id, decision}}`, in the audit log as tool
 `addin_trust`, with a screenshot under `captures\dialogs\` (or the run's `evidence\`), and as a dashboard status event.
 
-The list is edited **only by the owner** on the dashboard page "Allowed add-ins". You can read it with `addin_allowlist_get`;
+The list is edited **only by the owner** on the dashboard (Settings, Allowed add-ins). You can read it with `addin_allowlist_get`;
 if your add-in is missing, the gateway will press `Do Not Load` and the add-in will not be loaded — ask the user to add it
 (with a pattern such as `C:\Dev\MyAddin\*\bin\MyAddin.dll` when the folder changes per build). An agent never answers this prompt.
 The RevitAgent Bridge itself is pre-trusted by `bridge_install`, so it never raises it. `bridge_install` / `bridge_uninstall` need the machine owner's
-approval (dashboard card, or Telegram when configured; no answer in 5 minutes = denied). An agent cannot approve it; the owner can also use the
-dashboard's Install Bridge button directly.
+approval (first page of the dashboard, or Telegram when configured; no answer in 5 minutes = denied). An agent cannot approve it; the owner can also use the
+dashboard's Install Bridge button (Settings, Revit and Bridge) directly.
 
 Rules are applied only to dialogs that were read completely (`Complete`): when a text could not be read in time or UI
 Automation did not answer, the dialog stays `unknown` and nothing is clicked automatically. Password edit fields are
@@ -134,9 +146,9 @@ never read.
 For the OTHER forbidden dialogs (license, sign-in, recovery, delete / overwrite / replace, save prompts, ...) the gateway can ask the
 owner on Telegram instead of just stopping. It does so only when **all** hold: the pid was launched by the gateway; the caller opted
 in (`escalate_dialogs: true` on `revit_launch` / `revit_wait_ready`, default **false**; the scenario runner always opts in for its own
-Revit); the dialog was read completely. An interactive AI agent should not use it: it asks the human itself with `human_ask`.
+Revit); the dialog was read completely. An interactive AI agent should not use it: it asks the human itself with `human_ask` or the `ask` command ([README.md](README.md), section 4).
 
-Flow: the gateway sends a screenshot and the dialog's enabled buttons (max 6) as inline buttons; only the configured chat may answer.
+Flow: the gateway sends a screenshot and the dialog's enabled buttons (max 6) in the same form as `human_ask`, the safe button last; only the configured chat may answer.
 
 - The owner taps a button → the gateway re-checks that the same window (same title) is still there, then presses exactly that button
   (`handled[].human = {via: "telegram", choice, answered_by, timed_out, asked_at, answered_at}`, audit tool `human_dialog_decision`,
@@ -148,7 +160,15 @@ Flow: the gateway sends a screenshot and the dialog's enabled buttons (max 6) as
 Safe button (`SafeButtonPolicy`, exact label, English and Vietnamese): Do Not Load > Cancel > No > Don't Save / Discard (only for a
 pure save prompt of a gateway-launched Revit) > Close. Never Always Load, OK / Yes, Recover / Restore, Sign in or license buttons. No such
 button (or two with the same label) → nothing is pressed and the call returns `MODAL_BLOCKED` as before. `revit_handle_dialog`, `ui_click`
-and `ui_keys` still refuse forbidden dialogs: an AI cannot answer them, only the owner (Telegram or in Revit).
+and `ui_keys` still refuse forbidden dialogs (which words count there: [ui-automation.md](ui-automation.md), §9): an AI cannot answer them, only the
+owner (Telegram or in Revit).
+
+**A dialog nobody looks after.** The watchdog puts any dialog of a gateway-launched Revit, forbidden or not, to the owner in the same form once
+it has been open for 60 s and in that time no tool call acted in this Revit successfully, no `human_ask`, `ui_run_script`, `ui_wait` or
+`ui_expect` was running, Revit responded, and nobody used mouse or keyboard in it. Without an answer **nothing** is pressed. One question per window: not again after a timeout, and not when a wait with
+`escalate_dialogs` has asked; such a wait joins a question that is still open, and asks itself, with the safe button, when that one ends without an answer. A dialog with a progress bar is left alone, one without a readable
+button is only reported. `dialog_after_sec` in `config\watchdog.json` changes the time (default 60, 0 = never). Do not rely on it: read the dialog
+and act on it yourself, or ask with `human_ask`.
 
 ### 4c. Safe dismiss by the gateway (its own operations only)
 
@@ -163,11 +183,20 @@ When a dialog blocks a gateway operation in progress — `revit_close`, the dial
   then `Close`, then `Cancel` (two hits in the same tier → nothing is pressed).
   `revit_close` never presses `Cancel` (on a closing question it would cancel the close).
 
-OK, Yes, No, Apply, Update or any other button is never pressed. Each press is listed in `handled[]` /
+OK, Yes, No, Apply, Update or any other button is never pressed, with one exception: while `doc_open` waits, Revit's own warnings
+window (`Show` / `More Info` / `Expand >>`, "1 of 39") gets `OK`, which keeps the warnings and finishes the open; its `Cancel`
+would cancel the open. With an unresolved error (OK disabled, or a button that resolves it) `OK` is not pressed. Each press is listed in `handled[]` /
 `handled_dialogs` (also in the error details when `doc_open` fails afterwards) as `{by: "safe_dismiss: <operation>",
 safe_dismiss: {operation, text, screenshot_path}}`, written to the audit log as tool `safe_dismiss`, saved as a screenshot
 under `captures\dialogs\` (or the run's `evidence\`), shown as a dashboard status event, and sent to the owner's Telegram
 chat as a notification (no question) when Telegram is configured. Forbidden dialogs keep their handling (refusal, section 4b).
+
+Revit's save reminder ("Project Not Saved Recently") can open a moment after `doc_open` has returned. The Bridge cancels it while a call runs. When it is already
+open in a Revit the gateway launched, the next tool that calls the Bridge dismisses it (`Cancel`: nothing is saved) and lists it in `handled_dialogs`; in a Revit
+the user started, the user answers it.
+
+Inside Revit, the edit tools of the Bridge answer three known dialogs of their own transactions, in any Revit they may change: "rename
+corresponding views?" after a level or a plan got a new name (No) and "Failed to open document." for a family file (Close). The result says so.
 
 ## 5. Clicking precisely (`revit_handle_dialog`)
 
@@ -211,8 +240,9 @@ uses the same schema as the built-in one:
 
 `id` names the rule; `process` (optional) is the process name; `titleContains` is a case-insensitive substring of the title;
 `bodyPattern` (optional) is a regex over the dialog texts; `press` is `id=<control id | CommandButton_n | CommandLink_n | AutomationId>`
-or `name=<label>`. A bare JSON array of rules is also accepted. Rejected at load (reported in `rule_errors`): rules whose title is
-in a forbidden category or is a save prompt, missing `titleContains` / `press`, an invalid regex (the gateway only clicks one
+or `name=<label>`. For a dialog without a title write `"titleContains": ""` and a `bodyPattern`; such a rule never matches a dialog that has a
+title. A bare JSON array of rules is also accepted. Rejected at load (reported in `rule_errors`): rules whose title (without one: whose
+`bodyPattern`) is in a forbidden category or is a save prompt, missing `titleContains` / `press`, an invalid regex (the gateway only clicks one
 button precisely; there are no key-sequence rules). Forbidden dialogs are also skipped at run time, so no rule can ever answer them.
 
 ## 7. Process ownership and closing
@@ -255,7 +285,7 @@ Launch arguments that name an existing file or folder, or a model / template / f
 
 | Code | Typical cause | Next step |
 |---|---|---|
-| `MODAL_BLOCKED` | Forbidden dialog, unknown dialog past grace, save prompt without `discard_changes` | Read `details` (blockers, screenshot); answer informational dialogs with `revit_handle_dialog`; ask the user otherwise. |
+| `MODAL_BLOCKED` | Forbidden dialog, unknown dialog past grace, save prompt without `discard_changes`; for any tool that needs the Bridge: one dialog stood in the way for 10 s (`details.started: false`, the call did not run; the gateway waits for a window that shows progress) | Read `details` (blockers, screenshot); answer informational dialogs with `revit_handle_dialog`; ask the user otherwise. |
 | `TARGET_NOT_READY` | Timeout, Not Responding, no main window yet | `revit_get_state`, retry `revit_wait_ready` later. |
 | `PERMISSION_DENIED` | Forbidden dialog, foreign Revit for `revit_close`, policy | Ask the user. |
 | `NOT_FOUND` | pid gone, hwnd not a current blocker, button missing, model missing | Re-list (`revit_list_instances`, `revit_list_dialogs`). |

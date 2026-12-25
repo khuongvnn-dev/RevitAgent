@@ -68,37 +68,6 @@ namespace RevitAgent.Host.Services
             }
         }
 
-        public string ToggleNextThemeMode()
-        {
-            lock (_syncLock)
-            {
-                string nextMode = _themeMode switch
-                {
-                    ModeSystem => ModeDark,
-                    ModeDark => ModeLight,
-                    ModeLight => ModeSystem,
-                    _ => ModeSystem
-                };
-
-                SetThemeMode(nextMode);
-                return nextMode;
-            }
-        }
-
-        public string ToggleBinaryTheme()
-        {
-            lock (_syncLock)
-            {
-                // If active theme is Dark, toggle to Light; otherwise toggle to Dark
-                string nextMode = string.Equals(_activeTheme, ThemeDark, StringComparison.OrdinalIgnoreCase)
-                    ? ModeLight
-                    : ModeDark;
-
-                SetThemeMode(nextMode);
-                return nextMode;
-            }
-        }
-
         private void ApplyTheme(string targetTheme)
         {
             var newDict = LoadThemeDictionary(targetTheme);
@@ -235,8 +204,7 @@ namespace RevitAgent.Host.Services
             for (int i = 0; i < merged.Count; i++)
             {
                 var d = merged[i];
-                if (d.Source != null && (d.Source.OriginalString.Contains("Theme.xaml", StringComparison.OrdinalIgnoreCase) ||
-                                         d.Source.OriginalString.Contains("/Themes/", StringComparison.OrdinalIgnoreCase)))
+                if (d.Source != null && d.Source.OriginalString.Contains("Theme.xaml", StringComparison.OrdinalIgnoreCase))
                 {
                     existing = d;
                     break;

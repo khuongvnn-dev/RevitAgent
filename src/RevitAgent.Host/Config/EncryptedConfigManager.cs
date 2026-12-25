@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using RevitAgent.Core;
 
 namespace RevitAgent.Host.Config;
 
@@ -25,10 +26,7 @@ public sealed class EncryptedConfigManager
     {
         ConfigFilePath = !string.IsNullOrWhiteSpace(customFilePath)
             ? customFilePath
-            : Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "RevitAgent",
-                "appsettings.enc");
+            : Path.Combine(new AgentPaths().Root, "appsettings.enc");
     }
 
     /// <summary>

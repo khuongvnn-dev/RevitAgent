@@ -1,0 +1,317 @@
+<UserControl x:Class="RevitAgent.Host.Views.NowView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:RevitAgent.Host.ViewModels"
+             xmlns:views="clr-namespace:RevitAgent.Host.Views"
+             xmlns:controls="clr-namespace:RevitAgent.Host.Controls"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
+    <UserControl.Resources>
+        <!-- The amber panels and the schematic keep one look in both themes; they replace these colours for what is inside them. -->
+        <SolidColorBrush x:Key="PipeFlow" Color="#45D3A8"/>
+        <SolidColorBrush x:Key="PipeShut" Color="#7FA1A7"/>
+        <SolidColorBrush x:Key="PipeAmber" Color="#F6BC4A"/>
+
+        <DataTemplate x:Key="Approval" DataType="{x:Type vm:ApprovalRow}">
+            <Border Background="#FFF3D6" CornerRadius="6" Padding="18,14,18,16" Margin="6">
+                <Border.Resources>
+                    <SolidColorBrush x:Key="BrushInk" Color="#14282E"/>
+                    <SolidColorBrush x:Key="BrushSoft" Color="#5A5643"/>
+                    <SolidColorBrush x:Key="BrushRule" Color="#C9B989"/>
+                    <SolidColorBrush x:Key="BrushSheet" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="BrushAct" Color="#0F5563"/>
+                    <SolidColorBrush x:Key="BrushActInk" Color="#FFFFFF"/>
+                </Border.Resources>
+                <StackPanel TextElement.Foreground="{DynamicResource BrushInk}">
+                    <TextBlock Style="{StaticResource Strong}" FontSize="15" Text="{Binding Text}"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{Binding Countdown}" Margin="0,2,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,11,0,0">
+                        <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnAllow}" ToolTip="{DynamicResource Str_Tip_Allow}" Command="{Binding ApproveCommand}" AutomationProperties.AutomationId="Allow"/>
+                        <Button Content="{DynamicResource Str_BtnRefuse}" ToolTip="{DynamicResource Str_Tip_Refuse}" Command="{Binding DenyCommand}" Margin="7,0,0,0" AutomationProperties.AutomationId="Refuse"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="StuckTemplate" DataType="{x:Type vm:StuckRevit}">
+            <Border Background="#FFF3D6" CornerRadius="6" Padding="18,14,18,16" Margin="6">
+                <Border.Resources>
+                    <SolidColorBrush x:Key="BrushInk" Color="#14282E"/>
+                    <SolidColorBrush x:Key="BrushSoft" Color="#5A5643"/>
+                    <SolidColorBrush x:Key="BrushRule" Color="#C9B989"/>
+                    <SolidColorBrush x:Key="BrushSheet" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="BrushAct" Color="#0F5563"/>
+                    <SolidColorBrush x:Key="BrushActInk" Color="#FFFFFF"/>
+                </Border.Resources>
+                <StackPanel TextElement.Foreground="{DynamicResource BrushInk}">
+                    <TextBlock Style="{StaticResource Strong}" FontSize="15" Text="{Binding Title}"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{Binding Text}" Margin="0,2,0,0"/>
+                    <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnFront}" ToolTip="{DynamicResource Str_Tip_Front}" HorizontalAlignment="Left" Margin="0,11,0,0"
+                            Command="{Binding DataContext.Now.BringToFrontCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.AutomationId="BringToFront"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <views:WaitingTemplateSelector x:Key="WaitingTemplates" Approval="{StaticResource Approval}" Stuck="{StaticResource StuckTemplate}"/>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Grid.IsSharedSizeScope="True">
+            <Border x:Name="Band" Background="{DynamicResource BrushBand}" Padding="28,26,28,24">
+                <Border.Resources>
+                    <SolidColorBrush x:Key="BrushInk" Color="#EAF4F3"/>
+                    <SolidColorBrush x:Key="BrushSoft" Color="#A9C6C9"/>
+                    <SolidColorBrush x:Key="BrushRule" Color="#4A7681"/>
+                    <SolidColorBrush x:Key="BrushSheet" Color="Transparent"/>
+                    <SolidColorBrush x:Key="BrushAct" Color="#EAF4F3"/>
+                    <SolidColorBrush x:Key="BrushActInk" Color="#0E3A44"/>
+                    <Style x:Key="FocusRing">
+                        <Setter Property="Control.Template">
+                            <Setter.Value>
+                                <ControlTemplate>
+                                    <Rectangle Margin="-3" RadiusX="6" RadiusY="6" Stroke="#F6BC4A" StrokeThickness="2"/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Border.Resources>
+                <StackPanel TextElement.Foreground="{DynamicResource BrushInk}">
+                    <TextBlock Style="{StaticResource Say}" Text="{Binding Now.Headline}" AutomationProperties.AutomationId="Headline" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{Binding Now.HeadlineDetail}" FontSize="15" Margin="0,5,0,0" MaxWidth="680" HorizontalAlignment="Left" AutomationProperties.AutomationId="HeadlineDetail"/>
+
+                    <!-- What waits for the owner; gone when nothing does -->
+                    <ItemsControl x:Name="Asks" ItemsSource="{Binding Now.Waiting}" ItemTemplateSelector="{StaticResource WaitingTemplates}" Margin="-6,12,-6,-6" Focusable="False"
+                                  Visibility="{Binding Now.HasWaiting, Converter={StaticResource ShowIf}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="{Binding AskColumns, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Margin" Value="0"/>
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                    </ItemsControl>
+
+                    <!-- The schematic: AI, gate, RevitAgent, one branch per Revit -->
+                    <Grid Margin="0,26,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding NodeWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            <ColumnDefinition Width="{Binding GateWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            <ColumnDefinition Width="{Binding HubWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            <ColumnDefinition Width="*" MaxWidth="940"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                            <TextBlock Style="{StaticResource NodeTitle}" Text="AI"/>
+                            <TextBlock Style="{StaticResource Small}" Text="{Binding Now.AiText}" ToolTip="{DynamicResource Str_Tip_AiNode}" AutomationProperties.AutomationId="AiText"/>
+                            <Button Content="{DynamicResource Str_BtnConnect}" ToolTip="{DynamicResource Str_Tip_Connect}" HorizontalAlignment="Left" Margin="0,9,0,0" AutomationProperties.AutomationId="ConnectAi"
+                                    Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.Connect}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource BtnMain}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Now.HasAi}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource BrushSheet}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource BrushInk}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BrushRule}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+
+                        <Grid Grid.Column="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="34"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Style="{StaticResource Small}" Text="{Binding Now.GateText}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,3" TextAlignment="Center"/>
+                            <controls:PipeView Grid.Row="1" Kind="{Binding Now.GatePipe}" FlowBrush="{StaticResource PipeFlow}" OffBrush="{StaticResource PipeShut}" BlockedBrush="{StaticResource PipeAmber}" MarkBrush="{DynamicResource BrushBand}"/>
+                            <controls:ValveView Grid.Row="1" HorizontalAlignment="Center" IsOpen="{Binding Now.IsGateOpen}" OpenBrush="{StaticResource PipeFlow}" ClosedBrush="{StaticResource PipeShut}" BodyBrush="{DynamicResource BrushBand}"
+                                                ToolTip="{DynamicResource Str_Tip_Gate}"/>
+                            <Button Grid.Row="2" x:Name="Gate" HorizontalAlignment="Center" VerticalAlignment="Top" ToolTip="{DynamicResource Str_Tip_GateButton}" Command="{Binding Dashboard.ToggleServerCommand}" AutomationProperties.AutomationId="GateButton">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource BtnText}">
+                                        <Setter Property="Content" Value="{DynamicResource Str_BtnGateClose}"/>
+                                        <Setter Property="Margin" Value="0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Now.IsGateOpen}" Value="False">
+                                                <Setter Property="Content" Value="{DynamicResource Str_BtnGateOpen}"/>
+                                                <Setter Property="Template" Value="{StaticResource ButtonTemplate}"/>
+                                                <Setter Property="Background" Value="{DynamicResource BrushAct}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BrushAct}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource BrushActInk}"/>
+                                                <Setter Property="Padding" Value="13,6"/>
+                                                <Setter Property="Margin" Value="0,5,0,0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </Grid>
+
+                        <Grid Grid.Column="2" MinHeight="150" ToolTip="{DynamicResource Str_Tip_Hub}">
+                            <Rectangle RadiusX="14" RadiusY="14">
+                                <Rectangle.Style>
+                                    <Style TargetType="Rectangle">
+                                        <Setter Property="Fill" Value="#164E5A"/>
+                                        <Setter Property="Stroke" Value="{StaticResource PipeFlow}"/>
+                                        <Setter Property="StrokeThickness" Value="4"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Now.IsGateOpen}" Value="False">
+                                                <Setter Property="Fill" Value="Transparent"/>
+                                                <Setter Property="Stroke" Value="{StaticResource PipeShut}"/>
+                                                <Setter Property="StrokeThickness" Value="2"/>
+                                                <Setter Property="StrokeDashArray" Value="4,3"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Rectangle.Style>
+                            </Rectangle>
+                            <StackPanel VerticalAlignment="Center" Margin="8">
+                                <TextBlock Style="{StaticResource NodeTitle}" Text="RevitAgent" HorizontalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{Binding Now.HubText}" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                            <ItemsControl ItemsSource="{Binding Now.Branches}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:RevitBranch}">
+                                        <Grid MinHeight="86" Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="{Binding BranchPipeWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                                <ColumnDefinition Width="*" MinWidth="150"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.RowSpan="2">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="*" MinHeight="24"/>
+                                                    <RowDefinition Height="34"/>
+                                                    <RowDefinition Height="*" MinHeight="24"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock x:Name="PipeWords" Style="{StaticResource Small}" Text="{Binding PipeText}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,3" TextAlignment="Center"/>
+                                                <controls:PipeView Grid.Row="1" Kind="{Binding Pipe}" FlowBrush="{StaticResource PipeFlow}" OffBrush="{StaticResource PipeShut}" BlockedBrush="{StaticResource PipeAmber}" MarkBrush="{DynamicResource BrushBand}"/>
+                                                <controls:ValveView Grid.Row="1" HorizontalAlignment="Center" IsOpen="{Binding Grant.IsGranted, FallbackValue=False}" OpenBrush="{StaticResource PipeFlow}" ClosedBrush="{StaticResource PipeShut}" BodyBrush="{DynamicResource BrushBand}"
+                                                                    ToolTip="{DynamicResource Str_Tip_Valve}" Visibility="{Binding IsOwners, Converter={StaticResource ShowIf}}"/>
+                                                <TextBlock Grid.Row="2" Style="{StaticResource Small}" Text="{Binding Grant.Countdown}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,5,0,0" TextAlignment="Center"/>
+                                            </Grid>
+                                            <StackPanel x:Name="Words" Grid.Column="1" Grid.RowSpan="2" VerticalAlignment="Center" Margin="16,0,0,0">
+                                                <TextBlock Style="{StaticResource NodeTitle}" Text="{Binding Title}"/>
+                                                <TextBlock Style="{StaticResource Small}" Text="{Binding Document}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Document}"/>
+                                                <TextBlock x:Name="Note" Style="{StaticResource Small}" Text="{Binding Note}"/>
+                                            </StackPanel>
+                                            <StackPanel x:Name="Acts" Grid.Column="2" Grid.RowSpan="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                                                <Button Content="{DynamicResource Str_BtnScreen}" ToolTip="{DynamicResource Str_Tip_Screen}" Command="{Binding DataContext.ShowScreenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Item}" AutomationProperties.AutomationId="ShowScreen"/>
+                                                <Button Content="{DynamicResource Str_BtnCloseRevit}" ToolTip="{DynamicResource Str_Tip_CloseRevit}" Margin="7,0,0,0" Command="{Binding DataContext.Dashboard.CloseRevitCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Item}"
+                                                        Visibility="{Binding IsOwners, Converter={StaticResource HideIf}}" AutomationProperties.AutomationId="CloseRevit"/>
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding Grant, Converter={StaticResource ShowIfText}}">
+                                                    <ComboBox ItemsSource="{Binding Grant.Options}" SelectedItem="{Binding Grant.SelectedDuration}" DisplayMemberPath="Label" MinWidth="104" Margin="7,0,0,0"
+                                                              ToolTip="{DynamicResource Str_Tip_Duration}" AutomationProperties.Name="{DynamicResource Str_Name_Duration}" AutomationProperties.AutomationId="Duration"
+                                                              Visibility="{Binding Grant.IsGranted, Converter={StaticResource HideIf}, FallbackValue=Collapsed}"/>
+                                                    <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnGrant}" ToolTip="{DynamicResource Str_Tip_Grant}" Command="{Binding Grant.GrantCommand}" Margin="7,0,0,0"
+                                                            Visibility="{Binding Grant.IsGranted, Converter={StaticResource HideIf}, FallbackValue=Collapsed}" AutomationProperties.AutomationId="Grant"/>
+                                                    <Button Content="{DynamicResource Str_BtnRevoke}" ToolTip="{DynamicResource Str_Tip_Revoke}" Command="{Binding Grant.RevokeCommand}" Margin="7,0,0,0"
+                                                            Visibility="{Binding Grant.IsGranted, Converter={StaticResource ShowIf}, FallbackValue=Collapsed}" AutomationProperties.AutomationId="Revoke"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsTrouble}" Value="True">
+                                                <Setter TargetName="Note" Property="Foreground" Value="{StaticResource PipeAmber}"/>
+                                                <Setter TargetName="PipeWords" Property="Foreground" Value="{StaticResource PipeAmber}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsNarrow, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                <Setter TargetName="Words" Property="Grid.RowSpan" Value="1"/>
+                                                <Setter TargetName="Words" Property="Grid.ColumnSpan" Value="2"/>
+                                                <Setter TargetName="Acts" Property="Grid.Row" Value="1"/>
+                                                <Setter TargetName="Acts" Property="Grid.RowSpan" Value="1"/>
+                                                <Setter TargetName="Acts" Property="Grid.Column" Value="1"/>
+                                                <Setter TargetName="Acts" Property="Grid.ColumnSpan" Value="2"/>
+                                                <Setter TargetName="Acts" Property="HorizontalAlignment" Value="Left"/>
+                                                <Setter TargetName="Acts" Property="Margin" Value="16,7,0,6"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Always the last branch: open one more -->
+                            <Grid MinHeight="86">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="{Binding BranchPipeWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <controls:PipeView Kind="Off" OffBrush="{StaticResource PipeShut}"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
+                                    <TextBlock Style="{StaticResource NodeTitle}" Text="{Binding Now.OpenTitle}"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding Now.OpenText}"/>
+                                </StackPanel>
+                                <Grid Grid.Column="2" VerticalAlignment="Center" Margin="16,0,0,0">
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding Dashboard.HasInstalledVersions, Converter={StaticResource ShowIf}}">
+                                        <ComboBox ItemsSource="{Binding Dashboard.InstalledVersions}" SelectedItem="{Binding Dashboard.SelectedInstalled}" MinWidth="112"
+                                                  ToolTip="{DynamicResource Str_Tip_OpenYear}" AutomationProperties.Name="{DynamicResource Str_RevitVersion}" AutomationProperties.AutomationId="OpenYear"/>
+                                        <Button Content="{DynamicResource Str_BtnOpenRevit}" ToolTip="{DynamicResource Str_Tip_OpenRevit}" Margin="7,0,0,0" Command="{Binding Dashboard.LaunchRevitCommand}" AutomationProperties.AutomationId="OpenRevit">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource BtnMain}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Now.HasBranches}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource BrushSheet}"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource BrushInk}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource BrushRule}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </StackPanel>
+                                    <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnAddRevit}" ToolTip="{DynamicResource Str_Tip_AddRevit}" Visibility="{Binding Dashboard.HasInstalledVersions, Converter={StaticResource HideIf}}"
+                                            Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.AddRevit}"/>
+                                </Grid>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Grid Margin="28,24,28,34">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1040"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_JustHappened}"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_NothingYet}" Visibility="{Binding Log.HasRecent, Converter={StaticResource HideIf}}"/>
+                    <ItemsControl ItemsSource="{Binding Log.Recent}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ActivityLine}">
+                                <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,7">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="When"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource TimeText}" Text="{Binding TimeText}" Margin="0,0,16,0"/>
+                                        <TextBlock x:Name="Words" Grid.Column="1" Text="{Binding DisplayText}" TextWrapping="Wrap"/>
+                                    </Grid>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                        <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource BrushStop}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -43,6 +43,9 @@ public static class BridgeToolCatalog
     // What DEPENDENCY_FAILED means (Bridge not loaded: bridge_install, restart Revit) is in the server instructions, once.
     private const string Requires = " Needs the RevitAgent Bridge in that Revit.";
     private const string DocArg = "Document title or path (default: active).";
+
+    // The tools below that use it are in the core profile, where every character counts: the server instructions say what they need.
+    private const string EditDocArg = "Title or path (default: active).";
     private const string LimitText = "Max items.";
 
     public static IReadOnlyList<BridgeToolDefinition> All { get; } = new[]
@@ -78,10 +81,10 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.DocClose,
             ToolPermission.Write,
-            "Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (changes are discarded; it never saves). Revit cannot close the active document through the API: " +
+            "Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). Revit cannot close the active document through the API: " +
             "if the target is the active document, pass activate_other=true to first switch to another ALREADY-open document (activate_document names which; it never opens a file), " +
             "otherwise you get CONFLICT with guidance. The only open document cannot be closed this way (close Revit with revit_close). " +
-            "Identify the document by path or title (doc_list_open); default is the active document. save=true is rejected (VALIDATION_FAILED): the gateway never saves models." + Requires,
+            "Identify the document by path or title (doc_list_open); default is the active document. save=true is rejected (VALIDATION_FAILED)." + Requires,
             s => s
                 .String("path", "Full path of the open document to close.")
                 .String("title", "Title of the open document to close (doc_list_open).")
@@ -92,6 +95,34 @@ public static class BridgeToolCatalog
             TimeoutSeconds: 120,
             Prepare: PrepareDocClose,
             SandboxDocument: true),
+
+        new BridgeToolDefinition(
+            BridgeToolNames.DocSave,
+            ToolPermission.Write,
+            "Save a sandbox copy in place, or as a new file (save_as). Never writes an original (SANDBOX_VIOLATION) or another existing file (CONFLICT).",
+            s => s
+                .String("document", EditDocArg)
+                .String("save_as", "Absolute path of a new .rvt in the sandbox."),
+            TimeoutSeconds: 600,
+            Prepare: EditToolSupport.PrepareSave,
+            WatchDialogs: true,
+            SandboxDocument: true),
+
+        new BridgeToolDefinition(
+            BridgeToolNames.DocExport,
+            ToolPermission.Read,
+            "Export views and sheets to PDF or DWG, or the model to IFC, as new files in the run folder. The model is not changed. Returns the file paths.",
+            s => s
+                .String("document", EditDocArg)
+                .String("format", "pdf and dwg need views.", required: true, enumValues: EditVocabulary.ExportFormats)
+                .StringArray("views", "Sheet numbers, view names or ids; ifc: one 3D view as filter.")
+                .String("name", "File name without extension.")
+                .Boolean("combine", "pdf: one file.", defaultValue: true)
+                .String("setup", "dwg: export setup name; ifc: version, e.g. IFC4RV.")
+                .String("folder", "In runs or captures (default: the run's evidence)."),
+            TimeoutSeconds: 900,
+            Prepare: EditToolSupport.PrepareExport,
+            WatchDialogs: true),
 
         new BridgeToolDefinition(
             BridgeToolNames.ModelListCategories,
@@ -142,13 +173,13 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelGetElement,
             ToolPermission.Read,
-            "Read one element by id or unique_id: name, category, class, type, level, workset, location (internal units, feet), bounding box and ALL parameters " +
-            "(name, storage type, value, display value, read_only, builtin, group, shared_guid). include_type_parameters adds the type's parameters." + Requires,
+            "Read one element: name, category, class, type, level, workset, location and bounding box (feet) and all parameters " +
+            "(name, value, display, read_only, builtin...)." + Requires,
             s => s
                 .String("document", DocArg)
                 .Integer("id", "Element id.")
-                .String("unique_id", "Element UniqueId (stable across sessions).")
-                .Boolean("include_type_parameters", "Also return the parameters of the element's type.", defaultValue: false)),
+                .String("unique_id", "Or its UniqueId.")
+                .Boolean("include_type_parameters", "Add the parameters of its type.", defaultValue: false)),
 
         new BridgeToolDefinition(
             BridgeToolNames.ModelListViews,
@@ -168,6 +199,67 @@ public static class BridgeToolCatalog
             s => s
                 .String("document", DocArg)
                 .Integer("limit", LimitText, defaultValue: 100, minimum: 1, maximum: 1000)),
+
+        new BridgeToolDefinition(
+            BridgeToolNames.ModelSetValues,
+            ToolPermission.Write,
+            "Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). All or nothing: an error rolls everything back and lists each bad value with the valid ones. Returns before/after.",
+            s => s
+                .String("document", EditDocArg)
+                .Raw("changes", EditToolSupport.ChangesSchema(), required: true),
+            TimeoutSeconds: 180,
+            Prepare: EditToolSupport.PrepareSetValues,
+            SandboxDocument: true),
+
+        new BridgeToolDefinition(
+            BridgeToolNames.ModelCreateElements,
+            ToolPermission.Write,
+            "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns the new ids and notes on defaults it chose. " +
+            "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP segments are joined with elbows); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
+            "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
+            "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers; family (loads one found by family_search): path; " +
+            "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point.",
+            s => s
+                .String("document", EditDocArg)
+                .Units("points, elevation and other lengths")
+                .Raw("items", EditToolSupport.ItemsSchema(), required: true),
+            TimeoutSeconds: 300,
+            Prepare: EditToolSupport.PrepareCreate,
+            SandboxDocument: true),
+
+        new BridgeToolDefinition(
+            BridgeToolNames.ModelTransformElements,
+            ToolPermission.Write,
+            "Move, copy, rotate or delete elements, or attach walls to a roof or floor (Revit 2026 or later), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. " +
+            "Returns new ids and locations; delete also counts what Revit deleted along.",
+            s => s
+                .String("document", EditDocArg)
+                .String("action", "move and copy need vector, rotate needs angle, attach_* need target.", required: true, enumValues: EditVocabulary.TransformActions)
+                .Raw("ids", EditToolSupport.IdsSchema("Element ids."), required: true)
+                .Raw("vector", EditToolSupport.NumbersSchema("[dx,dy,dz]"))
+                .Number("angle", "Degrees, counter-clockwise from above.")
+                .Raw("center", EditToolSupport.NumbersSchema("[x,y] to rotate all around; default: each around itself."))
+                .Integer("target", "Roof, floor, ceiling or wall; detach: default all.")
+                .Units("vector and center"),
+            TimeoutSeconds: 180,
+            Prepare: EditToolSupport.PrepareTransform,
+            SandboxDocument: true),
+
+        new BridgeToolDefinition(
+            BridgeToolNames.ProjectSetPosition,
+            ToolPermission.Write,
+            "Set True North or the shared coordinates of the project base point in a sandbox copy (else SANDBOX_VIOLATION); without values it only reads them. " +
+            "Returns before/after. A plan turns only when its Orientation is True North (model_set_values).",
+            s => s
+                .String("document", EditDocArg)
+                .Number("true_north_angle", "Angle to True North, degrees, as Revit shows it.")
+                .Number("east_west", "E/W.")
+                .Number("north_south", "N/S.")
+                .Number("elevation", "Elev.")
+                .Units("E/W, N/S, Elev"),
+            TimeoutSeconds: 120,
+            Prepare: EditToolSupport.PreparePosition,
+            SandboxDocument: true),
 
         new BridgeToolDefinition(
             BridgeToolNames.ScheduleListSchedulableCategories,
@@ -250,11 +342,11 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ViewActivate,
             ToolPermission.Interact,
-            "Make a view of the active document the active view (view_id, or exact name plus optional type). Find views with model_query_elements (class View3D, ViewPlan...). Returns the new and previous view." + Requires,
+            "Make a view, sheet or schedule of the active document the active view (view_id, or name plus optional type). Find views with model_query_elements (class View3D, ViewPlan, ViewSheet...)." + Requires,
             s => s
                 .String("document", "Must be the active document.")
                 .Integer("view_id", "View id.")
-                .String("name", "Exact view name (case-insensitive).")
+                .String("name", "View name or sheet number (any case).")
                 .String("type", "View kind to disambiguate a name, e.g. floor_plan, 3d, schedule, sheet.")),
 
         new BridgeToolDefinition(
@@ -265,7 +357,7 @@ public static class BridgeToolCatalog
             s => s
                 .String("document", DocArg)
                 .Integer("view_id", "View id.")
-                .String("name", "Exact view name (default: the active view).")
+                .String("name", "View name or sheet number (default: the active view).")
                 .Integer("pixel_width", "Image width in pixels (default 1600, max 4096).", defaultValue: 1600, minimum: 64, maximum: 4096)
                 .String("save_path", "PNG path inside the gateway captures or runs folder."),
             TimeoutSeconds: 90,
@@ -292,7 +384,7 @@ public static class BridgeToolCatalog
             BridgeToolNames.DialogListEvents,
             ToolPermission.Read,
             "Recent dialogs Revit announced through its DialogBoxShowing event (time, dialog_id, kind, message, during_tool), oldest first; seq numbers allow polling with after_seq. " +
-            "Record-only: the Bridge never answers dialogs. Works while Revit is busy. The API does not expose buttons: use revit_list_dialogs / ui_snapshot to inspect and revit_handle_dialog to answer." + Requires,
+            "answered: the button the Bridge pressed itself, on a known harmless dialog of its own edit only. Works while Revit is busy. The API does not expose buttons: use revit_list_dialogs / ui_snapshot to inspect and revit_handle_dialog to answer." + Requires,
             s => s
                 .Integer("after_seq", "Only events with seq greater than this (use last_seq from the previous call).", defaultValue: 0, minimum: 0)
                 .Integer("limit", "Maximum events (default 50, max 200).", defaultValue: 50, minimum: 1, maximum: 200),
@@ -400,6 +492,24 @@ public static class BridgeToolCatalog
     /// </summary>
     private static JsonElement AfterCommandPost(int pid, JsonElement result)
     {
+        var activated = StartPostedCommand(pid);
+        if (JsonNode.Parse(result.GetRawText()) is not JsonObject obj)
+        {
+            return result;
+        }
+
+        obj["revit_activated"] = activated;
+        if (!activated)
+        {
+            obj["activation_note"] = "Revit is not in the foreground; the gateway woke its message loop so the command can start. If nothing opens within a few seconds, a ui_snapshot of Revit (which also wakes it) or a ui_click on its status bar starts it.";
+        }
+
+        return JsonSerializer.SerializeToElement(obj);
+    }
+
+    /// <summary>Makes Revit start the command it was given, see <see cref="AfterCommandPost"/>. True when its main window came to the front.</summary>
+    internal static bool StartPostedCommand(int pid)
+    {
         bool activated = false;
         try
         {
@@ -420,18 +530,7 @@ public static class BridgeToolCatalog
             // Activation is best effort: the command is posted either way.
         }
 
-        if (JsonNode.Parse(result.GetRawText()) is not JsonObject obj)
-        {
-            return result;
-        }
-
-        obj["revit_activated"] = activated;
-        if (!activated)
-        {
-            obj["activation_note"] = "Revit is not in the foreground; the gateway woke its message loop so the command can start. If nothing opens within a few seconds, a ui_snapshot of Revit (which also wakes it) or a ui_click on its status bar starts it.";
-        }
-
-        return JsonSerializer.SerializeToElement(obj);
+        return activated;
     }
 
     private static JsonObject PrepareDocClose(ToolCall call, JsonObject args, BridgeToolServices services)

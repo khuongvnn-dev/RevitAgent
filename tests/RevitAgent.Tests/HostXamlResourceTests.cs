@@ -5,7 +5,7 @@ namespace RevitAgent.Tests;
 
 /// <summary>
 /// A StaticResource key that is not defined crashes the dashboard at start (XamlParseException), and the Shim then
-/// silently falls back to headless mode (seen 2026-11-25: ScenarioRunnerView used a key that only MainWindow defined).
+/// silently falls back to headless mode (seen 2026-11-25: a view used a key that only MainWindow defined).
 /// A separately compiled view resolves StaticResource only against its own file and the App dictionaries.
 /// </summary>
 public sealed class HostXamlResourceTests
@@ -56,6 +56,8 @@ public sealed class HostXamlResourceTests
             yield return k.Groups[1].Value;
         }
     }
+
+    internal static string HostFile(string relativePath) => Path.Combine(HostDir(), relativePath);
 
     private static string HostDir()
     {

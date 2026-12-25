@@ -8,7 +8,7 @@ namespace RevitAgent.Core.Revit;
 /// One informational-dialog rule: <c>{ "id", "description"?, "process"?, "titleContains", "bodyPattern"?, "press" }</c>.
 /// When a dialog of process <c>process</c> has a title containing <c>titleContains</c> (case-insensitive) and, if given,
 /// its texts match the <c>bodyPattern</c> regex, the gateway presses <c>press</c> (<c>id=CommandButton_8</c>, <c>id=6</c>,
-/// <c>name=Close</c> or a bare label).
+/// <c>name=Close</c> or a bare label). <c>"titleContains": ""</c> is for dialogs without a title only and needs a <c>bodyPattern</c>.
 /// Rules can never answer forbidden dialogs: such rules are rejected at load and forbidden dialogs are skipped at run time.
 /// </summary>
 public sealed record DialogRule
@@ -38,7 +38,7 @@ public sealed record DialogRule
             return false;
         }
 
-        if (string.IsNullOrEmpty(title) || title.IndexOf(TitleContains, StringComparison.OrdinalIgnoreCase) < 0)
+        if (string.IsNullOrWhiteSpace(title) ? TitleContains.Length > 0 : TitleContains.Length == 0 || title.IndexOf(TitleContains, StringComparison.OrdinalIgnoreCase) < 0)
         {
             return false;
         }
@@ -130,9 +130,9 @@ public sealed class DialogRuleSet
                 var text = Str(r, "bodyPattern");
                 var label = $"{source}: rule '{id}'";
 
-                if (string.IsNullOrWhiteSpace(title))
+                if (title is null || (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(text)))
                 {
-                    errors.Add($"{label} has no 'titleContains'");
+                    errors.Add($"{label} has no 'titleContains' (\"\" is for dialogs without a title and needs a 'bodyPattern')");
                     continue;
                 }
 
@@ -142,13 +142,14 @@ public sealed class DialogRuleSet
                     continue;
                 }
 
-                if (DialogSafety.FindForbiddenCategory(title) is { } category)
+                var about = string.IsNullOrWhiteSpace(title) ? text : title; // without a title only the text says what the dialog is
+                if (DialogSafety.FindForbiddenCategory(about) is { } category)
                 {
                     errors.Add($"{label} would auto-answer a forbidden dialog ('{category}': security / license / sign-in / recovery / delete / overwrite / replace) — rejected, a human must answer those");
                     continue;
                 }
 
-                if (DialogSafety.Classify(title, null).IsSavePrompt)
+                if (DialogSafety.Classify(about, null).IsSavePrompt)
                 {
                     errors.Add($"{label} would auto-answer a save-changes prompt — rejected (use revit_close with discard_changes:true)");
                     continue;

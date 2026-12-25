@@ -77,8 +77,10 @@ public static class ScenarioValidator
 
         var codes = new HashSet<string>(StringComparer.Ordinal);
         var dataNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "step_status.json", "run.log", "setup-guard.json" };
+        var allCodes = scenario.Steps.Select(s => s.Code).ToHashSet(StringComparer.Ordinal);
         foreach (var step in scenario.Steps)
         {
+            CheckStepReferences(step, allCodes, codes, v); // before codes.Add: only earlier steps have a result
             if (!codes.Add(step.Code))
             {
                 v.Issues.Add(ScenarioIssue.Warning("step-duplicate", $"Step {step.Index + 1} writes data\\{step.Code}.json like an earlier step (the later result overwrites it). Give steps unique 'name's.", scenarioFile, step.Line));
@@ -167,7 +169,12 @@ public static class ScenarioValidator
             v.Issues.Add(ScenarioIssue.Warning("ui-name", $"Step {step.Index + 1}: give the ui step a 'name' (data file and step code); default '{step.Code}'.", file, step.Line));
         }
 
-        if (step.Ui!.Contains("{dataset}", StringComparison.Ordinal) && datasetDir is null)
+        if (step.Ui!.Contains(ScenarioVariables.StepPrefix, StringComparison.Ordinal))
+        {
+            return; // the path is only known during the run
+        }
+
+        if (step.Ui.Contains("{dataset}", StringComparison.Ordinal) && datasetDir is null)
         {
             v.Issues.Add(ScenarioIssue.Warning("ui-dataset", $"Step {step.Index + 1}: ui script uses {{dataset}} — pass 'dataset' to check it.", file, step.Line));
             return;
@@ -190,6 +197,33 @@ public static class ScenarioValidator
         }
     }
 
+    private static void CheckStepReferences(ScenarioStep step, HashSet<string> allCodes, HashSet<string> earlier, ScenarioValidation v)
+    {
+        const string file = ScenarioDefinition.FileName;
+        var texts = Strings(step.Args).Append(step.Ui ?? string.Empty);
+        foreach (var reference in texts.SelectMany(ScenarioVariables.StepReferences).Distinct())
+        {
+            var code = string.Empty;
+            if (reference is null || !ScenarioVariables.TryParseStepReference(reference, allCodes, out code, out _))
+            {
+                v.Issues.Add(ScenarioIssue.Error("variable-syntax", $"Step {step.Index + 1}: broken step reference{(reference is null ? string.Empty : $" {{step:{reference}}}")}; write {{step:<step name>.<path>}}, e.g. {{step:create.elements[0].id}}.", file, step.Line));
+            }
+            else if (!earlier.Contains(code))
+            {
+                var why = allCodes.Contains(code) ? "does not come before this step" : "does not exist";
+                v.Issues.Add(ScenarioIssue.Error("variable-step", $"Step {step.Index + 1} uses {{step:{reference}}} but step '{code}' {why}.", file, step.Line));
+            }
+        }
+    }
+
+    private static IEnumerable<string> Strings(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => Strings(p.Value)),
+        JsonArray a => a.SelectMany(Strings),
+        JsonValue v when v.TryGetValue<string>(out var s) => [s],
+        _ => [],
+    };
+
     private static void CheckToolStep(ScenarioStep step, ToolRegistry? registry, ScenarioValidation v)
     {
         const string file = ScenarioDefinition.FileName;
@@ -205,7 +239,7 @@ public static class ScenarioValidator
             v.Issues.Add(ScenarioIssue.Error("setup-why", $"Step {step.Index + 1}: 'purpose: setup' needs an explicit 'why' (which scenario situation it builds).", file, step.Line));
         }
 
-        if (tool == "doc_close" && step.Args.TryGetPropertyValue("save", out var save) && save is JsonValue sv && sv.TryGetValue<bool>(out var b) && b)
+        if (tool == "doc_close" && step.Args.TryGetPropertyValue("save", out var save) && save is JsonValue sv && bool.TryParse(sv.ToString(), out var b) && b) // the tool accepts "true" as text too
         {
             v.Issues.Add(ScenarioIssue.Error("tool-forbidden", $"Step {step.Index + 1}: doc_close with save: true is forbidden — the runner closes the sandbox copy without saving.", file, step.Line));
         }

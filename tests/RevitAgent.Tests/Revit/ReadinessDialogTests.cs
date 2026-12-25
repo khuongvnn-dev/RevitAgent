@@ -219,6 +219,42 @@ public class ReadinessDialogTests
     }
 
     [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task WpfBoxWithoutTitleAndOwner_IsListedWithItsButtons_AndAnswered()
+    {
+        using var host = DialogHostProcess.BareWpfModal("Export finished: 19 sheets.", "Open|Close");
+        var box = host.WaitForWindow(string.Empty);
+        await using var sp = TestGateway.BuildProvider(out _);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+        var registry = sp.GetRequiredService<ToolRegistry>();
+        async Task<JsonElement> Call(string tool, string args)
+        {
+            var result = await registry.InvokeAsync(tool, JsonDocument.Parse(args).RootElement, "test", CancellationToken.None);
+            Assert.False(result.IsError, ((TextContent)result.Content[0]).Text);
+            return result.Structured!.Value;
+        }
+
+        var list = await Call("revit_list_dialogs", $$"""{"pid": {{host.Pid}}}""");
+        Assert.Equal("modal", list.GetProperty("state").GetString());
+        var d = Assert.Single(list.GetProperty("dialogs").EnumerateArray());
+        Assert.Equal("modal_window", d.GetProperty("kind").GetString());
+        Assert.Equal(box.HwndHex, d.GetProperty("hwnd").GetString());
+        Assert.Equal(string.Empty, d.GetProperty("title").GetString());
+        Assert.StartsWith(Win32Windows.WpfClassPrefix, d.GetProperty("class").GetString());
+        Assert.Contains("Export finished: 19 sheets.", d.GetProperty("text").GetString());
+        Assert.Equal("unknown", d.GetProperty("category").GetString());
+        Assert.Contains(d.GetProperty("buttons").EnumerateArray(), b => b.GetProperty("text").GetString() == "Open" && b.GetProperty("id").GetString() == "btnOpen");
+        Assert.Contains(d.GetProperty("buttons").EnumerateArray(), b => b.GetProperty("text").GetString() == "Close" && b.GetProperty("id").GetString() == "btnClose");
+
+        var blocked = Assert.Throws<GatewayException>(() => sp.GetRequiredService<IRevitReadiness>().EnsureNoBlockers(host.Pid));
+        Assert.Contains("blocked by '(no title)'", blocked.Message);
+
+        var click = await Call("revit_handle_dialog", $$"""{"pid": {{host.Pid}}, "hwnd": "{{box.HwndHex}}", "button": "id=btnClose"}""");
+        Assert.True(click.GetProperty("handled").GetProperty("dialog_closed").GetBoolean());
+        Assert.Equal("Close", host.WaitForResult());
+        Assert.Equal(0, (await Call("revit_list_dialogs", $$"""{"pid": {{host.Pid}}}""")).GetProperty("count").GetInt32());
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
     public async Task WaitReady_AnswersInformationalRule_ThenReportsReady()
     {
         const string title = "RevitAgent Info Rule Test";
@@ -369,7 +405,7 @@ public class ReadinessDialogTests
         var notifier = new RevitAgent.Tests.Notify.FakeNotifier();
         await using var sp = new ServiceCollection()
             .AddSingleton<RevitAgent.Core.Notify.INotifier>(notifier)
-            .AddRevitAgentGateway(new AgentPaths(TestGateway.NewTempDir("revitagent_home_")))
+            .AddTestGateway(new AgentPaths(TestGateway.NewTempDir("revitagent_home_")))
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
         sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
         var registry = sp.GetRequiredService<ToolRegistry>();

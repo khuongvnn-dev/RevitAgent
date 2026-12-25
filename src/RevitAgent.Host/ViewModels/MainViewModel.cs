@@ -2,344 +2,233 @@ namespace RevitAgent.Host.ViewModels
 {
     using System;
     using System.Collections.ObjectModel;
+    using System.Linq;
     using System.Threading.Tasks;
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
-    using RevitAgent.Contracts.Protocol;
-    using RevitAgent.Host.Automation;
+    using RevitAgent.Core.Audit;
+    using RevitAgent.Core.Mcp;
     using RevitAgent.Host.Models;
     using RevitAgent.Host.Services;
 
+    /// <summary>The four pages of the dashboard.</summary>
+    public enum AppPage
+    {
+        Now,
+        Runs,
+        Log,
+        Settings,
+    }
+
+    /// <summary>The box or drawer on top of the page; only one at a time.</summary>
+    public enum OverlayKind
+    {
+        None,
+        Connect,
+        Screenshot,
+        RunScenarios,
+        Schedule,
+        AddRevit,
+        Addin,
+        Report,
+        About,
+    }
+
+    /// <summary>The shell: which page and which box is open, the 1 s tick, and starting the gateway.</summary>
     public partial class MainViewModel : ObservableObject
     {
         private readonly IHostIpcService _ipcService;
         private readonly IAuditLogService _auditLogService;
-        private readonly ILocalizationService _localizationService;
-        private readonly IThemeService? _themeService;
-
-        public DashboardViewModel Dashboard { get; }
-        public SettingsViewModel Settings { get; }
-        public AuditLogViewModel AuditLogs { get; }
-        public NotificationsViewModel Notifications { get; }
-        public RunHistoryViewModel RunHistory { get; }
-        public ScenarioRunnerViewModel? ScenarioRunner { get; }
-        public INotificationService NotificationService { get; }
-
-        public ObservableCollection<NotificationItem> ActiveNotifications => NotificationService.ActiveToasts;
 
         [ObservableProperty]
-        private string _currentLanguage = LocalizationService.CultureVietnamese;
+        private AppPage _page = AppPage.Now;
 
         [ObservableProperty]
-        private string _currentThemeMode = ThemeService.ModeSystem;
-
-        [ObservableProperty]
-        private string _activeTheme = ThemeService.ThemeDark;
-
-        [ObservableProperty]
-        private string _themeToggleText = "💻 System";
-
-        [ObservableProperty]
-        private string _clock = "--:--:--";
-
-        [ObservableProperty]
-        private string _footerStatus = "Ready for test and diagnostic requests.";
-
-        [ObservableProperty]
-        private bool _isDesktopAvailable = true;
-
-        [ObservableProperty]
-        private string _desktopStatusText = "Desktop Interactive";
-
-        [ObservableProperty]
-        private bool _isIpcServerRunning = false;
-
-        [ObservableProperty]
-        private string _ipcPipeStatusText = "Pipe: Offline";
-
-        [ObservableProperty]
-        private bool _isBridgeConnected = false;
-
-        [ObservableProperty]
-        private string _bridgeStatusText = "Bridge: Disconnected";
-
-        [ObservableProperty]
-        private bool _isUacParityMatched = true;
-
-        [ObservableProperty]
-        private string _uacStatusText = "UAC: Standby";
-
-        [ObservableProperty]
-        private int _selectedTabIndex = 0;
+        [NotifyPropertyChangedFor(nameof(HasOverlay))]
+        private OverlayKind _overlay = OverlayKind.None;
 
         public MainViewModel(
             DashboardViewModel dashboard,
+            NowViewModel now,
             SettingsViewModel settings,
-            AuditLogViewModel auditLogs,
+            ActivityLogViewModel log,
+            RunHistoryViewModel runs,
+            ScenarioRunnerViewModel scenarios,
+            AddinAllowlistViewModel addins,
+            ReportViewModel report,
+            AboutViewModel about,
             IHostIpcService ipcService,
             IAuditLogService auditLogService,
-            ILocalizationService? localizationService = null,
-            IThemeService? themeService = null,
-            NotificationsViewModel? notifications = null,
-            INotificationService? notificationService = null,
-            RunHistoryViewModel? runHistory = null,
-            ScenarioRunnerViewModel? scenarioRunner = null)
+            INotificationService notifications)
         {
             Dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
+            Now = now ?? throw new ArgumentNullException(nameof(now));
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
-            AuditLogs = auditLogs ?? throw new ArgumentNullException(nameof(auditLogs));
+            Log = log ?? throw new ArgumentNullException(nameof(log));
+            Runs = runs ?? throw new ArgumentNullException(nameof(runs));
+            Scenarios = scenarios ?? throw new ArgumentNullException(nameof(scenarios));
+            Addins = addins ?? throw new ArgumentNullException(nameof(addins));
+            Report = report ?? throw new ArgumentNullException(nameof(report));
+            About = about ?? throw new ArgumentNullException(nameof(about));
+            Notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
             _ipcService = ipcService ?? throw new ArgumentNullException(nameof(ipcService));
             _auditLogService = auditLogService ?? throw new ArgumentNullException(nameof(auditLogService));
-            _localizationService = localizationService ?? new LocalizationService();
-            _themeService = themeService;
-            NotificationService = notificationService ?? new NotificationService(Settings.NotificationDurationSeconds);
-            Notifications = notifications ?? new NotificationsViewModel(NotificationService, _localizationService);
-            RunHistory = runHistory ?? new RunHistoryViewModel(new Core.RunStore.RunStore(new Core.AgentPaths(), new Core.Policy.GatewayPolicy()), _auditLogService, _localizationService);
-            ScenarioRunner = scenarioRunner;
 
-            CurrentLanguage = _localizationService.CurrentLanguage;
-            _localizationService.LanguageChanged += OnLanguageChanged;
-
-            if (_themeService != null)
-            {
-                CurrentThemeMode = _themeService.ThemeMode;
-                ActiveTheme = _themeService.ActiveTheme;
-                _themeService.ThemeChanged += (t) =>
-                {
-                    ActiveTheme = t;
-                    CurrentThemeMode = _themeService.ThemeMode;
-                    UpdateThemeDisplayText();
-                };
-            }
-            UpdateThemeDisplayText();
-
-            Dashboard.StatusMessage += (msg) => FooterStatus = msg;
-            Settings.StatusChanged += (msg) => FooterStatus = msg;
-
-            _ipcService.ServerStateChanged += OnServerStateChanged;
-            _ipcService.BridgeConnectionChanged += OnBridgeConnectionChanged;
-
-            FooterStatus = _localizationService.GetString("Str_StatusReady");
-            CheckDesktopStatus();
-            UpdateUacStatus();
+            Scenarios.RunStarted += CloseOverlay;
+            Scenarios.ScheduleSaved += CloseOverlay;
+            Addins.Saved += CloseOverlay;
+            Settings.PipeNameChanged += name => _ = RestartGatewayAsync(name);
+            Dashboard.Grants.Changed += (row, granted) => _auditLogService.AddLog("GRANT", granted ? "Granted" : "Revoked", row.Label);
         }
 
-        private void OnLanguageChanged(string lang)
+        public DashboardViewModel Dashboard { get; }
+
+        public NowViewModel Now { get; }
+
+        public SettingsViewModel Settings { get; }
+
+        public ActivityLogViewModel Log { get; }
+
+        public RunHistoryViewModel Runs { get; }
+
+        public ScenarioRunnerViewModel Scenarios { get; }
+
+        public AddinAllowlistViewModel Addins { get; }
+
+        public ReportViewModel Report { get; }
+
+        public AboutViewModel About { get; }
+
+        public INotificationService Notifications { get; }
+
+        public ObservableCollection<NotificationItem> Toasts => Notifications.ActiveToasts;
+
+        public bool HasOverlay => Overlay != OverlayKind.None;
+
+        [RelayCommand]
+        private void DismissToast(NotificationItem? item)
         {
-            CurrentLanguage = lang;
-            CheckDesktopStatus();
-            UpdateUacStatus();
-            UpdatePipeStatus();
-            UpdateBridgeStatus();
-            UpdateThemeDisplayText();
+            if (item is not null)
+            {
+                Notifications.DismissToast(item);
+            }
         }
 
-        public void UpdateThemeDisplayText()
+        /// <summary>The button of a toast (Undo) works once.</summary>
+        [RelayCommand]
+        private void UseToast(NotificationItem? item)
         {
-            string mode = _themeService?.ThemeMode ?? CurrentThemeMode;
-            CurrentThemeMode = mode;
-            if (_themeService != null)
+            item?.ActionCommand?.Execute(null);
+            DismissToast(item);
+        }
+
+        // ---------------------------------------------------------------- pages and boxes
+
+        [RelayCommand]
+        private void OpenOverlay(OverlayKind overlay)
+        {
+            switch (overlay)
             {
-                ActiveTheme = _themeService.ActiveTheme;
+                case OverlayKind.RunScenarios:
+                    Scenarios.RefreshLibrary();
+                    break;
+                case OverlayKind.Schedule:
+                    Scenarios.RefreshLibrary();
+                    Scenarios.LoadSchedule();
+                    Scenarios.UseYears(Dashboard.InstalledVersions.Select(v => v.Year).ToArray());
+                    break;
+                case OverlayKind.Report:
+                    _ = Report.OpenAsync();
+                    break;
             }
 
-            bool isEnglish = _localizationService.CurrentLanguage == LocalizationService.CultureEnglish;
-
-            // 1-Click Binary Toggle displays the action that will occur on click
-            if (string.Equals(ActiveTheme, ThemeService.ThemeDark, StringComparison.OrdinalIgnoreCase))
-            {
-                ThemeToggleText = "☀️ " + (isEnglish ? "Light" : "Sáng");
-            }
-            else
-            {
-                ThemeToggleText = "🌙 " + (isEnglish ? "Dark" : "Tối");
-            }
+            Overlay = overlay;
         }
 
         [RelayCommand]
-        public void ToggleTheme()
-        {
-            if (_themeService != null)
-            {
-                string nextMode = _themeService.ToggleBinaryTheme();
-                Settings.SelectedThemeMode = nextMode;
-                UpdateThemeDisplayText();
+        private void CloseOverlay() => Overlay = OverlayKind.None;
 
-                string themeName = nextMode == ThemeService.ModeLight ? "Light" : "Dark";
-                NotificationService.ShowInfo(
-                    _localizationService.GetString("Str_SecTheme"),
-                    $"Switched to the {themeName} theme.");
+        /// <summary>Captures one Revit and shows the picture.</summary>
+        [RelayCommand]
+        private async Task ShowScreenAsync(RevitInstanceItem? item)
+        {
+            await Dashboard.CaptureScreenshotAsync(item).ConfigureAwait(true);
+            if (Dashboard.HasScreenshot)
+            {
+                Overlay = OverlayKind.Screenshot;
             }
         }
 
+        /// <summary>Opens the add-in drawer, filled with <paramref name="row"/> or empty for a new one.</summary>
         [RelayCommand]
-        public void DismissNotification(NotificationItem? item)
+        private void EditAddin(AddinAllowlistRow? row)
         {
-            if (item != null)
-            {
-                NotificationService.DismissToast(item);
-            }
+            Addins.ClearForm();
+            Addins.Edit(row);
+            Overlay = OverlayKind.Addin;
         }
 
-        [RelayCommand]
-        public void NavigateToNotifications()
-        {
-            SelectedTabIndex = 1; // Tab 1 is Notifications
-        }
-
-        [RelayCommand]
-        public void NavigateToAuditLogs()
-        {
-            SelectedTabIndex = 2; // Tab 2 is Audit Logs
-        }
+        // ---------------------------------------------------------------- start and tick
 
         public async Task InitializeAsync()
         {
             _auditLogService.AddLog("SYSTEM", "Dashboard Started", "RevitAgent Host Dashboard (gateway v2) is ready.");
             OnTick();
+            await Log.LoadHistoryAsync();
             await Dashboard.InitializeAsync();
-            UpdateUacStatus();
-
-            // Auto-start server with configured pipe name
-            string pipeName = Settings.IpcPipeName;
-            if (string.IsNullOrWhiteSpace(pipeName)) pipeName = IpcConstants.DefaultMcpPipeName;
+            Scenarios.UseYears(Dashboard.InstalledVersions.Select(v => v.Year).ToArray());
 
             try
             {
-                await _ipcService.StartServerAsync(pipeName);
-                FooterStatus = $"Host listening on \\\\.\\pipe\\{_ipcService.ActivePipeName}";
+                await _ipcService.StartServerAsync(PipeName(Settings.IpcPipeName));
             }
             catch (Exception ex)
             {
                 _auditLogService.AddLog("ERROR", "AutoStart IPC Failed", ex.Message);
             }
+
+            Now.Update();
+        }
+
+        private static string PipeName(string? name) => string.IsNullOrWhiteSpace(name) ? HostInstance.PipeName : name;
+
+        private async Task RestartGatewayAsync(string pipeName)
+        {
+            if (!_ipcService.IsRunning)
+            {
+                return; // the new name is used when the owner opens the gateway
+            }
+
+            try
+            {
+                await _ipcService.StopServerAsync().ConfigureAwait(true);
+                await _ipcService.StartServerAsync(PipeName(pipeName)).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                _auditLogService.AddLog("ERROR", "Restart IPC Failed", ex.Message);
+            }
         }
 
         public void OnTick()
         {
-            Clock = DateTime.Now.ToString("HH:mm:ss");
-            CheckDesktopStatus();
             Dashboard.OnPollTick();
-            UpdateUacStatus();
-        }
-
-        private void CheckDesktopStatus()
-        {
-            bool available = DesktopPreflight.IsDesktopAvailable();
-            IsDesktopAvailable = available;
-            DesktopStatusText = available
-                ? _localizationService.GetString("Str_BadgeDesktopInteractive")
-                : _localizationService.GetString("Str_BadgeDesktopLocked");
-        }
-
-        private void UpdateUacStatus()
-        {
-            bool? matched = Dashboard.SelectedUacMatched;
-            if (matched is null)
+            Scenarios.OnTick();
+            Now.RunningScenario = Scenarios.IsRunning ? Scenarios.CurrentScenario : null;
+            Now.OnTick();
+            About.OnTick();
+            if (Page == AppPage.Runs)
             {
-                IsUacParityMatched = true;
-                UacStatusText = _localizationService.GetString("Str_BadgeUacStandby");
-            }
-            else
-            {
-                IsUacParityMatched = matched.Value;
-                UacStatusText = matched.Value
-                    ? _localizationService.GetString("Str_BadgeUacMatched")
-                    : _localizationService.GetString("Str_BadgeUacMismatch");
+                _ = Runs.RefreshIfChangedAsync();
             }
         }
 
-        private void UpdatePipeStatus()
+        partial void OnPageChanged(AppPage value)
         {
-            IpcPipeStatusText = IsIpcServerRunning
-                ? $"Pipe: {_ipcService.ActivePipeName}"
-                : _localizationService.GetString("Str_BadgePipeOffline");
-        }
-
-        private void UpdateBridgeStatus()
-        {
-            BridgeStatusText = IsBridgeConnected
-                ? _localizationService.GetString("Str_BadgeBridgeConnected")
-                : _localizationService.GetString("Str_BadgeBridgeDisconnected");
-        }
-
-        private void OnServerStateChanged(bool running)
-        {
-            IsIpcServerRunning = running;
-            UpdatePipeStatus();
-            if (running)
+            if (value == AppPage.Runs)
             {
-                NotificationService.ShowSuccess(
-                    "Named Pipe Server",
-                    $"Host listening on \\\\.\\pipe\\{_ipcService.ActivePipeName}");
-            }
-            else
-            {
-                IsBridgeConnected = false;
-                UpdateBridgeStatus();
-                NotificationService.ShowInfo(
-                    "Named Pipe Server",
-                    "Named Pipe Server stopped.");
+                _ = Runs.RefreshIfChangedAsync();
             }
         }
-
-        private void OnBridgeConnectionChanged(bool connected)
-        {
-            IsBridgeConnected = connected;
-            UpdateBridgeStatus();
-            if (connected)
-            {
-                NotificationService.ShowSuccess(
-                    "Ribbon Bridge",
-                    "The Revit add-in connected to the Host.");
-            }
-            else
-            {
-                NotificationService.ShowWarning(
-                    "Ribbon Bridge",
-                    "The Revit add-in disconnected.");
-            }
-        }
-
-        [RelayCommand]
-        public void SwitchLanguage(string? targetLang)
-        {
-            if (string.IsNullOrWhiteSpace(targetLang))
-            {
-                targetLang = CurrentLanguage == LocalizationService.CultureVietnamese
-                    ? LocalizationService.CultureEnglish
-                    : LocalizationService.CultureVietnamese;
-            }
-
-            Settings.SelectedLanguage = targetLang;
-        }
-
-        #region Toolbar Forwarding Commands
-
-        [RelayCommand]
-        private Task ToggleServerAsync() => Dashboard.ToggleServerCommand.ExecuteAsync(null);
-
-        [RelayCommand]
-        private Task LaunchRevitAsync() => Dashboard.LaunchRevitCommand.ExecuteAsync(null);
-
-        [RelayCommand]
-        private Task CaptureScreenshotAsync() => Dashboard.CaptureScreenshotCommand.ExecuteAsync(null);
-
-        [RelayCommand]
-        private Task ListDialogsAsync() => Dashboard.ListDialogsCommand.ExecuteAsync(null);
-
-        [RelayCommand]
-        private Task InstallBridgeAsync() => Dashboard.InstallBridgeCommand.ExecuteAsync(null);
-
-        [RelayCommand]
-        private void CopyClaudeCode() => Dashboard.CopyClaudeCodeCommand.Execute(null);
-
-        [RelayCommand]
-        private void OpenRunsFolder() => Dashboard.OpenRunsFolderCommand.Execute(null);
-
-        [RelayCommand]
-        private void ClearLogs() => AuditLogs.ClearLogsCommand.Execute(null);
-
-        #endregion
     }
 }

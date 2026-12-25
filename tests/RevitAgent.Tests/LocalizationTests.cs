@@ -57,7 +57,7 @@ namespace RevitAgent.Tests
                 var keyAttr = element.Attribute(xNamespace + "Key") ?? element.Attribute("Key");
                 if (keyAttr != null)
                 {
-                    result[keyAttr.Value] = element.Value;
+                    Assert.True(result.TryAdd(keyAttr.Value, element.Value), $"{Path.GetFileName(filePath)} defines '{keyAttr.Value}' twice; the dashboard does not start with such a file.");
                 }
             }
 
@@ -112,8 +112,8 @@ namespace RevitAgent.Tests
 
             // Assert initial state is vi-VN
             Assert.Equal(LocalizationService.CultureVietnamese, service.CurrentLanguage);
-            string viTitle = service.GetString("Str_WindowTitle");
-            Assert.Contains("Cổng MCP", viTitle);
+            string viTitle = service.GetString("Str_NavSettings");
+            Assert.Equal("Cài đặt", viTitle);
 
             // Act - Swap to en-US
             service.SetLanguage(LocalizationService.CultureEnglish);
@@ -121,15 +121,15 @@ namespace RevitAgent.Tests
             // Assert swapped state
             Assert.Equal(LocalizationService.CultureEnglish, service.CurrentLanguage);
             Assert.Equal(LocalizationService.CultureEnglish, firedLanguage);
-            string enTitle = service.GetString("Str_WindowTitle");
-            Assert.Contains("MCP Gateway", enTitle);
+            string enTitle = service.GetString("Str_NavSettings");
+            Assert.Equal("Settings", enTitle);
             Assert.NotEqual(viTitle, enTitle);
 
             // Act - Swap back to vi-VN
             service.SetLanguage(LocalizationService.CultureVietnamese);
             Assert.Equal(LocalizationService.CultureVietnamese, service.CurrentLanguage);
             Assert.Equal(LocalizationService.CultureVietnamese, firedLanguage);
-            Assert.Equal(viTitle, service.GetString("Str_WindowTitle"));
+            Assert.Equal(viTitle, service.GetString("Str_NavSettings"));
         }
 
         [Theory]
@@ -186,6 +186,24 @@ namespace RevitAgent.Tests
         public void AppConfig_DefaultLanguageFor_IsEnglishUnlessVietnamese(string os, string expected)
         {
             Assert.Equal(expected, AppConfig.DefaultLanguageFor(new System.Globalization.CultureInfo(os)));
+        }
+
+        /// <summary>The texts are loaded before the settings are, and loading them sets the culture of the program: every new owner got Vietnamese.</summary>
+        [Fact]
+        public void AppConfig_DefaultLanguage_AsksWindows_NotTheProgramsOwnCulture()
+        {
+            var before = System.Globalization.CultureInfo.CurrentUICulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentUICulture = new("vi-VN");
+                var one = AppConfig.DefaultLanguage;
+                System.Globalization.CultureInfo.CurrentUICulture = new("en-US");
+                Assert.Equal(one, AppConfig.DefaultLanguage);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentUICulture = before;
+            }
         }
 
         [Fact]
@@ -280,35 +298,23 @@ namespace RevitAgent.Tests
         }
 
         [Fact]
-        public void MainViewModel_SwitchLanguageCommand_TogglesAndUpdatesProperties()
+        public void EveryPlaceholderAndVerbForm_IsTheSameInBothLanguages()
         {
-            using var rig = new Host.HostRig();
-            var localization = new LocalizationService();
-            var settingsVm = new SettingsViewModel(rig.Config, new RevitAgent.Core.Policy.GatewayPolicy(), rig.Paths, rig.Log, localization);
-            var mainVm = new MainViewModel(rig.Dashboard, settingsVm, new AuditLogViewModel(rig.Log, localization), rig.Ipc, rig.Log, localization);
+            var viDict = ParseDictionaryXml(ResolveDictionaryPath(PossibleViVnPaths));
+            var enDict = ParseDictionaryXml(ResolveDictionaryPath(PossibleEnUsPaths));
+            static string Holes(string text) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(text, @"\{\d").Select(m => m.Value).Distinct().Order());
 
-            // Assert initial
-            Assert.Equal(LocalizationService.CultureVietnamese, mainVm.CurrentLanguage);
+            foreach (var (key, vi) in viDict)
+            {
+                Assert.True(Holes(vi) == Holes(enDict[key]), $"{key}: '{vi}' and '{enDict[key]}' do not have the same placeholders");
+            }
 
-            // Act - Switch to en-US
-            mainVm.SwitchLanguageCommand.Execute("en-US");
-
-            // Assert
-            Assert.Equal(LocalizationService.CultureEnglish, mainVm.CurrentLanguage);
-            Assert.Equal(LocalizationService.CultureEnglish, localization.CurrentLanguage);
-            Assert.True(mainVm.DesktopStatusText == "Desktop Interactive" || mainVm.DesktopStatusText == "Desktop Locked / Disconnected");
-
-            // Act - Toggle without parameter
-            mainVm.SwitchLanguageCommand.Execute(null);
-
-            // Assert toggled back to vi-VN
-            Assert.Equal(LocalizationService.CultureVietnamese, mainVm.CurrentLanguage);
-            Assert.Equal(LocalizationService.CultureVietnamese, localization.CurrentLanguage);
-            Assert.True(mainVm.DesktopStatusText == "Desktop Interactive" || mainVm.DesktopStatusText == "Desktop Bị khóa / Mất kết nối");
+            // English verbs need two forms, "did|do": "AI opened Revit" and "AI could not open Revit".
+            Assert.All(enDict.Where(e => e.Key.StartsWith("Str_Act", StringComparison.Ordinal)), e => Assert.True(e.Value.Split('|').Length == 2, $"{e.Key} needs 'did|do'"));
         }
 
         [Fact]
-        public void EveryUserVisibleKeyUsedByViewsAndViewModels_ExistsInBothDictionaries_AndNoV1StringsRemain()
+        public void EveryUserVisibleKeyUsedByViewsAndViewModels_ExistsInBothDictionaries_AndNoStringIsLeftOver()
         {
             var viDict = ParseDictionaryXml(ResolveDictionaryPath(PossibleViVnPaths));
             var enDict = ParseDictionaryXml(ResolveDictionaryPath(PossibleEnUsPaths));
@@ -326,7 +332,7 @@ namespace RevitAgent.Tests
 
             Assert.NotNull(hostDir);
             var sources = Directory.GetFiles(hostDir, "*.*", SearchOption.AllDirectories)
-                .Where(f => (f.EndsWith(".cs") || f.EndsWith("MainWindow.xaml")) && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
+                .Where(f => (f.EndsWith(".cs") || (f.EndsWith(".xaml") && !f.Contains("Strings."))) && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
                 .Select(File.ReadAllText)
                 .ToList();
             Assert.NotEmpty(sources);
@@ -337,10 +343,9 @@ namespace RevitAgent.Tests
             Assert.True(missingVi.Count == 0, "Keys used but missing in vi-VN: " + string.Join(", ", missingVi));
             Assert.True(missingEn.Count == 0, "Keys used but missing in en-US: " + string.Join(", ", missingEn));
 
-            foreach (var key in viDict.Keys.Concat(enDict.Keys))
-            {
-                Assert.DoesNotContain("Telegram", key);
-            }
+            // Str_Act_<tool> is put together at run time.
+            var unused = viDict.Keys.Where(k => !used.Contains(k) && !k.StartsWith("Str_Act_", StringComparison.Ordinal)).ToList();
+            Assert.True(unused.Count == 0, "Keys nobody uses: " + string.Join(", ", unused));
         }
 
         [Fact]

@@ -596,7 +596,7 @@ public sealed class MachineReadiness
                 Title = "Add-in allowlist configuration",
                 Status = MachineCheckStatus.Warn,
                 Detail = $"There is no add-in allowlist file yet ({filePath}).",
-                Fix = "Add and enable at least one add-in in the allowlist on the Host dashboard ('Allowed add-ins' tab)."
+                Fix = "Add and enable at least one add-in in the allowlist on the Host dashboard (Settings, Allowed add-ins)."
             };
         }
 
@@ -748,7 +748,7 @@ public sealed class MachineReadiness
     // [host] Host pipe \\.\pipe\revitagent-mcp reachable
     private static async Task<MachineCheckItem> CheckHostAsync(MachineCheckOptions options, CancellationToken cancellationToken)
     {
-        var pipeName = options.PipeName ?? GatewayPipeListener.DefaultPipeName;
+        var pipeName = options.PipeName ?? HostInstance.PipeName;
         bool reachable = false;
 
         try

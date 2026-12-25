@@ -249,7 +249,7 @@ namespace RevitAgent.Bridge.Tools
             var key = ctx.Args.Str("document") ?? ctx.Args.Str("path") ?? ctx.Args.Str("title");
             var doc = key == null
                 ? ctx.ActiveDocument ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "No document is open.")
-                : ctx.FindOpenDocument(key, exactPath: true) ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "No open document matches '" + key + "'. Pass the title or path of an open document (doc_open opens one).");
+                : ctx.FindOpenDocument(key);
             if (doc.IsLinked)
             {
                 throw ToolArgs.Invalid("'" + doc.Title + "' is a linked model; it closes with its host document.");
@@ -317,10 +317,17 @@ namespace RevitAgent.Bridge.Tools
 
             if (!string.IsNullOrWhiteSpace(preferred))
             {
-                var named = ctx.FindOpenDocument(preferred!);
-                if (Qualifies(named))
+                try
                 {
-                    return named;
+                    var named = ctx.FindOpenDocument(preferred!);
+                    if (Qualifies(named))
+                    {
+                        return named;
+                    }
+                }
+                catch (BridgeToolException)
+                {
+                    // unknown or shared title: fall back to any other qualifying document, as documented
                 }
             }
 

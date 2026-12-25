@@ -63,6 +63,9 @@ Searches are bounded (time budget, 100 000 elements), skip offscreen subtrees un
 
 ## 4. Snapshot format
 
+Ref numbers are never reused: the next snapshot continues counting (`e42`, `e43`, …), so a ref of an earlier
+snapshot fails with `NOT_FOUND` instead of naming another element.
+
 ```text
 - Window "RevitAgent UI Test App" [ref=e1]
   - Text "Ready" [ref=e2] id=lblStatus
@@ -76,7 +79,7 @@ Attributes: `label="…"` (visible text of WPF buttons/items whose Name is empty
 `id=`, `value="…"` (never for password fields), `disabled`, `focused`, `checked`/`unchecked`/`mixed`,
 `collapsed`/`expanded`, `selected`, `offscreen`, `box=x,y,w,h` (with `bounds=true`, window-relative pixels).
 Actions in parentheses: `invoke`, `toggle`, `expand`, `select`, `type`, `range`, `scroll`, `text`.
-Default: interactive elements only, 400 nodes, depth 25; the JSON header lists `also_open` windows of the
+Default: interactive elements (and trees, grids, tables and lists that scroll or have an id or name), 400 nodes, depth 25; the JSON header lists `also_open` windows of the
 same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a window is large.
 
 ## 5. Tools
@@ -92,7 +95,7 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 | `ui_wait` | Read | Window appears / gone, element appears / gone / enabled; `TIMEOUT` error with the last state. |
 | `ui_expect` | Read | Retrying assertion → `{pass, message, actual, target}`; `is` (exists, gone, enabled, disabled, visible, hidden, focused, checked, unchecked, mixed, selected, expanded, collapsed), `text` (+`exact`), `match` (regex), `count`. |
 | `ui_click` | Interact | Pattern first: Invoke → Toggle → SelectionItem → ExpandCollapse → default action; then a real mouse click. `button=right`, `double=true`, `mouse=true` force the mouse. `x`,`y` without ref/selector = window-relative pixels (canvas). |
-| `ui_type` | Interact | Value pattern (`append`, `verify`); `keyboard=true` real Unicode keystrokes after Ctrl+A; `clear=true`; no target = focused element. Refuses password fields. |
+| `ui_type` | Interact | Value pattern (`append`, `verify`); `keyboard=true` real Unicode keystrokes after Ctrl+A; `clear=true` empties the field first (alone: only empties it; needs a target); no target = focused element. Refuses password fields. |
 | `ui_select` | Interact | `item` (name: exact, then contains) or `index` inside a combo/list/tab/tree (expands and collapses combos); no item = select the target itself (a ribbon tab). |
 | `ui_toggle` | Interact | `state=on/off` (idempotent) or flip. |
 | `ui_expand` | Interact | Expand / `collapse=true`. |
@@ -108,6 +111,9 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 4. Otherwise `TARGET_NOT_READY` with `details.reason` = `covered`, `minimized`, `session_locked` or `desktop_not_rendered`, and a hint to use `view_export_image`. Other windows' titles are never reported.
 
 The `from_screen` parameter no longer exists. To check the Revit model view, call `view_export_image` directly: it renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected, and returns `{path, width, height, view_id, view_name, document}`. Check `method` and `captured_window` before treating an image as evidence.
+
+An action on a window that a modal window has disabled is refused with `MODAL_BLOCKED`, naming the window to
+act on first; the read tools still work on it. A window that is disabled for a moment only (its dialog is closing) is waited for: up to 3 s, within `timeout_s`.
 
 Actions auto-wait (`timeout_s`, default 5 s) until the target exists and is enabled. All UIA work runs on a
 worker thread with a wall-clock budget; one global input lock serializes actions (`BUSY` after 20 s).
@@ -157,7 +163,7 @@ are that tool's arguments. Property names are case-insensitive.
 ```
 
 - Tool arguments: `pid` (required), `script_path` or inline `script`, `out_dir` (inside the gateway
-  runs/captures folders; default `<current run>\evidence\ui-scripts\<name>_<time>`, else `<home>\runs\ui-scripts\<name>_<time>`), `vars`, `screenshots`,
+  runs/captures folders; default `<current run>\evidence\ui-scripts\<name>_<time>`, else `ui-scripts\<name>_<time>` in the runs folder), `vars`, `screenshots`,
   `validate_only`, `timeout_s` (600).
 - Top-level keys: `name`, `timeout` (seconds per step, default 10), `screenshots` (`fail` | `each` | `none`),
   `vars`, `dialogs`, `steps`.
@@ -181,7 +187,8 @@ are that tool's arguments. Property names are case-insensitive.
   word. Such a dialog is left for a human and the step in front of it ends `blocked`.
 - Step outcome: every step is required unless `optional: true`. Step status is `passed`, `failed`,
   `skipped` (after the run stopped) or `blocked` (a forbidden dialog or a safety refusal). The first failed or
-  blocked required step stops the run; an optional step that fails is recorded and the run goes on.
+  blocked required step stops the run; an optional step that fails is recorded and the run goes on. Every wait
+  inside a step ends with the run's `timeout_s`; a step cut off by it fails with `run time budget exhausted`.
 - Run verdict: `passed`, `failed` (a required step failed) or `blocked` (a required step was blocked).
 - Report: `report.json`, `report.md`, `NN_<status>.png`, `NN_<status>_snapshot.txt`. The tool result has
   `status` (the verdict), `passed`, `failed`, `blocked`, `optional_failed`, `skipped`, `failed_steps`
@@ -212,8 +219,9 @@ localized equivalents included). An unknown `action` is a validation error. Warn
 | `NOT_FOUND` | No window/element matches, stale ref, process gone → `ui_list_windows`, new `ui_snapshot`. |
 | `TARGET_NOT_READY` | Disabled element, no clickable point, UI not responding, focus could not be obtained → observe, wait, scroll into view, retry. |
 | `VALIDATION_FAILED` | Bad selector / key string / argument combination. |
-| `PERMISSION_DENIED` | Password field, Alt+F4 on the main window (or when another window than the named one is in front), save path outside the runs/captures folders, forbidden script content, elevated target (UIPI: run Revit normally or the Host elevated). |
+| `PERMISSION_DENIED` | A dialog that only a human answers (§9), password field, Alt+F4 on the main window (or when another window than the named one is in front), save path outside the runs/captures folders, forbidden script content, elevated target (UIPI: run Revit normally or the Host elevated). |
 | `DEPENDENCY_FAILED` | Windows session locked / no interactive desktop (LogonUI in this session or `OpenInputDesktop` fails) → unlock; RDP: keep the session connected. |
+| `MODAL_BLOCKED` | The target window is disabled by a modal window (named in the message) → act on that window or close it first. |
 | `BUSY` | Another UI action is running. |
 | `TIMEOUT` | `ui_wait` condition never became true (details carry the last state). |
 
@@ -223,11 +231,22 @@ localized equivalents included). An unknown `action` is a validation error. Warn
   every keystroke — and, for `ui_type keyboard=true` / `ui_keys` with a target, only after keyboard focus is
   verified to be on that element. Mouse input only when the real cursor position is over a window of the target
   pid (checked right before every button/wheel event; a drag path is checked up front and never drops outside).
-  Focus theft or a moved cursor aborts the rest of the sequence.
+  Focus theft or a moved cursor aborts the rest of the sequence. A click waits up to 3 s for somebody else's mouse to rest, then places the cursor again.
 - After a timeout the abandoned work is cancelled before it can send more input, and the input lock is held
   until it has stopped (at most 15 s).
 - Pattern actions need no focus and are preferred everywhere.
 - Password fields are never typed into and their values are never returned.
+- A dialog about security, licenses, sign-in, recovery, deleting, overwriting, replacing or saving is refused with
+  `PERMISSION_DENIED`: a human answers it. These words count:
+  - always: the title and the static texts;
+  - in a message with answer buttons: also the button labels and the text of a read-only text box;
+  - next to a list, tree, tab or grid (a warning with the elements it is about): also a message in a read-only text box (several
+    lines, or more than 60 characters). Button labels and short read-only fields do not count;
+  - in a window to fill in (it has a combo box, or a text box you can type into): nothing more. What somebody typed and the log of
+    an add-in are data.
+
+  "Read-only" also means a native text box of several lines without a tab stop: Revit shows its warnings ("319 elements and 4 views
+  will be deleted") in one. A message that cannot be read is refused too, and so is a modal prompt that did not come back completely (a busy Revit): the error says so. Take a `ui_screenshot`, wait a moment and try again.
 - Tests (`tests/RevitAgent.Tests/Ui`) only target the test app they start, kill it at the end, and skip
   (not fail) when the desktop is locked, non-interactive, or `REVITAGENT_SKIP_UI_TESTS=1`.
 

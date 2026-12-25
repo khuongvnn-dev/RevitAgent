@@ -1,6 +1,7 @@
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
+using RevitAgent.Core.Ui;
 
 namespace RevitAgent.Core.Revit;
 
@@ -14,9 +15,16 @@ public sealed record UiaItem(string ControlType, string Name, string AutomationI
 /// </summary>
 public static class UiaDialogReader
 {
-    private const int MaxItems = 120;
+    /// <summary><see cref="UiaItem.ControlType"/> of a text box nobody can type into. Its Name is its text, or <see cref="Unread"/>.</summary>
+    public const string ReadOnlyBox = "ReadOnlyTextBox";
 
-    /// <summary>Elements of the dialog (all descendants for TaskDialogs, buttons + texts + progress bars otherwise), or null on timeout/failure.</summary>
+    /// <summary>The text of a read-only box did not come back.</summary>
+    public const string Unread = "\0";
+
+    private const int MaxItems = 120;
+    private const int MaxBoxChars = 2000;
+
+    /// <summary>Elements of the dialog (all descendants for TaskDialogs, buttons + texts + text boxes + combo boxes + progress bars otherwise), or null on timeout/failure.</summary>
     public static IReadOnlyList<UiaItem>? Read(IntPtr hwnd, bool allDescendants, TimeSpan timeout, out string? note)
     {
         var (completed, value, error) = RunWithTimeout(
@@ -26,8 +34,9 @@ public static class UiaDialogReader
                 var root = automation.FromHandle(hwnd);
                 var elements = allDescendants
                     ? root.FindAllDescendants()
-                    : root.FindAllDescendants(cf => cf.ByControlType(ControlType.Button).Or(cf.ByControlType(ControlType.Text)).Or(cf.ByControlType(ControlType.ProgressBar)));
-                return elements.Take(MaxItems).Select(ToItem).ToArray();
+                    : root.FindAllDescendants(cf => cf.ByControlType(ControlType.Button).Or(cf.ByControlType(ControlType.Text)).Or(cf.ByControlType(ControlType.ProgressBar))
+                        .Or(cf.ByControlType(ControlType.Edit)).Or(cf.ByControlType(ControlType.Document)).Or(cf.ByControlType(ControlType.ComboBox)));
+                return elements.Take(MaxItems).Select(e => allDescendants ? ToItem(e) : TextBox(e, ToItem(e))).ToArray();
             },
             timeout);
 
@@ -124,6 +133,34 @@ public static class UiaDialogReader
             // Fail closed: an unreadable IsEnabled counts as enabled, so the button's label still counts for the dialog's safety class.
             !e.Properties.IsEnabled.TryGetValue(out var enabled) || enabled,
             e.Properties.NativeWindowHandle.ValueOrDefault);
+    }
+
+    /// <summary>
+    /// A text box of a window without native controls (WPF): read-only, it gives its text. One to type into keeps "Edit" and gives nothing: its
+    /// text is data, and may be a password. Any other element comes back as it is.
+    /// </summary>
+    private static UiaItem TextBox(AutomationElement e, UiaItem item)
+    {
+        var document = item.ControlType == nameof(ControlType.Document);
+        var cls = e.Properties.ClassName.ValueOrDefault ?? string.Empty;
+        if (item.ControlType != nameof(ControlType.Edit) && !(document && (cls.Contains("edit", StringComparison.OrdinalIgnoreCase) || cls.Contains("RichTextBox", StringComparison.OrdinalIgnoreCase))))
+        {
+            return item;
+        }
+
+        if (e.Properties.IsPassword.ValueOrDefault)
+        {
+            return item with { ControlType = nameof(ControlType.Edit), Name = string.Empty };
+        }
+
+        var value = e.Patterns.Value.PatternOrDefault;
+        var range = value is null ? e.Patterns.Text.PatternOrDefault?.DocumentRange : null;
+        bool? valueReadOnly = value is not null && value.IsReadOnly.TryGetValue(out var v) ? v : null;
+        var textReadOnly = range?.GetAttributeValue(e.Automation.TextAttributeLibrary.IsReadOnly) as bool?;
+        var focusable = !item.Enabled || !e.Properties.IsKeyboardFocusable.TryGetValue(out var f) || f;
+        return DialogTextBox.IsReadOnly(document, valueReadOnly, editStyle: null, textReadOnly, focusable)
+            ? item with { ControlType = ReadOnlyBox, Name = (value is not null ? value.Value.ValueOrDefault : range?.GetText(MaxBoxChars)) ?? Unread }
+            : item with { ControlType = nameof(ControlType.Edit), Name = string.Empty };
     }
 
     private static (bool Completed, T? Value, Exception? Error) RunWithTimeout<T>(Func<T> work, TimeSpan timeout)

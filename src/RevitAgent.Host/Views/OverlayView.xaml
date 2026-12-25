@@ -1,0 +1,460 @@
+<UserControl x:Class="RevitAgent.Host.Views.OverlayView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:RevitAgent.Host.ViewModels"
+             xmlns:models="clr-namespace:RevitAgent.Host.Models"
+             xmlns:views="clr-namespace:RevitAgent.Host.Views"
+             xmlns:controls="clr-namespace:RevitAgent.Host.Controls"
+             xmlns:services="clr-namespace:RevitAgent.Host.Services"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+    <UserControl.Resources>
+        <Style x:Key="BoxMiddle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BrushSheet}"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="24,20,24,24"/>
+            <Setter Property="Width" Value="620"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="28"/>
+        </Style>
+        <Style x:Key="BoxPicture" TargetType="Border" BasedOn="{StaticResource BoxMiddle}">
+            <Setter Property="Width" Value="Auto"/>
+            <Setter Property="MinWidth" Value="620"/>
+            <Setter Property="MaxWidth" Value="1500"/>
+        </Style>
+        <!-- One line of the About box: what it is, what it says, and maybe a button -->
+        <Style x:Key="FactLine" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushRule}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="0,11"/>
+        </Style>
+        <Style x:Key="FactName" TargetType="TextBlock" BasedOn="{StaticResource Soft}">
+            <Setter Property="DockPanel.Dock" Value="Left"/>
+            <Setter Property="Width" Value="132"/>
+            <Setter Property="Margin" Value="0,0,16,0"/>
+        </Style>
+        <Style x:Key="FactLink" TargetType="Button" BasedOn="{StaticResource BtnText}">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="ToolTip" Value="{Binding CommandParameter, RelativeSource={RelativeSource Self}}"/>
+        </Style>
+        <Style x:Key="BoxSide" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource BrushSheet}"/>
+            <Setter Property="Padding" Value="24,20,12,20"/>
+            <Setter Property="Width" Value="430"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Background="{DynamicResource BrushVeil}">
+        <Border Style="{StaticResource BoxMiddle}" AutomationProperties.Name="{DynamicResource Str_BtnConnect}" AutomationProperties.AutomationId="BoxConnect" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.Connect}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_BtnConnect}"/>
+                </DockPanel>
+                <StackPanel>
+                    <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnCopyCommand}" ToolTip="{DynamicResource Str_Tip_CopyCommand}" Command="{Binding Dashboard.CopyClaudeCodeCommand}" AutomationProperties.AutomationId="CopyCommand"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Strong}" Text="Claude Code"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ConnectCodeMore}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnCopyConfig}" ToolTip="{DynamicResource Str_Tip_CopyConfig}" Command="{Binding Dashboard.CopyClaudeJsonCommand}" AutomationProperties.AutomationId="CopyConfig"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ConnectDesktop}"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ConnectDesktopMore}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource ProblemText}" Text="{DynamicResource Str_ValShimNotFound}" Margin="0,12,0,0" Visibility="{Binding Dashboard.IsShimAvailable, Converter={StaticResource HideIf}}"/>
+                    <Expander Header="{DynamicResource Str_TechDetail}" ToolTip="{DynamicResource Str_Tip_TechDetail}" Margin="0,16,0,0" AutomationProperties.AutomationId="TechDetail">
+                        <StackPanel Margin="0,8,0,0">
+                            <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_TechPipe}"/>
+                            <TextBox IsReadOnly="True" Text="{Binding Dashboard.PipeFullName, Mode=OneWay}" FontSize="13" Margin="0,3,0,8" AutomationProperties.Name="{DynamicResource Str_TechPipe}"/>
+                            <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_TechShim}"/>
+                            <TextBox IsReadOnly="True" Text="{Binding Dashboard.ShimText, Mode=OneWay}" FontSize="13" Margin="0,3,0,0" AutomationProperties.Name="{DynamicResource Str_TechShim}"/>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border Style="{StaticResource BoxPicture}" AutomationProperties.Name="{DynamicResource Str_BtnScreen}" AutomationProperties.AutomationId="BoxScreenshot" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.Screenshot}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnScreenAgain}" ToolTip="{DynamicResource Str_Tip_ScreenAgain}" Margin="0,0,7,0" Command="{Binding ShowScreenCommand}" CommandParameter="{Binding Dashboard.ScreenshotOf}" AutomationProperties.AutomationId="ScreenAgain"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{Binding Dashboard.ScreenshotOf.YearText, StringFormat=Revit {0}}"/>
+                </DockPanel>
+                <Image Source="{Binding Dashboard.ScreenshotPreview}" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="{DynamicResource Str_BtnScreen}"/>
+            </DockPanel>
+        </Border>
+
+        <Border Style="{StaticResource BoxSide}" AutomationProperties.Name="{DynamicResource Str_BtnRunScenarios}" AutomationProperties.AutomationId="BoxRunScenarios" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.RunScenarios}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,12,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_BtnRunScenarios}"/>
+                </DockPanel>
+                <Grid VerticalAlignment="Top">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_NoScenarios}" Visibility="{Binding Scenarios.HasScenarios, Converter={StaticResource HideIf}}" Margin="0,0,12,0"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsControl ItemsSource="{Binding Scenarios.Scenarios}" Focusable="False" Margin="0,0,12,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type models:ScenarioItemViewModel}">
+                                        <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,10">
+                                            <CheckBox IsChecked="{Binding IsSelected}" ToolTip="{DynamicResource Str_Tip_PickScenario}" AutomationProperties.Name="{Binding Name}">
+                                                <StackPanel Margin="4,0,0,0">
+                                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                    <TextBlock Style="{StaticResource Small}" Text="{Binding LastResult}"/>
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                    <StackPanel Grid.Row="1" Margin="0,16,12,0">
+                        <Border Background="{DynamicResource BrushFill}" CornerRadius="6" Padding="14,12" Margin="0,0,0,14" Visibility="{Binding Scenarios.HasReadinessProblems, Converter={StaticResource ShowIf}}" AutomationProperties.AutomationId="ReadinessProblems">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_NotReady}"/>
+                                <ItemsControl ItemsSource="{Binding Scenarios.ReadinessProblems}" Focusable="False" Margin="0,4,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Style="{StaticResource Soft}" Text="{Binding}" Margin="0,2"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="{DynamicResource Str_BtnRunAnyway}" ToolTip="{DynamicResource Str_Tip_RunAnyway}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding Scenarios.RunAnywayCommand}" AutomationProperties.AutomationId="RunAnyway"/>
+                            </StackPanel>
+                        </Border>
+                        <Button Style="{StaticResource BtnMain}" Content="{Binding Scenarios.RunButtonText}" ToolTip="{DynamicResource Str_Tip_RunNow}" HorizontalAlignment="Left" Command="{Binding Scenarios.RunBatchCommand}" AutomationProperties.AutomationId="RunNow"/>
+                    </StackPanel>
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <Border Style="{StaticResource BoxSide}" AutomationProperties.Name="{DynamicResource Str_ScheduleTitle}" AutomationProperties.AutomationId="BoxSchedule" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.Schedule}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,12,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_ScheduleTitle}"/>
+                </DockPanel>
+                <Grid VerticalAlignment="Top">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel Margin="0,0,12,4">
+                            <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Scenarios.ScheduleEnabled}" ToolTip="{DynamicResource Str_Tip_ScheduleOn}" AutomationProperties.Name="{DynamicResource Str_ScheduleEnable}" AutomationProperties.AutomationId="ScheduleOn"/>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ScheduleEnable}"/>
+                                        <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ScheduleEnableMore}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ScheduleTime}" Margin="0,18,0,5"/>
+                            <TextBox Width="90" HorizontalAlignment="Left" Text="{Binding Scenarios.ScheduleTime, UpdateSourceTrigger=PropertyChanged}" ToolTip="{DynamicResource Str_Tip_ScheduleTime}" AutomationProperties.Name="{DynamicResource Str_ScheduleTime}" AutomationProperties.AutomationId="ScheduleTime"/>
+                            <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_RevitVersion}" Margin="0,18,0,5"/>
+                            <ComboBox Width="150" HorizontalAlignment="Left" ItemsSource="{Binding Dashboard.InstalledVersions}" SelectedValuePath="Year" SelectedValue="{Binding Scenarios.ScheduleRevitYear}" ToolTip="{DynamicResource Str_Tip_ScheduleYear}" AutomationProperties.Name="{DynamicResource Str_RevitVersion}" AutomationProperties.AutomationId="ScheduleYear"/>
+                            <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ScheduleDays}" Margin="0,18,0,5"/>
+                            <WrapPanel ToolTip="{DynamicResource Str_Tip_ScheduleDays}">
+                                <CheckBox Content="{DynamicResource Str_Mon}" IsChecked="{Binding Scenarios.DayMon}" Margin="0,4,11,4" AutomationProperties.AutomationId="DayMon"/>
+                                <CheckBox Content="{DynamicResource Str_Tue}" IsChecked="{Binding Scenarios.DayTue}" Margin="0,4,11,4" AutomationProperties.AutomationId="DayTue"/>
+                                <CheckBox Content="{DynamicResource Str_Wed}" IsChecked="{Binding Scenarios.DayWed}" Margin="0,4,11,4" AutomationProperties.AutomationId="DayWed"/>
+                                <CheckBox Content="{DynamicResource Str_Thu}" IsChecked="{Binding Scenarios.DayThu}" Margin="0,4,11,4" AutomationProperties.AutomationId="DayThu"/>
+                                <CheckBox Content="{DynamicResource Str_Fri}" IsChecked="{Binding Scenarios.DayFri}" Margin="0,4,11,4" AutomationProperties.AutomationId="DayFri"/>
+                                <CheckBox Content="{DynamicResource Str_Sat}" IsChecked="{Binding Scenarios.DaySat}" Margin="0,4,11,4" AutomationProperties.AutomationId="DaySat"/>
+                                <CheckBox Content="{DynamicResource Str_Sun}" IsChecked="{Binding Scenarios.DaySun}" Margin="0,4,11,4" AutomationProperties.AutomationId="DaySun"/>
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ScheduleScenarios}" Margin="0,18,0,5"/>
+                            <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_NoScenarios}" Visibility="{Binding Scenarios.HasScenarios, Converter={StaticResource HideIf}}"/>
+                            <ItemsControl ItemsSource="{Binding Scenarios.Scenarios}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type models:ScenarioItemViewModel}">
+                                        <CheckBox IsChecked="{Binding IsScheduled}" Margin="0,5" AutomationProperties.Name="{Binding Name}">
+                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="1" Margin="0,16,12,0">
+                        <TextBlock Style="{StaticResource ProblemText}" Text="{Binding Scenarios.ScheduleProblem}" Margin="0,0,0,8" Visibility="{Binding Scenarios.ScheduleProblem, Converter={StaticResource ShowIfText}}" AutomationProperties.AutomationId="ScheduleProblem"/>
+                        <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnSaveSchedule}" ToolTip="{DynamicResource Str_Tip_SaveSchedule}" HorizontalAlignment="Left" Command="{Binding Scenarios.SaveScheduleCommand}" AutomationProperties.AutomationId="SaveSchedule"/>
+                    </StackPanel>
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <Border Style="{StaticResource BoxSide}" AutomationProperties.Name="{DynamicResource Str_BtnAddRevit}" AutomationProperties.AutomationId="BoxAddRevit" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.AddRevit}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,12,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_BtnAddRevit}"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_RevitFound}" Visibility="{Binding Dashboard.HasHiddenVersions, Converter={StaticResource ShowIf}}" Margin="0,0,0,4"/>
+                        <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_RevitAllListed}" Visibility="{Binding Dashboard.HasHiddenVersions, Converter={StaticResource HideIf}}"/>
+                        <ItemsControl ItemsSource="{Binding Dashboard.HiddenVersions}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type models:InstalledRevitItem}">
+                                    <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnAdd}" ToolTip="{DynamicResource Str_Tip_ShowRevit}" AutomationProperties.AutomationId="ShowRevit"
+                                                    Command="{Binding DataContext.Dashboard.ShowVersionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                                <TextBlock Style="{StaticResource Strong}" Text="{Binding YearText, StringFormat=Revit {0}}"/>
+                                                <TextBlock Style="{StaticResource Small}" Text="{Binding ExePath}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Height="14"/>
+                        <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,12">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnPickRevitExe}" ToolTip="{DynamicResource Str_Tip_PickRevitExe}" Command="{Binding Dashboard.PickRevitExeCommand}" AutomationProperties.AutomationId="PickRevitExe"/>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_RevitElsewhere}"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_RevitElsewhereMore}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Border Style="{StaticResource BoxSide}" AutomationProperties.Name="{DynamicResource Str_AddinTitle}" AutomationProperties.AutomationId="BoxAddin" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.Addin}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,12,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_AddinTitle}"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_AddinFile}" Margin="0,0,0,5"/>
+                        <TextBox Text="{Binding Addins.EditPath, UpdateSourceTrigger=PropertyChanged}" Tag="{DynamicResource Str_AddinFileHint}" ToolTip="{DynamicResource Str_Tip_AddinFile}" AutomationProperties.Name="{DynamicResource Str_AddinFile}" AutomationProperties.AutomationId="AddinFile"/>
+                        <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_AddinFileMore}" Margin="0,3,0,0"/>
+                        <Button Content="{DynamicResource Str_BtnPickFile}" ToolTip="{DynamicResource Str_Tip_AddinPick}" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding Addins.BrowseCommand}" AutomationProperties.AutomationId="AddinPick"/>
+                        <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_AddinName}" Margin="0,18,0,5"/>
+                        <TextBox Text="{Binding Addins.EditName, UpdateSourceTrigger=PropertyChanged}" Tag="{DynamicResource Str_AddinNameHint}" AutomationProperties.Name="{DynamicResource Str_AddinName}" AutomationProperties.AutomationId="AddinName"/>
+                        <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_AddinNameMore}" Margin="0,3,0,0"/>
+                        <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_AddinNote}" Margin="0,18,0,5"/>
+                        <TextBox Text="{Binding Addins.EditNote, UpdateSourceTrigger=PropertyChanged}" ToolTip="{DynamicResource Str_Tip_AddinNote}" AutomationProperties.Name="{DynamicResource Str_AddinNote}" AutomationProperties.AutomationId="AddinNote"/>
+                        <TextBlock Style="{StaticResource ProblemText}" Text="{Binding Addins.Message}" Margin="0,14,0,0" Visibility="{Binding Addins.Message, Converter={StaticResource ShowIfText}}" AutomationProperties.AutomationId="AddinProblem"/>
+                        <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnSaveAddin}" ToolTip="{DynamicResource Str_Tip_AddinSave}" HorizontalAlignment="Left" Margin="0,18,0,0" Command="{Binding Addins.SaveCommand}" AutomationProperties.AutomationId="AddinSave"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Drag events are taken on the way down: the text box would refuse a file -->
+        <Border Style="{StaticResource BoxMiddle}" AllowDrop="True" PreviewDragOver="OnFilesOver" PreviewDrop="OnFilesDropped"
+                AutomationProperties.Name="{DynamicResource Str_BtnProblem}" AutomationProperties.AutomationId="BoxReport" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.Report}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_BtnProblem}"/>
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" DataContext="{Binding Report}">
+                    <DockPanel Margin="0,12,0,0" Visibility="{Binding IsMade, Converter={StaticResource HideIf}}">
+                        <Button DockPanel.Dock="Left" Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnMakeZip}" ToolTip="{DynamicResource Str_Tip_MakeZip}" Command="{Binding CreateCommand}" AutomationProperties.AutomationId="MakeZip"/>
+                        <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ReportLocal}" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource ProblemText}" Text="{Binding Problem}" Margin="0,12,0,0" Visibility="{Binding Problem, Converter={StaticResource ShowIfText}}" AutomationProperties.AutomationId="ReportProblem"/>
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel DataContext="{Binding Report}">
+                        <StackPanel Visibility="{Binding IsMade, Converter={StaticResource HideIf}}">
+                            <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ReportAsk}" Margin="0,0,0,5"/>
+                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" Tag="{DynamicResource Str_ReportAskMore}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="170"
+                                     VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Str_ReportAsk}" AutomationProperties.AutomationId="ReportText"/>
+                            <ItemsControl ItemsSource="{Binding Files}" Focusable="False" Margin="0,8,0,0" AutomationProperties.AutomationId="ReportFiles">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:ReportFile}">
+                                        <DockPanel Margin="0,0,0,2">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnTakeOut}" ToolTip="{DynamicResource Str_Tip_TakeOut}" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" AutomationProperties.AutomationId="TakeOutFile"/>
+                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding SizeText}" VerticalAlignment="Center" Margin="12,0,8,0"/>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <Button Content="{DynamicResource Str_BtnAddFiles}" ToolTip="{DynamicResource Str_Tip_AddFiles}" Command="{Binding PickMoreCommand}" AutomationProperties.AutomationId="AddFiles"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ReportDrop}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            </StackPanel>
+
+                            <TextBlock Style="{StaticResource Strong}" Text="{DynamicResource Str_ReportKit}" Margin="0,20,0,4"/>
+                            <Border Style="{StaticResource FactLine}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding FactsSize}" Margin="12,1,0,0"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource Str_ReportFacts}" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ReportFactsMore}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource FactLine}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding LogsSize}" Margin="12,1,0,0"/>
+                                    <CheckBox IsChecked="{Binding WithLogs}" AutomationProperties.Name="{DynamicResource Str_ReportLogs}" AutomationProperties.AutomationId="WithLogs">
+                                        <StackPanel Margin="4,0,0,0">
+                                            <TextBlock Text="{DynamicResource Str_ReportLogs}" TextWrapping="Wrap"/>
+                                            <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ReportLogsMore}"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource FactLine}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding RunSize}" Margin="12,1,0,0"/>
+                                    <CheckBox IsChecked="{Binding WithRun}" IsEnabled="{Binding HasFailedRun}" AutomationProperties.Name="{DynamicResource Str_ReportRun}" AutomationProperties.AutomationId="WithRun">
+                                        <StackPanel Margin="4,0,0,0">
+                                            <TextBlock Text="{DynamicResource Str_ReportRun}" TextWrapping="Wrap"/>
+                                            <TextBlock Style="{StaticResource Small}" Text="{Binding RunText}" Visibility="{Binding HasFailedRun, Converter={StaticResource ShowIf}}" AutomationProperties.AutomationId="RunText"/>
+                                            <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ReportRunNone}" Visibility="{Binding HasFailedRun, Converter={StaticResource HideIf}}"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource FactLine}">
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ReportPublic}"/>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding IsMade, Converter={StaticResource ShowIf}}">
+                            <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,1" Padding="0,13" Margin="0,2,0,16">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource NodeTitle}" Text="{Binding MadeName}" AutomationProperties.AutomationId="ZipName"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding MadeText}" Margin="0,3,0,0"/>
+                                    <TextBlock Text="{Binding MadeNote}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="{Binding MadeNote, Converter={StaticResource ShowIfText}}" AutomationProperties.AutomationId="ZipNote"/>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnCopyFile}" ToolTip="{DynamicResource Str_Tip_CopyFile}" Command="{Binding CopyCommand}" AutomationProperties.AutomationId="CopyZip"/>
+                                <Button Content="{DynamicResource Str_BtnOpenFolder}" ToolTip="{DynamicResource Str_Tip_OpenFolder}" Margin="7,0,0,0" Command="{Binding OpenFolderCommand}" AutomationProperties.AutomationId="OpenZipFolder"/>
+                                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_FileCopied}" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="{Binding IsCopied, Converter={StaticResource ShowIf}}"/>
+                            </StackPanel>
+                            <WrapPanel Margin="0,12,0,0">
+                                <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_ReportNext}" VerticalAlignment="Center"/>
+                                <Button Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnAbout}" ToolTip="{DynamicResource Str_Tip_About}" Padding="4,0" MinHeight="0" AutomationProperties.AutomationId="ReportToAbout"
+                                        Command="{Binding DataContext.OpenOverlayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{x:Static vm:OverlayKind.About}"/>
+                            </WrapPanel>
+                            <StackPanel Orientation="Horizontal" Margin="-6,14,0,0">
+                                <Button Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnChange}" ToolTip="{DynamicResource Str_Tip_ChangeReport}" Command="{Binding ChangeCommand}" AutomationProperties.AutomationId="ChangeReport"/>
+                                <Button Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnOtherReport}" ToolTip="{DynamicResource Str_Tip_OtherReport}" Margin="8,0,0,0" Command="{Binding StartOverCommand}" AutomationProperties.AutomationId="OtherReport"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Border Style="{StaticResource BoxMiddle}" AutomationProperties.Name="{DynamicResource Str_BtnAbout}" AutomationProperties.AutomationId="BoxAbout" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.About}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_BtnAbout}"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel DataContext="{Binding About}">
+                        <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_AboutLead}" Margin="0,0,0,14"/>
+                        <Border Style="{StaticResource FactLine}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_AboutVersion}"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnInstallUpdate}" ToolTip="{DynamicResource Str_Tip_InstallUpdate}" Margin="14,0,0,0"
+                                        Command="{Binding InstallCommand}" Visibility="{Binding HasUpdate, Converter={StaticResource ShowIf}}" AutomationProperties.AutomationId="InstallUpdate"/>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnCheckUpdate}" ToolTip="{DynamicResource Str_Tip_CheckUpdate}" Margin="14,0,0,0"
+                                        Command="{Binding CheckCommand}" Visibility="{Binding CanCheck, Converter={StaticResource ShowIf}}" AutomationProperties.AutomationId="CheckUpdate"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource Strong}" Text="{x:Static vm:AboutViewModel.Version}" AutomationProperties.AutomationId="Version"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding UpdateText}" AutomationProperties.AutomationId="UpdateText"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_TitleBridge}"/>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Strong}" Text="{Binding BridgeText}" AutomationProperties.AutomationId="BridgeVersions"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding BridgeNote}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_EarlyAccess}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="14,0,0,0" IsChecked="{Binding EarlyAccess}" ToolTip="{DynamicResource Str_EarlyAccessWhat}"
+                                          AutomationProperties.Name="{DynamicResource Str_EarlyAccess}" AutomationProperties.AutomationId="EarlyAccess"/>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Str_EarlyAccessWhat}" TextWrapping="Wrap"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_EarlyAccessMore}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}" Margin="0,16,0,0">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_AboutAuthor}"/>
+                                <Button Style="{StaticResource FactLink}" Content="{x:Static vm:AboutViewModel.Author}" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:AboutViewModel.AuthorUrl}" AutomationProperties.AutomationId="LinkAuthor"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_AboutSource}"/>
+                                <Button Style="{StaticResource FactLink}" Content="{x:Static vm:AboutViewModel.RepoText}" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static services:AppUpdateService.RepoUrl}" AutomationProperties.AutomationId="LinkSource"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_AboutAsk}"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource FactLink}" Content="{DynamicResource Str_AboutIssues}" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:AboutViewModel.IssuesUrl}" AutomationProperties.AutomationId="LinkIssues"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_AboutIssuesMore}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FactName}" Text="{DynamicResource Str_AboutLicense}"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource FactLink}" Content="MIT" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:AboutViewModel.LicenseUrl}" AutomationProperties.AutomationId="LinkLicense"/>
+                                    <Button Style="{StaticResource FactLink}" Content="{DynamicResource Str_AboutThirdParty}" Margin="18,0,0,0" Command="{Binding OpenLinkCommand}" CommandParameter="{x:Static vm:AboutViewModel.ThirdPartyUrl}" AutomationProperties.AutomationId="LinkThirdParty"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FactLine}">
+                            <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_AboutTrademark}"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -89,8 +89,12 @@ public class ScenarioLibraryTests : IAsyncDisposable
 
         Assert.Single(list);
         Assert.Equal("scenario-one", list[0].ScenarioName);
-        Assert.Equal("PASS", list[0].LastVerdict);
+        Assert.Equal(("PASS", false), (list[0].LastVerdict, list[0].LastStopped));
         Assert.NotNull(list[0].LastRunId);
+
+        var stopped = runStore.CreateRun("scenario-one", trigger: "manual");
+        runStore.FinishRun(stopped.FolderPath, new RunFinishInfo { EndedAt = DateTimeOffset.Now, Verdict = "ERROR", Stopped = true });
+        Assert.True(libService.ListScenarios(root)[0].LastStopped);
     }
 
     [Fact]

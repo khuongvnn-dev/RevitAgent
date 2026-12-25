@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,6 +18,9 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- The same names as in WPF: tests write the few WinForms types with their namespace. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
   </ItemGroup>
 
   <ItemGroup>
@@ -30,7 +34,7 @@
     <Copy SourceFiles="..\..\src\RevitAgent.Host\Resources\Localization\Strings.en-US.xaml" DestinationFolder="$(TargetDir)Resources\Localization" SkipUnchangedFiles="true" />
     <Copy SourceFiles="..\..\src\RevitAgent.Host\Resources\Themes\DarkTheme.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
     <Copy SourceFiles="..\..\src\RevitAgent.Host\Resources\Themes\LightTheme.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="..\..\src\RevitAgent.Host\Resources\Themes\IconGeometries.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\..\src\RevitAgent.Host\Resources\Themes\Controls.xaml" DestinationFolder="$(TargetDir)Resources\Themes" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

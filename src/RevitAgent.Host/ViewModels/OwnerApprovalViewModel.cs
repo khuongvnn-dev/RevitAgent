@@ -10,9 +10,13 @@ namespace RevitAgent.Host.ViewModels
     using RevitAgent.Core.Policy;
     using RevitAgent.Host.Services;
 
-    /// <summary>One request on the dashboard card: "agent asks to install the Bridge", Approve / Deny.</summary>
-    public sealed class ApprovalRow
+    /// <summary>One request waiting for the owner: "AI asks to install the Bridge", Allow / Refuse.</summary>
+    public sealed partial class ApprovalRow : ObservableObject
     {
+        /// <summary>"Refused by itself in 4 min 12 s if you do not answer."</summary>
+        [ObservableProperty]
+        private string _countdown = string.Empty;
+
         public ApprovalRow(PendingApproval item, string text, Action<PendingApproval, bool> resolve)
         {
             Item = item;
@@ -28,23 +32,29 @@ namespace RevitAgent.Host.ViewModels
         public IRelayCommand ApproveCommand { get; }
 
         public IRelayCommand DenyCommand { get; }
+
+        /// <summary>The name of the row for a screen reader.</summary>
+        public override string ToString() => Text;
     }
 
     /// <summary>
-    /// Dashboard card for owner approvals (bridge_install / bridge_uninstall asked by an agent). Non-modal: requests
-    /// appear as a card (plus a toast) and auto-deny after 5 minutes. Attaching marks the dashboard channel available.
+    /// What an agent may only do with the owner's permission (bridge_install, bridge_uninstall, revit_close of the owner's
+    /// Revit). Requests wait under the status sentence (plus a toast) and are refused after 5 minutes. Attaching marks the
+    /// dashboard channel available.
     /// </summary>
     public sealed partial class OwnerApprovalViewModel : ObservableObject
     {
         private readonly DashboardApprovalChannel _channel;
         private readonly ILocalizationService _localization;
         private readonly INotificationService? _notifications;
+        private readonly IAuditLogService? _log;
 
         [ObservableProperty]
         private bool _hasPending;
 
-        public OwnerApprovalViewModel(DashboardApprovalChannel channel, ILocalizationService localization, INotificationService? notifications = null)
+        public OwnerApprovalViewModel(DashboardApprovalChannel channel, ILocalizationService localization, INotificationService? notifications = null, IAuditLogService? log = null)
         {
+            _log = log;
             _channel = channel;
             _localization = localization;
             _notifications = notifications;
@@ -66,11 +76,25 @@ namespace RevitAgent.Host.ViewModels
             foreach (var item in added)
             {
                 var text = Describe(item.Request);
-                Rows.Add(new ApprovalRow(item, text, _channel.Resolve));
-                _notifications?.ShowWarning(_localization.GetString("Str_CardOwnerApproval"), text);
+                Rows.Add(new ApprovalRow(item, text, Resolve));
+                _log?.AddLog("APPROVAL", "Asked", text);
+                _notifications?.ShowWarning(_localization.GetString("Str_ToastApproval"), text);
             }
 
             HasPending = Rows.Count > 0;
+            Tick();
+        }
+
+        private void Resolve(PendingApproval item, bool approved) => _channel.Resolve(item, approved);
+
+        /// <summary>1 s tick: the time left to answer.</summary>
+        public void Tick()
+        {
+            foreach (var row in Rows)
+            {
+                var left = row.Item.AskedAt + row.Item.Request.Timeout - DateTimeOffset.UtcNow;
+                row.Countdown = string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalCountdownFmt"), GrantRow.FormatRemaining(left));
+            }
         }
 
         private string Describe(OwnerApprovalRequest request)
@@ -78,11 +102,11 @@ namespace RevitAgent.Host.ViewModels
             switch (request.Tool)
             {
                 case "bridge_install":
-                    return string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalInstallFmt"), request.SessionId, request.YearsText);
+                    return string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalInstallFmt"), request.YearsText);
                 case "bridge_uninstall":
-                    return string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalUninstallFmt"), request.SessionId, request.YearsText);
+                    return string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalUninstallFmt"), request.YearsText);
                 case "revit_close":
-                    return string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalCloseRevitFmt"), request.SessionId, request.Detail);
+                    return string.Format(CultureInfo.CurrentCulture, _localization.GetString("Str_ApprovalCloseRevitFmt"), request.Detail);
                 default:
                     return request.Describe() + "."; // never shown as another request (an unknown tool must not read as "install")
             }

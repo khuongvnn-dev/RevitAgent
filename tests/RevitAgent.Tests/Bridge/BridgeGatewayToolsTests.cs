@@ -26,11 +26,17 @@ public class BridgeGatewayToolsTests
         ["doc_list_open"] = ToolPermission.Read,
         ["doc_open"] = ToolPermission.Write,
         ["doc_close"] = ToolPermission.Write,
+        ["doc_save"] = ToolPermission.Write,
+        ["doc_export"] = ToolPermission.Read,
         ["model_list_categories"] = ToolPermission.Read,
         ["model_query_elements"] = ToolPermission.Read,
         ["model_get_element"] = ToolPermission.Read,
         ["model_list_views"] = ToolPermission.Read,
         ["model_get_warnings"] = ToolPermission.Read,
+        ["model_set_values"] = ToolPermission.Write,
+        ["model_create_elements"] = ToolPermission.Write,
+        ["model_transform_elements"] = ToolPermission.Write,
+        ["project_set_position"] = ToolPermission.Write,
         ["schedule_list_schedulable_categories"] = ToolPermission.Read,
         ["schedule_read"] = ToolPermission.Read,
         ["schedule_create"] = ToolPermission.Write,
@@ -64,7 +70,7 @@ public class BridgeGatewayToolsTests
         }
 
         configure?.Invoke(services);
-        services.AddRevitAgentGateway(paths);
+        services.AddTestGateway(paths);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
     }
 

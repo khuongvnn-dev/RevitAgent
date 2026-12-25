@@ -4,6 +4,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using RevitAgent.Core.Bridge;
+using RevitAgent.Core.Tools;
 
 namespace RevitAgent.Core.Scenario.Recorder;
 
@@ -99,6 +101,21 @@ public static class ScenarioExporter
         }
 
         var steps = new List<ExportStep>();
+        var ids = new CreatedIds();
+        string? open = null; // the model the steps work on
+        string? turned = null; // the call that turned to another copy after steps that may have changed the first one
+        void AddStep(ExportStep step)
+        {
+            if (turned is not null)
+            {
+                step.Todos.Insert(0, $"the recording used more than one copy of the model: from step '{step.Code}' on it worked on another one ({turned}). " +
+                    "A replay runs all steps on one copy, so remove the earlier steps that belong to the copy that was given up");
+                turned = null;
+            }
+
+            steps.Add(step);
+        }
+
         var buffer = new List<RecordedCall>();
         void FlushUi()
         {
@@ -112,7 +129,7 @@ public static class ScenarioExporter
             var rel = $"ui\\{code}.json";
             File.WriteAllText(Path.Combine(scenarioDir, "ui", code + ".json"), script.Json.ToJsonString(ScriptJson), new UTF8Encoding(false));
             result.Files.Add(rel);
-            steps.Add(new ExportStep(code, null, rel, new JsonObject(), null, script.Expects, script.Todo, buffer.Count));
+            AddStep(new ExportStep(code, null, rel, new JsonObject(), null, script.Expects, script.Todo, buffer.Count));
             result.UiSteps++;
             buffer.Clear();
         }
@@ -129,6 +146,18 @@ public static class ScenarioExporter
             if (RunnerOwned.TryGetValue(c.Tool, out var why))
             {
                 result.Skipped.Add($"#{c.Seq} {c.Tool}: {why}");
+                var path = c.Tool == "doc_open" ? Str(c.Args, "path") : null;
+                if (c.Tool == "sandbox_copy_model" || (path is not null && !path.Equals(open, StringComparison.OrdinalIgnoreCase)))
+                {
+                    // Another copy has nothing of what the calls so far created, and Revit gives the same ids there again.
+                    ids.Forget();
+                    if (steps.Any(s => s.Call is not { Permission: ToolPermission.Read }))
+                    {
+                        turned ??= $"#{c.Seq} {c.Tool}";
+                    }
+                }
+
+                open = path ?? open;
                 continue;
             }
 
@@ -155,13 +184,16 @@ public static class ScenarioExporter
                 }
 
                 result.Files.Add(rel);
-                steps.Add(new ExportStep(code, null, rel, new JsonObject(), null, 0, todo, 1));
+                AddStep(new ExportStep(code, null, rel, new JsonObject(), null, 0, todo, 1));
                 result.UiSteps++;
                 continue;
             }
 
             var stepCode = $"{steps.Count + 1:D2}-{c.Tool}";
-            steps.Add(new ExportStep(stepCode, c.Tool, null, SanitizeArgs(c.Args, copies, runDirs), c, 0, null, 1));
+            var step = new ExportStep(stepCode, c.Tool, null, SanitizeArgs(c.Args, copies, runDirs), c, 0, null, 1);
+            step.Todos.AddRange(ids.Reference(step.Args).Select(t => $"step '{stepCode}': {t}"));
+            ids.Learn(c, stepCode);
+            AddStep(step);
             result.ToolSteps++;
         }
 
@@ -287,6 +319,235 @@ public static class ScenarioExporter
         return ($"TODO-ref:{reference}", $"#{c.Seq} {c.Tool}: only ref '{reference}' was used and the result did not resolve a selector — replace with id=<AutomationId> (ui_inspect)");
     }
 
+    // ---- ids of created things -----------------------------------------------------------------------
+
+    /// <summary>
+    /// The element ids the recorded calls created. A later step that passes one gets <c>{step:…}</c> instead, because a
+    /// replay on a fresh copy can get another id. An id that a result showed before a call created it existed already and stays a number.
+    /// </summary>
+    private sealed class CreatedIds
+    {
+        /// <summary>Arguments besides id, ids, *_id and *_ids that take an element (see the schemas of the edit tools).</summary>
+        private static readonly HashSet<string> ElementArguments = new(StringComparer.Ordinal)
+        {
+            "target", "element", "view", "views", "sheet", "type", "level", "top_level", "material",
+        };
+
+        /// <summary>Keys of <c>set</c> (parameter names) whose value is an element.</summary>
+        private static readonly HashSet<string> ElementParameters = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Type", "Level", "Base Constraint", "Top Constraint", "Reference Level", "Material",
+        };
+
+        /// <summary>Arguments besides those of an element that take a list or an object, which some agents send as JSON text.</summary>
+        private static readonly HashSet<string> ListArguments = new(StringComparer.Ordinal) { "changes", "items", "set", "layers", "parts" };
+
+        private readonly Dictionary<long, string> _created = new();
+        private readonly HashSet<long> _seen = new();
+        private readonly Dictionary<long, string> _numbers = new(); // created ids that a step cannot refer to, and why
+        private readonly List<string> _todos = new();
+
+        /// <summary>Puts the references into the arguments of a step. Returns a TODO for every created id that stays a number, once for each id.</summary>
+        public IReadOnlyList<string> Reference(JsonObject args)
+        {
+            _todos.Clear();
+            Replace(args);
+            return _todos.ToArray();
+        }
+
+        /// <summary>The steps go on with another copy of the model.</summary>
+        public void Forget()
+        {
+            foreach (var (id, path) in _created)
+            {
+                _numbers[id] = $"{StepReference(path)} made it on another copy of the model";
+            }
+
+            _created.Clear();
+            _seen.Clear();
+        }
+
+        private void Replace(JsonObject args)
+        {
+            foreach (var (name, sent) in args.ToArray())
+            {
+                var isId = IsIdName(name) || ElementArguments.Contains(name);
+
+                // The tools read a list that was sent as JSON text. When it takes a reference, the step gets the list itself.
+                var value = isId || ListArguments.Contains(name) ? EditToolSupport.Parsed(sent) : sent;
+                var text = ReferenceEquals(value, sent) ? null : value?.ToJsonString();
+                if (name == "set" && value is JsonObject set)
+                {
+                    foreach (var (key, v) in set.ToArray())
+                    {
+                        Replace(set, key, v, ElementParameters.Contains(key));
+                    }
+                }
+                else
+                {
+                    Replace(args, name, value, isId);
+                }
+
+                if (text is not null && value!.ToJsonString() != text)
+                {
+                    args[name] = value;
+                }
+            }
+        }
+
+        /// <summary>Remembers what the call created, and every other id its result shows.</summary>
+        public void Learn(RecordedCall call, string stepCode)
+        {
+            if (call.Result is not { ValueKind: JsonValueKind.Object } result)
+            {
+                return;
+            }
+
+            switch (call.Tool)
+            {
+                case "schedule_create":
+                    Add(result, "view_id", $"{stepCode}.view_id");
+                    break;
+                case "model_create_elements":
+                    AddRows(result, "id", stepCode);
+                    break;
+                case "model_set_values":
+                    AddRows(result, "replaced_id", stepCode); // a new type can give an element a new id
+                    break;
+                case "model_transform_elements" when result.TryGetProperty("new_ids", out var copies) && copies.ValueKind == JsonValueKind.Array:
+                    var i = 0;
+                    foreach (var copy in copies.EnumerateArray())
+                    {
+                        Add(copy, $"{stepCode}.new_ids[{i++}]");
+                    }
+
+                    break;
+            }
+
+            See(result, false);
+        }
+
+        private static bool IsIdName(string name) =>
+            name is "id" or "ids" || name.EndsWith("_id", StringComparison.Ordinal) || name.EndsWith("_ids", StringComparison.Ordinal);
+
+        private void Replace(JsonObject owner, string name, JsonNode? value, bool isId)
+        {
+            if (value is JsonObject o)
+            {
+                Replace(o);
+            }
+            else if (value is JsonArray a)
+            {
+                for (var i = 0; i < a.Count; i++)
+                {
+                    if (a[i] is JsonObject item)
+                    {
+                        Replace(item);
+                    }
+                    else if (isId && Placeholder(a[i]) is { } p)
+                    {
+                        a[i] = JsonValue.Create(p);
+                    }
+                }
+            }
+            else if (isId && Placeholder(value) is { } p)
+            {
+                owner[name] = JsonValue.Create(p);
+            }
+        }
+
+        /// <summary>The placeholder for a created id (a number, or digits as text, which some agents send); else null.</summary>
+        private string? Placeholder(JsonNode? node)
+        {
+            if (node is not JsonValue v || !long.TryParse(v.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                return null;
+            }
+
+            if (_created.TryGetValue(id, out var path))
+            {
+                return StepReference(path);
+            }
+
+            if (_numbers.Remove(id, out var why))
+            {
+                _todos.Add($"id {id} stays a number, because {why}. If the replay makes this element itself, use the reference to that step");
+            }
+
+            return null;
+        }
+
+        private static string StepReference(string path) => $"{ScenarioVariables.StepPrefix}{path}}}";
+
+        private void AddRows(JsonElement result, string property, string stepCode)
+        {
+            if (!result.TryGetProperty("elements", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
+
+            var i = 0;
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.ValueKind == JsonValueKind.Object)
+                {
+                    Add(row, property, $"{stepCode}.elements[{i}].{property}");
+                }
+
+                i++;
+            }
+        }
+
+        private void Add(JsonElement owner, string property, string path)
+        {
+            if (owner.TryGetProperty(property, out var value))
+            {
+                Add(value, path);
+            }
+        }
+
+        private void Add(JsonElement value, string path)
+        {
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var id))
+            {
+                return;
+            }
+
+            if (_seen.Contains(id))
+            {
+                _numbers[id] = $"a result showed it before {StepReference(path)} returned it";
+            }
+            else
+            {
+                _created[id] = path; // the newest one counts
+            }
+        }
+
+        private void See(JsonElement node, bool isId)
+        {
+            switch (node.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    foreach (var p in node.EnumerateObject())
+                    {
+                        See(p.Value, IsIdName(p.Name));
+                    }
+
+                    break;
+                case JsonValueKind.Array:
+                    foreach (var item in node.EnumerateArray())
+                    {
+                        See(item, isId);
+                    }
+
+                    break;
+                case JsonValueKind.Number when isId && node.TryGetInt64(out var id) && !_created.ContainsKey(id):
+                    _seen.Add(id);
+                    break;
+            }
+        }
+    }
+
     // ---- scenario.yaml ------------------------------------------------------------------------------
 
     private static JsonObject SanitizeArgs(JsonElement args, HashSet<string> copies, List<string> runDirs)
@@ -325,6 +586,13 @@ public static class ScenarioExporter
 
     private static string ScenarioYaml(RecordingSession session, string name, int? year, string? model, bool modelFromDocOpen, List<ExportStep> steps, List<DraftCheck> checks, ExportResult result)
     {
+        // A TODO comment of the file is returned to the caller as well; those of the steps and checks already are.
+        string Todo(string text)
+        {
+            result.Todos.Add("scenario.yaml: " + text);
+            return "    # TODO: " + text;
+        }
+
         var date = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var sb = new StringBuilder();
         sb.AppendLine($"# DRAFT exported by recorder_export (RevitAgent {Mcp.McpGatewayServer.Version}) on {DateTime.Now:yyyy-MM-dd HH:mm} from MCP session '{session.SessionId}' ({session.Calls.Count} recorded calls).");
@@ -344,12 +612,12 @@ public static class ScenarioExporter
         }
         else
         {
-            sb.AppendLine("# revit_version: 2024    # TODO: set the Revit year when the scenario should launch Revit (launch: true)");
+            sb.AppendLine("# revit_version: 2024" + Todo("set the Revit year when the scenario should launch Revit (launch: true)"));
         }
 
         if (model is not null)
         {
-            sb.AppendLine($"model: {YamlEmit.Quote(model)}{(modelFromDocOpen ? "    # TODO: doc_open was called on this path directly - point to the ORIGINAL model (the runner copies it into RUN_DIR)" : "    # original, read-only - the runner opens a copy in RUN_DIR")}");
+            sb.AppendLine($"model: {YamlEmit.Quote(model)}{(modelFromDocOpen ? Todo("doc_open was called on this path directly - point to the ORIGINAL model (the runner copies it into RUN_DIR)") : "    # original, read-only - the runner opens a copy in RUN_DIR")}");
         }
         else
         {
@@ -362,12 +630,17 @@ public static class ScenarioExporter
         sb.AppendLine("steps:");
         if (steps.Count == 0)
         {
-            sb.AppendLine("  []    # TODO: nothing replayable was recorded");
+            sb.AppendLine("  []" + Todo("nothing replayable was recorded"));
         }
 
         foreach (var s in steps)
         {
             sb.AppendLine($"  - name: {s.Code}");
+            foreach (var todo in s.Todos)
+            {
+                sb.AppendLine(Todo(todo));
+            }
+
             if (s.Tool is not null)
             {
                 sb.AppendLine($"    tool: {s.Tool}");
@@ -389,7 +662,7 @@ public static class ScenarioExporter
         sb.AppendLine("checks:");
         if (checks.Count == 0)
         {
-            sb.AppendLine("  []    # TODO: no verification read was recorded - add checks");
+            sb.AppendLine("  []" + Todo("no verification read was recorded - add checks"));
         }
 
         var n = 0;
@@ -556,7 +829,12 @@ public static class ScenarioExporter
     private static bool Bool(JsonElement o, string name) =>
         o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && (v.ValueKind == JsonValueKind.True || (v.ValueKind == JsonValueKind.String && v.GetString() == "true"));
 
-    private sealed record ExportStep(string Code, string? Tool, string? Ui, JsonObject Args, RecordedCall? Call, int Expects, string? Todo, int UiActions);
+    /// <param name="Todo">What a check of the step repeats: selectors or a script that are missing.</param>
+    private sealed record ExportStep(string Code, string? Tool, string? Ui, JsonObject Args, RecordedCall? Call, int Expects, string? Todo, int UiActions)
+    {
+        /// <summary>What else to look at before a replay, one comment line each.</summary>
+        public List<string> Todos { get; } = new();
+    }
 
     private sealed record DraftCheck(string Title, string Expect, string Recorded, string Measure, string? Todo);
 }

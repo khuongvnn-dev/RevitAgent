@@ -73,7 +73,11 @@ public static class InputSender
             ct.ThrowIfCancellationRequested();
             var fg = NativeMethods.GetForegroundWindow();
             uint me = NativeMethods.GetCurrentThreadId();
-            uint fgThread = fg == IntPtr.Zero ? 0 : NativeMethods.GetWindowThreadProcessId(fg, out _);
+            // A process that owns the foreground may hand it over. Joining its own window thread with the target's input queue
+            // is not needed then, and could make the dashboard stand still.
+            uint fgThread = fg == IntPtr.Zero || NativeMethods.GetWindowProcessId(fg) == Environment.ProcessId
+                ? 0
+                : NativeMethods.GetWindowThreadProcessId(fg, out _);
             uint targetThread = NativeMethods.GetWindowThreadProcessId(hwnd, out _);
             bool a1 = fgThread != 0 && fgThread != me && NativeMethods.AttachThreadInput(me, fgThread, true);
             bool a2 = targetThread != 0 && targetThread != me && targetThread != fgThread && NativeMethods.AttachThreadInput(me, targetThread, true);
@@ -305,8 +309,7 @@ public static class InputSender
     {
         ct.ThrowIfCancellationRequested();
         GuardPoint(x, y, pid, requireRoot);
-        NativeMethods.SetCursorPos(x, y);
-        Pause(40, ct);
+        PlaceCursor(x, y, (px, py) => NativeMethods.SetCursorPos(px, py), CursorPosition, ms => Pause(ms, ct), MousePatience);
         uint down = NativeMethods.MouseEventFLeftDown, up = NativeMethods.MouseEventFLeftUp;
         if (string.Equals(button, "right", StringComparison.OrdinalIgnoreCase))
         {
@@ -327,6 +330,48 @@ public static class InputSender
             Thread.Sleep(count > 1 ? 30 : 40);
         }
     }
+
+    /// <summary>How long a click waits for a mouse that somebody is moving.</summary>
+    private static readonly TimeSpan MousePatience = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Puts the cursor at (x, y). Somebody who nudges the mouse at that moment only delays the click: the cursor is placed again
+    /// each time the mouse has come to rest, for at most <paramref name="patience"/>. The caller still checks the position
+    /// (<see cref="GuardCursor"/>) right before the button event, so a click never lands elsewhere.
+    /// </summary>
+    public static void PlaceCursor(int x, int y, Action<int, int> place, Func<(int X, int Y)> read, Action<int> pause, TimeSpan patience)
+    {
+        var left = (int)patience.TotalMilliseconds;
+        while (true)
+        {
+            place(x, y);
+            pause(40);
+            left -= 40;
+            var at = read();
+            if (IsAt(at, x, y) || left <= 0)
+            {
+                return;
+            }
+
+            var resting = false;
+            for (; !resting && left > 0; left -= 250)
+            {
+                pause(250);
+                var now = read();
+                resting = now == at;
+                at = now;
+            }
+
+            if (!resting)
+            {
+                return;
+            }
+        }
+    }
+
+    private static bool IsAt((int X, int Y) cursor, int x, int y) => Math.Abs(cursor.X - x) <= 2 && Math.Abs(cursor.Y - y) <= 2;
+
+    private static (int X, int Y) CursorPosition() => NativeMethods.GetCursorPos(out var c) ? (c.X, c.Y) : (int.MinValue, int.MinValue);
 
     public static void MoveTo(int x, int y, int pid, CancellationToken ct = default)
     {
@@ -554,7 +599,8 @@ public static class InputSender
     {
         if (mods.Length == 0)
         {
-            return new KeyStroke(mods, 0, c, false);
+            // The space bar, not the character: it presses a focused button and toggles a check box, and still types a space.
+            return c == ' ' ? new KeyStroke(mods, 0x20, null, false) : new KeyStroke(mods, 0, c, false);
         }
 
         // With modifiers the app expects a virtual key (Ctrl+A is VK_A + Ctrl, not the Unicode 'a').

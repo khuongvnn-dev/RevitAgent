@@ -20,7 +20,13 @@ public sealed record WindowInfo(
     long Style,
     long ExStyle)
 {
+    /// <summary>The thread the window belongs to (0 when it was not read).</summary>
+    public int ThreadId { get; init; }
+
     public string HwndHex => Win32Windows.FormatHwnd(Hwnd);
+
+    /// <summary>The title for messages: a window without one is called that instead of ''.</summary>
+    public string Label => string.IsNullOrWhiteSpace(Title) ? "(no title)" : Title;
 
     public bool IsOwned => Owner != IntPtr.Zero;
 
@@ -30,6 +36,14 @@ public sealed record WindowInfo(
 
     /// <summary>WS_CAPTION (title bar) — main frames have it, splash screens do not.</summary>
     public bool HasCaption => (Style & NativeMethods.WsCaption) == NativeMethods.WsCaption;
+
+    /// <summary>WS_POPUP: menus, tooltips, drop-downs, splash screens. WPF and WinForms never give it to a window of an application.</summary>
+    public bool IsPopupStyle => (Style & NativeMethods.WsPopup) != 0;
+
+    /// <summary>WS_EX_NOACTIVATE: never takes the focus (every WPF popup has it).</summary>
+    public bool NeverActivates => (ExStyle & NativeMethods.WsExNoActivate) != 0;
+
+    public bool IsWpf => ClassName.StartsWith(Win32Windows.WpfClassPrefix, StringComparison.Ordinal);
 
     public long Area => (long)Math.Max(0, Width) * Math.Max(0, Height);
 }
@@ -45,6 +59,7 @@ public sealed record ChildControl(IntPtr Hwnd, IntPtr Parent, string ClassName, 
 public static class Win32Windows
 {
     public const string DialogClass = "#32770";
+    public const string WpfClassPrefix = "HwndWrapper[";
 
     /// <summary>Classes that are never blockers (tooltips, menus, shadows, IME).</summary>
     private static readonly HashSet<string> NoiseClasses = new(StringComparer.OrdinalIgnoreCase)
@@ -160,7 +175,10 @@ public static class Win32Windows
             width,
             height,
             NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlStyle),
-            NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlExStyle));
+            NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlExStyle))
+        {
+            ThreadId = (int)NativeMethods.GetWindowThreadProcessId(hwnd, out _),
+        };
     }
 
     /// <summary>
@@ -175,7 +193,8 @@ public static class Win32Windows
             .ThenByDescending(w => w.Area)
             .FirstOrDefault();
 
-    public static bool IsNoise(WindowInfo w) => NoiseClasses.Contains(w.ClassName) || w.Width <= 0 || w.Height <= 0;
+    public static bool IsNoise(WindowInfo w) =>
+        NoiseClasses.Contains(w.ClassName) || w.ClassName.Contains(".tooltips_class32.", StringComparison.OrdinalIgnoreCase) || w.Width <= 0 || w.Height <= 0; // WinForms wraps the tooltip class name
 
     /// <summary>Process id that owns <paramref name="hwnd"/> (0 when the window is gone).</summary>
     public static int ProcessIdOf(IntPtr hwnd)
@@ -189,6 +208,21 @@ public static class Win32Windows
     public static bool IsVisible(IntPtr hwnd) => NativeMethods.IsWindowVisible(hwnd);
 
     public static IntPtr LastActivePopup(IntPtr owner) => NativeMethods.GetLastActivePopup(owner);
+
+    /// <summary>True when <paramref name="hwnd"/> has a WPF window as a direct child (message-free).</summary>
+    public static bool HostsWpfChild(IntPtr hwnd)
+    {
+        var found = false;
+        NativeMethods.EnumChildWindows(
+            hwnd,
+            (h, _) =>
+            {
+                found = NativeMethods.GetParent(h) == hwnd && ClassName(h).StartsWith(WpfClassPrefix, StringComparison.Ordinal);
+                return !found;
+            },
+            IntPtr.Zero);
+        return found;
+    }
 
     /// <summary>
     /// Wakes the message loop of the thread that owns <paramref name="hwnd"/>: posts WM_NULL (no effect on any window)
@@ -212,6 +246,9 @@ public static class Win32Windows
 
         return any;
     }
+
+    /// <summary>Asks a window to close, like its X. Never blocks.</summary>
+    public static void PostClose(IntPtr hwnd) => NativeMethods.PostMessage(hwnd, NativeMethods.WmClose, IntPtr.Zero, IntPtr.Zero);
 
     /// <summary>Caption via GetWindowText: for windows of other processes this reads the cached caption without a message.</summary>
     public static string WindowTitle(IntPtr hwnd)

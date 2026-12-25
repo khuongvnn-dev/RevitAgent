@@ -68,6 +68,9 @@ public sealed class StepRecord
 
     public bool Setup { get; init; }
 
+    /// <summary>What the last attempt returned, for <c>{step:…}</c> in later steps.</summary>
+    internal JsonNode? Result { get; set; }
+
     /// <summary>Execution attempts for this step (recorded on retry).</summary>
     public List<StepAttemptRecord> Attempts { get; } = new();
 }
@@ -270,6 +273,7 @@ public sealed class ScenarioRunner
             await CleanupAsync(ctx).ConfigureAwait(false);
         }
 
+        ctx.Stopped = cancellationToken.IsCancellationRequested && ctx.EnvError is not null;
         var summary = Finish(ctx);
 
         if (ctx.EnvErrorClass == "revit_crashed" && ctx.Scenario.RerunOnCrash == 1 && !options.IsRerun)
@@ -323,6 +327,7 @@ public sealed class ScenarioRunner
             runDir = ResultFields.FindString(r.Structured, ResultFields.RunDir)
                 ?? throw GatewayException.Dependency("sandbox_create_run returned no run folder path.");
             sandboxRunId = ResultFields.FindString(r.Structured, ResultFields.RunId);
+            _runStore.SetTrigger(runDir, options.Trigger); // the tool knows only AI callers
             runId = sandboxRunId ?? Path.GetFileName(runDir.TrimEnd('\\', '/'));
         }
         else
@@ -583,7 +588,7 @@ public sealed class ScenarioRunner
         {
             var exitCode = liveness.ExitCode ?? -1;
             var title = liveness.MainWindowTitle ?? ctx.LastMainWindowTitle ?? "unknown";
-            var journalPath = JournalPathFinder?.Invoke(ctx.Scenario.RevitVersion ?? 0) ?? FindNewestRevitJournal(ctx.Scenario.RevitVersion ?? 0);
+            var journalPath = (JournalPathFinder ?? FindNewestRevitJournal)(ctx.Scenario.RevitVersion ?? 0);
             string journalCopiedMsg = "no journal found";
             if (journalPath is not null && File.Exists(journalPath))
             {
@@ -675,7 +680,8 @@ public sealed class ScenarioRunner
 
     private bool KillOwnedAfterFailedClose(ToolResult closeResult, int pid, DateTime? launchedStartUtc)
     {
-        var owned = new LaunchedProcessRegistry(_paths).Get(pid); // live + same start time, or null
+        var launched = new LaunchedProcessRegistry(_paths);
+        var owned = launched.Get(pid); // live + same start time, or null
         if (!MayKillAfterFailedClose(closeResult.ErrorCode, owned, launchedStartUtc))
         {
             return false;
@@ -690,6 +696,7 @@ public sealed class ScenarioRunner
             }
 
             p.Kill();
+            launched.Remove(pid); // ended by the gateway itself: no crash for the watchdog to report
             return true;
         }
         catch (Exception)
@@ -726,7 +733,7 @@ public sealed class ScenarioRunner
         try
         {
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var baseDir = Path.Combine(localAppData, "Autodesk", "Revit");
+            var baseDir = Path.Combine(localAppData, "Autodesk", "Revit", year > 0 ? $"Autodesk Revit {year}" : string.Empty);
             if (!Directory.Exists(baseDir))
             {
                 return null;
@@ -758,9 +765,13 @@ public sealed class ScenarioRunner
 
     private async Task RunStepsAsync(RunContext ctx, CancellationToken ct)
     {
+        StepRecord? previous = null;
         foreach (var step in ctx.Scenario.Steps)
         {
             ct.ThrowIfCancellationRequested();
+
+            // command_post followed by a ui step: the window the command opens is what the ui step works on, not an obstacle.
+            var windowExpected = step.IsUi && previous is { Target: "command_post", Status: "SUCCEEDED" };
             var rec = new StepRecord
             {
                 Index = step.Index,
@@ -771,6 +782,7 @@ public sealed class ScenarioRunner
                 Started = Now,
             };
             ctx.Records.Add(rec);
+            previous = rec;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             ctx.Log($"step {step.Index + 1} {step.Code} ({rec.Kind} {rec.Target})");
 
@@ -788,7 +800,7 @@ public sealed class ScenarioRunner
                 try
                 {
                     await CheckRevitLivenessAsync(ctx).ConfigureAwait(false);
-                    await CheckReadyAsync(ctx, ct).ConfigureAwait(false);
+                    await CheckReadyAsync(ctx, windowExpected, ct).ConfigureAwait(false);
 
                     if (step.IsUi)
                     {
@@ -844,6 +856,7 @@ public sealed class ScenarioRunner
                 break;
             }
 
+            ctx.Vars.SetStepResult(step.Code, rec.Result, rec.Status == "SUCCEEDED");
             rec.DurationMs = sw.ElapsedMilliseconds;
             ctx.Log($"step {step.Index + 1} {step.Code}: {rec.Status}{(rec.Message is null ? string.Empty : " — " + rec.Message)}{(rec.Attempts.Count > 1 ? $" ({rec.Attempts.Count} attempts)" : string.Empty)}");
 
@@ -862,7 +875,11 @@ public sealed class ScenarioRunner
         }
     }
 
-    private async Task CheckReadyAsync(RunContext ctx, CancellationToken ct)
+    /// <summary>
+    /// Waits while Revit is busy; a modal dialog, a hung or an exited Revit ends the run (ENV). With <paramref name="windowExpected"/>
+    /// (the previous step was command_post, this one is a ui step) an open window that is not a forbidden dialog is left to the ui step.
+    /// </summary>
+    private async Task CheckReadyAsync(RunContext ctx, bool windowExpected, CancellationToken ct)
     {
         if (ctx.Pid is not { } pid || !_registry.TryGet("revit_get_state", out _))
         {
@@ -876,6 +893,12 @@ public sealed class ScenarioRunner
             var r = await CallAsync(ctx, "revit_get_state", new JsonObject { ["pid"] = pid }, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
             await CheckRevitLivenessAsync(ctx).ConfigureAwait(false);
             var state = InterpretState(r);
+            if (state.Blocked && windowExpected && OnlyAnswerableWindows(r))
+            {
+                ctx.Log($"open window left to the ui step ({state.Reason})");
+                return;
+            }
+
             if (state.Blocked)
             {
                 throw new ScenarioAbortException("ENV", $"Revit pid {pid} is not ready: {state.Reason}");
@@ -893,6 +916,28 @@ public sealed class ScenarioRunner
 
             await DelayWithLivenessAsync(ctx, BusyProbeDelay, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// True when all that blocks Revit are open windows none of which is a forbidden dialog (security, license, save, delete, ...).
+    /// A hung or exited Revit is not such a case.
+    /// </summary>
+    public static bool OnlyAnswerableWindows(ToolResult r)
+    {
+        if (r.IsError || r.Structured is not { ValueKind: JsonValueKind.Object } s ||
+            (s.TryGetProperty("responding", out var responding) && responding.ValueKind == JsonValueKind.False))
+        {
+            return false;
+        }
+
+        var windows = new[] { "blockers", "blocking_dialogs" }
+            .Where(name => s.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array)
+            .SelectMany(name => s.GetProperty(name).EnumerateArray())
+            .Where(w => w.ValueKind == JsonValueKind.Object)
+            .ToList();
+        return windows.Count > 0 && windows.All(w => Word(w, "category") != "forbidden" && Word(w, "kind") != "hung");
+
+        static string? Word(JsonElement w, string name) => w.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     }
 
     /// <summary>
@@ -1026,6 +1071,7 @@ public sealed class ScenarioRunner
         var r = await CallAsync(ctx, name, args, budget, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         rec.DataFile = SaveResult(ctx, step.Code, r);
+        rec.Result = Payload(r);
         if (r.IsError)
         {
             rec.Status = "FAILED";
@@ -1096,6 +1142,7 @@ public sealed class ScenarioRunner
         else
         {
             rec.DataFile = SaveResult(ctx, step.Code, r);
+            rec.Result = Payload(r);
             if (status == "FAILED" && rec.Message is null)
             {
                 rec.Message = "UI script reported failed steps — see " + Relative(ctx, outDir);
@@ -1233,9 +1280,12 @@ public sealed class ScenarioRunner
     private async Task CleanupAsync(RunContext ctx)
     {
         var c = ctx.Cleanup;
+        // In a Revit that this run launched the copy is the only document, which Revit cannot close through the API: doc_close would
+        // fail in every run. It closes with Revit, below.
+        var closesWithRevit = ctx.Launched && ctx.DocOpened && !ctx.Options.KeepOpen;
         try
         {
-            if (ctx.DocOpened && !ctx.Options.KeepOpen && ctx.Pid is not null)
+            if (ctx.DocOpened && !ctx.Options.KeepOpen && ctx.Pid is not null && !closesWithRevit)
             {
                 if (_registry.TryGet("doc_close", out var close))
                 {
@@ -1293,9 +1343,7 @@ public sealed class ScenarioRunner
                                 c["doc_close_error"] = msg;
                                 if (r.ErrorCode == GatewayErrorCodes.Conflict)
                                 {
-                                    ctx.CleanupWarning ??= ctx.Launched
-                                        ? $"WARNING: the sandbox copy {ctx.ModelCopy} is the only/active document and could not be closed (CONFLICT); it is closed together with Revit (revit_close, discard_changes)."
-                                        : $"WARNING: the sandbox copy {ctx.ModelCopy} could not be closed in Revit pid {ctx.Pid} (not launched by this run): it is the active document and no other open document could be made active (CONFLICT). It is still open - close it manually. No other document was closed.";
+                                    ctx.CleanupWarning ??= $"WARNING: the sandbox copy {ctx.ModelCopy} could not be closed in Revit pid {ctx.Pid} (not launched by this run): it is the active document and no other open document could be made active (CONFLICT). It is still open - close it manually. No other document was closed.";
                                     c["WARNING"] = ctx.CleanupWarning;
                                 }
                                 else
@@ -1352,6 +1400,20 @@ public sealed class ScenarioRunner
                     {
                         c["revit_closed"] = false;
                         c["revit_close_error"] = "revit_close not available";
+                    }
+
+                    if (closesWithRevit)
+                    {
+                        c["doc_closed"] = c["revit_closed"];
+                        if (c["revit_closed"] is true)
+                        {
+                            c["doc_close_note"] = "closed together with Revit (changes discarded)";
+                        }
+                        else
+                        {
+                            ctx.CleanupWarning ??= $"WARNING: Revit pid {pid} launched by this run could not be closed ({c.GetValueOrDefault("revit_close_error") ?? "no answer"}); the sandbox copy {ctx.ModelCopy} is still open in it - close it manually.";
+                            c["WARNING"] = ctx.CleanupWarning;
+                        }
                     }
                 }
             }
@@ -1430,7 +1492,7 @@ public sealed class ScenarioRunner
             return;
         }
 
-        var closed = new List<int>();
+        List<int> closed = [], ended = [], left = [];
         foreach (var stray in strays)
         {
             var args = new JsonObject { ["pid"] = stray };
@@ -1444,13 +1506,21 @@ public sealed class ScenarioRunner
             {
                 closed.Add(stray);
             }
+            else if (r is not null && KillOwnedAfterFailedClose(r, stray, new LaunchedProcessRegistry(_paths).Get(stray)?.StartTimeUtc))
+            {
+                // A Revit that was stopped while it started often stands at a question ("Unsigned Add-In") and cannot close. It is new since
+                // this launch, the gateway owns it and no model was opened in it.
+                ended.Add(stray);
+            }
             else
             {
+                left.Add(stray);
                 ctx.CleanupWarning ??= $"WARNING: Revit pid {stray} started by a failed revit_launch could not be closed - close it manually.";
             }
         }
 
-        c["launch_reconcile"] = $"closed Revit pid(s) {string.Join(",", closed)} left by the failed launch";
+        c["launch_reconcile"] = "Revit left by the failed launch: " + string.Join("; ", new[] { ("closed", closed), ("ended, it did not close", ended), ("still running", left) }
+            .Where(g => g.Item2.Count > 0).Select(g => $"{g.Item1} (pid {string.Join(", ", g.Item2)})"));
     }
 
     private async Task<ToolResult?> SafeCallAsync(RunContext ctx, string tool, JsonObject args, TimeSpan budget)
@@ -1526,6 +1596,7 @@ public sealed class ScenarioRunner
             {
                 EndedAt = ended,
                 Verdict = verdict,
+                Stopped = ctx.Stopped,
                 Pid = ctx.Pid,
                 RevitYear = ctx.Scenario.RevitVersion,
                 ModelSource = ctx.ModelSource,
@@ -1533,7 +1604,6 @@ public sealed class ScenarioRunner
                 ModelShaBefore = ctx.ModelShaBefore,
                 ModelShaAfter = ctx.ModelSource is { Length: > 0 } && File.Exists(ctx.ModelSource) ? Sha256File(ctx.ModelSource) : ctx.ModelShaBefore,
                 ModelUnchanged = !ctx.ModelChanged,
-                SessionId = ctx.Options.SessionId,
                 PreviousRunId = ctx.Options.PreviousRunId,
                 RerunOf = ctx.Options.PreviousRunId,
                 Counts = countsObj,
@@ -1670,7 +1740,7 @@ public sealed class ScenarioRunner
             info["ended"] = ctx.Ended?.ToString("O", CultureInfo.InvariantCulture);
             info["duration_s"] = ctx.Ended is { } e ? Math.Round((e - ctx.Started).TotalSeconds, 1) : null;
             info["verdict"] = ctx.Verdict;
-            info["error"] = ctx.EnvError;
+            info["error"] = ctx.EnvError ?? (ctx.Verdict == Verdicts.Error ? ctx.FirstToolError : null);
             info["error_class"] = ctx.EnvErrorClass;
             info["grading"] = ctx.GradingWindow is { } g
                 ? new JsonObject { ["started"] = g.Started.ToString("O", CultureInfo.InvariantCulture), ["ended"] = g.Ended.ToString("O", CultureInfo.InvariantCulture), ["evaluator"] = "revitagent-checks" }
@@ -1733,9 +1803,9 @@ public sealed class ScenarioRunner
             while (!work.IsCompleted)
             {
                 var finished = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(5), cts.Token)).ConfigureAwait(false);
-                if (finished == work)
+                if (finished == work || cts.IsCancellationRequested)
                 {
-                    break;
+                    break; // cancelled: the registry answers within its grace period, and the delay above no longer waits
                 }
 
                 await CheckRevitLivenessAsync(ctx).ConfigureAwait(false);
@@ -1763,10 +1833,7 @@ public sealed class ScenarioRunner
         var safe = SafeName(code);
         var name = r.IsError && !code.EndsWith(".blocked", StringComparison.Ordinal) ? safe + ".error.json" : safe + ".json";
         var path = Path.Combine(ctx.DataDir, name);
-        JsonNode? payload = r.Structured is { } s
-            ? JsonNode.Parse(s.GetRawText())
-            : new JsonObject { ["text"] = string.Join("\n", r.Content.OfType<TextContent>().Select(t => t.Text)) };
-        WriteJson(path, payload);
+        WriteJson(path, Payload(r));
 
         var k = 0;
         foreach (var img in r.Content.OfType<ImageContent>())
@@ -1778,6 +1845,10 @@ public sealed class ScenarioRunner
 
         return Relative(ctx, path);
     }
+
+    private static JsonNode? Payload(ToolResult r) => r.Structured is { } s
+        ? JsonNode.Parse(s.GetRawText())
+        : new JsonObject { ["text"] = string.Join("\n", r.Content.OfType<TextContent>().Select(t => t.Text)) };
 
     internal static void WriteJson(string path, JsonNode? node) =>
         File.WriteAllText(path, node?.ToJsonString(FileJson) ?? "null", new UTF8Encoding(false));
@@ -1921,6 +1992,9 @@ public sealed class ScenarioRunner
         public List<StepRecord> Records { get; } = new();
 
         public Dictionary<string, object?> Cleanup { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The caller cancelled the run before its last step.</summary>
+        public bool Stopped { get; set; }
 
         public void Abort(string cls, string message)
         {

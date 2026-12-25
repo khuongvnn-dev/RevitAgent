@@ -13,6 +13,7 @@ public sealed class ScheduleService : IDisposable
     private readonly ScheduleConfigStore _configStore;
     private readonly ScenarioBatchRunner _batchRunner;
     private readonly INotifier _notifier;
+    private readonly OwnerLanguage _language;
     private readonly object _lock = new();
 
     private System.Threading.Timer? _timer;
@@ -21,15 +22,20 @@ public sealed class ScheduleService : IDisposable
     public ScheduleService(
         ScheduleConfigStore configStore,
         ScenarioBatchRunner batchRunner,
-        INotifier notifier)
+        INotifier notifier,
+        OwnerLanguage? language = null)
     {
         _configStore = configStore;
         _batchRunner = batchRunner;
         _notifier = notifier;
+        _language = language ?? new OwnerLanguage();
     }
 
     /// <summary>Injectable clock for unit tests.</summary>
     public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.Now;
+
+    /// <summary>The time zone of the days and times of the schedule. Injectable for unit tests.</summary>
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
 
     public ScheduleConfig GetConfig() => _configStore.Load();
 
@@ -95,6 +101,8 @@ public sealed class ScheduleService : IDisposable
             return;
         }
 
+        now = InZone(now);
+
         // Check if there was a scheduled run in the past days that was missed
         // Check up to 7 days in the past
         var candidateDates = new List<DateTime>();
@@ -118,13 +126,13 @@ public sealed class ScheduleService : IDisposable
         {
             var scheduledDateTime = candidate.Add(targetTime);
             // Was it already fired on or after this candidate?
-            if (config.LastFired.HasValue && config.LastFired.Value.Date >= candidate)
+            if (config.LastFired.HasValue && InZone(config.LastFired.Value).Date >= candidate)
             {
                 continue;
             }
 
             // Was it already notified as missed?
-            if (config.LastMissedNotified.HasValue && config.LastMissedNotified.Value.Date >= candidate)
+            if (config.LastMissedNotified.HasValue && InZone(config.LastMissedNotified.Value).Date >= candidate)
             {
                 continue;
             }
@@ -135,7 +143,7 @@ public sealed class ScheduleService : IDisposable
         if (mostRecentMissed.HasValue)
         {
             var missedDate = mostRecentMissed.Value;
-            var text = $"Missed the nightly run {missedDate:yyyy-MM-dd}";
+            var text = _language.Say($"Missed the nightly run {missedDate:yyyy-MM-dd}", $"Đã lỡ lịch chạy đêm ngày {missedDate:yyyy-MM-dd}");
 
             try
             {
@@ -148,11 +156,11 @@ public sealed class ScheduleService : IDisposable
 
             lock (_lock)
             {
-                config.LastMissedNotified = missedDate;
+                config.LastMissedNotified = At(missedDate);
                 // Advance LastFired to prevent this missed day from firing on subsequent ticks
-                if (!config.LastFired.HasValue || config.LastFired.Value.Date < missedDate)
+                if (!config.LastFired.HasValue || InZone(config.LastFired.Value).Date < missedDate)
                 {
-                    config.LastFired = missedDate.Add(targetTime);
+                    config.LastFired = At(missedDate.Add(targetTime));
                 }
                 _configStore.Save(config);
             }
@@ -180,6 +188,8 @@ public sealed class ScheduleService : IDisposable
             return false;
         }
 
+        now = InZone(now);
+
         // Day matching
         if (!IsDayMatching(now.DayOfWeek, config.Days))
         {
@@ -193,7 +203,7 @@ public sealed class ScheduleService : IDisposable
         }
 
         // No double fire: if already fired today, skip
-        if (config.LastFired.HasValue && config.LastFired.Value.Date == now.Date)
+        if (config.LastFired.HasValue && InZone(config.LastFired.Value).Date == now.Date)
         {
             return false;
         }
@@ -245,6 +255,7 @@ public sealed class ScheduleService : IDisposable
             return null;
         }
 
+        now = InZone(now);
         for (var i = 0; i < 8; i++)
         {
             var candidateDate = now.Date.AddDays(i);
@@ -253,13 +264,13 @@ public sealed class ScheduleService : IDisposable
                 continue;
             }
 
-            var candidateDateTime = new DateTimeOffset(candidateDate.Add(targetTime), now.Offset);
+            var candidateDateTime = At(candidateDate.Add(targetTime));
             if (candidateDateTime <= now)
             {
                 continue;
             }
 
-            if (candidateDate == now.Date && config.LastFired.HasValue && config.LastFired.Value.Date == now.Date)
+            if (candidateDate == now.Date && config.LastFired.HasValue && InZone(config.LastFired.Value).Date == now.Date)
             {
                 // Already fired today
                 continue;
@@ -270,6 +281,14 @@ public sealed class ScheduleService : IDisposable
 
         return null;
     }
+
+    /// <summary>
+    /// A moment as the clock on the wall showed it then. The file may hold it in another offset: UTC, or that of the other half of the year.
+    /// </summary>
+    private DateTimeOffset InZone(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, Zone);
+
+    /// <summary>The moment when the clock on the wall shows <paramref name="local"/>.</summary>
+    private DateTimeOffset At(DateTime local) => new(local, Zone.GetUtcOffset(local));
 
     public static bool IsDayMatching(DayOfWeek dow, IEnumerable<string> days)
     {

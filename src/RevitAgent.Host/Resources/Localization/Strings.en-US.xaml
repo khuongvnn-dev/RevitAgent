@@ -2,399 +2,564 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
-    <!-- Window & Header -->
-    <sys:String x:Key="Str_WindowTitle">RevitAgent Host - MCP Gateway for Revit</sys:String>
-    <sys:String x:Key="Str_HeaderBadgeHost">HOST</sys:String>
-    <sys:String x:Key="Str_HeaderTitle">RevitAgent Dashboard</sys:String>
-    <sys:String x:Key="Str_HeaderVersion">v2.0 MCP Gateway</sys:String>
+    <!-- Shell -->
+    <sys:String x:Key="Str_WindowTitle">RevitAgent</sys:String>
+    <sys:String x:Key="Str_NavNow">Now</sys:String>
+    <sys:String x:Key="Str_NavRuns">Runs</sys:String>
+    <sys:String x:Key="Str_NavLog">Log</sys:String>
+    <sys:String x:Key="Str_NavSettings">Settings</sys:String>
+    <sys:String x:Key="Str_Tip_NavNow">What is running and what waits for you</sys:String>
+    <sys:String x:Key="Str_Tip_NavRuns">Results of scenario runs and the overnight schedule</sys:String>
+    <sys:String x:Key="Str_Tip_NavLog">Everything the AI and RevitAgent did</sys:String>
+    <sys:String x:Key="Str_Tip_NavSettings">Things you set once</sys:String>
+    <sys:String x:Key="Str_BtnProblem">Report a problem</sys:String>
+    <sys:String x:Key="Str_Tip_Problem">Gather the logs and errors into one ZIP for you to send</sys:String>
+    <sys:String x:Key="Str_BtnAbout">About</sys:String>
+    <sys:String x:Key="Str_Tip_About">Version, updates, author and where to ask</sys:String>
+    <sys:String x:Key="Str_NewVersion">New version</sys:String>
+    <sys:String x:Key="Str_RescueFmt">RevitAgent did not open last time. Version {0} is downloading; it will be installed and opened by itself.</sys:String>
+    <sys:String x:Key="Str_StartFailedFmt" xml:space="preserve">RevitAgent could not start.&#10;&#10;{0}&#10;&#10;Make a report (logs, versions, error codes) for you to send to the author?</sys:String>
+    <sys:String x:Key="Str_BtnClose">Close</sys:String>
+    <sys:String x:Key="Str_Tip_Close">Close this box (Esc)</sys:String>
+    <sys:String x:Key="Str_BtnUndo">Undo</sys:String>
 
-    <!-- Header Status Badges -->
-    <sys:String x:Key="Str_LblSystemHealth">SYSTEM HEALTH:</sys:String>
-    <sys:String x:Key="Str_BadgeDesktopInteractive">Desktop Interactive</sys:String>
-    <sys:String x:Key="Str_BadgeDesktopLocked">Desktop Locked / Disconnected</sys:String>
-    <sys:String x:Key="Str_BadgePipeOffline">Pipe: Offline</sys:String>
-    <sys:String x:Key="Str_BadgeBridgeConnected">Bridge: Connected</sys:String>
-    <sys:String x:Key="Str_BadgeBridgeDisconnected">Bridge: Disconnected</sys:String>
-    <sys:String x:Key="Str_BadgeUacStandby">UAC: Standby</sys:String>
-    <sys:String x:Key="Str_BadgeUacMatched">UAC: Matched</sys:String>
-    <sys:String x:Key="Str_BadgeUacMismatch">UAC: Elevation Mismatch</sys:String>
+    <!-- Now: the sentence -->
+    <sys:String x:Key="Str_SayGateClosed">The AI gate is closed.</sys:String>
+    <sys:String x:Key="Str_SayGateClosedMore">No AI can call RevitAgent. When you open the gate again, the AI has to connect again.</sys:String>
+    <sys:String x:Key="Str_SayLocked">The Windows screen is locked.</sys:String>
+    <sys:String x:Key="Str_SayLockedMore">The AI can still read the model, but it cannot click or type. Unlock the computer to go on. The overnight schedule needs an unlocked screen too.</sys:String>
+    <sys:String x:Key="Str_SayWaitingFmt">Waiting for you: {0}.</sys:String>
+    <sys:String x:Key="Str_SayWaitingMore">The AI stands still at these until you answer.</sys:String>
+    <sys:String x:Key="Str_SayOpeningFmt">Opening Revit {0}.</sys:String>
+    <sys:String x:Key="Str_SayOpeningMore">This can take a few minutes.</sys:String>
+    <sys:String x:Key="Str_SayAsking">The AI is asking you on Telegram.</sys:String>
+    <sys:String x:Key="Str_SayAskingMore">Answer on your phone so the AI can go on.</sys:String>
+    <sys:String x:Key="Str_SayScenarioFmt">Running the scenario {0}.</sys:String>
+    <sys:String x:Key="Str_SayScenarioMore">Follow it or stop it on the Runs page.</sys:String>
+    <sys:String x:Key="Str_SayNoAi">No AI is connected yet.</sys:String>
+    <sys:String x:Key="Str_SayNoAiMore">The gate is open. Connect an AI, or open Revit first.</sys:String>
+    <sys:String x:Key="Str_SayNoRevit">An AI is connected, no Revit is open yet.</sys:String>
+    <sys:String x:Key="Str_SayNoRevitMore">The AI can open Revit itself, or you can open one below.</sys:String>
+    <sys:String x:Key="Str_SayWorkingFmt">The AI is working in Revit {0}.</sys:String>
+    <sys:String x:Key="Str_SayReadyFmt">Revit {0} is open for the AI.</sys:String>
+    <sys:String x:Key="Str_SayNothingWaits">Nothing waits for you.</sys:String>
+    <sys:String x:Key="Str_SayReading">The AI is reading your Revit.</sys:String>
+    <sys:String x:Key="Str_SayReadOnly">The AI can only read your Revit.</sys:String>
+    <sys:String x:Key="Str_SayReadingMore">To let the AI click or edit, choose Let AI act on that branch.</sys:String>
 
-    <!-- Quick Action Toolbar Buttons (Concise Modern Labels) -->
-    <sys:String x:Key="Str_BtnStartServer">Start Server</sys:String>
-    <sys:String x:Key="Str_BtnStopServer">Stop Server</sys:String>
-    <sys:String x:Key="Str_BtnLaunchRevit">Open Revit</sys:String>
-    <sys:String x:Key="Str_BtnCaptureScreenshot">Screenshot</sys:String>
-    <sys:String x:Key="Str_BtnSandboxFolder">Runs folder</sys:String>
-    <sys:String x:Key="Str_BtnClearLogs">Clear Logs</sys:String>
+    <!-- Now: waiting panels -->
+    <sys:String x:Key="Str_ApprovalCloseRevitFmt">An AI asks to close a Revit you opened: {0}</sys:String>
+    <sys:String x:Key="Str_ApprovalInstallFmt">An AI asks to install the Bridge for Revit {0}</sys:String>
+    <sys:String x:Key="Str_ApprovalUninstallFmt">An AI asks to remove the Bridge from Revit {0}</sys:String>
+    <sys:String x:Key="Str_ApprovalCountdownFmt">Refused by itself in {0} if you do not answer.</sys:String>
+    <sys:String x:Key="Str_ToastApproval">The AI asks for permission</sys:String>
+    <sys:String x:Key="Str_BtnAllow">Allow</sys:String>
+    <sys:String x:Key="Str_Tip_Allow">The AI does this once</sys:String>
+    <sys:String x:Key="Str_BtnRefuse">Refuse</sys:String>
+    <sys:String x:Key="Str_Tip_Refuse">The AI may not do this</sys:String>
+    <sys:String x:Key="Str_StuckTitleFmt">Revit {0} stands at the dialog "{1}"</sys:String>
+    <sys:String x:Key="Str_StuckUntitledFmt">Revit {0} waits at a window without a name</sys:String>
+    <sys:String x:Key="Str_StuckNoText">Bring Revit to the front to read and answer it.</sys:String>
+    <sys:String x:Key="Str_StuckTextFmt">"{0}" RevitAgent does not answer this dialog by itself.</sys:String>
+    <sys:String x:Key="Str_BtnFront">Bring Revit to front</sys:String>
+    <sys:String x:Key="Str_Tip_Front">Show the Revit window so you can answer</sys:String>
 
-    <!-- Tooltips (Action - Context - Shortcut) -->
-    <sys:String x:Key="Str_Tooltip_BtnStartServer">Start the MCP gateway: opens the local named pipe so AI clients (through RevitAgent.Shim) can call tools.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnStopServer">Stop the MCP gateway: closes the connected AI sessions.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnLaunchRevit">Open a NEW Revit (revit_launch) for the year selected in the "Revit versions &amp; Bridge" card. Never touches the Revit you already have running.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnCaptureScreenshot">Capture the main window of the Revit selected in the list, show it in the right column and save it to the captures folder.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnSandboxFolder">Open the runs folder: where the gateway keeps model copies and the results of every scenario run.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnClearLogs">Clear Display Logs: Clears in-memory timeline log entries from the display view (disk logs remain intact).</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnThemeToggle">Toggle Theme: Switches color palette between Match Windows OS, Dark Mode, and Light Mode.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnLangVi">Switch to Vietnamese: changes the whole interface language to Vietnamese.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnLangEn">Switch to English: Switch entire user interface to English.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeDesktop">Desktop Interactive State: Checks whether Windows session is unlocked and active to receive input.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeIpc">MCP gateway state: the local named pipe is listening for AI clients.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeBridge">Bridge state: at least one Revit has connected its Bridge to the gateway.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BadgeUac">UAC Elevation Parity Check: Verifies Host and Revit share matching integrity levels (Medium or Elevated) to avoid UIPI message blocking.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnSaveConfig">Save configuration: encrypts the settings with Windows DPAPI and applies the gateway policy immediately.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnReloadConfig">Reload Configuration: Reloads DPAPI encrypted settings from disk at %LOCALAPPDATA%\RevitAgent\appsettings.enc.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnOpenConfigFolder">Open Config Location: Opens the directory containing encrypted DPAPI configuration file in Windows Explorer.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterAll">View all event logs.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterInfo">Filter and show Informational (INFO) events only.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterWarn">Filter and show Warning (WARN) events only.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterError">Filter and show Error (ERROR) events only.</sys:String>
-    <sys:String x:Key="Str_Tooltip_FilterIpc">Filter and show IPC communication events only.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabDashboard">Switch to the dashboard: running Revit, versions &amp; Bridge, connect an AI.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabNotifications">Switch to in-app system notifications and task history.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabAuditLogs">Switch to real-time execution timeline and IPC audit logs.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabSettings">Switch to settings: language, theme, gateway policy and DPAPI encrypted configuration.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnClearNotifications">Clear all historical notifications.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnMarkAllRead">Mark all notifications as read.</sys:String>
-    <sys:String x:Key="Str_Tooltip_BtnTestToast">Dispatch sample toast notification to test duration and visual animation.</sys:String>
-
-    <!-- Tab Headers -->
-    <sys:String x:Key="Str_TabDashboard">📊 Dashboard</sys:String>
-    <sys:String x:Key="Str_TabNotifications">🔔 Notifications</sys:String>
-    <sys:String x:Key="Str_TabAuditLogs">📜 Audit Logs</sys:String>
-    <sys:String x:Key="Str_TabSettings">⚙️ Settings</sys:String>
-
-    <!-- Notifications Tab & In-App Toast -->
-    <sys:String x:Key="Str_CardNotificationsHistory">SYSTEM NOTIFICATIONS HISTORY</sys:String>
-    <sys:String x:Key="Str_NotificationCountFmt">{0} notifications</sys:String>
-    <sys:String x:Key="Str_BtnClearAllNotifications">Clear All</sys:String>
-    <sys:String x:Key="Str_BtnMarkAllRead">Mark All Read</sys:String>
-    <sys:String x:Key="Str_TxtNoNotifications">No notifications yet. System alerts and operation milestones will appear here.</sys:String>
-    <sys:String x:Key="Str_ToastConfigSavedTitle">System Configuration</sys:String>
-    <sys:String x:Key="Str_SecNotificationSettings">IN-APP TOAST NOTIFICATION DURATION</sys:String>
-    <sys:String x:Key="Str_LblNotificationDuration">Toast Auto-dismiss Duration (seconds):</sys:String>
-    <sys:String x:Key="Str_BtnTestToast">Test Toast</sys:String>
-
-    <!-- Dashboard: Revit Process & UAC Guard -->
-
-    <!-- Dashboard: Telegram Gatekeeper -->
-
-    <!-- Dashboard: Recent Screenshot & Logs -->
-    <sys:String x:Key="Str_CardRecentScreenshot">RECENT SCREENSHOT</sys:String>
-    <sys:String x:Key="Str_TxtNoScreenshot">No screenshot captured yet</sys:String>
-    <sys:String x:Key="Str_CardExecutionLogs">REALTIME EXECUTION LOGS (TIMELINE &amp; IPC AUDIT)</sys:String>
-
-    <!-- Log Filters & Search -->
-    <sys:String x:Key="Str_FilterAll">All</sys:String>
-    <sys:String x:Key="Str_FilterInfo">Info</sys:String>
-    <sys:String x:Key="Str_FilterSuccess">✓ Success</sys:String>
-    <sys:String x:Key="Str_FilterWarn">Warn</sys:String>
-    <sys:String x:Key="Str_FilterError">Error</sys:String>
-    <sys:String x:Key="Str_FilterIpc">IPC</sys:String>
-    <sys:String x:Key="Str_SearchPlaceholder">Search events...</sys:String>
-
-    <!-- Log Table Column Headers -->
-    <sys:String x:Key="Str_ColTimestamp">Timestamp</sys:String>
-    <sys:String x:Key="Str_ColCategory">Category</sys:String>
-    <sys:String x:Key="Str_ColAction">Action / Method</sys:String>
-    <sys:String x:Key="Str_ColDetails">Details</sys:String>
-
-    <!-- Settings: Security Banner -->
-    <sys:String x:Key="Str_BannerSecurityTitle">System Configuration Security (Hardware/CurrentUser Bound DPAPI)</sys:String>
-    <sys:String x:Key="Str_BannerSecuritySubtitle">Configuration securely encrypted using Windows DPAPI (CurrentUser + EntropySalt) at %LOCALAPPDATA%\RevitAgent\appsettings.enc</sys:String>
-
-    <!-- Settings: Appearance & Theme -->
-    <sys:String x:Key="Str_SecTheme">APPEARANCE &amp; THEME</sys:String>
-    <sys:String x:Key="Str_LblTheme">Display Theme Mode:</sys:String>
-    <sys:String x:Key="Str_ThemeSystem">💻 Match Windows (OS)</sys:String>
-    <sys:String x:Key="Str_ThemeDark">🌙 Dark Slate</sys:String>
-    <sys:String x:Key="Str_ThemeLight">☀️ Light Clean</sys:String>
-
-    <!-- Settings: Language Selector -->
-    <sys:String x:Key="Str_SecLanguage">LANGUAGE &amp; LOCALIZATION</sys:String>
-    <sys:String x:Key="Str_LblLanguage">Display Language:</sys:String>
-    <sys:String x:Key="Str_LangVietnamese">🇻🇳 Tiếng Việt</sys:String>
-    <sys:String x:Key="Str_LangEnglish">🇬🇧 English</sys:String>
-    <sys:String x:Key="Str_LangSwitchTooltip">Switch display language (Vietnamese / English)</sys:String>
-
-    <!-- Settings: Paths & Environment -->
-
-    <!-- Settings: IPC & Isolation -->
-    <sys:String x:Key="Str_SecIpc">MCP GATEWAY (NAMED PIPE)</sys:String>
-    <sys:String x:Key="Str_LblIpcPipeName">IPC Named Pipe:</sys:String>
-
-    <!-- Settings: Telegram Secrets -->
-
-    <!-- Settings: Actions -->
-    <sys:String x:Key="Str_BtnSaveConfig">Save Configuration</sys:String>
-    <sys:String x:Key="Str_BadgeDpapiSecured">DPAPI Secured</sys:String>
-    <sys:String x:Key="Str_BtnReloadConfig">Reload Config</sys:String>
-    <sys:String x:Key="Str_BtnOpenConfigFolder">Open Encrypted File Location</sys:String>
-
-    <!-- Footer & Status -->
-    <sys:String x:Key="Str_FooterDpapiActive">DPAPI Encrypted Store Active</sys:String>
-    <sys:String x:Key="Str_StatusReady">Ready. AI clients connect through RevitAgent.Shim.</sys:String>
-
-    <!-- Dialogs & Toast Alerts -->
-    <sys:String x:Key="Str_DlgExportLogsTitle">Export Execution Logs (JSON)</sys:String>
-    <sys:String x:Key="Str_StatusConfigSaved">Configuration encrypted and securely saved via DPAPI.</sys:String>
-    <sys:String x:Key="Str_StatusConfigReloaded">Reloaded configuration from disk.</sys:String>
-    <sys:String x:Key="Str_StatusConfigLoaded">Loaded DPAPI secure configuration ({0}).</sys:String>
-    <sys:String x:Key="Str_StatusConfigDefault">No enc configuration file found; using default settings.</sys:String>
-    <sys:String x:Key="Str_EventsCount">{0} events</sys:String>
-
-    <sys:String x:Key="Str_BtnDialogs">Dialogs</sys:String>
-
-    <sys:String x:Key="Str_BtnInstallBridge">Install Bridge</sys:String>
-
-    <sys:String x:Key="Str_BtnUninstallBridge">Uninstall Bridge</sys:String>
-
-    <sys:String x:Key="Str_BtnConnectAi">Connect AI</sys:String>
-
+    <!-- Now: the schematic -->
+    <sys:String x:Key="Str_AiCountFmt">Programs connected: {0}</sys:String>
+    <sys:String x:Key="Str_AiNone">Nothing connected</sys:String>
+    <sys:String x:Key="Str_AiCutOff">Cut off</sys:String>
+    <sys:String x:Key="Str_Tip_AiNode">How many AI programs are connected to RevitAgent</sys:String>
+    <sys:String x:Key="Str_BtnConnect">Connect an AI</sys:String>
+    <sys:String x:Key="Str_Tip_Connect">Copy the command that connects an AI to RevitAgent</sys:String>
+    <sys:String x:Key="Str_GateIsOpen">Gate open</sys:String>
+    <sys:String x:Key="Str_GateIsClosed">Gate closed</sys:String>
+    <sys:String x:Key="Str_Tip_Gate">Hollow valve: open. Solid valve: closed</sys:String>
+    <sys:String x:Key="Str_BtnGateClose">Close gate</sys:String>
+    <sys:String x:Key="Str_BtnGateOpen">Open gate</sys:String>
+    <sys:String x:Key="Str_Tip_GateButton">Close: cut off every AI at once. Open: each AI has to connect again</sys:String>
+    <sys:String x:Key="Str_HubRunning">running</sys:String>
+    <sys:String x:Key="Str_HubClosed">gate closed</sys:String>
+    <sys:String x:Key="Str_Tip_Hub">This program</sys:String>
+    <sys:String x:Key="Str_PipeOff">Not connected</sys:String>
+    <sys:String x:Key="Str_PipeBlocked">Blocked</sys:String>
+    <sys:String x:Key="Str_PipeLocked">Cannot click</sys:String>
+    <sys:String x:Key="Str_PipeReadOnly">Read only</sys:String>
+    <sys:String x:Key="Str_PipeScenario">Used by the scenario</sys:String>
+    <sys:String x:Key="Str_PipeActs">Can act</sys:String>
+    <sys:String x:Key="Str_Tip_Valve">Solid valve: read only. Hollow valve: can act</sys:String>
+    <sys:String x:Key="Str_NoDocument">No file open</sys:String>
+    <sys:String x:Key="Str_OpenedByAi">Opened for the AI.</sys:String>
+    <sys:String x:Key="Str_OpenedByYou">Opened by you.</sys:String>
+    <sys:String x:Key="Str_LastCommandFmt">Last command: {0}</sys:String>
+    <sys:String x:Key="Str_BranchStuck">Stuck at a dialog</sys:String>
+    <sys:String x:Key="Str_BranchHung">Not responding</sys:String>
+    <sys:String x:Key="Str_BranchElevated">Runs as administrator, the AI cannot click</sys:String>
+    <sys:String x:Key="Str_BranchStarting">Starting</sys:String>
+    <sys:String x:Key="Str_BranchClosing">Closing</sys:String>
+    <sys:String x:Key="Str_BranchBridgeOff">Not connected to the Bridge yet, the AI cannot read the model</sys:String>
+    <sys:String x:Key="Str_BranchNoBridge">No Bridge, the AI cannot read the model</sys:String>
+    <sys:String x:Key="Str_BtnScreen">Show screen</sys:String>
+    <sys:String x:Key="Str_Tip_Screen">Take a picture of this Revit window now</sys:String>
     <sys:String x:Key="Str_BtnCloseRevit">Close Revit</sys:String>
-
-    <sys:String x:Key="Str_BtnCopyClaudeCommand">Copy Claude Code command</sys:String>
-
-    <sys:String x:Key="Str_BtnCopyClaudeJson">Copy Claude Desktop / Cursor JSON</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnDialogs">List the dialogs blocking the selected Revit (revit_list_dialogs). Read-only: it never clicks a button.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnInstallBridge">Install the Bridge add-in for the selected Revit year (bridge_install).</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnUninstallBridge">Remove the Bridge add-in of the selected Revit year (bridge_uninstall).</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BridgeUnavailable">Bridge installer not available in this build</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnConnectAi">Connect an AI: copies the "claude mcp add revitagent" command to the clipboard.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCloseRevit">Close the selected Revit (revit_close). Only available for a Revit the gateway launched.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCloseRevitForeign">This Revit was not launched by the gateway and may hold your unsaved work: the close button is disabled.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCopyClaudeCommand">Copy: claude mcp add revitagent -- "&lt;path to RevitAgent.Shim.exe&gt;"</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_BtnCopyClaudeJson">Copy the mcpServers configuration snippet for Claude Desktop or Cursor.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_RevitList">Running Revit.exe processes (refreshed every 3 s, read-only). Select a row to take a screenshot, list dialogs or close it.</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_YearSelector">Installed Revit year: used by Open Revit, Install Bridge and Uninstall Bridge.</sys:String>
-
-    <sys:String x:Key="Str_CardRunningRevit">RUNNING REVIT</sys:String>
-
-    <sys:String x:Key="Str_CardRevitBridge">REVIT VERSIONS &amp; BRIDGE</sys:String>
-
-    <sys:String x:Key="Str_CardConnectAi">CONNECT AN AI CLIENT</sys:String>
-
-    <sys:String x:Key="Str_ColPid">PID</sys:String>
-
-    <sys:String x:Key="Str_ColYear">Year</sys:String>
-
-    <sys:String x:Key="Str_ColDocument">Document</sys:String>
-
-    <sys:String x:Key="Str_ColState">State</sys:String>
-
-    <sys:String x:Key="Str_ColBridge">Bridge</sys:String>
-
-    <sys:String x:Key="Str_ColLaunchedByGateway">Gateway</sys:String>
-
-    <sys:String x:Key="Str_ColBridgeInstalled">Bridge installed</sys:String>
-
-    <sys:String x:Key="Str_LblYear">Revit year:</sys:String>
-
-    <sys:String x:Key="Str_LblGatewayPipe">Gateway named pipe:</sys:String>
-
-    <sys:String x:Key="Str_LblActiveSessions">Active MCP sessions:</sys:String>
-
-    <sys:String x:Key="Str_LblShimPath">RevitAgent.Shim.exe (the AI client launches this):</sys:String>
-
-    <sys:String x:Key="Str_ValShimNotFound">RevitAgent.Shim.exe not found - build the solution (dotnet build) or place it next to the Host.</sys:String>
-
-    <sys:String x:Key="Str_TxtNoRevitRunning">No Revit is running</sys:String>
-
-    <sys:String x:Key="Str_TxtNoRevitInstalled">No installed Revit found</sys:String>
-
-    <sys:String x:Key="Str_RevitCountFmt">{0} running</sys:String>
-
-    <sys:String x:Key="Str_TitleRevit">Revit</sys:String>
-
-    <sys:String x:Key="Str_TitleDialogs">Revit dialogs</sys:String>
-
-    <sys:String x:Key="Str_TitleBridge">Revit Bridge</sys:String>
-
-    <sys:String x:Key="Str_TitleConnectAi">Connect an AI</sys:String>
-
-    <sys:String x:Key="Str_MsgSelectRevit">Select a Revit in the list first.</sys:String>
-
-    <sys:String x:Key="Str_MsgSelectYear">Select an installed Revit year first.</sys:String>
-
-    <sys:String x:Key="Str_MsgNoMainWindow">Revit PID {0} has no main window to capture yet.</sys:String>
-
-    <sys:String x:Key="Str_MsgCaptureSaved">Screenshot saved: {0}</sys:String>
-
-    <sys:String x:Key="Str_MsgCaptureFailed">Could not capture the Revit window (closed?).</sys:String>
-
-    <sys:String x:Key="Str_MsgDialogsNone">Revit PID {0} has no blocking dialog.</sys:String>
-
-    <sys:String x:Key="Str_MsgDialogsCount">{0} dialog(s) blocking Revit PID {1}.</sys:String>
-
-    <sys:String x:Key="Str_MsgToolFailed">{0} failed: {1}</sys:String>
-
-    <sys:String x:Key="Str_MsgLaunching">Opening Revit {0}... (can take a few minutes)</sys:String>
-
-    <sys:String x:Key="Str_MsgLaunched">Revit {0} is ready (PID {1}).</sys:String>
-
-    <sys:String x:Key="Str_MsgLaunchNotReady">Revit is not ready: {0}</sys:String>
-
-    <sys:String x:Key="Str_MsgClosed">Closed Revit PID {0}.</sys:String>
-
-    <sys:String x:Key="Str_MsgBridgeInstalled">Bridge installed for Revit {0}.</sys:String>
-
-    <sys:String x:Key="Str_MsgBridgeRemoved">Bridge removed from Revit {0}.</sys:String>
-
-    <sys:String x:Key="Str_MsgCopied">Copied to the clipboard.</sys:String>
-
-    <sys:String x:Key="Str_MsgCopiedNoShim">Copied, but RevitAgent.Shim.exe was not found: build the solution and check the path.</sys:String>
-
-    <sys:String x:Key="Str_MsgGatewayStopped">The MCP gateway has stopped.</sys:String>
-
-    <sys:String x:Key="Str_MsgGatewayListening">The MCP gateway is listening on {0}</sys:String>
-
-    <sys:String x:Key="Str_SecGatewayPolicy">GATEWAY POLICY</sys:String>
-
-    <sys:String x:Key="Str_LblMaxPermission">Maximum tool permission:</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_MaxPermission">Read &lt; Interact &lt; Write &lt; Admin. Tools that need more than this are denied for every AI client (including the dashboard Open Revit button, which needs Admin).</sys:String>
-
-    <sys:String x:Key="Str_NoteMaxPermission">Read: observe only. Interact: drive the UI. Write: change models/files. Admin: launch/close Revit, install Bridge.</sys:String>
-
-    <sys:String x:Key="Str_ChkEnforceSandbox">Enforce sandbox</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_EnforceSandbox">Write tools may only open/change documents inside the runs folder (copies). Recommended.</sys:String>
-
-    <sys:String x:Key="Str_NoteEnforceSandbox">Write tools only work on model copies inside the runs folder.</sys:String>
-
-    <sys:String x:Key="Str_LblAllowedInputProcesses">Other applications AI may click and type in (besides Revit):</sys:String>
-
-    <sys:String x:Key="Str_Tooltip_AllowedInputProcesses">Process names without .exe, separated by commas (for example notepad). Empty = Revit only. RevitAgent itself can never be listed.</sys:String>
-
-    <sys:String x:Key="Str_NoteAllowedInputProcesses">Empty is recommended: AI input then reaches only Revit. Reading any window still works.</sys:String>
-
-
-
-
-    <!-- Add-in allowlist page (lane S1) -->
-    <sys:String x:Key="Str_TabAddins">🛡 Allowed add-ins</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabAddins">Unsigned add-ins the gateway may let Revit load when it starts Revit itself.</sys:String>
-    <sys:String x:Key="Str_AddinTitle">Allowed add-ins (Security - Unsigned Add-In)</sys:String>
-    <sys:String x:Key="Str_AddinHelp">When a Revit started by the gateway shows the "Security - Unsigned Add-In" dialog: a listed add-in (matching name and path) gets "Load Once"; an add-in that is not listed gets "Do Not Load". A Revit you started yourself is never touched. Only you can edit this list here - AI agents can read it but never add to it. Every button the gateway presses is audited with a screenshot.</sys:String>
-    <sys:String x:Key="Str_AddinLblName">Add-in name</sys:String>
-    <sys:String x:Key="Str_AddinLblPath">DLL file / path pattern</sys:String>
-    <sys:String x:Key="Str_AddinLblFolder">Folder replaced by *</sys:String>
-    <sys:String x:Key="Str_AddinLblPreview">Pattern to save</sys:String>
-    <sys:String x:Key="Str_AddinLblNote">Note</sys:String>
-    <sys:String x:Key="Str_AddinTipName">Exactly the "Name:" line of Revit's dialog, e.g. MyAddin.App (case-insensitive).</sys:String>
-    <sys:String x:Key="Str_AddinTipPath">Full path of the DLL, or a pattern with * (one folder level), ** (any levels), ? (one character).</sys:String>
-    <sys:String x:Key="Str_AddinChkPattern">Turn one folder into a * pattern (e.g. the worktree folder that changes per ticket)</sys:String>
-    <sys:String x:Key="Str_AddinBtnBrowse">Browse DLL...</sys:String>
-    <sys:String x:Key="Str_AddinBtnSave">Save</sys:String>
-    <sys:String x:Key="Str_AddinBtnClear">Clear form</sys:String>
-    <sys:String x:Key="Str_AddinBtnReload">Reload</sys:String>
-    <sys:String x:Key="Str_AddinBtnEdit">Edit</sys:String>
-    <sys:String x:Key="Str_AddinBtnRemove">Remove</sys:String>
-    <sys:String x:Key="Str_AddinListTitle">Active list</sys:String>
-    <sys:String x:Key="Str_AddinColEnabled">On</sys:String>
-    <sys:String x:Key="Str_AddinColName">Name</sys:String>
-    <sys:String x:Key="Str_AddinColPattern">Path / pattern</sys:String>
-    <sys:String x:Key="Str_AddinColNote">Note</sys:String>
-    <sys:String x:Key="Str_AddinColAdded">Added</sys:String>
-    <sys:String x:Key="Str_AddinErrName">Enter the add-in name.</sys:String>
-    <sys:String x:Key="Str_AddinErrPattern">Invalid path / pattern:</sys:String>
-    <sys:String x:Key="Str_AddinErrGone">This entry is no longer in the file (changed elsewhere). The list was reloaded.</sys:String>
-    <sys:String x:Key="Str_AddinSaved">Add-in list saved.</sys:String>
-    <sys:String x:Key="Str_AddinRemoved">Removed from the list.</sys:String>
-    <sys:String x:Key="Str_AddinConfirmRemove">Remove add-in '{0}' from the allowed list?</sys:String>
-
-    <sys:String x:Key="Str_CardActionGrant">Let AI act on my Revit</sys:String>
-    <sys:String x:Key="Str_NoteActionGrant">By default AI may only READ a Revit you started yourself. Enable to let AI click/type/run commands for a limited time (kept in Host memory only; restarting the Host clears it).</sys:String>
-    <sys:String x:Key="Str_GrantAllRevit">All my Revit</sys:String>
-    <sys:String x:Key="Str_Grant15m">15 min</sys:String>
+    <sys:String x:Key="Str_Tip_CloseRevit">Close the Revit the AI opened. Unsaved work is lost</sys:String>
+    <sys:String x:Key="Str_BtnGrant">Let AI act</sys:String>
+    <sys:String x:Key="Str_Tip_Grant">Let the AI click, type and edit in this Revit</sys:String>
+    <sys:String x:Key="Str_BtnRevoke">Take back</sys:String>
+    <sys:String x:Key="Str_Tip_Revoke">The AI can only read again, at once</sys:String>
+    <sys:String x:Key="Str_Tip_Duration">How long the AI may act</sys:String>
+    <sys:String x:Key="Str_Name_Duration">Time allowed</sys:String>
+    <sys:String x:Key="Str_Grant15m">15 minutes</sys:String>
     <sys:String x:Key="Str_Grant1h">1 hour</sys:String>
     <sys:String x:Key="Str_Grant4h">4 hours</sys:String>
     <sys:String x:Key="Str_GrantUntilOff">Until turned off</sys:String>
     <sys:String x:Key="Str_GrantRemainingFmt">{0} left</sys:String>
-    <sys:String x:Key="Str_BtnGrantAction">Allow AI</sys:String>
-    <sys:String x:Key="Str_CardOwnerApproval">Approval requests</sys:String>
-    <sys:String x:Key="Str_ApprovalInstallFmt">{0} asks to install the RevitAgent Bridge for Revit {1}.</sys:String>
-    <sys:String x:Key="Str_ApprovalUninstallFmt">{0} asks to UNINSTALL the RevitAgent Bridge for Revit {1}.</sys:String>
-    <sys:String x:Key="Str_ApprovalCloseRevitFmt">{0} asks to CLOSE a Revit you started: {1}.</sys:String>
-    <sys:String x:Key="Str_NoteOwnerApproval">Only the owner can allow this. No answer within 5 minutes = denied.</sys:String>
-    <sys:String x:Key="Str_BtnApprove">Approve</sys:String>
-    <sys:String x:Key="Str_BtnDeny">Deny</sys:String>
-    <sys:String x:Key="Str_BtnRevokeGrant">Revoke</sys:String>
+    <sys:String x:Key="Str_AnotherRevit">Another Revit</sys:String>
+    <sys:String x:Key="Str_NoRevitOpen">No Revit open</sys:String>
+    <sys:String x:Key="Str_OpeningFmt">Opening Revit {0}</sys:String>
+    <sys:String x:Key="Str_AnotherRevitMore">Open a new Revit for the AI</sys:String>
+    <sys:String x:Key="Str_OpenNoBridge">No Bridge yet. Install it in Settings before you open it.</sys:String>
+    <sys:String x:Key="Str_RevitVersion">Revit version</sys:String>
+    <sys:String x:Key="Str_Tip_OpenYear">Which Revit version to open</sys:String>
+    <sys:String x:Key="Str_BtnOpenRevit">Open Revit</sys:String>
+    <sys:String x:Key="Str_Tip_OpenRevit">Open a new Revit for the AI</sys:String>
+    <sys:String x:Key="Str_JustHappened">Just happened</sys:String>
+    <sys:String x:Key="Str_NothingYet">Nothing worth noting yet.</sys:String>
 
-    <!-- Telegram Channel -->
-    <sys:String x:Key="Str_SecTg">TELEGRAM CHANNEL (NOTIFICATIONS &amp; ESCALATION)</sys:String>
-    <sys:String x:Key="Str_ChkTgEnabled">Enable Telegram channel</sys:String>
-    <sys:String x:Key="Str_LblTgToken">Bot Token (DPAPI encrypted):</sys:String>
-    <sys:String x:Key="Str_LblTgChatId">Owner Chat ID:</sys:String>
-    <sys:String x:Key="Str_LblTgTimeout">Ask timeout (minutes):</sys:String>
-    <sys:String x:Key="Str_BtnTgTest">Send Test</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgEnabled">Enable or disable notifications and human escalation via Telegram.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgToken">Secret bot token from @BotFather. Encrypted securely with Windows DPAPI (CurrentUser).</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgChatId">Telegram chat ID of the owner. Only callback answers and messages from this chat are accepted.</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgTimeout">Timeout before automatically selecting the safe option (default 30 minutes).</sys:String>
-    <sys:String x:Key="Str_Tooltip_TgTest">Send a test message to verify Telegram bot token and chat ID connectivity.</sys:String>
-    <sys:String x:Key="Str_MsgTgUnconfigured">Bot token or Chat ID is missing.</sys:String>
-    <sys:String x:Key="Str_MsgTgTestSuccess">Test message sent successfully!</sys:String>
-    <sys:String x:Key="Str_MsgTgTestFailed">Test message failed: {0}</sys:String>
-    <!-- Run Data Store & History (lane G3) -->
-    <sys:String x:Key="Str_TabRunHistory">Run History</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabRunHistory">View history of scenario and sandbox runs</sys:String>
-    <sys:String x:Key="Str_CardRunHistory">Run History</sys:String>
-    <sys:String x:Key="Str_BtnOpenReport">Open Report</sys:String>
-    <sys:String x:Key="Str_BtnOpenFolder">Open Folder</sys:String>
-    <sys:String x:Key="Str_FilterScenario">Filter by scenario or id...</sys:String>
-    <sys:String x:Key="Str_FilterVerdict">Verdict</sys:String>
-    <sys:String x:Key="Str_SecRunStore">RUN DATA STORE</sys:String>
-    <sys:String x:Key="Str_LblRunStoreRoot">Run data directory:</sys:String>
-    <sys:String x:Key="Str_BtnBrowse">Browse...</sys:String>
-    <sys:String x:Key="Str_TxtNoRuns">No run data available.</sys:String>
-    <sys:String x:Key="Str_ColRunId">Run ID</sys:String>
+    <!-- Connect an AI -->
+    <sys:String x:Key="Str_ConnectCodeMore">Paste it into a terminal and press Enter.</sys:String>
+    <sys:String x:Key="Str_ConnectDesktop">Claude Desktop or Cursor</sys:String>
+    <sys:String x:Key="Str_ConnectDesktopMore">Paste it into the MCP configuration file of that program.</sys:String>
+    <sys:String x:Key="Str_BtnCopyCommand">Copy command</sys:String>
+    <sys:String x:Key="Str_Tip_CopyCommand">Copy the claude mcp add command</sys:String>
+    <sys:String x:Key="Str_BtnCopyConfig">Copy configuration</sys:String>
+    <sys:String x:Key="Str_Tip_CopyConfig">Copy the mcpServers block</sys:String>
+    <sys:String x:Key="Str_TechDetail">Technical details</sys:String>
+    <sys:String x:Key="Str_Tip_TechDetail">Paths for connecting by hand</sys:String>
+    <sys:String x:Key="Str_TechPipe">Pipe</sys:String>
+    <sys:String x:Key="Str_TechShim">Connector file</sys:String>
+    <sys:String x:Key="Str_ValShimNotFound">RevitAgent.Shim.exe was not found next to RevitAgent.Host.exe. Install RevitAgent again.</sys:String>
+    <sys:String x:Key="Str_TitleConnectAi">Connect an AI</sys:String>
+    <sys:String x:Key="Str_MsgCopied">Copied. Now paste it into the AI program.</sys:String>
+    <sys:String x:Key="Str_MsgCopiedNoShim">Copied, but RevitAgent.Shim.exe was not found, so this will not work yet.</sys:String>
+    <sys:String x:Key="Str_BtnScreenAgain">Take again</sys:String>
+    <sys:String x:Key="Str_Tip_ScreenAgain">Take a new picture</sys:String>
+
+    <!-- Runs -->
+    <sys:String x:Key="Str_BtnRunScenarios">Run scenarios</sys:String>
+    <sys:String x:Key="Str_Tip_RunScenarios">Choose scenarios to run now</sys:String>
+    <sys:String x:Key="Str_BtnScheduleSet">Set schedule</sys:String>
+    <sys:String x:Key="Str_BtnScheduleEdit">Edit schedule</sys:String>
+    <sys:String x:Key="Str_Tip_Schedule">Set a time to run scenarios by itself</sys:String>
+    <sys:String x:Key="Str_ScheduleOff">The overnight schedule is off.</sys:String>
+    <sys:String x:Key="Str_ScheduleOnFmt">The overnight schedule is on. Next run: {0}. Scenarios: {1}.</sys:String>
+    <sys:String x:Key="Str_ScheduleOnIdle">The overnight schedule is on, but it has no day or no scenario to run.</sys:String>
+    <sys:String x:Key="Str_FilterAll">All</sys:String>
+    <sys:String x:Key="Str_FilterNotPassed">Not passed</sys:String>
+    <sys:String x:Key="Str_Tip_RunsFilter">Show all runs or only those that did not pass</sys:String>
+    <sys:String x:Key="Str_SearchRuns">Search by name</sys:String>
+    <sys:String x:Key="Str_Tip_SearchRuns">Search by scenario name</sys:String>
+    <sys:String x:Key="Str_ColResult">Result</sys:String>
     <sys:String x:Key="Str_ColScenario">Scenario</sys:String>
-    <sys:String x:Key="Str_ColTrigger">Trigger</sys:String>
-    <sys:String x:Key="Str_ColStarted">Started</sys:String>
-    <sys:String x:Key="Str_ColDuration">Duration</sys:String>
-    <sys:String x:Key="Str_ColActions">Actions</sys:String>
+    <sys:String x:Key="Str_ColWho">Run by</sys:String>
+    <sys:String x:Key="Str_ColWhen">When</sys:String>
+    <sys:String x:Key="Str_ColDuration">Time</sys:String>
+    <sys:String x:Key="Str_BtnReport">Report</sys:String>
+    <sys:String x:Key="Str_Tip_Report">Open the report of this run</sys:String>
+    <sys:String x:Key="Str_BtnFolder">Folder</sys:String>
+    <sys:String x:Key="Str_Tip_RunFolder">Open the folder of this run</sys:String>
+    <sys:String x:Key="Str_RunsEmpty">No runs yet. Choose Run scenarios to start one.</sys:String>
+    <sys:String x:Key="Str_RunsNoMatch">No run matches. Clear the search box or choose All.</sys:String>
+    <sys:String x:Key="Str_VerdictPass">Passed</sys:String>
+    <sys:String x:Key="Str_VerdictFail">Failed</sys:String>
+    <sys:String x:Key="Str_VerdictSuspect">Suspect</sys:String>
+    <sys:String x:Key="Str_VerdictError">Error</sys:String>
+    <sys:String x:Key="Str_VerdictSkipped">Skipped</sys:String>
+    <sys:String x:Key="Str_VerdictRunning">Running</sys:String>
+    <sys:String x:Key="Str_VerdictStopped">Stopped</sys:String>
+    <sys:String x:Key="Str_VerdictUnfinished">Not finished</sys:String>
+    <sys:String x:Key="Str_VerdictUnknown">Unknown</sys:String>
+    <sys:String x:Key="Str_ByAi">AI</sys:String>
+    <sys:String x:Key="Str_ByCli">Command line</sys:String>
+    <sys:String x:Key="Str_BySchedule">Schedule</sys:String>
+    <sys:String x:Key="Str_ByYou">You</sys:String>
+    <sys:String x:Key="Str_ByUnknown">Unknown</sys:String>
+    <sys:String x:Key="Str_TodayFmt">Today {0}</sys:String>
+    <sys:String x:Key="Str_YesterdayFmt">Yesterday {0}</sys:String>
+    <sys:String x:Key="Str_SecondsFmt">{0} s</sys:String>
+    <sys:String x:Key="Str_MinutesFmt">{0} min {1} s</sys:String>
+    <sys:String x:Key="Str_RunProgressFmt">Scenario {0} of {1}, {2}</sys:String>
+    <sys:String x:Key="Str_RunStarting">Starting</sys:String>
+    <sys:String x:Key="Str_BtnStop">Stop</sys:String>
+    <sys:String x:Key="Str_Tip_Stop">Stop after the current step</sys:String>
+    <sys:String x:Key="Str_MsgRunStopped">Stopped.</sys:String>
+    <sys:String x:Key="Str_MsgRunFailed">A scenario did not pass</sys:String>
+    <sys:String x:Key="Str_MsgRunSeeReport">See the report on the Runs page.</sys:String>
+    <sys:String x:Key="Str_MsgRunDoneFmt">Finished, everything passed. Scenarios: {0}.</sys:String>
+    <sys:String x:Key="Str_BtnRun">Run</sys:String>
+    <sys:String x:Key="Str_BtnRunCountFmt">Run selected ({0})</sys:String>
+    <sys:String x:Key="Str_Tip_RunNow">Run the ticked scenarios</sys:String>
+    <sys:String x:Key="Str_Tip_PickScenario">Tick to run</sys:String>
+    <sys:String x:Key="Str_NeverRun">Never run</sys:String>
+    <sys:String x:Key="Str_LastResultFmt">Last run: {0}, {1}</sys:String>
+    <sys:String x:Key="Str_NoScenarios">No scenarios yet. Put them into the scenario folder (Settings, Folders).</sys:String>
+    <sys:String x:Key="Str_NotReady">The computer is not ready</sys:String>
+    <sys:String x:Key="Str_BtnRunAnyway">Run anyway</sys:String>
+    <sys:String x:Key="Str_Tip_RunAnyway">Run although the computer is not ready</sys:String>
 
-    <!-- Scenario Runner & Nightly Schedule (lane W2-C) -->
-    <sys:String x:Key="Str_TabScenarioRunner">Run Scenarios</sys:String>
-    <sys:String x:Key="Str_Tooltip_TabScenarioRunner">Manage scenario library and nightly automated schedules</sys:String>
-    <sys:String x:Key="Str_ScenarioLibraryTitle">Test Scenario Library</sys:String>
-    <sys:String x:Key="Str_ScenarioLibraryFolder">Folder:</sys:String>
-    <sys:String x:Key="Str_BtnSelectAll">Select All</sys:String>
-    <sys:String x:Key="Str_BtnSelectNone">Deselect All</sys:String>
-    <sys:String x:Key="Str_ColScenarioName">Scenario Name</sys:String>
-    <sys:String x:Key="Str_ColRevitVer">Revit</sys:String>
-    <sys:String x:Key="Str_ColLastVerdict">Last Verdict</sys:String>
-    <sys:String x:Key="Str_ColLastRunTime">Last Run Time</sys:String>
-    <sys:String x:Key="Str_ColDescription">Description</sys:String>
-    <sys:String x:Key="Str_BtnRunBatch">Run Selected</sys:String>
-    <sys:String x:Key="Str_BtnStopBatch">Stop</sys:String>
-    <sys:String x:Key="Str_LabelElapsed">Elapsed:</sys:String>
-    <sys:String x:Key="Str_LabelProgress">Progress:</sys:String>
-    <sys:String x:Key="Str_LabelCurrentStep">Current Step:</sys:String>
-    <sys:String x:Key="Str_BtnViewHistory">View in Run History</sys:String>
-    <sys:String x:Key="Str_BtnOpenLastRun">Open Last Run Folder</sys:String>
-    <sys:String x:Key="Str_ScheduleTitle">Nightly Schedule</sys:String>
-    <sys:String x:Key="Str_ScheduleSubtitle">Automatically run scenarios at scheduled time</sys:String>
-    <sys:String x:Key="Str_ScheduleEnableToggle">Enable nightly automated schedule</sys:String>
-    <sys:String x:Key="Str_ScheduleTimeLabel">Run Time (HH:mm):</sys:String>
-    <sys:String x:Key="Str_ScheduleRevitYearLabel">Revit Version Year:</sys:String>
-    <sys:String x:Key="Str_ScheduleDaysLabel">Days of Week:</sys:String>
-    <sys:String x:Key="Str_ScheduleNextRunLabel">NEXT SCHEDULED RUN</sys:String>
-    <sys:String x:Key="Str_BtnSaveSchedule">Save Schedule Settings</sys:String>
-    <sys:String x:Key="Str_ScheduleNoticeTitle">Unattended Run Requirement:</sys:String>
-    <sys:String x:Key="Str_ScheduleNoticeBody">RevitAgent Host must remain running and the desktop unlocked for UI automation (run scripts\check-unattended.ps1 to verify).</sys:String>
-    <sys:String x:Key="Str_SecScenarioLibrary">SCENARIO LIBRARY FOLDER</sys:String>
-    <sys:String x:Key="Str_LblScenarioLibraryDir">Scenario library folder:</sys:String>
+    <!-- Overnight schedule -->
+    <sys:String x:Key="Str_ScheduleTitle">Overnight schedule</sys:String>
+    <sys:String x:Key="Str_ScheduleEnable">Schedule on</sys:String>
+    <sys:String x:Key="Str_ScheduleEnableMore">The computer must be on and the screen unlocked.</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleOn">Run scenarios by itself at the set time</sys:String>
+    <sys:String x:Key="Str_ScheduleTime">Start time</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleTime">When it starts each night, for example 22:00</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleYear">Which Revit version runs them</sys:String>
+    <sys:String x:Key="Str_ScheduleDays">Days</sys:String>
+    <sys:String x:Key="Str_Tip_ScheduleDays">On which days it runs</sys:String>
+    <sys:String x:Key="Str_ScheduleScenarios">Scenarios to run</sys:String>
+    <sys:String x:Key="Str_Mon">Mon</sys:String>
+    <sys:String x:Key="Str_Tue">Tue</sys:String>
+    <sys:String x:Key="Str_Wed">Wed</sys:String>
+    <sys:String x:Key="Str_Thu">Thu</sys:String>
+    <sys:String x:Key="Str_Fri">Fri</sys:String>
+    <sys:String x:Key="Str_Sat">Sat</sys:String>
+    <sys:String x:Key="Str_Sun">Sun</sys:String>
+    <sys:String x:Key="Str_BtnSaveSchedule">Save schedule</sys:String>
+    <sys:String x:Key="Str_Tip_SaveSchedule">Use this schedule</sys:String>
+    <sys:String x:Key="Str_ErrTime">The start time must look like 22:00.</sys:String>
+    <sys:String x:Key="Str_ErrNoDay">Choose at least one day.</sys:String>
+    <sys:String x:Key="Str_ErrNoScenario">Choose at least one scenario, otherwise nothing will run.</sys:String>
+
+    <!-- Log -->
+    <sys:String x:Key="Str_FilterNotable">Worth noting</sys:String>
+    <sys:String x:Key="Str_Tip_LogFilter">Switch between what is worth noting and everything</sys:String>
+    <sys:String x:Key="Str_SearchLog">Search the log</sys:String>
+    <sys:String x:Key="Str_Tip_SearchLog">Search the words of the log</sys:String>
+    <sys:String x:Key="Str_LogNoMatch">No line matches. Try All.</sys:String>
+    <sys:String x:Key="Str_Tip_LogLine">Click for details</sys:String>
+    <sys:String x:Key="Str_Name_Detail">Details</sys:String>
+    <sys:String x:Key="Str_WhoYou">You</sys:String>
+    <sys:String x:Key="Str_WhoScenario">A scenario</sys:String>
+    <sys:String x:Key="Str_WhoAi">AI</sys:String>
+    <sys:String x:Key="Str_DidFmt">{0} {1}</sys:String>
+    <sys:String x:Key="Str_CouldNotFmt">{0} could not {1}</sys:String>
+    <sys:String x:Key="Str_TimesFmt">{0} ({1} times)</sys:String>
+    <sys:String x:Key="Str_LogStarted">RevitAgent started</sys:String>
+    <sys:String x:Key="Str_LogAiConnected">An AI connected</sys:String>
+    <sys:String x:Key="Str_LogAiDisconnected">An AI disconnected</sys:String>
+    <sys:String x:Key="Str_LogGateOpened">The AI gate opened</sys:String>
+    <sys:String x:Key="Str_LogGateClosed">The AI gate closed</sys:String>
+    <sys:String x:Key="Str_LogBridgeUp">Connected to the Bridge in Revit</sys:String>
+    <sys:String x:Key="Str_LogBridgeDown">Disconnected from the Bridge in Revit</sys:String>
+    <sys:String x:Key="Str_LogSettingsSaved">You saved the settings</sys:String>
+    <sys:String x:Key="Str_LogSettingsReset">The settings went back to default because the configuration file could not be read</sys:String>
+    <sys:String x:Key="Str_LogSettingsDiscarded">You discarded unsaved changes</sys:String>
+    <sys:String x:Key="Str_LogTheme">You changed the background</sys:String>
+    <sys:String x:Key="Str_LogLanguage">You changed the language</sys:String>
+    <sys:String x:Key="Str_LogConfigFolder">You opened the configuration folder</sys:String>
+    <sys:String x:Key="Str_LogRevitList">You changed the Revit list</sys:String>
+    <sys:String x:Key="Str_LogTgTest">You sent a Telegram test message</sys:String>
+    <sys:String x:Key="Str_LogScreenshot">You looked at a Revit screen</sys:String>
+    <sys:String x:Key="Str_LogGranted">You let the AI act in one of your Revits</sys:String>
+    <sys:String x:Key="Str_LogRevoked">The AI can only read your Revit again</sys:String>
+    <sys:String x:Key="Str_LogAsked">The AI asked for your permission</sys:String>
+    <sys:String x:Key="Str_LogApproved">You allowed it</sys:String>
+    <sys:String x:Key="Str_LogDenied">The request of the AI was refused</sys:String>
+    <sys:String x:Key="Str_LogDialogAnswered">RevitAgent answered a Revit dialog</sys:String>
+    <sys:String x:Key="Str_LogDialogNotAnswered">RevitAgent could not answer a Revit dialog</sys:String>
+    <sys:String x:Key="Str_LogTgSent">RevitAgent sent you a Telegram message</sys:String>
+    <sys:String x:Key="Str_LogTgNotSent">RevitAgent could not send a Telegram message</sys:String>
+    <sys:String x:Key="Str_LogDialogOwner">You answered a Revit dialog</sys:String>
+    <sys:String x:Key="Str_LogAddinPrompt">RevitAgent handled an add-in question</sys:String>
+    <sys:String x:Key="Str_LogRevitTrouble">Revit stopped or does not respond</sys:String>
+    <sys:String x:Key="Str_LogRevitProcess">Revit started or closed</sys:String>
+    <sys:String x:Key="Str_LogRevitClosed">Revit was closed</sys:String>
+    <sys:String x:Key="Str_LogTroubleFmt">RevitAgent had a problem: {0}</sys:String>
+
+    <!-- Settings -->
+    <sys:String x:Key="Str_Tip_Toc">Go to this section</sys:String>
+    <sys:String x:Key="Str_SetRevit">Revit and Bridge</sys:String>
+    <sys:String x:Key="Str_SetAi">What the AI may do</sys:String>
+    <sys:String x:Key="Str_SetFolders">Folders</sys:String>
+    <sys:String x:Key="Str_SetLook">Appearance</sys:String>
+    <sys:String x:Key="Str_SetAdvanced">Advanced</sys:String>
+    <sys:String x:Key="Str_BridgeInstalled">Bridge installed. The AI can read and edit the model.</sys:String>
+    <sys:String x:Key="Str_BridgeMissing">No Bridge. The AI can only look and click on the screen.</sys:String>
+    <sys:String x:Key="Str_BridgeUnsupported">RevitAgent has no Bridge for this version yet. The AI can only look and click on the screen.</sys:String>
+    <sys:String x:Key="Str_BridgeOutdated">The Bridge does not match this RevitAgent. Press Update Bridge, then open Revit again.</sys:String>
+    <sys:String x:Key="Str_BtnBridgeInstall">Install Bridge</sys:String>
+    <sys:String x:Key="Str_Tip_BridgeInstall">Install the connection for this Revit version</sys:String>
+    <sys:String x:Key="Str_BtnBridgeUpdate">Update Bridge</sys:String>
+    <sys:String x:Key="Str_BtnBridgeRemove">Remove Bridge</sys:String>
+    <sys:String x:Key="Str_Tip_BridgeRemove">Remove the connection from this Revit version</sys:String>
+    <sys:String x:Key="Str_Tooltip_BridgeUnavailable">This copy of RevitAgent has no Bridge installer</sys:String>
+    <sys:String x:Key="Str_BtnHideRevit">Remove from list</sys:String>
+    <sys:String x:Key="Str_Tip_HideRevit">Only hides it in RevitAgent, does not uninstall Revit</sys:String>
+    <sys:String x:Key="Str_RevitListHint">A newly installed Revit joins this list by itself.</sys:String>
+    <sys:String x:Key="Str_RevitListEmpty">The list is empty</sys:String>
+    <sys:String x:Key="Str_BtnAddRevit">Add a Revit version</sys:String>
+    <sys:String x:Key="Str_Tip_AddRevit">Add a version that is not in the list</sys:String>
+    <sys:String x:Key="Str_RevitFound">Found on this computer, not in the list:</sys:String>
+    <sys:String x:Key="Str_RevitAllListed">Every Revit found on this computer is in the list.</sys:String>
+    <sys:String x:Key="Str_BtnAdd">Add</sys:String>
+    <sys:String x:Key="Str_Tip_ShowRevit">Put this version into the list</sys:String>
+    <sys:String x:Key="Str_RevitElsewhere">Revit is in another folder</sys:String>
+    <sys:String x:Key="Str_RevitElsewhereMore">Point to Revit.exe. The version is read from that file.</sys:String>
+    <sys:String x:Key="Str_BtnPickRevitExe">Choose Revit.exe</sys:String>
+    <sys:String x:Key="Str_Tip_PickRevitExe">Find Revit.exe on this computer</sys:String>
+    <sys:String x:Key="Str_MsgRevitHidden">Revit {0} is off the list. It is still on the computer.</sys:String>
+    <sys:String x:Key="Str_MsgRevitShown">Revit {0} is on the list.</sys:String>
+    <sys:String x:Key="Str_MsgNotRevitExe">This file is not Revit.exe, or its version cannot be read.</sys:String>
+    <sys:String x:Key="Str_TitleBridge">Bridge</sys:String>
+    <sys:String x:Key="Str_TitleRevit">Revit</sys:String>
+    <sys:String x:Key="Str_MsgBridgeInstalled">Bridge installed for Revit {0}. It works from the next start of Revit.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeRemoved">Bridge removed from Revit {0}.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeRenewed">Bridge updated for Revit {0}. It works from the next start of Revit.</sys:String>
+    <sys:String x:Key="Str_MsgBridgeNotRenewed">The Bridge for Revit {0} could not be updated: {1}</sys:String>
+    <sys:String x:Key="Str_MsgToolFailed">This did not work: {1}</sys:String>
+    <sys:String x:Key="Str_MsgLaunched">Revit {0} is open.</sys:String>
+    <sys:String x:Key="Str_MsgLaunchNotReady">Revit is open but not ready: {0}</sys:String>
+    <sys:String x:Key="Str_MsgClosed">Revit is closed.</sys:String>
+    <sys:String x:Key="Str_MsgCaptureFailed">Could not take a picture of the Revit window. It may be closed.</sys:String>
+    <sys:String x:Key="Str_MsgNoMainWindow">Revit has no main window yet. Wait a moment and try again.</sys:String>
+    <sys:String x:Key="Str_MsgSelectYear">Choose a Revit version first.</sys:String>
+    <sys:String x:Key="Str_TgOn">Use Telegram</sys:String>
+    <sys:String x:Key="Str_TgOnMore">Sends questions and messages to your phone.</sys:String>
+    <sys:String x:Key="Str_TgToken">Bot token</sys:String>
+    <sys:String x:Key="Str_TgTokenMore">You get it from @BotFather. It is encrypted on this computer.</sys:String>
+    <sys:String x:Key="Str_TgChat">Your chat ID</sys:String>
+    <sys:String x:Key="Str_TgChatMore">Only this chat can answer.</sys:String>
+    <sys:String x:Key="Str_TgWait">Wait for an answer (minutes)</sys:String>
+    <sys:String x:Key="Str_TgWaitMore">After that the safe answer is used.</sys:String>
+    <sys:String x:Key="Str_TgTest">Test the connection</sys:String>
+    <sys:String x:Key="Str_TgTestMore">Sends one message to your phone.</sys:String>
+    <sys:String x:Key="Str_BtnTgTest">Send test</sys:String>
+    <sys:String x:Key="Str_MsgTgSending">Sending</sys:String>
+    <sys:String x:Key="Str_MsgTgTestFmt">🔔 Test from RevitAgent Host ({0})</sys:String>
+    <sys:String x:Key="Str_MsgTgTestSuccess">Sent. Look at your phone.</sys:String>
+    <sys:String x:Key="Str_MsgTgTestFailed">Could not send: {0}</sys:String>
+    <sys:String x:Key="Str_MsgTgUnconfigured">Fill in the bot token and the chat ID first.</sys:String>
+    <sys:String x:Key="Str_MaxLevel">How far the AI may go</sys:String>
+    <sys:String x:Key="Str_MaxLevelMore">The limit for every AI.</sys:String>
+    <sys:String x:Key="Str_LevelRead">Look only</sys:String>
+    <sys:String x:Key="Str_LevelInteract">Click and type</sys:String>
+    <sys:String x:Key="Str_LevelWrite">Edit the model</sys:String>
+    <sys:String x:Key="Str_LevelAdmin">Everything, also open and close Revit</sys:String>
+    <sys:String x:Key="Str_CopiesOnly">Edit copies only</sys:String>
+    <sys:String x:Key="Str_CopiesOnlyMore">The AI never touches the original file. Better keep it on.</sys:String>
+    <sys:String x:Key="Str_OtherApps">Other programs the AI may click in</sys:String>
+    <sys:String x:Key="Str_OtherAppsMore">When empty the AI only acts in Revit. Better leave it empty.</sys:String>
+    <sys:String x:Key="Str_OtherAppsHint">Revit only</sys:String>
+    <sys:String x:Key="Str_FamilyPlaces">Your family folders</sys:String>
+    <sys:String x:Key="Str_FamilyPlacesMore">Folders with .rfa files, or .rvt files, separated by a semicolon. The AI looks there before it draws an object itself.</sys:String>
+    <sys:String x:Key="Str_FamilyPlacesHint">Only the libraries and samples of Revit</sys:String>
+    <sys:String x:Key="Str_OnlineFamilies">Autodesk’s online families</sys:String>
+    <sys:String x:Key="Str_OnlineFamiliesMore">The AI may search Autodesk’s library inside Revit with your Autodesk sign-in, and load one family at a time. Needs the internet.</sys:String>
+    <sys:String x:Key="Str_AddinTitle">Allowed add-ins</sys:String>
+    <sys:String x:Key="Str_AddinHint">Add-ins outside this list are not loaded when the AI opens Revit.</sys:String>
+    <sys:String x:Key="Str_BtnAddAddin">Add an add-in</sys:String>
+    <sys:String x:Key="Str_Tip_AddAddin">Allow one more add-in</sys:String>
+    <sys:String x:Key="Str_Tip_AddinOn">Stop loading it without deleting it</sys:String>
+    <sys:String x:Key="Str_BtnEdit">Edit</sys:String>
+    <sys:String x:Key="Str_Tip_AddinEdit">Change the path or the note</sys:String>
+    <sys:String x:Key="Str_BtnDelete">Delete</sys:String>
+    <sys:String x:Key="Str_Tip_AddinDelete">Take the add-in off the list</sys:String>
+    <sys:String x:Key="Str_AddinRemovedFmt">{0} is off the list.</sys:String>
+    <sys:String x:Key="Str_AddinFile">DLL file</sys:String>
+    <sys:String x:Key="Str_AddinFileHint">For example D:\Work\MyAddin.dll</sys:String>
+    <sys:String x:Key="Str_AddinNameHint">For example MyAddin.App</sys:String>
+    <sys:String x:Key="Str_AddinFileMore">Use * for a folder whose name changes.</sys:String>
+    <sys:String x:Key="Str_Tip_AddinFile">Full path, or a pattern with *</sys:String>
+    <sys:String x:Key="Str_BtnPickFile">Choose file</sys:String>
+    <sys:String x:Key="Str_Tip_AddinPick">Find the DLL on this computer</sys:String>
+    <sys:String x:Key="Str_AddinName">Add-in name</sys:String>
+    <sys:String x:Key="Str_AddinNameMore">Exactly as the line Name in the Revit dialog.</sys:String>
+    <sys:String x:Key="Str_AddinNote">Note</sys:String>
+    <sys:String x:Key="Str_Tip_AddinNote">For you to read later</sys:String>
+    <sys:String x:Key="Str_BtnSaveAddin">Save add-in</sys:String>
+    <sys:String x:Key="Str_Tip_AddinSave">Save it to the list</sys:String>
+    <sys:String x:Key="Str_AddinErrName">Enter the name of the add-in.</sys:String>
+    <sys:String x:Key="Str_AddinErrPattern">This path cannot be used:</sys:String>
+    <sys:String x:Key="Str_AddinErrGone">This entry is no longer in the list because it was changed elsewhere. The list was read again.</sys:String>
+    <sys:String x:Key="Str_AddinErrDuplicate">This add-in is already in the list.</sys:String>
+    <sys:String x:Key="Str_ScenarioFolder">Scenario folder</sys:String>
+    <sys:String x:Key="Str_ScenarioFolderMore">RevitAgent reads the scenarios from here.</sys:String>
+    <sys:String x:Key="Str_RunsFolder">Run folder</sys:String>
+    <sys:String x:Key="Str_RunsFolderMore">Holds the model copies and the reports.</sys:String>
+    <sys:String x:Key="Str_BtnPick">Choose</sys:String>
+    <sys:String x:Key="Str_Tip_FolderPick">Choose another folder</sys:String>
+    <sys:String x:Key="Str_BtnOpen">Open</sys:String>
+    <sys:String x:Key="Str_Tip_FolderOpen">Open this folder</sys:String>
+    <sys:String x:Key="Str_MsgFolderNotOpened">The folder could not be opened</sys:String>
+    <sys:String x:Key="Str_Theme">Background</sys:String>
+    <sys:String x:Key="Str_ThemeMore">You see the change at once.</sys:String>
+    <sys:String x:Key="Str_ThemeLight">Light</sys:String>
+    <sys:String x:Key="Str_ThemeDark">Dark</sys:String>
+    <sys:String x:Key="Str_ThemeSystem">Same as Windows</sys:String>
+    <sys:String x:Key="Str_Language">Language</sys:String>
+    <sys:String x:Key="Str_LanguageMore">You see the change at once.</sys:String>
+    <sys:String x:Key="Str_PipeName">Pipe name</sys:String>
+    <sys:String x:Key="Str_PipeNameMore">Only change it to run two RevitAgents at the same time.</sys:String>
+    <sys:String x:Key="Str_ConfigFile">Configuration file</sys:String>
+    <sys:String x:Key="Str_ConfigFileMore">Encrypted, only your Windows account can read it.</sys:String>
+    <sys:String x:Key="Str_BtnOpenFolder">Open folder</sys:String>
+    <sys:String x:Key="Str_Tip_ConfigFolder">Open the folder of the configuration file</sys:String>
+    <sys:String x:Key="Str_ChangesFmt">Unsaved changes: {0}</sys:String>
+    <sys:String x:Key="Str_BtnDiscard">Discard changes</sys:String>
+    <sys:String x:Key="Str_Tip_Discard">Back to how it was</sys:String>
+    <sys:String x:Key="Str_BtnSave">Save changes</sys:String>
+    <sys:String x:Key="Str_Tip_Save">Takes effect at once</sys:String>
+    <sys:String x:Key="Str_ErrChatId">The chat ID has digits only.</sys:String>
+    <sys:String x:Key="Str_ErrMinutes">The waiting time must be 1 to 240 minutes.</sys:String>
+    <sys:String x:Key="Str_MsgSettingsSaved">Changes saved.</sys:String>
+    <sys:String x:Key="Str_MsgSettingsNotSaved">The settings could not be saved</sys:String>
+
+    <!-- What a tool call did. {0} is the Revit version or the file, English: "did|do". -->
+    <sys:String x:Key="Str_ActOther">used {1}|use {1}</sys:String>
+    <sys:String x:Key="Str_Act_addin_allowlist_get">read the allowed add-ins|read the allowed add-ins</sys:String>
+    <sys:String x:Key="Str_Act_bridge_install">installed the Bridge for Revit{0}|install the Bridge for Revit{0}</sys:String>
+    <sys:String x:Key="Str_Act_bridge_list_installs">checked where the Bridge is installed|check where the Bridge is installed</sys:String>
+    <sys:String x:Key="Str_Act_bridge_status">checked the Bridge|check the Bridge</sys:String>
+    <sys:String x:Key="Str_Act_bridge_uninstall">removed the Bridge from Revit{0}|remove the Bridge from Revit{0}</sys:String>
+    <sys:String x:Key="Str_Act_command_list_postable">listed the Revit commands|list the Revit commands</sys:String>
+    <sys:String x:Key="Str_Act_command_post">started a Revit command|start a Revit command</sys:String>
+    <sys:String x:Key="Str_Act_dialog_list_events">read the dialogs that appeared|read the dialogs that appeared</sys:String>
+    <sys:String x:Key="Str_Act_doc_activate">switched to{0}|switch to{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_close">closed{0}|close{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_export">exported{0}|export{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_info">read the file information|read the file information</sys:String>
+    <sys:String x:Key="Str_Act_doc_list_open">listed the open files|list the open files</sys:String>
+    <sys:String x:Key="Str_Act_doc_open">opened{0}|open{0}</sys:String>
+    <sys:String x:Key="Str_Act_doc_save">saved{0}|save{0}</sys:String>
+    <sys:String x:Key="Str_Act_family_load_online">used Autodesk’s online families|use Autodesk’s online families</sys:String>
+    <sys:String x:Key="Str_Act_family_search">looked for families|look for families</sys:String>
+    <sys:String x:Key="Str_Act_gateway_get_info">read the RevitAgent guide|read the RevitAgent guide</sys:String>
+    <sys:String x:Key="Str_Act_human_ask">asked you|ask you</sys:String>
+    <sys:String x:Key="Str_Act_machine_check_unattended">checked if the computer is ready|check if the computer is ready</sys:String>
+    <sys:String x:Key="Str_Act_macro_list">listed the macros|list the macros</sys:String>
+    <sys:String x:Key="Str_Act_macro_run">ran a macro|run a macro</sys:String>
+    <sys:String x:Key="Str_Act_model_create_elements">created elements in the model|create elements in the model</sys:String>
+    <sys:String x:Key="Str_Act_model_get_element">read an element|read an element</sys:String>
+    <sys:String x:Key="Str_Act_model_get_warnings">read the model warnings|read the model warnings</sys:String>
+    <sys:String x:Key="Str_Act_model_list_categories">listed the categories|list the categories</sys:String>
+    <sys:String x:Key="Str_Act_model_list_views">listed the views|list the views</sys:String>
+    <sys:String x:Key="Str_Act_model_query_elements">searched the model|search the model</sys:String>
+    <sys:String x:Key="Str_Act_model_set_values">changed values in the model|change values in the model</sys:String>
+    <sys:String x:Key="Str_Act_model_transform_elements">moved, copied or deleted elements|move, copy or delete elements</sys:String>
+    <sys:String x:Key="Str_Act_notify_status">sent you a message|send you a message</sys:String>
+    <sys:String x:Key="Str_Act_project_set_position">set the project position|set the project position</sys:String>
+    <sys:String x:Key="Str_Act_recorder_export">exported a recording|export a recording</sys:String>
+    <sys:String x:Key="Str_Act_recorder_start">started recording|start recording</sys:String>
+    <sys:String x:Key="Str_Act_recorder_stop">stopped recording|stop recording</sys:String>
+    <sys:String x:Key="Str_Act_revit_close">closed Revit|close Revit</sys:String>
+    <sys:String x:Key="Str_Act_revit_get_state">checked Revit|check Revit</sys:String>
+    <sys:String x:Key="Str_Act_revit_handle_dialog">answered a dialog|answer a dialog</sys:String>
+    <sys:String x:Key="Str_Act_revit_launch">opened Revit{0}|open Revit{0}</sys:String>
+    <sys:String x:Key="Str_Act_revit_list_dialogs">looked at the open dialogs|look at the open dialogs</sys:String>
+    <sys:String x:Key="Str_Act_revit_list_installed">listed the installed Revit versions|list the installed Revit versions</sys:String>
+    <sys:String x:Key="Str_Act_revit_list_instances">listed the open Revits|list the open Revits</sys:String>
+    <sys:String x:Key="Str_Act_revit_wait_ready">waited for Revit|wait for Revit</sys:String>
+    <sys:String x:Key="Str_Act_revit_watchdog_status">checked the state of Revit|check the state of Revit</sys:String>
+    <sys:String x:Key="Str_Act_ribbon_list_items">read the ribbon|read the ribbon</sys:String>
+    <sys:String x:Key="Str_Act_runs_get">read a run|read a run</sys:String>
+    <sys:String x:Key="Str_Act_runs_list">listed the runs|list the runs</sys:String>
+    <sys:String x:Key="Str_Act_sandbox_copy_model">copied{0} into the run folder|copy{0} into the run folder</sys:String>
+    <sys:String x:Key="Str_Act_sandbox_create_run">created a run folder|create a run folder</sys:String>
+    <sys:String x:Key="Str_Act_sandbox_list_runs">listed the run folders|list the run folders</sys:String>
+    <sys:String x:Key="Str_Act_scenario_list_runs">listed the scenario runs|list the scenario runs</sys:String>
+    <sys:String x:Key="Str_Act_scenario_run">ran the scenario{0}|run the scenario{0}</sys:String>
+    <sys:String x:Key="Str_Act_scenario_validate">checked the scenario{0}|check the scenario{0}</sys:String>
+    <sys:String x:Key="Str_Act_schedule_create">created a schedule|create a schedule</sys:String>
+    <sys:String x:Key="Str_Act_schedule_list_schedulable_categories">listed what can be scheduled|list what can be scheduled</sys:String>
+    <sys:String x:Key="Str_Act_schedule_read">read a schedule|read a schedule</sys:String>
+    <sys:String x:Key="Str_Act_selection_get">read the selection|read the selection</sys:String>
+    <sys:String x:Key="Str_Act_selection_set">selected elements|select elements</sys:String>
+    <sys:String x:Key="Str_Act_ui_click">clicked|click</sys:String>
+    <sys:String x:Key="Str_Act_ui_expand">opened a list|open a list</sys:String>
+    <sys:String x:Key="Str_Act_ui_expect">checked the screen|check the screen</sys:String>
+    <sys:String x:Key="Str_Act_ui_find">looked for a control|look for a control</sys:String>
+    <sys:String x:Key="Str_Act_ui_inspect">inspected a control|inspect a control</sys:String>
+    <sys:String x:Key="Str_Act_ui_keys">pressed keys|press keys</sys:String>
+    <sys:String x:Key="Str_Act_ui_list_windows">listed the windows|list the windows</sys:String>
+    <sys:String x:Key="Str_Act_ui_read_table">read a table on the screen|read a table on the screen</sys:String>
+    <sys:String x:Key="Str_Act_ui_run_script">did a series of steps|do a series of steps</sys:String>
+    <sys:String x:Key="Str_Act_ui_screenshot">took a screenshot|take a screenshot</sys:String>
+    <sys:String x:Key="Str_Act_ui_scroll">scrolled|scroll</sys:String>
+    <sys:String x:Key="Str_Act_ui_select">chose an item|choose an item</sys:String>
+    <sys:String x:Key="Str_Act_ui_snapshot">read the screen|read the screen</sys:String>
+    <sys:String x:Key="Str_Act_ui_toggle">switched a box|switch a box</sys:String>
+    <sys:String x:Key="Str_Act_ui_type">typed text|type text</sys:String>
+    <sys:String x:Key="Str_Act_ui_wait">waited for the screen|wait for the screen</sys:String>
+    <sys:String x:Key="Str_Act_view_activate">opened a view|open a view</sys:String>
+    <sys:String x:Key="Str_Act_view_create">created views|create views</sys:String>
+    <sys:String x:Key="Str_Act_view_export_image">exported a picture of a view|export a picture of a view</sys:String>
+
+    <!-- Report a problem -->
+    <sys:String x:Key="Str_ReportAsk">What happened?</sys:String>
+    <sys:String x:Key="Str_ReportAskMore">What were you doing, and what went wrong?</sys:String>
+    <sys:String x:Key="Str_BtnAddFiles">Add files</sys:String>
+    <sys:String x:Key="Str_Tip_AddFiles">Pick pictures or other files to go with it</sys:String>
+    <sys:String x:Key="Str_ReportDrop">or drop files here</sys:String>
+    <sys:String x:Key="Str_BtnTakeOut">Remove</sys:String>
+    <sys:String x:Key="Str_Tip_TakeOut">Leave this file out</sys:String>
+    <sys:String x:Key="Str_ReportKit">RevitAgent adds by itself</sys:String>
+    <sys:String x:Key="Str_ReportFacts">Versions, names of commands, error codes and times</sys:String>
+    <sys:String x:Key="Str_ReportFactsMore">Always in it. No project names.</sys:String>
+    <sys:String x:Key="Str_ReportLogs">Full logs</sys:String>
+    <sys:String x:Key="Str_ReportLogsMore">Every command an AI gave in the last 3 days of use, with your file and project names.</sys:String>
+    <sys:String x:Key="Str_ReportRun">Last run that failed</sys:String>
+    <sys:String x:Key="Str_ReportRunMoreFmt">{1}, {0}. Scenario, typed text, results and pictures of Revit.</sys:String>
+    <sys:String x:Key="Str_ReportRunNone">No run has failed so far.</sys:String>
+    <sys:String x:Key="Str_ReportPublic">The Issues page is public. If you want to attach the file there, untick the last two.</sys:String>
+    <sys:String x:Key="Str_BtnMakeZip">Make the ZIP</sys:String>
+    <sys:String x:Key="Str_Tip_MakeZip">Put everything above into one file on this computer</sys:String>
+    <sys:String x:Key="Str_ReportLocal">The file stays on this computer and is sent nowhere. RevitAgent does not take models, settings or the bot token.</sys:String>
+    <sys:String x:Key="Str_ReportMadeFmt">{0}. Opened again to check: every file in it can be read.</sys:String>
+    <sys:String x:Key="Str_ReportLeftOutFmt">Not in the file: {0}.</sys:String>
+    <sys:String x:Key="Str_LeftOutGoneFmt">{0} (no longer there)</sys:String>
+    <sys:String x:Key="Str_LeftOutUnreadableFmt">{0} (cannot be read)</sys:String>
+    <sys:String x:Key="Str_LeftOutPicturesFmt">{0} older pictures of the run</sys:String>
+    <sys:String x:Key="Str_LeftOutJournalFmt">{0} (Revit's own log, which names this computer and other models)</sys:String>
+    <sys:String x:Key="Str_ReportHasNames">It holds your file and project names. To attach it on the Issues page, which is public, press Change it and untick the last two.</sys:String>
+    <sys:String x:Key="Str_ReportTooBig">Over 25 MB, which the Issues page of GitHub does not take.</sys:String>
+    <sys:String x:Key="Str_ReportFailedFmt">The file could not be made: {0}</sys:String>
+    <sys:String x:Key="Str_BtnCopyFile">Copy the file</sys:String>
+    <sys:String x:Key="Str_Tip_CopyFile">Copy the ZIP, to paste it where you want to send it</sys:String>
+    <sys:String x:Key="Str_FileCopied">Copied.</sys:String>
+    <sys:String x:Key="Str_Tip_OpenFolder">Open the folder with the ZIP</sys:String>
+    <sys:String x:Key="Str_BtnChange">Change it</sys:String>
+    <sys:String x:Key="Str_Tip_ChangeReport">Go back with everything still filled in, and make another file</sys:String>
+    <sys:String x:Key="Str_BtnOtherReport">Report something else</sys:String>
+    <sys:String x:Key="Str_Tip_OtherReport">Start with an empty page. This ZIP stays in its folder.</sys:String>
+    <sys:String x:Key="Str_ReportNext">Copy it, then paste it where you want to send it. How to reach the author is in</sys:String>
+
+    <!-- About -->
+    <sys:String x:Key="Str_AboutLead">RevitAgent lets an AI read, edit and operate Revit on this computer.</sys:String>
+    <sys:String x:Key="Str_AboutVersion">Version</sys:String>
+    <sys:String x:Key="Str_UpdNotInstalled">Runs from a build folder, so it does not update itself.</sys:String>
+    <sys:String x:Key="Str_UpdChecking">Looking for a new version…</sys:String>
+    <sys:String x:Key="Str_UpdDownloadingFmt">Downloading {0}…</sys:String>
+    <sys:String x:Key="Str_UpdLatestFmt">The newest version, checked at {0}.</sys:String>
+    <sys:String x:Key="Str_UpdStaysEarly">An early-access version. It stays until a newer official one is out.</sys:String>
+    <sys:String x:Key="Str_UpdReadyFmt">{0} is downloaded and installs when you close RevitAgent. An AI at work is cut off.</sys:String>
+    <sys:String x:Key="Str_UpdFailed">Could not look for a new version. Check the network and try again.</sys:String>
+    <sys:String x:Key="Str_BtnCheckUpdate">Check again</sys:String>
+    <sys:String x:Key="Str_Tip_CheckUpdate">Look for a new version on GitHub</sys:String>
+    <sys:String x:Key="Str_BtnInstallUpdate">Install and reopen</sys:String>
+    <sys:String x:Key="Str_Tip_InstallUpdate">Close RevitAgent, install the new version and open it again. Not while a scenario runs.</sys:String>
+    <sys:String x:Key="Str_AboutNoBridge">Not installed for any Revit</sys:String>
+    <sys:String x:Key="Str_AboutBridgeNote">Updates together with RevitAgent; works after Revit is opened again.</sys:String>
+    <sys:String x:Key="Str_AboutBridgeOutdated">One does not match this RevitAgent. Go to Settings and press Update Bridge.</sys:String>
+    <sys:String x:Key="Str_EarlyAccess">Early access</sys:String>
+    <sys:String x:Key="Str_EarlyAccessWhat">Get new features before the official version</sys:String>
+    <sys:String x:Key="Str_EarlyAccessMore">May still have faults. Switch it off at any time.</sys:String>
+    <sys:String x:Key="Str_AboutAuthor">Author</sys:String>
+    <sys:String x:Key="Str_AboutSource">Source code</sys:String>
+    <sys:String x:Key="Str_AboutAsk">Ideas, questions</sys:String>
+    <sys:String x:Key="Str_AboutIssues">Issues page on GitHub</sys:String>
+    <sys:String x:Key="Str_AboutIssuesMore">A public page: anybody can read what you write and download what you attach.</sys:String>
+    <sys:String x:Key="Str_AboutLicense">License</sys:String>
+    <sys:String x:Key="Str_AboutThirdParty">Libraries used</sys:String>
+    <sys:String x:Key="Str_AboutTrademark">Autodesk and Revit are trademarks of Autodesk, Inc. RevitAgent is not part of Autodesk.</sys:String>
 
 </ResourceDictionary>

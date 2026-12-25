@@ -39,6 +39,11 @@ public sealed class RunStore
 
     public string IndexFilePath => Path.Combine(RootDir, IndexJsonlFile);
 
+    private int _version;
+
+    /// <summary>Counts the runs this process created or relabelled; they have no line in the index yet.</summary>
+    public int Version => Volatile.Read(ref _version);
+
     /// <summary>
     /// Creates a new run folder &lt;root&gt;\&lt;yyyy-MM&gt;\&lt;yyyy-MM-dd&gt;\&lt;HHmmss&gt;_&lt;slug&gt;_&lt;id6&gt;\
     /// with data\, evidence\, scenario\, model\, logs\ and writes initial run.json and run-info.json.
@@ -143,6 +148,7 @@ public sealed class RunStore
             infoObj["rerun_of"] = rerunOf;
         }
         WriteJsonFile(Path.Combine(folderPath, SandboxService.RunInfoFile), infoObj);
+        Interlocked.Increment(ref _version);
 
         return new RunFolder
         {
@@ -158,6 +164,25 @@ public sealed class RunStore
             Scenario = scenario ?? "run",
             Trigger = trigger,
         };
+    }
+
+    /// <summary>Corrects who started a run (manual|schedule|agent|cli) in its run.json. A folder without one stays as it is.</summary>
+    public void SetTrigger(string runDir, string trigger)
+    {
+        var path = Path.Combine(runDir, RunJsonFile);
+        try
+        {
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject run && run["trigger"]?.GetValue<string>() != trigger)
+            {
+                run["trigger"] = trigger;
+                WriteJsonFile(path, run);
+                Interlocked.Increment(ref _version);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            // Only a label of the run list; the run itself goes on.
+        }
     }
 
     /// <summary>
@@ -195,6 +220,10 @@ public sealed class RunStore
 
         runObj["ended_at"] = finishInfo.EndedAt.ToString("O", CultureInfo.InvariantCulture);
         runObj["verdict"] = finishInfo.Verdict;
+        if (finishInfo.Stopped)
+        {
+            runObj["stopped"] = true;
+        }
 
         if (finishInfo.Counts != null)
         {
@@ -241,7 +270,7 @@ public sealed class RunStore
         WriteSourceShaVerification(runDir, finishInfo);
 
         // 2. Extract logs\audit.jsonl
-        CollectAuditSlice(runDir, startedAt, finishInfo.EndedAt, finishInfo.SessionId);
+        CollectAuditSlice(runDir, startedAt, finishInfo.EndedAt);
 
         // 3. Collect bridge log if pid available
         if (finishInfo.Pid != null)
@@ -273,6 +302,11 @@ public sealed class RunStore
             ["user"] = Environment.UserName,
             ["revit_version"] = finishInfo.RevitYear,
         };
+
+        if (finishInfo.Stopped)
+        {
+            indexEntry["stopped"] = true;
+        }
 
         if (finishInfo.Counts != null)
         {
@@ -329,8 +363,15 @@ public sealed class RunStore
             throw GatewayException.Validation($"run_id '{runId}' is not a valid run id (a folder name, or yyyy-MM/yyyy-MM-dd/<id>).");
         }
 
+        // The default folder too: runs made before the owner chose another one stay usable.
         var root = Path.GetFullPath(RootDir);
+        return FindRunDir(root, id, simpleId)
+            ?? FindRunDir(Path.GetFullPath(_paths.DefaultRunsDir), id, simpleId)
+            ?? throw GatewayException.NotFound($"Run '{id}' does not exist in the run store ({root}).");
+    }
 
+    private static string? FindRunDir(string root, string id, bool simpleId)
+    {
         if (!simpleId)
         {
             // Relative <yyyy-MM>\<yyyy-MM-dd>\<id> form, every segment already validated.
@@ -340,7 +381,7 @@ public sealed class RunStore
                 return relPath;
             }
 
-            throw GatewayException.NotFound($"Run '{id}' does not exist in the run store ({root}).");
+            return null;
         }
 
         // Check old-layout directly under root: <root>\<runId>
@@ -359,11 +400,12 @@ public sealed class RunStore
         }
 
         // Check index.jsonl for recorded run_dir
-        if (File.Exists(IndexFilePath))
+        var index = Path.Combine(root, IndexJsonlFile);
+        if (File.Exists(index))
         {
             try
             {
-                foreach (var line in File.ReadLines(IndexFilePath))
+                foreach (var line in File.ReadLines(index))
                 {
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     using var doc = JsonDocument.Parse(line);
@@ -409,17 +451,7 @@ public sealed class RunStore
             // Fall through
         }
 
-        // Fallback: check default paths.RunsDir if RootDir was changed
-        if (!string.Equals(root, _paths.RunsDir, StringComparison.OrdinalIgnoreCase) && Directory.Exists(_paths.RunsDir))
-        {
-            var fallbackPath = Path.GetFullPath(Path.Combine(_paths.RunsDir, id));
-            if (IsUnderRoot(Path.GetFullPath(_paths.RunsDir), fallbackPath) && Directory.Exists(fallbackPath))
-            {
-                return fallbackPath;
-            }
-        }
-
-        throw GatewayException.NotFound($"Run '{id}' does not exist in the run store ({root}).");
+        return null;
     }
 
     private static readonly Regex MonthPattern = new(@"^\d{4}-\d{2}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -475,7 +507,7 @@ public sealed class RunStore
                         var rpMd = rootElem.TryGetProperty("report_md", out var rpmProp) ? rpmProp.GetString() : null;
                         var machine = rootElem.TryGetProperty("machine", out var mProp) ? mProp.GetString() : null;
                         var user = rootElem.TryGetProperty("user", out var uProp) ? uProp.GetString() : null;
-                        var revitVer = rootElem.TryGetProperty("revit_version", out var rvProp) && rvProp.TryGetInt32(out var yr) ? yr : (int?)null;
+                        var revitVer = rootElem.TryGetProperty("revit_version", out var rvProp) && rvProp.ValueKind == JsonValueKind.Number && rvProp.TryGetInt32(out var yr) ? yr : (int?)null;
                         var counts = rootElem.TryGetProperty("counts", out var cProp) ? cProp.Clone() : (JsonElement?)null;
 
                         var started = DateTimeOffset.TryParse(startedStr, CultureInfo.InvariantCulture, DateTimeStyles.None, out var sParsed)
@@ -494,6 +526,7 @@ public sealed class RunStore
                             Scenario = scenario,
                             Trigger = trigger,
                             Verdict = verdict,
+                            Stopped = IsStopped(rootElem),
                             StartedAt = started,
                             EndedAt = ended,
                             RunDir = fullDir,
@@ -690,6 +723,7 @@ public sealed class RunStore
         string scenario = folderName;
         string trigger = "manual";
         string verdict = "RUNNING";
+        bool stopped = false;
         DateTimeOffset started = File.GetCreationTimeUtc(dir);
         DateTimeOffset? ended = null;
         string? machine = null;
@@ -706,6 +740,7 @@ public sealed class RunStore
                 scenario = ReadScenarioName(rootElem) ?? scenario;
                 trigger = rootElem.TryGetProperty("trigger", out var tp) ? tp.GetString() ?? trigger : trigger;
                 verdict = rootElem.TryGetProperty("verdict", out var vp) && vp.ValueKind == JsonValueKind.String ? vp.GetString() ?? "RUNNING" : "RUNNING";
+                stopped = IsStopped(rootElem);
                 if (rootElem.TryGetProperty("started_at", out var stp) && DateTimeOffset.TryParse(stp.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var st))
                 {
                     started = st;
@@ -716,7 +751,7 @@ public sealed class RunStore
                 }
                 machine = rootElem.TryGetProperty("machine", out var mp) ? mp.GetString() : null;
                 user = rootElem.TryGetProperty("user", out var up) ? up.GetString() : null;
-                if (rootElem.TryGetProperty("revit", out var rp) && rp.TryGetProperty("year", out var yp) && yp.TryGetInt32(out var y))
+                if (rootElem.TryGetProperty("revit", out var rp) && rp.TryGetProperty("year", out var yp) && yp.ValueKind == JsonValueKind.Number && yp.TryGetInt32(out var y))
                 {
                     revitVer = y;
                 }
@@ -762,6 +797,7 @@ public sealed class RunStore
             Scenario = scenario,
             Trigger = trigger,
             Verdict = verdict,
+            Stopped = stopped,
             StartedAt = started,
             EndedAt = ended,
             RunDir = Path.GetFullPath(dir),
@@ -773,6 +809,8 @@ public sealed class RunStore
             Counts = counts,
         });
     }
+
+    private static bool IsStopped(JsonElement run) => run.TryGetProperty("stopped", out var stopped) && stopped.ValueKind == JsonValueKind.True;
 
     /// <summary>How long a writer waits for the others (a batch, another gateway, a virus scan) to release the index.</summary>
     private static readonly TimeSpan IndexWait = TimeSpan.FromSeconds(10);
@@ -853,57 +891,59 @@ public sealed class RunStore
         }
     }
 
-    private void CollectAuditSlice(string runDir, DateTimeOffset started, DateTimeOffset ended, string? sessionId)
+    /// <summary>Keeps the audited calls that were made while the run was on, by whoever made them.</summary>
+    private void CollectAuditSlice(string runDir, DateTimeOffset started, DateTimeOffset ended)
     {
         try
         {
-            var auditDir = _paths.AuditDir;
-            if (!Directory.Exists(auditDir)) return;
-
-            var logsDir = Directory.CreateDirectory(Path.Combine(runDir, "logs")).FullName;
-            var destAudit = Path.Combine(logsDir, "audit.jsonl");
-
-            var matchedLines = new List<string>();
-            var dayFiles = Directory.EnumerateFiles(auditDir, "??????.jsonl").Concat(Directory.EnumerateFiles(auditDir, "????????.jsonl"));
-            foreach (var f in dayFiles)
+            var lines = new List<string>();
+            for (var day = started.Add(-AuditMargin).LocalDateTime.Date; day <= ended.Add(AuditMargin).LocalDateTime; day = day.AddDays(1))
             {
-                foreach (var line in File.ReadLines(f))
+                var file = Path.Combine(_paths.AuditDir, day.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
+                if (File.Exists(file))
                 {
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    try
-                    {
-                        using var doc = JsonDocument.Parse(line);
-                        var elem = doc.RootElement;
-                        var atStr = elem.TryGetProperty("At", out var atp) ? atp.GetString() : elem.TryGetProperty("at", out var atp2) ? atp2.GetString() : null;
-                        var sess = elem.TryGetProperty("SessionId", out var sp) ? sp.GetString() : elem.TryGetProperty("session_id", out var sp2) ? sp2.GetString() : null;
-
-                        var matchSession = sessionId != null && sess != null && (sess.StartsWith(sessionId, StringComparison.OrdinalIgnoreCase) || sessionId.StartsWith(sess, StringComparison.OrdinalIgnoreCase));
-                        var matchTime = false;
-                        if (atStr != null && DateTimeOffset.TryParse(atStr, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
-                        {
-                            // Include a small 5-second buffer on either side
-                            matchTime = at >= started.AddSeconds(-5) && at <= ended.AddSeconds(5);
-                        }
-
-                        if (matchSession || matchTime)
-                        {
-                            matchedLines.Add(line);
-                        }
-                    }
-                    catch
-                    {
-                    }
+                    lines.AddRange(AuditLinesDuring(file, started, ended));
                 }
             }
 
-            if (matchedLines.Count > 0)
+            if (lines.Count > 0)
             {
-                File.WriteAllLines(destAudit, matchedLines, new UTF8Encoding(false));
+                var logsDir = Directory.CreateDirectory(Path.Combine(runDir, "logs")).FullName;
+                File.WriteAllLines(Path.Combine(logsDir, "audit.jsonl"), lines, new UTF8Encoding(false));
             }
         }
         catch
         {
             // Best effort
+        }
+    }
+
+    /// <summary>The call that starts a run begins before it, and the last one is written after it.</summary>
+    private static readonly TimeSpan AuditMargin = TimeSpan.FromSeconds(5);
+
+    /// <summary>The lines of an audit file whose calls ended between the two times.</summary>
+    internal static IEnumerable<string> AuditLinesDuring(string file, DateTimeOffset started, DateTimeOffset ended)
+    {
+        using var reader = new StreamReader(LogFiles.OpenShared(file));
+        while (reader.ReadLine() is { } line)
+        {
+            if (AuditTime(line) is { } at && at >= started - AuditMargin && at <= ended + AuditMargin)
+            {
+                yield return line;
+            }
+        }
+    }
+
+    private static DateTimeOffset? AuditTime(string line)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            return doc.RootElement.TryGetProperty("at", out var at) && at.TryGetDateTimeOffset(out var time) ? time : null;
+        }
+        catch (JsonException)
+        {
+            return null; // a half-written line
         }
     }
 

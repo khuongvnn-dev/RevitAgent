@@ -1,6 +1,8 @@
 namespace RevitAgent.Host.Config;
 
-using RevitAgent.Contracts.Protocol;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using RevitAgent.Core.Mcp;
 
 /// <summary>
 /// Application configuration settings for RevitAgent.
@@ -20,9 +22,13 @@ public sealed class AppConfig
     }
 
     /// <summary>English-first: "vi-VN" only when the OS UI culture is Vietnamese, otherwise "en-US".</summary>
-    public static string DefaultLanguage => DefaultLanguageFor(System.Globalization.CultureInfo.CurrentUICulture);
+    public static string DefaultLanguage => DefaultLanguageFor(new CultureInfo(GetUserDefaultUILanguage()));
 
-    public static string DefaultLanguageFor(System.Globalization.CultureInfo culture) =>
+    /// <summary>Asked of Windows: the culture of .NET is already the one that this program has set for its own texts.</summary>
+    [DllImport("kernel32.dll")]
+    private static extern ushort GetUserDefaultUILanguage();
+
+    public static string DefaultLanguageFor(CultureInfo culture) =>
         string.Equals(culture.TwoLetterISOLanguageName, "vi", StringComparison.OrdinalIgnoreCase) ? "vi-VN" : "en-US";
 
     /// <summary>
@@ -60,5 +66,14 @@ public sealed class AppConfig
     /// </summary>
     public List<string> GatewayAllowedInputProcesses { get; set; } = new();
 
-    public string IpcPipeName { get; set; } = IpcConstants.DefaultMcpPipeName;
+    /// <summary>Folders of .rfa files and model files (.rvt) that family_search looks through first. Applied to <c>GatewayPolicy.FamilyPlaces</c>.</summary>
+    public List<string> GatewayFamilyPlaces { get; set; } = new();
+
+    /// <summary>The AI may use Autodesk's online family library (default: no). Applied to <c>GatewayPolicy.AllowOnlineFamilies</c>.</summary>
+    public bool GatewayAllowOnlineFamilies { get; set; }
+
+    /// <summary>Also take the releases of branch uat, which come before the official ones (default: no). Switched in the About box.</summary>
+    public bool EarlyAccess { get; set; }
+
+    public string IpcPipeName { get; set; } = HostInstance.PipeName;
 }

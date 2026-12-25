@@ -3,12 +3,13 @@ namespace RevitAgent.Bridge.Runtime
     using System;
     using System.Collections.Generic;
     using Autodesk.Revit.UI.Events;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
     /// Records Revit <c>DialogBoxShowing</c> events into a ring buffer so an agent can see which dialogs
-    /// Revit raised (and during which Bridge call). It ONLY records: it never calls OverrideResult, so
-    /// every dialog behaves exactly as it would for the user (the v1 global dialog suppressor is gone).
+    /// Revit raised (and during which Bridge call). Every dialog behaves exactly as it would for the user (the v1 global
+    /// dialog suppressor is gone), except the few harmless ones of <see cref="OwnDialogs"/> while the Bridge works.
     /// Note: the Revit API does not expose a dialog's buttons; use revit_list_dialogs / ui_snapshot for those.
     /// </summary>
     internal sealed class DialogEventRecorder
@@ -35,7 +36,7 @@ namespace RevitAgent.Bridge.Runtime
 
         public long TotalCount => LastSeq;
 
-        /// <summary>Revit event handler (UI thread). Never throws, never overrides the dialog.</summary>
+        /// <summary>Revit event handler (UI thread). Never throws; overrides a dialog only when <see cref="OwnDialogs"/> knows it.</summary>
         public void OnDialogBoxShowing(object? sender, DialogBoxShowingEventArgs e)
         {
             try
@@ -68,7 +69,17 @@ namespace RevitAgent.Bridge.Runtime
                 {
                 }
 
-                Record(kind, e.DialogId, message, dialogType, during);
+                string? answered = null;
+                try
+                {
+                    answered = OwnDialogs.Answer(e.DialogId, message, e.OverrideResult, during != null);
+                }
+                catch (Exception)
+                {
+                    // Not answered: Revit shows it.
+                }
+
+                Record(kind, e.DialogId, message, dialogType, during, answered);
             }
             catch (Exception)
             {
@@ -76,7 +87,7 @@ namespace RevitAgent.Bridge.Runtime
             }
         }
 
-        public void Record(string kind, string? dialogId, string? message, object? dialogType, string? duringTool)
+        public void Record(string kind, string? dialogId, string? message, object? dialogType, string? duringTool, string? answered)
         {
             lock (_gate)
             {
@@ -97,6 +108,11 @@ namespace RevitAgent.Bridge.Runtime
                 if (duringTool != null)
                 {
                     record["during_tool"] = duringTool;
+                }
+
+                if (answered != null)
+                {
+                    record["answered"] = answered;
                 }
 
                 _events.Enqueue(record);

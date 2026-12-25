@@ -271,6 +271,19 @@ public class ScenarioResilienceTests
         Assert.Contains("revit_crashed", md);
     }
 
+    /// <summary>The newest journal on the computer can be the one of another Revit.</summary>
+    [Fact]
+    public async Task CrashDetection_WithoutAJournalOfThisRevit_CopiesNone()
+    {
+        await using var host = new ScenarioHost();
+        host.Revit.Crashed = true;
+
+        var s = await host.CallOkAsync("scenario_run", new { scenario_dir = CreateResilienceScenario(), launch = true });
+
+        Assert.Contains("no journal found", s.GetProperty("error").GetString());
+        Assert.Empty(Directory.GetFiles(s.GetProperty("run_dir").GetString()!, "journal.*", SearchOption.AllDirectories));
+    }
+
     [Fact]
     public async Task HangDetection_NotResponding_TakesScreenshotAndAbortsWithRevitHung()
     {

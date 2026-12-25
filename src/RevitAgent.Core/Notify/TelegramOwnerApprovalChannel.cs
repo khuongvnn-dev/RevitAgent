@@ -8,16 +8,15 @@ namespace RevitAgent.Core.Notify;
 /// </summary>
 public sealed class TelegramOwnerApprovalChannel : IOwnerApprovalChannel
 {
-    private const string ApproveOption = "Approve";
-    private const string DenyOption = "Deny";
-
     private readonly IHumanEscalation _escalation;
     private readonly TelegramConfigStore _config;
+    private readonly OwnerLanguage _language;
 
-    public TelegramOwnerApprovalChannel(IHumanEscalation escalation, TelegramConfigStore config)
+    public TelegramOwnerApprovalChannel(IHumanEscalation escalation, TelegramConfigStore config, OwnerLanguage? language = null)
     {
         _escalation = escalation;
         _config = config;
+        _language = language ?? new OwnerLanguage();
     }
 
     public string Name => "telegram";
@@ -26,21 +25,26 @@ public sealed class TelegramOwnerApprovalChannel : IOwnerApprovalChannel
 
     public async Task<OwnerDecision> AskAsync(OwnerApprovalRequest request, CancellationToken cancellationToken)
     {
+        // Kept for the comparison below: the language can change while the question is open.
+        var approve = _language.Say("Approve", "Cho phép");
+        var deny = _language.Say("Deny", "Từ chối");
         var question = new HumanQuestion(
-            "Owner approval required",
-            request.Describe() + (request.Tool.StartsWith("bridge_", StringComparison.Ordinal) ? ". It changes the shared Revit add-ins folder of this machine" : string.Empty) +
-            ". No answer in " + (int)request.Timeout.TotalMinutes + " minutes = denied.",
+            _language.Say("Owner approval required", "AI xin phép bạn"),
+            request.Describe(_language) + (request.Tool.StartsWith("bridge_", StringComparison.Ordinal)
+                ? _language.Say(". It changes the shared Revit add-ins folder of this machine", ". Việc này thay đổi thư mục add-in Revit dùng chung của máy này")
+                : string.Empty) + ".",
             null,
-            new[] { ApproveOption, DenyOption },
-            DenyOption,
+            new[] { approve, deny },
+            deny,
             request.Timeout)
         {
-            CancelNote = () => "Request closed (answered on another channel or cancelled).",
+            From = "RevitAgent",
+            CancelNote = () => _language.Say("Request closed (answered on another channel or cancelled).", "Yêu cầu đã đóng (đã trả lời ở nơi khác hoặc đã hủy)."),
             BypassQueue = true,
         };
 
         var answer = await _escalation.AskAsync(question, cancellationToken).ConfigureAwait(false);
-        if (!answer.TimedOut && string.Equals(answer.Choice, ApproveOption, StringComparison.Ordinal))
+        if (!answer.TimedOut && string.Equals(answer.Choice, approve, StringComparison.Ordinal))
         {
             return OwnerDecision.Approve(Name, "owner (telegram: " + answer.AnsweredBy + ")");
         }

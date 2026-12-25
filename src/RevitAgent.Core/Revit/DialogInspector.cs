@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using RevitAgent.Contracts.Bridge;
+using RevitAgent.Core.Revit.Native;
+using RevitAgent.Core.Ui;
 
 namespace RevitAgent.Core.Revit;
 
@@ -23,10 +26,11 @@ public static class DialogInspector
     {
         var children = Win32Windows.Children(window.Hwnd);
         var isTaskDialog = window.IsDialogClass && children.Any(c => c.ClassName == "DirectUIHWND");
-        var win32Progress = children.Any(c => c.Visible && IsProgressClass(c.ClassName));
+        var win32Progress = children.Any(c => c.Visible && WindowClasses.IsProgressBar(c.ClassName));
         var notes = new List<string>();
 
-        var texts = new List<string>();
+        var texts = new List<string>(TextsOfHiddenOwner(window));
+        var typed = new List<string>();
         var win32Buttons = new List<(ChildControl Control, string Text)>();
         var complete = true;
         var sw = Stopwatch.StartNew();
@@ -60,10 +64,13 @@ public static class DialogInspector
                 }
                 else if (!string.IsNullOrWhiteSpace(text))
                 {
-                    texts.Add(text.Trim());
+                    (IsInput(c) ? typed : texts).Add(text.Trim());
                 }
             }
         }
+
+        typed.RemoveAll(texts.Contains); // the dialog says the same itself
+        texts.AddRange(typed);
 
         var needsUia = isTaskDialog || (!window.IsDialogClass && win32Buttons.Count == 0);
         if (!needsUia)
@@ -72,6 +79,7 @@ public static class DialogInspector
             return new DialogDetails
             {
                 Texts = texts,
+                Typed = typed,
                 Buttons = win32Buttons.Select(b => ClassicButton(b.Control, b.Text, win32Buttons)).ToArray(),
                 IsTaskDialog = false,
                 Source = nothing ? "title_only" : "win32",
@@ -96,6 +104,7 @@ public static class DialogInspector
             return new DialogDetails
             {
                 Texts = texts,
+                Typed = typed,
                 Buttons = fallback,
                 IsTaskDialog = isTaskDialog,
                 Source = texts.Count == 0 && fallback.Length == 0 ? "title_only" : "win32",
@@ -105,7 +114,9 @@ public static class DialogInspector
             };
         }
 
-        foreach (var t in items.Where(i => i.ControlType == "Text" && !string.IsNullOrWhiteSpace(i.Name)))
+        // An add-in's own warning can stand in a read-only text box. In a window to fill in, such a box is a field or a log: data.
+        var message = !items.Any(i => i.ControlType is "Edit" or "ComboBox");
+        foreach (var t in items.Where(i => (i.ControlType == "Text" || (message && i.ControlType == UiaDialogReader.ReadOnlyBox)) && !string.IsNullOrWhiteSpace(i.Name)))
         {
             var s = Truncate(t.Name.Trim());
             if (!texts.Contains(s) && !string.Equals(s, window.Title, StringComparison.Ordinal))
@@ -168,12 +179,61 @@ public static class DialogInspector
         return new DialogDetails
         {
             Texts = texts,
+            Typed = typed,
             Buttons = buttons,
             IsTaskDialog = isTaskDialog,
+            Complete = !message || !items.Any(i => i is { ControlType: UiaDialogReader.ReadOnlyBox, Name: UiaDialogReader.Unread }),
             Source = win32Buttons.Count > 0 ? "win32+uia" : "uia",
             Note = Join(notes),
             HasProgressBar = win32Progress || items.Any(i => i.ControlType == "ProgressBar"),
         };
+    }
+
+    /// <summary>
+    /// The texts of the dialog that <paramref name="window"/> took the place of. Revit's "Expand >>" hides a warning and shows a second dialog
+    /// that it owns, with a tree of the elements and the same OK, but without the message ("319 elements and 4 views will be deleted", seen
+    /// live on 2026-12-25). Without it nobody can tell what OK does.
+    /// </summary>
+    public static IReadOnlyList<string> TextsOfHiddenOwner(WindowInfo window)
+    {
+        if (!window.IsDialogClass || !window.IsOwned || Win32Windows.IsVisible(window.Owner) || Win32Windows.ClassName(window.Owner) != Win32Windows.DialogClass)
+        {
+            return Array.Empty<string>();
+        }
+
+        // The parent is hidden, so none of its controls is visible now; their style tells which ones showed up in it.
+        return Messages(window.Owner, c => (c.Style & NativeMethods.WsVisible) != 0).Select(m => m.Text).ToArray();
+    }
+
+    /// <summary>
+    /// What the native controls of a window say: its labels, and the text boxes nobody types into. Read without UI Automation, which can come back
+    /// without an element while the application is busy.
+    /// </summary>
+    public static (IReadOnlyList<string> Labels, IReadOnlyList<DialogTextBox> Boxes) NativeMessages(IntPtr hwnd)
+    {
+        var found = Messages(hwnd, c => c.Visible).ToLookup(m => IsLabelClass(m.Control.ClassName));
+        return (found[true].Select(m => m.Text).ToArray(),
+            found[false].Select(m => new DialogTextBox(ReadOnly: true, (m.Control.Style & DialogTextBox.EsMultiline) != 0, m.Text)).ToArray());
+    }
+
+    private static List<(ChildControl Control, string Text)> Messages(IntPtr hwnd, Func<ChildControl, bool> shown)
+    {
+        var found = new List<(ChildControl, string)>();
+        var sw = Stopwatch.StartNew();
+        foreach (var c in Win32Windows.Children(hwnd).Where(c => shown(c) && IsTextClass(c.ClassName) && !IsPasswordEdit(c) && !IsInput(c)))
+        {
+            if (sw.Elapsed > Win32TextBudget)
+            {
+                break;
+            }
+
+            if (Win32Windows.ReadText(c.Hwnd, MaxTextChars) is { } text && !string.IsNullOrWhiteSpace(text))
+            {
+                found.Add((c, text.Trim()));
+            }
+        }
+
+        return found;
     }
 
     private static DialogButton ClassicButton(ChildControl c, string text, List<(ChildControl Control, string Text)> all)
@@ -191,22 +251,25 @@ public static class DialogInspector
         };
     }
 
-    /// <summary>msctls_progress32, also inside WinForms class names ("WindowsForms10.msctls_progress32.app...").</summary>
-    private static bool IsProgressClass(string cls) => cls.Contains("msctls_progress32", StringComparison.OrdinalIgnoreCase);
-
     private static bool IsButtonClass(string cls) =>
         string.Equals(cls, "Button", StringComparison.OrdinalIgnoreCase) || cls.Contains(".BUTTON.", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>ES_PASSWORD edits are never read: WM_GETTEXT ignores the mask and would return the typed secret.</summary>
     private static bool IsPasswordEdit(ChildControl c) =>
         (c.ClassName.Equals("Edit", StringComparison.OrdinalIgnoreCase) || c.ClassName.Contains(".EDIT.", StringComparison.OrdinalIgnoreCase) ||
-         c.ClassName.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)) && (c.Style & 0x20) != 0;
+         c.ClassName.Contains("RichEdit", StringComparison.OrdinalIgnoreCase)) && (c.Style & 0x20) != 0;
+
+    /// <summary>A box somebody types into, by the same rule as for the ui tools.</summary>
+    private static bool IsInput(ChildControl c) =>
+        !IsLabelClass(c.ClassName) && !DialogTextBox.IsReadOnly(document: false, valuePattern: null, c.Style, textPattern: null, focusable: c.Enabled);
+
+    private static bool IsLabelClass(string cls) =>
+        string.Equals(cls, "Static", StringComparison.OrdinalIgnoreCase) || cls.Contains(".STATIC.", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsTextClass(string cls) =>
-        string.Equals(cls, "Static", StringComparison.OrdinalIgnoreCase) ||
+        IsLabelClass(cls) ||
         string.Equals(cls, "Edit", StringComparison.OrdinalIgnoreCase) ||
-        cls.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ||
-        cls.Contains(".STATIC.", StringComparison.OrdinalIgnoreCase) ||
+        cls.Contains("RichEdit", StringComparison.OrdinalIgnoreCase) || // also inside the longer class names of WinForms and MFC
         cls.Contains(".EDIT.", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Push-like button styles (push, default push, split, command link, owner-draw); not check/radio/group boxes.</summary>

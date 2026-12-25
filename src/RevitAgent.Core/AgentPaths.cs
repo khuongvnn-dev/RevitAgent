@@ -22,11 +22,20 @@ public sealed class AgentPaths
     /// <summary>Gateway diagnostic logs (full exception details live here, never in tool results).</summary>
     public string LogDir => Ensure(Path.Combine(Root, "logs"));
 
-    /// <summary>Sandbox: every opened model copy and every scenario run lives under here (RUN_DIR).</summary>
-    public string RunsDir => Ensure(Path.Combine(Root, "runs"));
+    /// <summary>
+    /// Sandbox: every opened model copy and every scenario run lives under here (RUN_DIR). The folder the owner chose in Settings,
+    /// else <see cref="DefaultRunsDir"/>; read on every use, because the owner can change it while the program runs.
+    /// </summary>
+    public string RunsDir => RunStore.RunStoreOptions.Load(this).GetEffectiveRoot(this);
+
+    /// <summary>The runs folder when the owner chose none. Runs made before a change still lie here and stay usable.</summary>
+    public string DefaultRunsDir => Ensure(Path.Combine(Root, "runs"));
 
     /// <summary>Screenshots and other evidence captured outside a scenario run.</summary>
     public string CapturesDir => Ensure(Path.Combine(Root, "captures"));
+
+    /// <summary>Problem reports (one ZIP each) the owner made.</summary>
+    public string ReportsDir => Ensure(Path.Combine(Root, "reports"));
 
     /// <summary>User-editable rules (dialog rules, policy overrides).</summary>
     public string ConfigDir => Ensure(Path.Combine(Root, "config"));

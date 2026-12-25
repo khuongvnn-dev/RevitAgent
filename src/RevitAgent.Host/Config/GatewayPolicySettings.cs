@@ -33,11 +33,21 @@ public static class GatewayPolicySettings
         policy.MaxPermission = ParsePermission(config.GatewayMaxPermission);
         policy.EnforceSandbox = config.GatewayEnforceSandbox;
         policy.SetAllowedInputProcesses(CleanProcessNames(config.GatewayAllowedInputProcesses));
+        policy.FamilyPlaces = config.GatewayFamilyPlaces.ToArray();
+        policy.AllowOnlineFamilies = config.GatewayAllowOnlineFamilies;
     }
 
     /// <summary>"notepad, Foo.exe; bar" → ["notepad", "Foo", "bar"] (separators: comma, semicolon, new line).</summary>
     public static List<string> ParseProcessList(string? text) =>
         CleanProcessNames((text ?? string.Empty).Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>"D:\Families; "E:\House.rvt"" → both paths (separators: semicolon, new line; a path may contain a comma).</summary>
+    public static List<string> ParsePlaces(string? text) =>
+        (text ?? string.Empty).Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim().Trim('"').Trim())
+            .Where(p => p.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>Trimmed, without ".exe", no empty or repeated names.</summary>
     public static List<string> CleanProcessNames(IEnumerable<string?>? names) =>

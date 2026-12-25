@@ -8,7 +8,7 @@
 #   2. Waits until a Revit <Year> process has the RevitAgent Bridge pipe (\\.\pipe\revitagent-bridge-<pid>).
 #      YOU start Revit yourself and answer any startup prompt (e.g. "Security - Unsigned Add-In" for
 #      MyAddin) - the gateway never answers security dialogs for you.
-#      Then YOU enable "Let AI act on my Revit" for that Revit on the dashboard (action grant;
+#      Then YOU press "Let AI act" on that Revit in the dashboard (action grant;
 #      the gateway did not launch this Revit, so agents may only read it until you do). -GrantReady skips the pause.
 #   3. Runs tools\RevitAgent.E2E in --attach mode: catalog checks, dialog/readiness, sandbox copy of the model,
 #      doc_open (copy only), doc_info, Levels via the model (the "list all Level names" example), ribbon
@@ -71,8 +71,8 @@ if (-not $revit) {
 
 Write-Host ''
 Write-Host '[acceptance] ACTION GRANT REQUIRED (the gateway did not launch this Revit):' -ForegroundColor Yellow
-Write-Host '             In the RevitAgent dashboard (card "Let AI act on my Revit") enable' -ForegroundColor Yellow
-Write-Host "             the switch for pid $($revit.Id) (or 'All my Revit') with at least 15 minutes." -ForegroundColor Yellow
+Write-Host '             In the RevitAgent dashboard (page "Now") press "Let AI act" on' -ForegroundColor Yellow
+Write-Host "             the Revit with pid $($revit.Id), for at least 15 minutes." -ForegroundColor Yellow
 Write-Host '             Without it the click/type/open-document steps fail with PERMISSION_DENIED (read steps still work).' -ForegroundColor Yellow
 if (-not $GrantReady) {
     Read-Host '             Press Enter once the grant is on (or re-run with -GrantReady)' | Out-Null

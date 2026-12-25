@@ -130,8 +130,13 @@ public static class ElementSearch
         return result;
     }
 
-    internal static List<IUIAutomationElement> Children(IUIAutomationTreeWalker walker, IUIAutomationElement parent, IUIAutomationCacheRequest cr)
+    internal static List<IUIAutomationElement> Children(IUIAutomationTreeWalker walker, IUIAutomationElement parent, IUIAutomationCacheRequest cr) =>
+        Children(walker, parent, cr, out _);
+
+    /// <param name="complete">False when the application stopped answering: there may be more children.</param>
+    internal static List<IUIAutomationElement> Children(IUIAutomationTreeWalker walker, IUIAutomationElement parent, IUIAutomationCacheRequest cr, out bool complete)
     {
+        complete = true;
         // One cross-process round trip for ALL children: a cache request with TreeScope Element|Children and the walker's
         // view as tree filter (same view semantics as the walker, incl. promoted descendants of non-control nodes).
         // The sibling-by-sibling walk below costs one round trip per child — on Revit with a large model open each
@@ -159,11 +164,12 @@ public static class ElementSearch
             // Provider does not support cached children: fall back to the walker.
         }
 
-        return WalkChildren(walker, parent, cr);
+        return WalkChildren(walker, parent, cr, out complete);
     }
 
-    private static List<IUIAutomationElement> WalkChildren(IUIAutomationTreeWalker walker, IUIAutomationElement parent, IUIAutomationCacheRequest cr)
+    private static List<IUIAutomationElement> WalkChildren(IUIAutomationTreeWalker walker, IUIAutomationElement parent, IUIAutomationCacheRequest cr, out bool complete)
     {
+        complete = true;
         var kids = new List<IUIAutomationElement>();
         IUIAutomationElement? c;
         try
@@ -172,6 +178,7 @@ public static class ElementSearch
         }
         catch (COMException)
         {
+            complete = false;
             return kids;
         }
 
@@ -184,6 +191,7 @@ public static class ElementSearch
             }
             catch (COMException)
             {
+                complete = false;
                 break;
             }
         }

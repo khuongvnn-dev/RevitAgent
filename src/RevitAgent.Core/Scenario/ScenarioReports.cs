@@ -268,7 +268,9 @@ public static class ScenarioReports
 
         if (!any)
         {
-            yield return "None. Every check PASSed - keep the scenario and replay it with scenario_run.";
+            yield return m.Verdict == Verdicts.Pass
+                ? "None. Every check PASSed - keep the scenario and replay it with scenario_run."
+                : "Start with the rows under 'Needs attention': fix the call, the check or the model, then run again.";
         }
     }
 

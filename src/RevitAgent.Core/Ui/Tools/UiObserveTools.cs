@@ -116,11 +116,12 @@ public sealed class UiSnapshotTool : UiToolBase
                 OriginY = t.Window.Top,
                 Budget = TimeSpan.FromSeconds(30),
             };
-            var snap = TreeSnapshot.Take(op.Core, t.Element, options, i => "e" + i, op.Token);
+            var names = new List<string>();
+            var snap = TreeSnapshot.Take(op.Core, t.Element, options, _ => { names.Add(Ui.Refs.NextRef()); return names[^1]; }, op.Token);
             var set = Ui.Refs.Replace(op.Session, t.Window); // only after a successful walk
-            foreach (var n in snap.RefNodes)
+            for (int i = 0; i < snap.RefNodes.Count; i++)
             {
-                set.Add(n);
+                set.Add(names[i], snap.RefNodes[i]);
             }
 
             var others = TopLevelWindows.List(t.Window.ProcessId)

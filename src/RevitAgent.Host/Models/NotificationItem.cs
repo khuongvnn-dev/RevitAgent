@@ -23,6 +23,9 @@ namespace RevitAgent.Host.Models
 
         public string Message { get; init; } = string.Empty;
 
+        /// <summary>The name of the row for a screen reader.</summary>
+        public override string ToString() => Title;
+
         public DateTime Timestamp { get; } = DateTime.Now;
 
         public string FormattedTime => Timestamp.ToString("HH:mm:ss");
@@ -42,33 +45,6 @@ namespace RevitAgent.Host.Models
             get => _isRead;
             set => SetProperty(ref _isRead, value);
         }
-
-        public string IconGlyph => Type switch
-        {
-            NotificationType.Success => "✓",
-            NotificationType.Info => "ℹ",
-            NotificationType.Warning => "⚠",
-            NotificationType.Error => "⛔",
-            _ => "ℹ"
-        };
-
-        public string TypeBrushKey => Type switch
-        {
-            NotificationType.Success => "BrushSuccessDot",
-            NotificationType.Info => "BrushAccentPrimary",
-            NotificationType.Warning => "BrushWarningDot",
-            NotificationType.Error => "BrushDangerDot",
-            _ => "BrushAccentPrimary"
-        };
-
-        public string TypeBorderKey => Type switch
-        {
-            NotificationType.Success => "BrushSuccessBorder",
-            NotificationType.Info => "BrushAccentBorder",
-            NotificationType.Warning => "BrushWarningBorder",
-            NotificationType.Error => "BrushDangerBorder",
-            _ => "BrushAccentBorder"
-        };
 
         public CancellationToken CancellationToken => _cts.Token;
 

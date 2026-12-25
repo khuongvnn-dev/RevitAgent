@@ -90,13 +90,13 @@ public sealed class InputTargetGuardTests
     {
         var rig = new Rig();
         Assert.False(rig.Guard.EnsureAllowed(Owned, "ui_click"));
-        Assert.Contains("Let AI act on my Revit", rig.Refused(Foreign));
+        Assert.Contains("Let AI act", rig.Refused(Foreign));
 
         rig.Grants.Grant(GrantScope.Pid, Foreign, TimeSpan.FromMinutes(5));
         Assert.True(rig.Guard.EnsureAllowed(Foreign, "ui_click"));
 
         rig.Probe.Reuse(Foreign); // the granted Revit exited; a new process got its pid
-        Assert.Contains("Let AI act on my Revit", rig.Refused(Foreign));
+        Assert.Contains("Let AI act", rig.Refused(Foreign));
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class InputTargetGuardTests
         var paths = new AgentPaths(TestGateway.NewTempDir("revitagent_home_"));
         return new ServiceCollection()
             .AddSingleton<IRevitProcessProbe>(probe)
-            .AddRevitAgentGateway(paths)
+            .AddTestGateway(paths)
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
     }
 
@@ -133,7 +133,7 @@ public sealed class InputTargetGuardTests
             return 0;
         }));
         Assert.Equal(GatewayErrorCodes.PermissionDenied, ex.Code);
-        Assert.Contains("Let AI act on my Revit", ex.Message);
+        Assert.Contains("Let AI act", ex.Message);
     }
 
     [Fact]

@@ -11,10 +11,11 @@ public sealed class RefSet
 {
     private readonly Dictionary<string, RefEntry> _refs = new(StringComparer.Ordinal);
     private readonly object _gate = new();
-    private int _next = 1;
+    private readonly Func<string> _nextRef;
 
-    public RefSet(long hwnd, int pid, string title)
+    public RefSet(long hwnd, int pid, string title, Func<string> nextRef)
     {
+        _nextRef = nextRef;
         Hwnd = hwnd;
         Pid = pid;
         Title = title;
@@ -41,12 +42,17 @@ public sealed class RefSet
 
     public string Add(UiNode node)
     {
+        var name = _nextRef();
+        Add(name, node);
+        return name;
+    }
+
+    /// <summary>Registers a node under a name already taken from <see cref="RefStore.NextRef"/> (a snapshot prints it first).</summary>
+    public void Add(string name, UiNode node)
+    {
         lock (_gate)
         {
-            var name = "e" + _next.ToString(CultureInfo.InvariantCulture);
-            _next++;
             _refs[name] = new RefEntry(name, node.Element, node.RuntimeId, node.Type, node.Name, node.AutomationId);
-            return name;
         }
     }
 
@@ -90,6 +96,10 @@ public sealed class RefStore
     private const int MaxSetsPerSession = 16;
     private readonly object _gate = new();
     private readonly Dictionary<string, List<RefSet>> _sessions = new(StringComparer.Ordinal);
+    private int _lastRef;
+
+    /// <summary>The next ref name. Numbers are never reused, so a ref of an older snapshot cannot name another element.</summary>
+    public string NextRef() => "e" + Interlocked.Increment(ref _lastRef).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Starts a fresh ref set for a window (a new snapshot invalidates the window's previous refs).</summary>
     public RefSet Replace(string session, TopLevelWindow window)
@@ -98,7 +108,7 @@ public sealed class RefStore
         {
             var sets = SetsOf(session);
             sets.RemoveAll(s => s.Hwnd == window.Hwnd);
-            var set = new RefSet(window.Hwnd, window.ProcessId, window.Title);
+            var set = new RefSet(window.Hwnd, window.ProcessId, window.Title, NextRef);
             sets.Insert(0, set);
             Trim(sets);
             return set;
@@ -114,7 +124,7 @@ public sealed class RefStore
             var set = sets.FirstOrDefault(s => s.Hwnd == window.Hwnd);
             if (set is null)
             {
-                set = new RefSet(window.Hwnd, window.ProcessId, window.Title);
+                set = new RefSet(window.Hwnd, window.ProcessId, window.Title, NextRef);
                 sets.Insert(0, set);
                 Trim(sets);
             }

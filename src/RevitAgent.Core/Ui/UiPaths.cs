@@ -1,3 +1,4 @@
+using RevitAgent.Core.Policy;
 using RevitAgent.Core.Tools;
 
 namespace RevitAgent.Core.Ui;
@@ -21,8 +22,14 @@ public static class UiPaths
             throw GatewayException.Validation($"Invalid path '{requested}': {ex.Message}");
         }
 
-        if (!IsUnder(full, paths.RunsDir) && !IsUnder(full, paths.CapturesDir))
+        // The real target counts: a junction inside an evidence folder must not lead out of it.
+        if (!RealPath.IsInside(full, paths.RunsDir) && !RealPath.IsInside(full, paths.CapturesDir))
         {
+            if (RealPath.IsInside(full, paths.DefaultRunsDir))
+            {
+                return full; // a run made before the owner chose another run folder
+            }
+
             throw GatewayException.Denied(
                 $"Path '{full}' is outside the gateway evidence folders ({paths.RunsDir} or {paths.CapturesDir}); write evidence under ${{env:REVITAGENT_UI_OUT}} / the captures folder.");
         }

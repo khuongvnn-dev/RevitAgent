@@ -47,6 +47,7 @@ public sealed class ScenarioLibraryService
                 var folderName = Path.GetFileName(subDir);
 
                 string? lastVerdict = null;
+                var lastStopped = false;
                 string? lastRunId = null;
                 DateTimeOffset? lastRunTime = null;
 
@@ -56,6 +57,7 @@ public sealed class ScenarioLibraryService
                     if (recent.Count > 0)
                     {
                         lastVerdict = recent[0].Verdict;
+                        lastStopped = recent[0].Stopped;
                         lastRunId = recent[0].Id;
                         lastRunTime = recent[0].StartedAt;
                     }
@@ -73,6 +75,7 @@ public sealed class ScenarioLibraryService
                     RevitVersion = load.Scenario.RevitVersion,
                     Description = load.Scenario.Description,
                     LastVerdict = lastVerdict,
+                    LastStopped = lastStopped,
                     LastRunId = lastRunId,
                     LastRunTime = lastRunTime,
                 });

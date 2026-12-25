@@ -1,6 +1,10 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using RevitAgent.Contracts.Protocol;
+using RevitAgent.Core.Audit;
+using RevitAgent.Core.Revit;
 using RevitAgent.Core.Scenario;
 
 namespace RevitAgent.Tests.Scenarios;
@@ -81,8 +85,7 @@ public class ScenarioRunTests
         Assert.EndsWith(Path.Combine("ui", "01-schedule.json"), ui.GetProperty("script_path").GetString());
         Assert.StartsWith(Path.Combine(runDir, "data", "ui", "03-make-schedule"), ui.GetProperty("out_dir").GetString());
 
-        // cleanup: copy closed without saving, Revit launched by the run closed, copy kept (never deleted), original untouched
-        Assert.False(host.Revit.Last("doc_close").GetProperty("save").GetBoolean());
+        // cleanup: Revit launched by the run closed (and the copy with it), copy kept (never deleted), original untouched
         Assert.Equal(FakeRevit.LaunchedPid, host.Revit.Last("revit_close").GetProperty("pid").GetInt32());
         Assert.True(File.Exists(opened));
         Assert.Equal(originalHash, Hash(Path.Combine(dir, "input", "model.rvt")));
@@ -137,17 +140,67 @@ public class ScenarioRunTests
         var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(), pid = FakeRevit.ExistingPid });
         var opened = host.Revit.Tools["doc_open"].Calls.Single().GetProperty("path").GetString()!;
         Assert.Equal(opened, host.Revit.Last("doc_close").GetProperty("path").GetString());
+        Assert.False(host.Revit.Last("doc_close").GetProperty("save").GetBoolean());
         Assert.True(s.GetProperty("cleanup").GetProperty("doc_closed").GetBoolean());
     }
 
+    /// <summary>
+    /// The copy is the only document of a Revit that the run launched, and Revit cannot close its only document: doc_close failed
+    /// in every such run and left a red line in the log of a passed one (live run 2026-12-24).
+    /// </summary>
     [Fact]
-    public async Task Cleanup_CloseConflict_IsReportedLoudly_AndRevitClosedWithDiscard()
+    public async Task Cleanup_InALaunchedRevit_TheCopyClosesWithRevit_WithoutAFailedCall()
     {
         await using var host = new ScenarioHost();
         host.Revit.CloseConflict = true;
         var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(), launch = true });
+        Assert.Equal("PASS", s.GetProperty("verdict").GetString());
+        Assert.False(s.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String);
+        Assert.All(host.Services.GetRequiredService<AuditLog>().Recent(), x => Assert.True(x.Ok, $"{x.Tool} failed: {x.ErrorCode}"));
+        Assert.True(s.GetProperty("cleanup").GetProperty("doc_closed").GetBoolean());
+        Assert.Contains("closed together with Revit", s.GetProperty("cleanup").GetProperty("doc_close_note").GetString());
+        Assert.True(host.Revit.Last("revit_close").GetProperty("discard_changes").GetBoolean());
+        Assert.DoesNotContain("WARNING", File.ReadAllText(Path.Combine(s.GetProperty("run_dir").GetString()!, "report.md")));
+    }
+
+    [Fact]
+    public async Task Cleanup_AfterTheLaunchedRevitCrashed_CallsNothingInIt()
+    {
+        await using var host = new ScenarioHost();
+        host.Revit.Crashed = true;
+        var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(), launch = true });
+        Assert.Contains("revit_crashed", s.GetProperty("error").GetString());
+        Assert.Equal(1, host.Revit.Count("doc_open"));
+        Assert.Equal(0, host.Revit.Count("doc_close"));
+        Assert.Equal(0, host.Revit.Count("revit_close"));
+        Assert.Contains("already exited", s.GetProperty("cleanup").GetProperty("revit_note").GetString());
+        Assert.False(s.GetProperty("cleanup").TryGetProperty("WARNING", out _));
+    }
+
+    [Fact]
+    public async Task KeepOpen_LeavesTheCopyAndTheLaunchedRevitOpen()
+    {
+        await using var host = new ScenarioHost();
+        var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(), launch = true, keep_open = true });
+        Assert.Equal("PASS", s.GetProperty("verdict").GetString());
+        Assert.Equal(0, host.Revit.Count("doc_close"));
+        Assert.Equal(0, host.Revit.Count("revit_close"));
+        Assert.False(s.GetProperty("cleanup").TryGetProperty("doc_closed", out _));
+        Assert.StartsWith("keep_open", s.GetProperty("cleanup").GetProperty("revit_note").GetString());
+    }
+
+    [Fact]
+    public async Task Cleanup_CloseConflict_IsReportedLoudly_WhenTheLaunchedRevitStaysOpen()
+    {
+        await using var host = new ScenarioHost();
+        host.Revit.CloseConflict = true;
+        host.Revit.CloseError = GatewayErrorCodes.PermissionDenied;
+        var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(), launch = true });
         Assert.Contains("WARNING", s.GetProperty("error").GetString());
         Assert.Contains("WARNING", s.GetProperty("cleanup").GetProperty("WARNING").GetString());
+        Assert.False(s.GetProperty("cleanup").GetProperty("doc_closed").GetBoolean());
+        Assert.False(s.GetProperty("cleanup").TryGetProperty("doc_close_note", out _)); // it did not close with Revit
+        Assert.Contains(host.Services.GetRequiredService<AuditLog>().Recent(), x => x is { Tool: "revit_close", Ok: false }); // a real failure stays visible
         Assert.True(host.Revit.Last("revit_close").GetProperty("discard_changes").GetBoolean());
         Assert.Contains("WARNING", File.ReadAllText(Path.Combine(s.GetProperty("run_dir").GetString()!, "report.md")));
     }
@@ -228,6 +281,23 @@ public class ScenarioRunTests
     }
 
     [Fact]
+    public async Task FailedRevitClose_TheKilledRevitLeavesTheLaunchedList() // or the watchdog reports the gateway's own kill as a crash
+    {
+        await using var host = new ScenarioHost();
+        using var helper = Process.Start(new ProcessStartInfo("cmd.exe", "/d /c \"set /p line=\"") { RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true })!;
+        var launched = new LaunchedProcessRegistry(host.Paths);
+        launched.Register(helper, 2024);
+        host.Revit.LaunchPid = helper.Id;
+        host.Revit.CloseError = GatewayErrorCodes.Timeout;
+
+        var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(), launch = true });
+
+        Assert.True(s.GetProperty("cleanup").GetProperty("revit_killed").GetBoolean());
+        Assert.True(helper.WaitForExit(30000));
+        Assert.Empty(launched.ReadAllEntries());
+    }
+
+    [Fact]
     public async Task ExistingPid_IsNeverClosed()
     {
         await using var host = new ScenarioHost();
@@ -249,12 +319,15 @@ public class ScenarioRunTests
         Assert.Equal(1, s.GetProperty("steps").GetProperty("failed").GetInt32());
         Assert.Equal(3, s.GetProperty("steps").GetProperty("skipped").GetInt32());
         Assert.Equal(0, host.Revit.Count("model_query_elements"));
-        Assert.Equal(1, host.Revit.Count("doc_close"));
         Assert.Equal(1, host.Revit.Count("revit_close"));
         var runDir = s.GetProperty("run_dir").GetString()!;
         Assert.True(File.Exists(Path.Combine(runDir, "data", "schedulable.error.json")));
         Assert.False(File.Exists(Path.Combine(runDir, "data", "schedulable.json")));
-        Assert.Contains("boom", File.ReadAllText(Path.Combine(runDir, "report.md")));
+        var report = File.ReadAllText(Path.Combine(runDir, "report.md"));
+        Assert.Contains("boom", report);
+        Assert.DoesNotContain("Every check PASSed", report);
+        var listed = await host.CallOkAsync("scenario_list_runs", new { verdict = "ERROR" });
+        Assert.Contains("boom", listed.GetProperty("runs")[0].GetProperty("error").GetString());
     }
 
     [Fact]
@@ -284,8 +357,42 @@ public class ScenarioRunTests
         Assert.Equal(1, s.GetProperty("steps").GetProperty("succeeded").GetInt32());
         Assert.Equal(1, s.GetProperty("steps").GetProperty("error").GetInt32());
         Assert.Equal(2, s.GetProperty("steps").GetProperty("skipped").GetInt32());
-        Assert.Equal(1, host.Revit.Count("doc_close"));
         Assert.Equal(1, host.Revit.Count("revit_close"));
+    }
+
+    /// <summary>
+    /// command_post opens an add-in window and the next ui step works in it. The runner took that window for an obstacle, so no
+    /// recorded add-in scenario could be replayed (live run 2026-12-23). A forbidden dialog still ends the run.
+    /// </summary>
+    [Theory]
+    [InlineData("unknown", "PASS", 1)]
+    [InlineData("forbidden", "ERROR", 0)]
+    public async Task WindowOpenedByCommandPost_IsLeftToTheNextUiStep(string category, string verdict, int uiRuns)
+    {
+        const string Steps = """
+            name: addin-window
+            revit_version: 2024
+            model: 'input\model.rvt'
+            steps:
+              - name: open-window
+                tool: command_post
+                args: { command_id: 'CustomCtrl_%Acme%Sheets%Renumber' }
+              - name: renumber
+                ui: 'ui\01-schedule.json'
+            """;
+        const string Checks = """
+            checks:
+              - id: C1
+                title: The ui step ran
+                expect: 'step_ok(renumber)'
+            """;
+        await using var host = new ScenarioHost();
+        host.Revit.State = _ => host.Revit.Count("command_post") == 0 || host.Revit.UiRuns > 0
+            ? null
+            : new { state = "modal", blocked = true, responding = true, blocking_dialogs = new[] { new { title = "Renumber sheets", kind = "modal_window", category } } };
+        var s = await host.CallOkAsync("scenario_run", new { scenario_dir = LevelsScenario(steps: Steps, checks: Checks), pid = FakeRevit.ExistingPid });
+        Assert.Equal(verdict, s.GetProperty("verdict").GetString());
+        Assert.Equal(uiRuns, host.Revit.UiRuns);
     }
 
     [Fact]

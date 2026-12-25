@@ -2,7 +2,7 @@
 
 RevitAgent lets a QA team run automated tests on their own, without an AI client:
 
-1. **Manual run:** pick scenarios in the dashboard and press "Run selected".
+1. **Manual run:** tick scenarios in the dashboard and press *Run selected*.
 2. **Nightly schedule:** set a time and weekdays and the machine runs a batch of scenarios by itself.
 
 Every run is stored in the central **Run Data Store** with its `trigger` (`manual` or `schedule`), and a short summary is sent over Telegram after each scenario.
@@ -13,7 +13,7 @@ Every run is stored in the central **Run Data Store** with its `trigger` (`manua
 
 - **Location**
   - Default: `%REVITAGENT_HOME%\scenarios` (usually `%LOCALAPPDATA%\RevitAgent\scenarios`).
-  - Custom: set it in **Settings** under "Scenario folder", or write `%REVITAGENT_HOME%\config\scenarios.json`:
+  - Custom: set it in **Settings**, Folders, "Scenario folder", or write `%REVITAGENT_HOME%\config\scenarios.json`:
     ```json
     {
       "library_dir": "C:\\path\\to\\Scenarios"
@@ -25,21 +25,21 @@ Every run is stored in the central **Run Data Store** with its `trigger` (`manua
 
 ## 2. Manual run from the Dashboard
 
-The **Run scenarios** page of the RevitAgent Host offers:
+Page **Runs**, button **Run scenarios**:
 
-- **Selection:** tick one or more scenarios (*Select all* / *Clear*).
-- **Readiness check:** before running, the machine is checked (`MachineReadiness.Check`). On a serious problem (locked screen, Revit version not installed, Bridge add-in missing...) the app warns and asks for confirmation.
+- **Selection:** tick one or more scenarios; each shows its last result.
+- **Readiness check:** before running, the machine is checked (`MachineReadiness.Check`). A serious problem (locked screen, Revit version not installed, Bridge add-in missing...) is listed there, and the run starts only with *Run anyway*.
 - **Sequential execution:** scenarios run one after another with `ScenarioRunner` and `launch: true` (a separate Revit session per scenario, for full isolation).
 - **Single-run gate (concurrency gate):** only one run, or one MCP `scenario_run` call, at a time. A second request returns `BUSY`.
-- **Live progress:** the current scenario and counter (for example `2/5`), the current tool or UI step and its duration, the elapsed time and a progress bar.
-- **Stop:** *Cancel* stops safely after the current step.
-- **Quick access:** *View in Run history* switches to the History page; *Open last run folder* opens the result folder in Windows Explorer.
+- **Live progress:** the row above the list shows the scenario, its number of the total, the elapsed time and what it does now. Page **Now** names the running scenario too.
+- **Stop:** *Stop* in that row cancels the current step, closes the Revit of the run and records the run as *Stopped* (`stopped: true` in `run.json` and `index.jsonl`, verdict `ERROR`). No Telegram message is sent for it.
+- **Result:** the finished run is a row of the page, with *Report* and *Folder*.
 
 ---
 
 ## 3. Nightly schedule
 
-Runs tests periodically when nobody is at the machine.
+Runs tests periodically when nobody is at the machine. *Set schedule* on the page **Runs** holds the switch, start time, days, scenarios and Revit version; it needs at least one day and one scenario.
 
 - **Config file:** `%REVITAGENT_HOME%\config\schedule.json`
   ```json
@@ -79,6 +79,8 @@ After each scenario of a run (manual or scheduled) a `RunResult` notification is
 <scenario>: <verdict> (<pass_count> pass, <fail_count> fail, <duration>)
 <run folder>
 ```
+
+All messages to the owner are in the dashboard language (English or Vietnamese; this guide quotes the English ones). Verdicts keep their code words, and the failing items of a skipped run are in English.
 
 `pass_count` and `fail_count` count the scenario's checks. Up to **2 evidence screenshots** from the run's `evidence\` folder are attached when present.
 

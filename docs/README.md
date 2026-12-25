@@ -12,7 +12,7 @@
 
 | Page | Topic |
 |---|---|
-| [README.md](agent-guide/README.md) | Connect a client, first calls, the loop, safety rules, error codes. |
+| [README.md](agent-guide/README.md) | Connect a client, first calls, the loop, safety rules, asking the owner on Telegram, error codes. |
 | [tool-catalog.md](agent-guide/tool-catalog.md) | Every tool with permission and arguments. |
 | [recipes.md](agent-guide/recipes.md) | Worked recipes. |
 | [macros.md](agent-guide/macros.md) | `macro_list` / `macro_run` and the YAML macro format. |
@@ -36,5 +36,5 @@
 ## Components and contributing
 
 - [components/bridge-v2.md](components/bridge-v2.md): the in-Revit Bridge add-in (multi-version build, runtime, tools, install).
-- [contributing/](contributing/index.md): [git-workflow](contributing/git-workflow.md), [coding-standards](contributing/coding-standards.md), [testing-policy](contributing/testing-policy.md), [pr-checklist](contributing/pr-checklist.md).
+- [contributing/](contributing/index.md): [git-workflow](contributing/git-workflow.md), [coding-standards](contributing/coding-standards.md), [testing-policy](contributing/testing-policy.md), [pr-checklist](contributing/pr-checklist.md), [releasing](contributing/releasing.md).
 - [../examples/scenarios/](../examples/scenarios/README.md): example scenarios.

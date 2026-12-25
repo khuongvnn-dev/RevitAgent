@@ -34,6 +34,10 @@ public interface IGatewayTool
     /// <summary>Time budget for this call (default <see cref="Timeout"/>); e.g. longer when the call may wait for a human.</summary>
     TimeSpan TimeoutFor(ToolCall call) => Timeout;
 
+    /// <summary>
+    /// The token is cancelled when the time budget is over or the client cancels the call. After a cancel the tool has
+    /// <see cref="ToolRegistry.CancelGrace"/> to clean up; its result or error is still the answer if it ends within that time.
+    /// </summary>
     Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken);
 }
 

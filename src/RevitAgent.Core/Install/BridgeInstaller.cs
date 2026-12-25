@@ -76,6 +76,15 @@ public sealed class BridgeInstallEnvironment
 /// <summary>A per-year Bridge build available for installation.</summary>
 public sealed record BridgePayload(int Year, string DllPath, string Stamp, string Sha256, DateTime BuiltUtc);
 
+/// <summary>The Bridge that Revit loads at its next start (null version = none), and whether it is the build this RevitAgent brings.</summary>
+public sealed record BridgeState(int Year, string? Version, bool UpToDate)
+{
+    public bool Installed => Version is not null;
+}
+
+/// <summary>A Bridge that was brought up to date, or why it was not.</summary>
+public sealed record BridgeRenewal(int Year, string? Problem);
+
 /// <summary>
 /// Installs the Bridge per Revit year: copies the per-year build into a content-stamped folder
 /// (<c>bridge\R24\2.0.0-1a2b3c4d5e\</c>, so a DLL locked by a running Revit is never overwritten — a changed
@@ -156,6 +165,72 @@ public sealed class BridgeInstaller
         }
 
         return result;
+    }
+
+    /// <summary>The Bridge of every installed Revit.</summary>
+    public IReadOnlyList<BridgeState> States() => InstalledYears().Distinct().Select(State).ToArray();
+
+    private BridgeState State(int year)
+    {
+        try
+        {
+            var dll = InstalledDll(year);
+            return new BridgeState(
+                year,
+                dll is null ? null : FileVersionInfo.GetVersionInfo(dll).ProductVersion?.Split('+')[0] ?? "0.0.0",
+                dll is null || FindPayload(year) is not { } payload || payload.Sha256 == Sha256(dll));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new BridgeState(year, null, true); // cannot be read right now
+        }
+    }
+
+    /// <summary>
+    /// After an update of RevitAgent: replaces the Bridges that came from <paramref name="payloadRoot"/>, its own folder, by the builds
+    /// that lie there now. A Revit without a Bridge stays without one, and a Bridge from elsewhere (built from source, a second
+    /// RevitAgent) is not touched. Revit loads the new one at its next start.
+    /// </summary>
+    public IReadOnlyList<BridgeRenewal> RenewFrom(string payloadRoot)
+    {
+        var renewed = new List<BridgeRenewal>();
+        foreach (var year in InstalledYears())
+        {
+            try
+            {
+                var shipped = Path.GetFullPath(Path.Combine(payloadRoot, YearFolder(year), BridgeWire.AssemblyFileName));
+                if (InstalledDll(year) is { } dll && File.Exists(shipped)
+                    && string.Equals(InstalledFrom(dll), shipped, StringComparison.OrdinalIgnoreCase)
+                    && Sha256(shipped) != Sha256(dll))
+                {
+                    InstallYear(year, payloadRoot, Array.Empty<RevitProcessInfo>());
+                    renewed.Add(new BridgeRenewal(year, null));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or InvalidOperationException or GatewayException)
+            {
+                renewed.Add(new BridgeRenewal(year, ex.Message));
+            }
+        }
+
+        return renewed;
+    }
+
+    private string? InstalledDll(int year) =>
+        ReadManifest(ManifestPath(year)) is { IsOurs: true, Assembly: { } dll } && File.Exists(dll) ? dll : null;
+
+    /// <summary>The build that the installed copy was made from, as noted beside it by whichever RevitAgent installed it.</summary>
+    private static string? InstalledFrom(string dll)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(dll)!, "..", "install.json")));
+            return doc.RootElement.TryGetProperty("source", out var source) ? source.GetString() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Installs for each year (default: every installed Revit). Per-year failures are reported, not thrown.</summary>

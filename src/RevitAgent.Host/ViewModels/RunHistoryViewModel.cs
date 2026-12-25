@@ -3,6 +3,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,175 +14,183 @@ using RevitAgent.Host.Services;
 
 namespace RevitAgent.Host.ViewModels;
 
+/// <summary>The list on the Runs page, newest first. It follows the run store by itself, whoever started the run.</summary>
 public partial class RunHistoryViewModel : ObservableObject
 {
+    private const int MaxRuns = 500;
+
     private readonly RunStore _runStore;
     private readonly IAuditLogService? _auditLogService;
-    private readonly ILocalizationService? _localizationService;
+    private readonly ILocalizationService _localization;
+    private (DateTime Index, int Version) _stamp;
+    private bool _loading;
 
+    /// <summary>Part of a scenario name or a run id.</summary>
     [ObservableProperty]
-    private string _scenarioFilter = string.Empty;
+    private string _searchText = string.Empty;
 
+    /// <summary>Only the runs that did not pass.</summary>
     [ObservableProperty]
-    private string _currentVerdictFilter = "ALL";
+    private bool _onlyNotPassed;
 
+    /// <summary>At least one run matches the filter.</summary>
     [ObservableProperty]
-    private int _runCount = 0;
+    private bool _hasRuns;
 
+    /// <summary>There is no run at all yet (a different text than "nothing matches").</summary>
     [ObservableProperty]
-    private string _runCountDisplay = "0";
-
-    [ObservableProperty]
-    private bool _hasRuns = false;
+    private bool _isEmpty = true;
 
     public ObservableCollection<RunHistoryItem> Runs { get; } = new();
 
     public ICollectionView RunsView { get; }
 
-    public RunHistoryViewModel(
-        RunStore runStore,
-        IAuditLogService? auditLogService = null,
-        ILocalizationService? localizationService = null)
+    public RunHistoryViewModel(RunStore runStore, IAuditLogService? auditLogService = null, ILocalizationService? localizationService = null)
     {
         _runStore = runStore ?? throw new ArgumentNullException(nameof(runStore));
         _auditLogService = auditLogService;
-        _localizationService = localizationService;
+        _localization = localizationService ?? new LocalizationService();
 
         RunsView = CollectionViewSource.GetDefaultView(Runs);
-        RunsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(RunHistoryItem.DateGroup)));
-        RunsView.Filter = FilterRunItem;
+        RunsView.Filter = o => o is RunHistoryItem item && Matches(item);
+        _localization.LanguageChanged += _ => Refresh();
 
         Refresh();
     }
 
-    partial void OnScenarioFilterChanged(string value)
-    {
-        RunsView.Refresh();
-        UpdateCountDisplay();
-    }
+    partial void OnSearchTextChanged(string value) => ApplyFilter();
 
-    partial void OnCurrentVerdictFilterChanged(string value)
-    {
-        RunsView.Refresh();
-        UpdateCountDisplay();
-    }
+    partial void OnOnlyNotPassedChanged(bool value) => ApplyFilter();
 
-    [RelayCommand]
-    public void FilterVerdict(string verdict)
-    {
-        CurrentVerdictFilter = string.IsNullOrWhiteSpace(verdict) ? "ALL" : verdict.Trim().ToUpperInvariant();
-    }
-
-    [RelayCommand]
+    /// <summary>Reads the run store again.</summary>
     public void Refresh()
+    {
+        _stamp = Stamp();
+        Show(ReadRuns());
+    }
+
+    /// <summary>Called by the shell timer: reads the store again, off the UI thread, only when its index changed or a run was created here.</summary>
+    public async Task RefreshIfChangedAsync()
+    {
+        if (_loading || Stamp() == _stamp)
+        {
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            _stamp = Stamp();
+            Show(await Task.Run(ReadRuns).ConfigureAwait(true));
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // Cheap on purpose: the folders are walked only after one of these two changed.
+    private (DateTime, int) Stamp() => (IndexStamp(), _runStore.Version);
+
+    private DateTime IndexStamp()
     {
         try
         {
-            var summaries = _runStore.ListRuns(new RunFilter { Limit = 500 });
-            Runs.Clear();
-            foreach (var s in summaries)
-            {
-                Runs.Add(new RunHistoryItem
-                {
-                    Id = s.Id,
-                    Scenario = s.Scenario,
-                    Trigger = s.Trigger,
-                    Verdict = s.Verdict,
-                    StartedAt = s.StartedAt,
-                    EndedAt = s.EndedAt,
-                    RunDir = s.RunDir,
-                    ReportHtml = s.ReportHtml,
-                    ReportMd = s.ReportMd,
-                });
-            }
+            return File.GetLastWriteTimeUtc(_runStore.IndexFilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return default;
+        }
+    }
 
-            RunsView.Refresh();
-            UpdateCountDisplay();
+    private RunHistoryItem[]? ReadRuns()
+    {
+        try
+        {
+            return _runStore.ListRuns(new RunFilter { Limit = MaxRuns }).Select(ToItem).ToArray();
         }
         catch (Exception ex)
         {
             _auditLogService?.AddLog("ERROR", "RunStore Refresh Failed", ex.Message);
+            return null;
         }
+    }
+
+    private RunHistoryItem ToItem(RunSummary s)
+    {
+        var verdict = s.Stopped ? "STOPPED" : RunText.IsUnfinished(s.Verdict) ? "UNFINISHED" : s.Verdict;
+        return new RunHistoryItem
+        {
+            Id = s.Id,
+            Scenario = s.Scenario,
+            Verdict = verdict,
+            VerdictText = RunText.Verdict(_localization, verdict),
+            TriggerText = RunText.Trigger(_localization, s.Trigger),
+            WhenText = RunText.When(_localization, s.StartedAt, DateTime.Today),
+            DurationText = s.EndedAt is { } end ? RunText.Duration(_localization, end - s.StartedAt) : string.Empty,
+            RunDir = s.RunDir,
+            ReportHtml = s.ReportHtml,
+        };
+    }
+
+    private void Show(RunHistoryItem[]? items)
+    {
+        if (items is null)
+        {
+            return;
+        }
+
+        Runs.Clear();
+        foreach (var item in items)
+        {
+            Runs.Add(item);
+        }
+
+        IsEmpty = Runs.Count == 0;
+        ApplyFilter();
     }
 
     [RelayCommand]
     public void OpenReport(RunHistoryItem? item)
     {
-        if (item == null || string.IsNullOrWhiteSpace(item.ReportHtml) || !File.Exists(item.ReportHtml))
+        if (item is { HasReport: true })
         {
-            return;
-        }
-
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = item.ReportHtml,
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            _auditLogService?.AddLog("ERROR", "Open Report Failed", ex.Message);
+            Open(item.ReportHtml!);
         }
     }
 
     [RelayCommand]
     public void OpenFolder(RunHistoryItem? item)
     {
-        if (item == null || string.IsNullOrWhiteSpace(item.RunDir) || !Directory.Exists(item.RunDir))
+        if (item is { HasFolder: true })
         {
-            return;
+            Open(item.RunDir);
         }
+    }
 
+    private void Open(string path)
+    {
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = $"\"{item.RunDir}\"",
-                UseShellExecute = true,
-            });
+            Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            _auditLogService?.AddLog("ERROR", "Open Run Folder Failed", ex.Message);
+            _auditLogService?.AddLog("ERROR", "Open Run Failed", ex.Message);
         }
     }
 
-    private bool FilterRunItem(object obj)
+    private bool Matches(RunHistoryItem item)
     {
-        if (obj is not RunHistoryItem item) return false;
-
-        if (!string.IsNullOrWhiteSpace(ScenarioFilter) &&
-            !item.Scenario.Contains(ScenarioFilter, StringComparison.OrdinalIgnoreCase) &&
-            !item.Id.Contains(ScenarioFilter, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (!string.Equals(CurrentVerdictFilter, "ALL", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!string.Equals(item.Verdict, CurrentVerdictFilter, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        var search = SearchText.Trim();
+        return (!OnlyNotPassed || !item.IsPass) &&
+               (search.Length == 0 || item.Scenario.Contains(search, StringComparison.CurrentCultureIgnoreCase) || item.Id.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void UpdateCountDisplay()
+    private void ApplyFilter()
     {
-        var count = 0;
-        foreach (var _ in RunsView)
-        {
-            count++;
-        }
-
-        RunCount = count;
-        HasRuns = count > 0;
-        var unit = _localizationService?.CurrentLanguage == LocalizationService.CultureEnglish ? "runs" : "lần chạy";
-        RunCountDisplay = $"{count} {unit}";
+        RunsView.Refresh();
+        HasRuns = !RunsView.IsEmpty;
     }
 }

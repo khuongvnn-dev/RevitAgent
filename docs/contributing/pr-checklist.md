@@ -2,7 +2,7 @@
 
 # Pull request checklist and template
 
-Before opening a pull request into `main`, tick every item.
+Before opening a pull request into `uat`, tick every item.
 
 ## 1. Checklist
 

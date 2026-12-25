@@ -57,7 +57,7 @@ public class BridgeClientProtocolTests
     {
         var pipe = NewPipeName();
         var server = RunFakeBridge(pipe, (_, _) => $"{{\"id\":\"x\",\"ok\":false,\"error\":{{\"code\":\"{code}\",\"message\":\"m-{code}\",\"details\":{{\"running_tool\":\"doc_open\"}}}}}}");
-        var ex = await Assert.ThrowsAsync<GatewayException>(() => NewClient(pipe).CallAsync(Pid, "doc_info", null, TimeSpan.FromSeconds(10), CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<GatewayException>(() => NewClient(pipe, queueWait: TimeSpan.Zero).CallAsync(Pid, "doc_info", null, TimeSpan.FromSeconds(10), CancellationToken.None));
         await server;
         Assert.Equal(code, ex.Code);
         Assert.Equal("m-" + code, ex.Message);
@@ -137,12 +137,13 @@ public class BridgeClientProtocolTests
 
     internal static string NewPipeName() => "revitagent-test-fake-" + Guid.NewGuid().ToString("N")[..10];
 
-    private static BridgeClient NewClient(string pipe, TimeSpan? margin = null) =>
+    private static BridgeClient NewClient(string pipe, TimeSpan? margin = null, TimeSpan? queueWait = null) =>
         new(new GatewayEvents(), new FakeRevitProbe().Add(Pid), new BridgeClientOptions
         {
             PipeNameForPid = _ => pipe,
             ConnectTimeout = TimeSpan.FromSeconds(3),
             BridgeTimeoutMargin = margin ?? TimeSpan.FromSeconds(1),
+            QueueWait = queueWait ?? BridgeClient.DefaultQueueWait,
         });
 
     /// <summary>One-connection fake Bridge. respond returns the response JSON, null = never answer, "__close__" = drop the connection.</summary>

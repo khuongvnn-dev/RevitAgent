@@ -233,6 +233,24 @@ public class ProcessOwnershipAndCloseTests
     }
 
     [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
+    public async Task Close_OwnedProcess_BoxWithoutTitleAndOwner_IsDismissed_ThenRevitCloses()
+    {
+        using var host = DialogHostProcess.BareWpfModal("A new version of the add-in is available.", "Update|Later");
+        host.WaitForWindow(string.Empty);
+        await using var sp = TestGateway.BuildProvider(out _);
+        sp.GetRequiredService<LaunchedProcessRegistry>().Register(host.Process);
+
+        var closed = await sp.GetRequiredService<RevitProcessService>().CloseAsync(new CloseRequest { Pid = host.Pid, Grace = TimeSpan.FromSeconds(30) }, CancellationToken.None);
+
+        Assert.Equal("graceful", closed.Method);
+        var h = Assert.Single(closed.Handled);
+        Assert.Equal("Later", h.Button);
+        Assert.Equal("safe_dismiss: revit_close", h.By);
+        Assert.Equal("Later", host.WaitForResult());
+        Assert.True(host.Process.WaitForExit(10000));
+    }
+
+    [DesktopFact] // real dialog windows: skipped with REVITAGENT_SKIP_UI_TESTS=1
     public async Task SafeDismiss_ForeignProcess_PressesNothing()
     {
         // A harmless dialog with a Cancel button, but the process was not launched by the gateway: nothing is pressed.

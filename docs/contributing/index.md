@@ -10,6 +10,7 @@ Rules for every contributor, human or AI coding agent.
 | [coding-standards.md](coding-standards.md) | C# conventions, MVVM, dependency injection, error handling, Win32 interop. |
 | [testing-policy.md](testing-policy.md) | Test naming, isolation, live (opt-in) tests. |
 | [pr-checklist.md](pr-checklist.md) | Checklist and description template for a pull request. |
+| [releasing.md](releasing.md) | How a release is made and how installed programs update. |
 
 Order of work: branch and commit ([git-workflow.md](git-workflow.md)) -> code ([coding-standards.md](coding-standards.md))
 -> tests ([testing-policy.md](testing-policy.md)) -> pull request ([pr-checklist.md](pr-checklist.md)).

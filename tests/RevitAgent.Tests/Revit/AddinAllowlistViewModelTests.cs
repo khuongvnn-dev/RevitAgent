@@ -1,14 +1,12 @@
 using System.IO;
-using System.Windows.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using RevitAgent.Core.Revit;
 using RevitAgent.Host.Services;
 using RevitAgent.Host.ViewModels;
-using RevitAgent.Host.Views;
 
 namespace RevitAgent.Tests.Revit;
 
-/// <summary>Dashboard page "Add-in được phép": view model (the only writer of the allowlist) and view loading.</summary>
+/// <summary>Settings, "Add-in được phép": view model (the only writer of the allowlist).</summary>
 public class AddinAllowlistViewModelTests
 {
     private static AddinAllowlistViewModel Create(out AddinAllowlistStore store, out string home)
@@ -19,35 +17,17 @@ public class AddinAllowlistViewModelTests
         return new AddinAllowlistViewModel(store, new LocalizationService());
     }
 
-    [Theory]
-    [InlineData(@"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll", 2, @"D:\Work\MyProject\*\Outcome\MyAddin.dll")]
-    [InlineData(@"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll", 0, @"D:\*\MyProject\wt-ticket-1\Outcome\MyAddin.dll")]
-    [InlineData(@"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll", -1, @"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll")]
-    [InlineData(@"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll", 9, @"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll")]
-    public void BuildPattern_ReplacesOneFolderWithStar(string path, int index, string expected) =>
-        Assert.Equal(expected, AddinAllowlistViewModel.BuildPattern(path, index));
-
-    [Fact]
-    public void FolderSegments_AreEmpty_ForPatternsAndRelativePaths()
-    {
-        Assert.Empty(AddinAllowlistViewModel.FolderSegmentsOf(@"D:\Gits\*\x.dll"));
-        Assert.Empty(AddinAllowlistViewModel.FolderSegmentsOf("x.dll"));
-        Assert.Equal(new[] { "Gits", "X" }, AddinAllowlistViewModel.FolderSegmentsOf(@"D:\Gits\X\x.dll"));
-    }
-
     [Fact]
     public void AddEditToggleRemove_PersistToTheFile()
     {
         var vm = Create(out var store, out _);
-        vm.ConfirmRemove = _ => true;
+        var saves = 0;
+        vm.Saved += () => saves++;
         vm.EditName = "MyAddin.App";
-        vm.EditPath = @"D:\Work\MyProject\wt-ticket-1\Outcome\MyAddin.dll";
+        vm.EditPath = @"D:\Work\MyProject\*\Outcome\MyAddin.dll"; // saved as typed
         vm.EditNote = "dev build";
-        vm.UseFolderPattern = true;
-
-        // default: the folder holding the file's own folder (the worktree) becomes *
-        Assert.Equal(@"D:\Work\MyProject\*\Outcome\MyAddin.dll", vm.PatternPreview);
         vm.SaveCommand.Execute(null);
+        Assert.Equal(1, saves);
 
         Assert.False(vm.MessageIsError, vm.Message);
         var item = Assert.Single(vm.Items);
@@ -63,7 +43,7 @@ public class AddinAllowlistViewModelTests
         vm.EditCommand.Execute(item);
         Assert.True(vm.IsEditing);
         Assert.Equal("MyAddin.App", vm.EditName);
-        Assert.Equal(saved.PathPattern, vm.PatternPreview);
+        Assert.Equal(saved.PathPattern, vm.EditPath);
         vm.EditName = "Renamed.App";
         vm.SaveCommand.Execute(null);
         var updated = Assert.Single(store.Load().Entries);
@@ -74,6 +54,33 @@ public class AddinAllowlistViewModelTests
         vm.RemoveCommand.Execute(Assert.Single(vm.Items));
         Assert.Empty(store.Load().Entries);
         Assert.Empty(vm.Items);
+    }
+
+    [Fact]
+    public void Save_AnAddinThatIsAlreadyListed_AddsNothingAndSaysSo()
+    {
+        var vm = Create(out var store, out _);
+        vm.EditName = "MyAddin.App";
+        vm.EditPath = @"D:\Work\*\MyAddin.dll";
+        vm.SaveCommand.Execute(null);
+
+        var saves = 0;
+        vm.Saved += () => saves++;
+        vm.EditName = " myaddin.app ";
+        vm.EditPath = @"d:\work\*\myaddin.DLL";
+        vm.SaveCommand.Execute(null);
+
+        Assert.Single(store.Load().Entries);
+        Assert.Equal(0, saves);
+        Assert.True(vm.MessageIsError);
+        Assert.Equal(new LocalizationService().GetString("Str_AddinErrDuplicate"), vm.Message);
+        Assert.NotEqual("Str_AddinErrDuplicate", vm.Message);
+
+        // Editing the listed entry itself is not a duplicate.
+        vm.EditCommand.Execute(Assert.Single(vm.Items));
+        vm.EditNote = "changed";
+        vm.SaveCommand.Execute(null);
+        Assert.Equal("changed", Assert.Single(store.Load().Entries).Note);
     }
 
     [Fact]
@@ -92,18 +99,38 @@ public class AddinAllowlistViewModelTests
     }
 
     [Fact]
-    public void Remove_Cancelled_KeepsTheEntry_AndBrowseFillsThePath()
+    public void Remove_CanBeUndone_AndTheEntryComesBackAsItWas()
     {
-        var vm = Create(out var store, out _);
-        store.Add(new AddinAllowlistEntry { Name = "A", PathPattern = @"D:\Gits\X\a.dll" });
+        var sp = TestGateway.BuildProvider(out _);
+        var store = sp.GetRequiredService<AddinAllowlistStore>();
+        using var notifications = new NotificationService();
+        var vm = new AddinAllowlistViewModel(store, new LocalizationService(), notifications);
+        store.Add(new AddinAllowlistEntry { Name = "A", PathPattern = @"D:\Gits\X\a.dll", Note = "mine", Enabled = false });
         vm.Reload();
-        vm.ConfirmRemove = _ => false;
-        vm.RemoveCommand.Execute(Assert.Single(vm.Items));
-        Assert.Single(store.Load().Entries);
+        var before = Assert.Single(store.Load().Entries);
 
+        vm.RemoveCommand.Execute(Assert.Single(vm.Items));
+        Assert.Empty(store.Load().Entries);
+        var toast = Assert.Single(notifications.ActiveToasts);
+        Assert.True(toast.HasAction);
+
+        toast.ActionCommand!.Execute(null);
+        Assert.Equal(before, Assert.Single(store.Load().Entries));
+        Assert.Single(vm.Items);
+    }
+
+    [Fact]
+    public void Browse_FillsThePath_AndTheNameWhenItIsEmpty()
+    {
+        var vm = Create(out _, out _);
         vm.BrowseFile = () => @"C:\Tools\B.dll";
         vm.BrowseCommand.Execute(null);
         Assert.Equal(@"C:\Tools\B.dll", vm.EditPath);
+        Assert.Equal("B", vm.EditName);
+
+        vm.EditName = "Typed";
+        vm.BrowseCommand.Execute(null);
+        Assert.Equal("Typed", vm.EditName);
     }
 
     [Fact]
@@ -118,27 +145,5 @@ public class AddinAllowlistViewModelTests
         vm.SaveCommand.Execute(null);
         Assert.True(vm.MessageIsError);
         Assert.Equal("{ nope", File.ReadAllText(store.FilePath));
-    }
-
-    [Fact]
-    public void View_LoadsWithoutExceptions()
-    {
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                var view = new AddinAllowlistView();
-                Assert.IsAssignableFrom<UserControl>(view);
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.Null(error);
     }
 }

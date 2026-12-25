@@ -68,6 +68,9 @@ public sealed class FakeRevit
     public const int LaunchedPid = 4242;
     public const int ExistingPid = 999;
 
+    /// <summary>The pid that revit_launch reports.</summary>
+    public int LaunchPid { get; set; } = LaunchedPid;
+
     private readonly AgentPaths _paths;
 
     public FakeRevit(AgentPaths paths)
@@ -147,6 +150,11 @@ public sealed class FakeRevit
             MainWindowTitle: MainWindowTitle ?? "Autodesk Revit 2024 - [Floor Plan: Level 1]");
     }
 
+    /// <summary>The last id given to a created element or view.</summary>
+    public long LastId { get; set; } = 1000;
+
+    private static System.Text.Json.Nodes.JsonObject AnyArray() => new() { ["type"] = "array" };
+
     public int Count(string tool) => Tools[tool].Calls.Count;
 
     public JsonElement Last(string tool) => Tools[tool].Calls[^1];
@@ -161,13 +169,13 @@ public sealed class FakeRevit
                 throw new GatewayException(GatewayErrorCodes.Timeout, "launch timed out");
             }
 
-            return new { pid = LaunchedPid, year = c.GetInt("year") };
+            return new { pid = LaunchPid, year = c.GetInt("year") };
         },
             () => Schema.Object().Integer("year", "year", required: true));
         yield return new FakeTool("revit_close", ToolPermission.Admin, _ => CloseError is { } code ? throw new GatewayException(code, "revit_close failed: " + code) : new { closed = true }, () => Schema.Object().Pid().Boolean("discard_changes", "d"));
         yield return new FakeTool("revit_wait_ready", ToolPermission.Read, _ => new { ready = true }, () => Schema.Object().Pid().Integer("timeout_sec", "t"));
         yield return new FakeTool("revit_get_state", ToolPermission.Read, _ => State?.Invoke(StateCalls++) ?? new { state = "ready", pid = ExistingPid }, () => Schema.Object().Pid());
-        yield return new FakeTool("revit_list_instances", ToolPermission.Read, _ => new { instances = new List<object> { new { pid = ExistingPid, year = 2024, launched_by_gateway = false } }.Concat(LaunchStarted ? new object[] { new { pid = LaunchedPid, year = 2024, launched_by_gateway = true } } : Array.Empty<object>()).ToArray() }, () => Schema.Object());
+        yield return new FakeTool("revit_list_instances", ToolPermission.Read, _ => new { instances = new List<object> { new { pid = ExistingPid, year = 2024, launched_by_gateway = false } }.Concat(LaunchStarted ? new object[] { new { pid = LaunchPid, year = 2024, launched_by_gateway = true } } : Array.Empty<object>()).ToArray() }, () => Schema.Object());
         yield return new FakeTool("sandbox_create_run", ToolPermission.Write, c =>
         {
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{c.GetString("name")}-{Guid.NewGuid().ToString("N")[..4]}";
@@ -291,6 +299,13 @@ public sealed class FakeRevit
             },
         }, () => Schema.Object().Pid().String("name", "n").Integer("offset", "o").Integer("limit", "l"));
         yield return new FakeTool("model_list_views", ToolPermission.Read, _ => new { views = new[] { new { name = "Level 1", type = "FloorPlan" }, new { name = "Room Schedule", type = "Schedule" } } }, () => Schema.Object().Pid().Integer("limit", "l"));
+        // The edit tools that create things: every call gives new ids, as a fresh copy of a model may.
+        yield return new FakeTool("schedule_create", ToolPermission.Write, _ => new { view_id = ++LastId }, () => Schema.Object().Pid().String("name", "n"));
+        yield return new FakeTool("model_create_elements", ToolPermission.Write, _ => new { created = 2, elements = new[] { new { item = 0, id = ++LastId }, new { item = 1, id = ++LastId } } },
+            () => Schema.Object().Pid().AnyObject("set", "s").Integer("level", "l"));
+        yield return new FakeTool("model_transform_elements", ToolPermission.Write, _ => new { action = "copy", new_ids = new[] { ++LastId } },
+            () => Schema.Object().Pid().Raw("ids", AnyArray(), required: true).Raw("vector", AnyArray()));
+        yield return new FakeTool("model_set_values", ToolPermission.Write, _ => new { changed = 1 }, () => Schema.Object().Pid().Raw("changes", AnyArray(), required: true));
         yield return new FakeTool("command_post", ToolPermission.Interact, _ => new { posted = true }, () => Schema.Object().Pid().String("command_id", "c", required: true));
         yield return new FakeTool("ui_click", ToolPermission.Interact, c => new
         {
@@ -301,7 +316,7 @@ public sealed class FakeRevit
         yield return new FakeTool("ui_select", ToolPermission.Interact, _ => new { selected = true }, () => Schema.Object().Pid().String("selector", "s").String("item", "i").String("window", "w"));
         yield return new FakeTool("ui_keys", ToolPermission.Interact, _ => new { sent = true }, () => Schema.Object().Pid().String("keys", "k").String("window", "w"));
         yield return new FakeTool("ui_expect", ToolPermission.Read, _ => new { passed = true }, () => Schema.Object().Pid().String("selector", "s").String("window", "w").String("is", "i").String("text", "t"));
-        yield return new FakeTool("ui_wait", ToolPermission.Read, _ => new { found = true }, () => Schema.Object().Pid().String("selector", "s").String("window", "w").Boolean("gone", "g").Integer("timeout_sec", "t"));
+        yield return new FakeTool("ui_wait", ToolPermission.Read, _ => new { found = true }, () => Schema.Object().Pid().String("selector", "s").String("window", "w").Boolean("gone", "g").Integer("timeout_s", "t"));
         yield return new FakeTool("ui_snapshot", ToolPermission.Read, _ => new { tree = "window Revit" }, () => Schema.Object().Pid());
         yield return new FakeTool("fail_tool", ToolPermission.Write, _ => throw new GatewayException(GatewayErrorCodes.Conflict, "boom: element already exists"), () => Schema.Object().Pid());
         yield return new FakeTool("crash_tool", ToolPermission.Write, _ => throw new InvalidOperationException("secret internals"), () => Schema.Object().Pid());

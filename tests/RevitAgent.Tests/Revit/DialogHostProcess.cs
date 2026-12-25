@@ -95,8 +95,11 @@ internal sealed class DialogHostProcess : IDisposable
             public IntPtr pszVerificationText; public IntPtr pszExpandedInformation; public IntPtr pszExpandedControlText; public IntPtr pszCollapsedControlText;
             public IntPtr hFooterIcon; public IntPtr pszFooter; public IntPtr pfCallback; public IntPtr lpCallbackData; public uint cxWidth;
           }
-          [DllImport("comctl32.dll", CharSet = CharSet.Unicode)]
-          static extern int TaskDialogIndirect(ref TDCONFIG cfg, out int button, out int radio, out bool verification);
+          // Not a DllImport of comctl32.dll: .NET keeps the first module it bound to that name, and WinForms binds version 5.82, which has
+          // no TaskDialogIndirect, as soon as the mouse pointer is over the form (_TrackMouseEvent). LoadLibrary follows the manifest.
+          delegate int TaskDialogIndirectProc(ref TDCONFIG cfg, out int button, out int radio, out bool verification);
+          [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string name);
+          [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string name);
           public static int Show(IntPtr owner, string manifest, string title, string main, string content) {
             var a = new ACTCTX(); a.cbSize = Marshal.SizeOf(typeof(ACTCTX)); a.lpSource = manifest;
             IntPtr h = CreateActCtx(ref a); IntPtr cookie;
@@ -117,7 +120,8 @@ internal sealed class DialogHostProcess : IDisposable
             cfg.pszContent = Marshal.StringToHGlobalUni(content);
             cfg.cButtons = 3; cfg.pButtons = arr; cfg.nDefaultButton = 1003;
             int pressed, radio; bool verif;
-            int hr = TaskDialogIndirect(ref cfg, out pressed, out radio, out verif);
+            var show = (TaskDialogIndirectProc)Marshal.GetDelegateForFunctionPointer(GetProcAddress(LoadLibrary("comctl32.dll"), "TaskDialogIndirect"), typeof(TaskDialogIndirectProc));
+            int hr = show(ref cfg, out pressed, out radio, out verif);
             if (hr != 0) throw new Exception("TaskDialogIndirect hr=0x" + hr.ToString("X"));
             return pressed;
           }
@@ -125,6 +129,7 @@ internal sealed class DialogHostProcess : IDisposable
         "@
         # Owned by a form (main window disabled and kept open afterwards), like Revit's main window.
         Add-Type -AssemblyName System.Windows.Forms
+        [void](New-Object System.Windows.Forms.ImageList).Handle # worst case, see CloseCommandLinksScript
         $form = New-Object System.Windows.Forms.Form
         $form.Text = 'RevitAgent Test Host'
         $form.Width = 520; $form.Height = 320
@@ -148,7 +153,8 @@ internal sealed class DialogHostProcess : IDisposable
             $script:dlg = New-Object System.Windows.Forms.Form
             $script:dlg.Text = $Title
             $script:dlg.Width = 720; $script:dlg.Height = 220
-            $label = New-Object System.Windows.Forms.Label
+            if ($Mode -eq 'none') { $label = New-Object System.Windows.Forms.Label }
+            else { $label = New-Object System.Windows.Forms.TextBox; $label.Multiline = $true; $label.ReadOnly = ($Mode -eq 'readonly') }
             $label.Text = $Text; $label.Left = 10; $label.Top = 10; $label.Width = 680; $label.Height = 40
             $script:dlg.Controls.Add($label)
             $x = 10
@@ -190,8 +196,11 @@ internal sealed class DialogHostProcess : IDisposable
             public IntPtr pszVerificationText; public IntPtr pszExpandedInformation; public IntPtr pszExpandedControlText; public IntPtr pszCollapsedControlText;
             public IntPtr hFooterIcon; public IntPtr pszFooter; public IntPtr pfCallback; public IntPtr lpCallbackData; public uint cxWidth;
           }
-          [DllImport("comctl32.dll", CharSet = CharSet.Unicode)]
-          static extern int TaskDialogIndirect(ref TDCONFIG cfg, out int button, out int radio, out bool verification);
+          // Not a DllImport of comctl32.dll: .NET keeps the first module it bound to that name, and WinForms binds version 5.82, which has
+          // no TaskDialogIndirect, as soon as the mouse pointer is over the form (_TrackMouseEvent). LoadLibrary follows the manifest.
+          delegate int TaskDialogIndirectProc(ref TDCONFIG cfg, out int button, out int radio, out bool verification);
+          [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string name);
+          [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string name);
           public static int Show(IntPtr owner, string manifest, string title, string main, string content, string[] labels) {
             var a = new ACTCTX(); a.cbSize = Marshal.SizeOf(typeof(ACTCTX)); a.lpSource = manifest;
             IntPtr h = CreateActCtx(ref a); IntPtr cookie;
@@ -212,13 +221,17 @@ internal sealed class DialogHostProcess : IDisposable
             cfg.pszContent = Marshal.StringToHGlobalUni(content);
             cfg.cButtons = (uint)labels.Length; cfg.pButtons = arr; cfg.nDefaultButton = 1001;
             int pressed, radio; bool verif;
-            int hr = TaskDialogIndirect(ref cfg, out pressed, out radio, out verif);
+            var show = (TaskDialogIndirectProc)Marshal.GetDelegateForFunctionPointer(GetProcAddress(LoadLibrary("comctl32.dll"), "TaskDialogIndirect"), typeof(TaskDialogIndirectProc));
+            int hr = show(ref cfg, out pressed, out radio, out verif);
             if (hr != 0) throw new Exception("TaskDialogIndirect hr=0x" + hr.ToString("X"));
             return pressed;
           }
         }
         "@
         Add-Type -AssemblyName System.Windows.Forms
+        # Worst case on purpose: with the mouse pointer over the form WinForms binds "comctl32.dll" to version 5.82 (_TrackMouseEvent)
+        # before the dialog is shown, and .NET keeps that binding for every later DllImport of the same name.
+        [void](New-Object System.Windows.Forms.ImageList).Handle
         $form = New-Object System.Windows.Forms.Form
         $form.Text = 'RevitAgent Test Host'
         $form.Width = 520; $form.Height = 320
@@ -234,8 +247,8 @@ internal sealed class DialogHostProcess : IDisposable
         Start-Sleep -Seconds 120
         """;
 
-    // WPF main window + WPF modal window (ShowDialog disables the owner; no #32770, buttons have no HWND),
-    // like most Revit add-in dialogs. Buttons: Apply (AutomationId btnApply) and Cancel (btnCancel).
+    // WPF main window + WPF modal window (ShowDialog disables the owner; no #32770, buttons have no HWND), like most Revit add-in
+    // dialogs. Buttons from -Buttons ('|'-separated, AutomationId btn<label>). Mode "bare": neither a title nor an owner window.
     private const string WpfModalScript = """
         param([string]$Title, [string]$Text, [string]$Buttons, [string]$OutFile, [string]$Mode)
         Add-Type -AssemblyName PresentationFramework
@@ -247,19 +260,18 @@ internal sealed class DialogHostProcess : IDisposable
         $script:main.Content = $mainText  # ContentRendered only fires for a window with content
         $script:main.Add_ContentRendered({
             $script:dlg = New-Object System.Windows.Window
-            $script:dlg.Title = $Title
+            if ($Mode -ne 'bare') { $script:dlg.Title = $Title; $script:dlg.Owner = $script:main }
             $script:dlg.Width = 360; $script:dlg.Height = 200
-            $script:dlg.Owner = $script:main
             $panel = New-Object System.Windows.Controls.StackPanel
             $label = New-Object System.Windows.Controls.TextBlock
             $label.Text = $Text
-            $apply = New-Object System.Windows.Controls.Button
-            $apply.Content = 'Apply'; $apply.Name = 'btnApply'
-            $apply.Add_Click({ [IO.File]::WriteAllText($OutFile, 'Apply'); $script:dlg.Close() })
-            $cancel = New-Object System.Windows.Controls.Button
-            $cancel.Content = 'Cancel'; $cancel.Name = 'btnCancel'
-            $cancel.Add_Click({ [IO.File]::WriteAllText($OutFile, 'Cancel'); $script:dlg.Close() })
-            [void]$panel.Children.Add($label); [void]$panel.Children.Add($apply); [void]$panel.Children.Add($cancel)
+            [void]$panel.Children.Add($label)
+            foreach ($b in $Buttons.Split('|')) {
+                $button = New-Object System.Windows.Controls.Button
+                $button.Content = $b; $button.Name = 'btn' + $b
+                $button.Add_Click({ param($s, $e) [IO.File]::WriteAllText($OutFile, [string]$s.Content); $script:dlg.Close() })
+                [void]$panel.Children.Add($button)
+            }
             $script:dlg.Content = $panel
             [void]$script:dlg.ShowDialog()
         })
@@ -309,13 +321,21 @@ internal sealed class DialogHostProcess : IDisposable
     public static DialogHostProcess SavePromptForm(string title, string text, string mode = "prompt") => new(SavePromptScript, title, text, "none", mode);
 
     /// <summary>WPF main window with a WPF modal window (Apply / Cancel buttons, no Win32 child controls).</summary>
-    public static DialogHostProcess WpfModal(string title, string text) => new(WpfModalScript, title, text, "none", "none");
+    public static DialogHostProcess WpfModal(string title, string text) => new(WpfModalScript, title, text, "Apply|Cancel", "none");
+
+    /// <summary>
+    /// The same with a modal window that has neither a title nor an owner, like the message box of some add-ins; <paramref name="buttons"/>
+    /// '|'-separated. Wait for it with <c>WaitForWindow(string.Empty)</c>. Result: the pressed label.
+    /// </summary>
+    public static DialogHostProcess BareWpfModal(string text, string buttons) => new(WpfModalScript, "none", text, buttons, "bare");
 
     /// <summary>
     /// Main form + modal WinForms form (a "modal_window" blocker) with <paramref name="buttons"/> ('|'-separated, '!' prefix = disabled).
-    /// Result: the pressed label.
+    /// Result: the pressed label. <paramref name="textBox"/>: the text stands in a multi-line text box, "readonly" as in Revit's own
+    /// warnings, or "editable".
     /// </summary>
-    public static DialogHostProcess ModalForm(string title, string text, string buttons) => new(ModalFormScript, title, text, buttons, "none");
+    public static DialogHostProcess ModalForm(string title, string text, string buttons, string textBox = "none") =>
+        new(ModalFormScript, title, text, buttons, textBox);
 
     /// <summary>A form that shows a command-link TaskDialog (<paramref name="buttons"/> '|'-separated, ids 1001...) when it is closed. Result: the pressed id.</summary>
     public static DialogHostProcess CloseCommandLinks(string title, string text, string buttons) => new(CloseCommandLinksScript, title, text, buttons, "none");

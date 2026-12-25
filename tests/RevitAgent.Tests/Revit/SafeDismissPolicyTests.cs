@@ -36,6 +36,18 @@ public class SafeDismissPolicyTests
     private static DialogButton? Pick(string title, DialogDetails details, bool owned = true, bool blocking = true, bool allowCancel = true) =>
         SafeDismissPolicy.Pick(title, details, owned, blocking, allowCancel);
 
+    /// <summary>What somebody typed does not lock the window for an answer the agent asks for. The gateway itself still leaves it alone.</summary>
+    [Fact]
+    public void ForbiddenWordInATypedText_StopsOnlyTheAutomaticAnswer()
+    {
+        static DialogDetails Form(string typed) => D(new[] { "Note:", typed }, B("Close")) with { Typed = new[] { typed } };
+
+        Assert.False(DialogSafety.ClassifyDialog("Edit Text", Form("Delete the old pipe")).IsForbidden);
+        Assert.Null(Pick("Edit Text", Form("Delete the old pipe")));
+        Assert.Equal("Close", Pick("Edit Text", Form("Mount the new pipe"))?.Text);
+        Assert.True(DialogSafety.ClassifyDialog("Edit Text", D(new[] { "Delete the old pipe" }, B("Close"))).IsForbidden); // the dialog says it itself
+    }
+
     [Fact]
     public void MyAddinUpdatePrompt_PressesDeSau()
     {
@@ -55,6 +67,28 @@ public class SafeDismissPolicyTests
     [Fact]
     public void ReviewWarnings_WithDeleteCheckedEnabled_PressesNothing() =>
         Assert.Null(Pick("Warnings", ReviewWarnings(deleteEnabled: true)));
+
+    /// <summary>Texts and buttons as read from Revit 2024. The other buttons save the project or open the reminder settings.</summary>
+    [Fact]
+    public void SaveReminder_PressesCancel()
+    {
+        var dialog = D(
+            new[] { "You have not saved your project recently.  What do you want to do?" },
+            B("Save the project", id: "CommandLink_1001"),
+            B("Save the project and set reminder intervals", id: "CommandLink_1002"),
+            B("Do not save and set reminder intervals", id: "CommandLink_1003"),
+            B("Cancel", id: "CommandButton_2")) with { IsTaskDialog = true };
+        Assert.Equal("CommandButton_2", Pick("Project Not Saved Recently", dialog)?.Id);
+        Assert.Null(Pick("Project Not Saved Recently", dialog, owned: false));
+    }
+
+    [Theory]
+    [InlineData("Project Not Saved Recently", true)]
+    [InlineData("Save File", false)]
+    [InlineData("Project Not Saved", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void OnlyTheSaveReminder_IsDismissedForEveryTool(string? title, bool expected) => Assert.Equal(expected, SafeDismissPolicy.IsSaveReminder(title));
 
     [Fact]
     public void OkOnly_PressesNothing() => Assert.Null(Pick("Autodesk Revit 2024", D(new[] { "Something happened." }, B("OK"))));
@@ -166,6 +200,40 @@ public class SafeDismissPolicyTests
         Assert.Null(Pick("Add-in", D(new[] { "Synchronize before closing?" }, B("Yes"), B("No"), B("Cancel")), allowCancel: false));
         Assert.Equal("Close", Pick("Add-in", D(new[] { "Information." }, B("Close"), B("Cancel")), allowCancel: false)?.Text);
     }
+
+    /// <summary>What the gateway read from Revit's warnings window while it opened a model with 39 warnings (Revit 2024, 2026-12-23).</summary>
+    private static DialogDetails OpeningWarnings(bool ok = true, params DialogButton[] more) => D(
+        new[] { "Space is not in a properly enclosed region\n1 of 39" },
+        new[]
+        {
+            B("OK", ok, "1"), B("Cancel", id: "3"), B(">>", id: "2218"), B("<<", enabled: false, id: "2219"),
+            B("Show", enabled: false, id: "2178"), B("More Info", enabled: false, id: "2172"), B("Expand >>", id: "2185"),
+        }.Concat(more).ToArray());
+
+    /// <summary>Cancel on this window cancels the open ("Opening was canceled"): 4 of 4 opens failed that way before the fix.</summary>
+    [Fact]
+    public void OpeningWarnings_DuringDocOpen_PressesOk() =>
+        Assert.Equal("1", SafeDismissPolicy.Pick("Autodesk Revit 2024", OpeningWarnings(), owned: true, blocksGatewayOperation: true, opensDocument: true)?.Id);
+
+    [Fact]
+    public void OpeningWarnings_OkIsPressedForDocOpenOnly_AndOnlyInAnOwnedRevit()
+    {
+        Assert.NotEqual("OK", Pick("Autodesk Revit 2024", OpeningWarnings())?.Text);
+        Assert.Null(SafeDismissPolicy.Pick("Autodesk Revit 2024", OpeningWarnings(), owned: false, blocksGatewayOperation: true, opensDocument: true));
+    }
+
+    [Fact]
+    public void OpeningErrors_NeverPressOk()
+    {
+        DialogButton? Open(DialogDetails d) => SafeDismissPolicy.Pick("Autodesk Revit 2024", d, owned: true, blocksGatewayOperation: true, opensDocument: true);
+        Assert.NotEqual("OK", Open(OpeningWarnings(ok: false))?.Text);
+        Assert.NotEqual("OK", Open(OpeningWarnings(more: B("Unjoin Elements")))?.Text);
+        Assert.Null(Open(OpeningWarnings(more: B("Delete Element(s)"))));
+    }
+
+    [Fact]
+    public void OtherDialogs_DuringDocOpen_NeverPressOk() =>
+        Assert.Equal("Cancel", SafeDismissPolicy.Pick("Add-in", D(new[] { "Information." }, B("OK"), B("Cancel")), owned: true, blocksGatewayOperation: true, opensDocument: true)?.Text);
 
     [Fact]
     public void DisabledSafeButton_IsNotPressed() =>

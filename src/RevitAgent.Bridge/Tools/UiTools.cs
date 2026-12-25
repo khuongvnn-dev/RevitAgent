@@ -207,7 +207,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             // What Revit resolved (e.g. ID_FILE_SAVE) is checked too, whatever the agent's text looked like.
-            RefuseBlocked(RevitAgent.Contracts.Bridge.CommandSafety.ResolvedIdBlockReason(id.Name));
+            RefuseBlocked(RevitAgent.Contracts.Bridge.CommandSafety.ResolvedIdBlockReason(id.Name, command));
 
             if (!ctx.App.CanPostCommand(id))
             {
@@ -228,7 +228,7 @@ namespace RevitAgent.Bridge.Tools
             return new WireObject
             {
                 { "posted", true },
-                { "command_id", id.Name },
+                { "command_id", postableName != null ? id.Name : command }, // for a ribbon button Revit's own name is only a number
                 { "numeric_id", id.Id },
                 { "resolved_as", resolvedAs },
                 { "note", "The command starts after this call returns, when Revit is idle. Observe the UI next (ui_snapshot / revit_list_dialogs / dialog_list_events) to see what it opened." },
@@ -243,7 +243,7 @@ namespace RevitAgent.Bridge.Tools
             if (key != null)
             {
                 var target = ctx.FindOpenDocument(key);
-                if (target == null || !target.Equals(doc))
+                if (!target.Equals(doc))
                 {
                     throw new BridgeToolException(GatewayErrorCodes.Conflict, "view_activate works on the active document only ('" + doc.Title + "'). Activate the other document with doc_open(path, activate=true) first.");
                 }
@@ -254,19 +254,18 @@ namespace RevitAgent.Bridge.Tools
             if (id.HasValue)
             {
                 view = doc.GetElement(Ids.Make(id.Value)) as View
-                    ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "Element " + id.Value + " is not a view in '" + doc.Title + "'. Find views with model_query_elements(class: \"View3D\" or \"ViewPlan\" or \"ViewSection\", fields: [\"Name\"]).");
+                    ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "Element " + id.Value + " is not a view in '" + doc.Title + "'. " + Find.ViewHint);
             }
             else
             {
                 var name = ctx.Args.Str("name") ?? throw ToolArgs.Invalid("Pass 'view_id' or 'name'.");
                 var kind = ctx.Args.Str("type");
-                var matches = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
-                    .Where(v => !v.IsTemplate && string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase))
+                var matches = Find.ViewsNamed(doc, name)
                     .Where(v => kind == null || string.Equals(ModelTools.KindOf(v.ViewType), kind, StringComparison.OrdinalIgnoreCase))
                     .ToList();
                 if (matches.Count == 0)
                 {
-                    throw new BridgeToolException(GatewayErrorCodes.NotFound, "No view named '" + name + "'. Find views with model_query_elements(class: \"View3D\" or \"ViewPlan\" or \"ViewSection\", fields: [\"Name\"]).");
+                    throw new BridgeToolException(GatewayErrorCodes.NotFound, "No view named '" + name + "'. " + Find.ViewHint);
                 }
 
                 if (matches.Count > 1)

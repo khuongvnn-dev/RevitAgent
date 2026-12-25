@@ -16,7 +16,10 @@ public class ScheduleServiceTests : IAsyncDisposable
     private readonly ScenarioHost _host = new();
     private readonly FakeNotifier _notifier = new();
 
-    private ScheduleService CreateService(ScheduleConfig initialConfig, Func<DateTimeOffset>? clock = null)
+    private static readonly TimeZoneInfo Vietnam = TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time");
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time");
+
+    private ScheduleService CreateService(ScheduleConfig initialConfig, Func<DateTimeOffset>? clock = null, TimeZoneInfo? zone = null)
     {
         var configStore = new ScheduleConfigStore(_host.Paths);
         configStore.Save(initialConfig);
@@ -29,7 +32,7 @@ public class ScheduleServiceTests : IAsyncDisposable
             runStore,
             _notifier);
 
-        var service = new ScheduleService(configStore, batchRunner, _notifier);
+        var service = new ScheduleService(configStore, batchRunner, _notifier) { Zone = zone ?? Vietnam };
         if (clock != null)
         {
             service.Clock = clock;
@@ -153,6 +156,76 @@ public class ScheduleServiceTests : IAsyncDisposable
         var next2 = service.CalculateNextRunTime(mondayNight);
         Assert.NotNull(next2);
         Assert.Equal(new DateTimeOffset(2026, 11, 25, 22, 0, 0, TimeSpan.FromHours(7)), next2.Value);
+    }
+
+    [Fact]
+    public async Task LastFired_WrittenInUtc_StillCountsForTheLocalDay()
+    {
+        // 01:55 on Tuesday in Vietnam is still Monday in UTC
+        var now = new DateTimeOffset(2026, 11, 24, 1, 57, 0, TimeSpan.FromHours(7));
+        var config = new ScheduleConfig
+        {
+            Enabled = true,
+            Time = "01:50",
+            Days = new List<string> { "Mon", "Tue" },
+            Scenarios = new List<string> { "dummy-scenario" },
+            LastFired = new DateTimeOffset(2026, 11, 23, 18, 55, 0, TimeSpan.Zero),
+        };
+        var service = CreateService(config);
+
+        Assert.False(await service.TickAsync(now));
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 1, 50, 0, TimeSpan.FromHours(7)), service.CalculateNextRunTime(now));
+        await service.CheckMissedOnStartupAsync(now);
+        Assert.Empty(_notifier.Notifications);
+    }
+
+    private static ScheduleConfig EveryNight(string time, DateTimeOffset lastFired) => new()
+    {
+        Enabled = true, Time = time, Days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], Scenarios = ["dummy-scenario"], LastFired = lastFired,
+    };
+
+    private static DateTimeOffset InBerlin(int month, int day, int hour, int minute, int second, int offset) =>
+        new(2026, month, day, hour, minute, second, TimeSpan.FromHours(offset));
+
+    [Fact]
+    public async Task NightAfterTheClocksGoForward_IsNotSkipped()
+    {
+        // Berlin, summer time starts on Sunday 2026-03-29 at 02:00. Saturday 23:30 +01:00 is Sunday 00:30 in the offset of Sunday.
+        var service = CreateService(EveryNight("23:30", InBerlin(3, 28, 23, 30, 5, 1)), zone: Berlin);
+        Assert.Equal(InBerlin(3, 29, 23, 30, 0, 2), service.CalculateNextRunTime(InBerlin(3, 29, 0, 30, 0, 1))); // the offset of the run, not of now
+        Assert.Equal(InBerlin(3, 29, 23, 30, 0, 2), service.CalculateNextRunTime(InBerlin(3, 29, 12, 0, 0, 2)));
+
+        Assert.False(await service.TickAsync(InBerlin(3, 29, 23, 29, 50, 2)));
+        Assert.True(await service.TickAsync(InBerlin(3, 29, 23, 30, 10, 2)));
+        Assert.False(await service.TickAsync(InBerlin(3, 29, 23, 59, 0, 2)));
+    }
+
+    [Fact]
+    public async Task NightWhenTheClocksGoBack_RunsOnce()
+    {
+        // Berlin, summer time ends on Sunday 2026-10-25 at 03:00. 00:30 +02:00 is Saturday 23:30 in the offset of the hours after that.
+        var service = CreateService(EveryNight("00:30", InBerlin(10, 24, 0, 30, 5, 2)), zone: Berlin);
+        Assert.True(await service.TickAsync(InBerlin(10, 25, 0, 30, 10, 2)));
+        Assert.False(await service.TickAsync(InBerlin(10, 25, 2, 59, 40, 2)));
+        Assert.False(await service.TickAsync(InBerlin(10, 25, 2, 0, 10, 1)));
+        Assert.False(await service.TickAsync(InBerlin(10, 25, 23, 0, 0, 1)));
+        Assert.Equal(InBerlin(10, 26, 0, 30, 0, 1), service.CalculateNextRunTime(InBerlin(10, 25, 12, 0, 0, 1)));
+        Assert.True(await service.TickAsync(InBerlin(10, 26, 0, 30, 10, 1)));
+    }
+
+    [Fact]
+    public async Task MissedRun_IsNotedWithTheOffsetOfItsDay()
+    {
+        // The Host was off from Saturday to Monday noon; on Sunday the clocks went forward.
+        var config = EveryNight("23:30", InBerlin(3, 27, 23, 30, 5, 1));
+        config.Days = ["Sat"];
+        var service = CreateService(config, zone: Berlin);
+        var monday = InBerlin(3, 30, 12, 0, 0, 2);
+        await service.CheckMissedOnStartupAsync(monday);
+        await service.CheckMissedOnStartupAsync(monday);
+
+        Assert.Contains("2026-03-28", Assert.Single(_notifier.Notifications).Text);
+        Assert.Equal(InBerlin(3, 28, 23, 30, 0, 1), service.GetConfig().LastFired);
     }
 
     public async ValueTask DisposeAsync()

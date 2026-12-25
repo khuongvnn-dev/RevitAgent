@@ -17,7 +17,8 @@ namespace RevitAgent.Core.Revit;
 /// Không phải bây giờ, then Close / Đóng, then Cancel / Hủy / Huỷ. The first tier with a hit wins; two hits in one tier
 /// are ambiguous and press nothing.</item>
 /// </list>
-/// OK, Yes, No, Apply, Update / Cập nhật and every other label are never pressed.
+/// OK, Yes, No, Apply, Update / Cập nhật and every other label are never pressed, with one exception: while doc_open waits,
+/// Revit's own warnings window (<see cref="WarningsWindowOk"/>) gets OK, because its Cancel cancels the open.
 /// </summary>
 public static class SafeDismissPolicy
 {
@@ -40,20 +41,28 @@ public static class SafeDismissPolicy
     /// <summary>Every safe-dismiss label, in tier order (documentation and tests).</summary>
     public static IReadOnlyList<string> Labels { get; } = Tiers.SelectMany(t => t).ToArray();
 
+    /// <summary>
+    /// Revit's reminder that a document was not saved for a while (English Revit). It can open just after a call has ended, and then any later
+    /// call to the Bridge finds it in its way; the Bridge itself answers it, by its id, only while it is about to open.
+    /// </summary>
+    public static bool IsSaveReminder(string? title) => string.Equals(title?.Trim(), "Project Not Saved Recently", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The button the gateway may press, or null when any condition fails.</summary>
     /// <param name="title">Window title of the dialog.</param>
     /// <param name="details">What was read from the dialog (texts, buttons with their enabled state).</param>
     /// <param name="owned">The Revit was launched by this gateway.</param>
     /// <param name="blocksGatewayOperation">The dialog blocks a gateway operation in progress (revit_close, doc_open, revit_launch, revit_wait_ready).</param>
     /// <param name="allowCancel">False skips the Cancel tier (revit_close: Cancel on a closing question cancels the close).</param>
-    public static DialogButton? Pick(string? title, DialogDetails? details, bool owned, bool blocksGatewayOperation, bool allowCancel = true)
+    /// <param name="opensDocument">The blocked operation is doc_open: Revit's own warnings window gets OK instead of Cancel.</param>
+    public static DialogButton? Pick(
+        string? title, DialogDetails? details, bool owned, bool blocksGatewayOperation, bool allowCancel = true, bool opensDocument = false)
     {
         if (!owned || !blocksGatewayOperation || details is not { Complete: true } || details.HasProgressBar || details.Buttons.Count == 0)
         {
             return null;
         }
 
-        if (DialogSafety.ClassifyDialog(title, details).IsForbidden)
+        if (DialogSafety.ClassifyDialog(title, details, typedTextCounts: true).IsForbidden)
         {
             return null;
         }
@@ -63,6 +72,11 @@ public static class SafeDismissPolicy
         if (IsDestructive(everything))
         {
             return null;
+        }
+
+        if (opensDocument && WarningsWindowOk(details) is { } ok)
+        {
+            return ok;
         }
 
         for (var tier = 0; tier < Tiers.Length; tier++)
@@ -85,6 +99,28 @@ public static class SafeDismissPolicy
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The OK button of Revit's own failure window when that window holds warnings only, else null. Revit lists there what it
+    /// found while opening a model ("1 of 39"): OK keeps the warnings and finishes the open, Cancel cancels the open (seen live
+    /// on Revit 2024). Recognised by its Show / More Info / Expand buttons. An unresolved error disables OK or adds a button that
+    /// resolves it (Delete Element(s), Unjoin Elements, ...), so any other enabled button means: not this case.
+    /// </summary>
+    private static DialogButton? WarningsWindowOk(DialogDetails details)
+    {
+        static bool Expands(string label) => label.Contains("expand", StringComparison.Ordinal) || label.Contains("collapse", StringComparison.Ordinal);
+
+        var labels = details.Buttons.Select(b => Label(b.Text)).ToList();
+        if (details.IsTaskDialog || !labels.Contains("show") || !labels.Contains("more info") || !labels.Any(Expands))
+        {
+            return null;
+        }
+
+        var enabled = details.Buttons.Where(b => b.Enabled).ToList();
+        var onlyKnown = enabled.Select(b => Label(b.Text)).All(l => l is "ok" or "cancel" or "show" or "more info" || Expands(l) || !l.Any(char.IsLetter));
+        var ok = enabled.Where(b => Label(b.Text) == "ok").ToList();
+        return onlyKnown && ok.Count == 1 ? ok[0] : null;
     }
 
     /// <summary>Normalized first line of a label (a command link's note line is ignored for matching; it is still scanned above).</summary>

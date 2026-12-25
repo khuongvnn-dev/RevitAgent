@@ -47,7 +47,10 @@ public static class ToolProfiles
     {
         "gateway_get_info",
         "revit_list_instances", "revit_launch", "revit_close", "revit_list_dialogs", "revit_handle_dialog",
-        "sandbox_copy_model", "doc_open", "model_query_elements", "model_get_warnings", "view_activate",
+        "sandbox_copy_model", "doc_open", "doc_save", "doc_export",
+        "model_query_elements", "model_get_element", "model_get_warnings", "view_activate",
+        "model_set_values", "model_create_elements", "model_transform_elements", "project_set_position",
+        "family_search", "family_load_online",
         "ui_snapshot", "ui_click", "ui_type", "ui_screenshot",
         "human_ask",
         "macro_list", "macro_run",
@@ -120,7 +123,8 @@ public static class ShimPreamble
     /// <summary>The notification is ~90 bytes; a first line longer than this is the client's own message.</summary>
     internal const int MaxLineBytes = 4096;
 
-    public static async Task<(Stream Input, string? Profile)> ReadAsync(Stream pipe, CancellationToken cancellationToken)
+    /// <param name="ended">Called when a later read finds the pipe closed: the client is gone (a pipe cannot be half closed).</param>
+    public static async Task<(Stream Input, string? Profile)> ReadAsync(Stream pipe, CancellationToken cancellationToken, Action? ended = null)
     {
         var buffer = new MemoryStream();
         var chunk = new byte[512];
@@ -145,10 +149,10 @@ public static class ShimPreamble
         var bytes = buffer.ToArray();
         if (newline >= 0 && ProfileOf(bytes.AsSpan(0, newline)) is { } profile)
         {
-            return (new PrefixedReadStream(bytes.AsMemory(newline + 1), pipe), profile);
+            return (new PrefixedReadStream(bytes.AsMemory(newline + 1), pipe, ended), profile);
         }
 
-        return (new PrefixedReadStream(bytes, pipe), null);
+        return (new PrefixedReadStream(bytes, pipe, ended), null);
     }
 
     /// <summary>The profile when <paramref name="line"/> is the Shim's <see cref="ToolProfiles.NotificationMethod"/> notification; else null.</summary>
@@ -173,12 +177,14 @@ public static class ShimPreamble
 internal sealed class PrefixedReadStream : Stream
 {
     private readonly Stream _inner;
+    private readonly Action? _ended;
     private ReadOnlyMemory<byte> _prefix;
 
-    public PrefixedReadStream(ReadOnlyMemory<byte> prefix, Stream inner)
+    public PrefixedReadStream(ReadOnlyMemory<byte> prefix, Stream inner, Action? ended = null)
     {
         _prefix = prefix;
         _inner = inner;
+        _ended = ended;
     }
 
     public override bool CanRead => true;
@@ -210,7 +216,20 @@ internal sealed class PrefixedReadStream : Stream
             return n;
         }
 
-        return await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        var read = 0;
+        try
+        {
+            read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (read == 0 && !buffer.IsEmpty)
+            {
+                _ended?.Invoke(); // closed, broken or cancelled: nothing more comes from this client
+            }
+        }
+
+        return read;
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

@@ -23,7 +23,7 @@ public sealed class RunsListTool : GatewayTool
 
     protected override Schema BuildSchema() => Schema.Object()
         .String("scenario", "Only runs whose scenario name contains this text (case-insensitive substring).")
-        .String("verdict", "Only runs with this verdict (e.g. PASS, FAIL, SUSPECT, ERROR, RUNNING).")
+        .String("verdict", "Only runs with this verdict.", enumValues: new[] { "PASS", "FAIL", "SUSPECT", "ERROR", "RUNNING", "SKIPPED", "UNKNOWN" })
         .String("from", "Only runs started at or after this ISO-8601 date or timestamp (e.g. 2026-11-20 or 2026-11-20T00:00:00Z).")
         .String("to", "Only runs started at or before this ISO-8601 date or timestamp.")
         .Integer("limit", "Maximum runs to return (default 50, max 200).", defaultValue: 50, minimum: 1, maximum: 200);
@@ -54,6 +54,16 @@ public sealed class RunsListTool : GatewayTool
             {
                 to = tParsed;
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(fromStr) && from is null)
+        {
+            throw GatewayException.Validation($"'from' is not a date: '{fromStr}' (use yyyy-MM-dd or ISO 8601).");
+        }
+
+        if (!string.IsNullOrWhiteSpace(toStr) && to is null)
+        {
+            throw GatewayException.Validation($"'to' is not a date: '{toStr}' (use yyyy-MM-dd or ISO 8601).");
         }
 
         var filter = new RunFilter

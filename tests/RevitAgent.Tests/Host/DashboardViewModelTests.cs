@@ -26,12 +26,13 @@ public class DashboardViewModelTests
         Assert.Equal(2, items.Count);
         Assert.Equal(100, items[0].Pid);
         Assert.Equal("ready", items[0].State);
-        Assert.Equal("✗", items[0].BridgeText);
-        Assert.Equal("✗", items[0].LaunchedText);
+        Assert.False(items[0].BridgeAvailable);
+        Assert.False(items[0].LaunchedByGateway);
         Assert.Equal("Tower", items[1].Title);
+        Assert.True(items[1].HasDocument);
         Assert.Equal("modal", items[1].State);
-        Assert.Equal("✓", items[1].BridgeText);
-        Assert.Equal("✓", items[1].LaunchedText);
+        Assert.True(items[1].BridgeAvailable);
+        Assert.True(items[1].LaunchedByGateway);
         Assert.Equal(new IntPtr(0x1A2B), items[0].MainWindow);
 
         // Listing alone is allowed; acting on a process never happens without a user command.
@@ -40,18 +41,17 @@ public class DashboardViewModelTests
     }
 
     [Fact]
-    public async Task Refresh_KeepsSelectionAcrossPolls_AndDropsItWhenRevitExits()
+    public async Task Refresh_DropsARevitThatExited_AndRaisesRefreshed()
     {
         using var rig = await RigWithInstancesAsync(HostRig.Instance(100), HostRig.Instance(200));
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[1];
-
-        await rig.Dashboard.RefreshAsync();
-        Assert.Equal(200, rig.Dashboard.SelectedRevitInstance?.Pid);
+        var refreshed = 0;
+        rig.Dashboard.Refreshed += () => refreshed++;
 
         rig.Instances.RemoveAll(i => i.Pid == 200);
         await rig.Dashboard.RefreshAsync();
-        Assert.Null(rig.Dashboard.SelectedRevitInstance);
-        Assert.Single(rig.Dashboard.RevitInstances);
+
+        Assert.Equal(100, Assert.Single(rig.Dashboard.RevitInstances).Pid);
+        Assert.Equal(1, refreshed);
     }
 
     [Fact]
@@ -74,26 +74,24 @@ public class DashboardViewModelTests
     }
 
     [Fact]
-    public async Task CloseRevit_IsDisabledForForeignRevit_AndNeverCallsTheTool()
+    public async Task CloseRevit_IsDisabledForTheOwnersRevit_AndNeverCallsTheTool()
     {
         using var rig = await RigWithInstancesAsync(HostRig.Instance(100, launchedByGateway: false));
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
+        var item = rig.Dashboard.RevitInstances[0];
 
-        Assert.False(rig.Dashboard.CloseRevitCommand.CanExecute(null));
-        Assert.Equal(new LocalizationService().GetString("Str_Tooltip_BtnCloseRevitForeign"), rig.Dashboard.CloseRevitTooltip);
-
-        await rig.Dashboard.CloseRevitCommand.ExecuteAsync(null); // guarded inside as well
+        Assert.False(rig.Dashboard.CloseRevitCommand.CanExecute(item));
+        await rig.Dashboard.CloseRevitCommand.ExecuteAsync(item); // guarded inside as well
         Assert.Empty(rig.Tools["revit_close"].Calls);
     }
 
     [Fact]
-    public async Task CloseRevit_IsEnabledOnlyForGatewayLaunched_AndCallsToolWithPidAndDashboardSession()
+    public async Task CloseRevit_ClosesTheChosenRevit_AsTheDashboard()
     {
-        using var rig = await RigWithInstancesAsync(HostRig.Instance(555, launchedByGateway: true));
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
+        using var rig = await RigWithInstancesAsync(HostRig.Instance(554, launchedByGateway: true), HostRig.Instance(555, launchedByGateway: true));
+        var item = rig.Dashboard.RevitInstances[1];
 
-        Assert.True(rig.Dashboard.CloseRevitCommand.CanExecute(null));
-        await rig.Dashboard.CloseRevitCommand.ExecuteAsync(null);
+        Assert.True(rig.Dashboard.CloseRevitCommand.CanExecute(item));
+        await rig.Dashboard.CloseRevitCommand.ExecuteAsync(item);
 
         var call = Assert.Single(rig.Tools["revit_close"].Calls);
         Assert.Equal("dashboard", call.SessionId);
@@ -101,56 +99,11 @@ public class DashboardViewModelTests
     }
 
     [Fact]
-    public async Task ListDialogs_CallsReadOnlyTool_AndShowsTheDialogs()
-    {
-        using var rig = new HostRig();
-        rig.Tools["revit_list_dialogs"].Handler = _ => ToolResult.Json(new
-        {
-            count = 1,
-            dialogs = new[]
-            {
-                new { hwnd = "0x10", title = "Unresolved References", text = "Some links are missing", category = "info", buttons = new[] { new { text = "Ignore" }, new { text = "Close" } } },
-            },
-        });
-        rig.Instances.Add(HostRig.Instance(77, state: "modal"));
-        await rig.Dashboard.RefreshAsync();
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
-
-        await rig.Dashboard.ListDialogsCommand.ExecuteAsync(null);
-
-        var call = Assert.Single(rig.Tools["revit_list_dialogs"].Calls);
-        Assert.Equal(77, call.GetInt("pid"));
-        Assert.Equal("dashboard", call.SessionId);
-        Assert.True(rig.Dashboard.HasDialogResults);
-        var line = Assert.Single(rig.Dashboard.DialogResults);
-        Assert.Contains("Unresolved References", line);
-        Assert.Contains("Ignore", line);
-        Assert.Contains(rig.Notifications.History, n => n.Message.Contains("77"));
-        Assert.Empty(rig.Tools["revit_close"].Calls);
-    }
-
-    [Fact]
-    public async Task ListDialogs_ToolError_ShowsAnErrorNotification()
-    {
-        using var rig = new HostRig();
-        rig.Tools["revit_list_dialogs"].Handler = _ => ToolResult.Error(new GatewayException("NOT_FOUND", "Revit 9 is gone"));
-        rig.Instances.Add(HostRig.Instance(9));
-        await rig.Dashboard.RefreshAsync();
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
-
-        await rig.Dashboard.ListDialogsCommand.ExecuteAsync(null);
-
-        Assert.False(rig.Dashboard.HasDialogResults);
-        Assert.Contains(rig.Notifications.History, n => n.Message.Contains("NOT_FOUND"));
-    }
-
-    [Fact]
-    public async Task CaptureScreenshot_CapturesSelectedMainWindow_SavesUnderCapturesDir_AndShowsPreview()
+    public async Task CaptureScreenshot_CapturesThatRevitsMainWindow_SavesUnderCapturesDir_AndShowsPreview()
     {
         using var rig = await RigWithInstancesAsync(HostRig.Instance(42, hwnd: "0xBEEF"));
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
 
-        await rig.Dashboard.CaptureScreenshotCommand.ExecuteAsync(null);
+        await rig.Dashboard.CaptureScreenshotCommand.ExecuteAsync(rig.Dashboard.RevitInstances[0]);
 
         Assert.Equal(new IntPtr(0xBEEF), Assert.Single(rig.Captured));
         Assert.True(rig.Dashboard.HasScreenshot);
@@ -160,16 +113,70 @@ public class DashboardViewModelTests
     }
 
     [Fact]
-    public async Task CaptureScreenshot_WithoutSelection_IsDisabled_AndWithoutWindowDoesNothing()
+    public async Task CaptureScreenshot_WithoutAWindow_SaysSo_AndForgetsTheOldPicture()
     {
-        using var rig = await RigWithInstancesAsync(HostRig.Instance(42, hwnd: null));
+        using var rig = await RigWithInstancesAsync(HostRig.Instance(42), HostRig.Instance(43, hwnd: null));
         Assert.False(rig.Dashboard.CaptureScreenshotCommand.CanExecute(null));
 
-        rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
-        await rig.Dashboard.CaptureScreenshotCommand.ExecuteAsync(null);
+        await rig.Dashboard.CaptureScreenshotCommand.ExecuteAsync(rig.Dashboard.RevitInstances[0]);
+        Assert.True(rig.Dashboard.HasScreenshot);
+        await rig.Dashboard.CaptureScreenshotCommand.ExecuteAsync(rig.Dashboard.RevitInstances[1]);
 
-        Assert.Empty(rig.Captured);
+        Assert.Single(rig.Captured);
         Assert.False(rig.Dashboard.HasScreenshot);
+        Assert.Contains(rig.Notifications.History, n => n.Message == rig.Localization.GetString("Str_MsgNoMainWindow"));
+    }
+
+    [Fact]
+    public async Task RevitList_HideShowAndAdd_AreRemembered_AndTheSameListIsOfferedEverywhere()
+    {
+        using var rig = new HostRig();
+        rig.Tools["revit_list_installed"].Handler = _ => ToolResult.Json(new
+        {
+            count = 3,
+            installs = new object[] { new { year = 2022, exe_path = @"C:\R22\Revit.exe" }, new { year = 2024, exe_path = @"C:\R24\Revit.exe" }, new { year = 2027, exe_path = @"D:\R27\Revit.exe" } },
+        });
+        await rig.Dashboard.RefreshInstalledAsync();
+        Assert.Equal(new[] { 2027, 2024, 2022 }, rig.Dashboard.InstalledVersions.Select(v => v.Year));
+        Assert.False(rig.Dashboard.HasHiddenVersions);
+
+        // Taking the selected release off the list selects another one, and the schedule offers the same releases.
+        rig.Dashboard.SelectedInstalled = rig.Dashboard.InstalledVersions[0];
+        rig.Dashboard.HideVersionCommand.Execute(rig.Dashboard.InstalledVersions[0]);
+        Assert.Equal(new[] { 2024, 2022 }, rig.Dashboard.InstalledVersions.Select(v => v.Year));
+        Assert.Equal(2027, Assert.Single(rig.Dashboard.HiddenVersions).Year);
+        Assert.Equal(2024, rig.Dashboard.SelectedInstalled?.Year);
+
+        rig.Rebuild(); // a restart
+        await rig.Dashboard.RefreshInstalledAsync();
+        Assert.Equal(2, rig.Dashboard.InstalledVersions.Count);
+
+        rig.Dashboard.ShowVersionCommand.Execute(rig.Dashboard.HiddenVersions[0]);
+        Assert.Equal(3, rig.Dashboard.InstalledVersions.Count);
+        Assert.False(rig.Dashboard.HasHiddenVersions);
+
+        // A Revit.exe in an unusual folder: its release goes back on the list.
+        rig.Dashboard.HideVersionCommand.Execute(rig.Dashboard.InstalledVersions[0]);
+        var exe = Path.Combine(TestGateway.NewTempDir("odd_revit_"), "Revit.exe");
+        File.WriteAllText(exe, "stub");
+        rig.PickedExe = exe;
+        await rig.Dashboard.PickRevitExeCommand.ExecuteAsync(null);
+        Assert.Equal(3, rig.Dashboard.InstalledVersions.Count);
+        Assert.Equal(exe, Assert.Single(rig.RevitList.Load().Executables));
+    }
+
+    [Fact]
+    public async Task PickRevitExe_RefusesAnotherProgram()
+    {
+        using var rig = new HostRig();
+        var exe = Path.Combine(TestGateway.NewTempDir("not_revit_"), "Setup.exe");
+        File.WriteAllText(exe, "stub");
+        rig.PickedExe = exe;
+
+        await rig.Dashboard.PickRevitExeCommand.ExecuteAsync(null);
+
+        Assert.Empty(rig.RevitList.Load().Executables);
+        Assert.Contains(rig.Notifications.History, n => n.Message == rig.Localization.GetString("Str_MsgNotRevitExe"));
     }
 
     [Fact]
@@ -189,7 +196,8 @@ public class DashboardViewModelTests
         await rig.Dashboard.RefreshInstalledAsync();
 
         Assert.Equal(new[] { 2026, 2024 }, rig.Dashboard.InstalledVersions.Select(i => i.Year));
-        Assert.Equal("✓", rig.Dashboard.InstalledVersions[1].BridgeText);
+        Assert.True(rig.Dashboard.InstalledVersions[1].BridgeInstalled);
+        Assert.True(rig.Dashboard.InstalledVersions[0].CanInstallBridge);
         Assert.Equal(2026, rig.Dashboard.SelectedInstalled?.Year);
         Assert.Equal("dashboard", Assert.Single(rig.Tools["revit_list_installed"].Calls).SessionId);
     }
@@ -223,10 +231,14 @@ public class DashboardViewModelTests
         File.WriteAllText(manifest, "<RevitAddIns/>");
         await TicksAsync(30);
         Assert.Equal(2, rig.Tools["revit_list_installed"].Calls.Count);
-        Assert.Equal("✓", Assert.Single(rig.Dashboard.InstalledVersions).BridgeText);
+        Assert.True(Assert.Single(rig.Dashboard.InstalledVersions).BridgeInstalled);
 
         await TicksAsync(60);
         Assert.Equal(2, rig.Tools["revit_list_installed"].Calls.Count);
+
+        rig.Exes.Add(@"C:\Revit 2025\Revit.exe"); // a new Revit was installed while the dashboard runs
+        await TicksAsync(30);
+        Assert.Equal(3, rig.Tools["revit_list_installed"].Calls.Count);
     }
 
     [Fact]
@@ -239,12 +251,8 @@ public class DashboardViewModelTests
         Assert.False(rig.Dashboard.AreBridgeToolsAvailable);
         Assert.False(rig.Dashboard.InstallBridgeCommand.CanExecute(null));
         Assert.False(rig.Dashboard.UninstallBridgeCommand.CanExecute(null));
-        Assert.Equal("Bridge installer không có trong bản build này", rig.Dashboard.BridgeInstallTooltip);
+        Assert.Equal(rig.Localization.GetString("Str_Tooltip_BridgeUnavailable"), rig.Dashboard.BridgeInstallTooltip);
         Assert.Equal(rig.Dashboard.BridgeInstallTooltip, rig.Dashboard.BridgeUninstallTooltip);
-
-        var en = new LocalizationService();
-        en.SetLanguage(LocalizationService.CultureEnglish);
-        Assert.Equal("Bridge installer not available in this build", en.GetString("Str_Tooltip_BridgeUnavailable"));
     }
 
     [Fact]
@@ -257,8 +265,10 @@ public class DashboardViewModelTests
         Assert.True(rig.Dashboard.AreBridgeToolsAvailable);
         Assert.True(rig.Dashboard.InstallBridgeCommand.CanExecute(null));
 
-        await rig.Dashboard.InstallBridgeCommand.ExecuteAsync(null);
-        await rig.Dashboard.UninstallBridgeCommand.ExecuteAsync(null);
+        var row = rig.Dashboard.InstalledVersions[0];
+        await rig.Dashboard.InstallBridgeCommand.ExecuteAsync(row);
+        await rig.Dashboard.UninstallBridgeCommand.ExecuteAsync(row);
+        Assert.False(rig.Dashboard.InstallBridgeCommand.CanExecute(new RevitAgent.Host.Models.InstalledRevitItem { Year = 2027 })); // no Bridge for that release
 
         var install = Assert.Single(rig.Tools["bridge_install"].Calls);
         Assert.Equal("dashboard", install.SessionId);
@@ -271,7 +281,12 @@ public class DashboardViewModelTests
     public async Task LaunchRevit_CallsRevitLaunchWithSelectedYear_AndReportsResult()
     {
         using var rig = new HostRig();
-        rig.Tools["revit_launch"].Handler = _ => ToolResult.Json(new { pid = 4321, year = 2024, ready = true, state = "ready" });
+        int? shownWhileStarting = null;
+        rig.Tools["revit_launch"].Handler = _ =>
+        {
+            shownWhileStarting = rig.Dashboard.LaunchingYear;
+            return ToolResult.Json(new { pid = 4321, year = 2024, ready = true, state = "ready" });
+        };
         rig.Dashboard.InstalledVersions.Add(new RevitAgent.Host.Models.InstalledRevitItem { Year = 2024 });
         rig.Dashboard.SelectedInstalled = rig.Dashboard.InstalledVersions[0];
 
@@ -280,8 +295,10 @@ public class DashboardViewModelTests
         var call = Assert.Single(rig.Tools["revit_launch"].Calls);
         Assert.Equal(2024, call.GetInt("year"));
         Assert.Equal("dashboard", call.SessionId);
+        Assert.Equal(2024, shownWhileStarting);
+        Assert.Null(rig.Dashboard.LaunchingYear);
         Assert.False(rig.Dashboard.IsLaunching);
-        Assert.Contains(rig.Notifications.History, n => n.Message.Contains("4321"));
+        Assert.Contains(rig.Notifications.History, n => n.Message == rig.Localization.GetString("Str_MsgLaunched").Replace("{0}", "2024"));
     }
 
     [Fact]

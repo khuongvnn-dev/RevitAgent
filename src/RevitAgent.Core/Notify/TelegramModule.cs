@@ -16,6 +16,7 @@ public sealed class TelegramModule : IGatewayModule
         services.TryAddSingleton<TelegramClient>();
         services.TryAddSingleton<TelegramNotifier>();
         services.TryAddSingleton<INotifier>(sp => sp.GetRequiredService<TelegramNotifier>());
+        services.TryAddSingleton<OwnerLanguage>();
         services.TryAddSingleton<TelegramHumanEscalation>();
         services.TryAddSingleton<IHumanEscalation>(sp => sp.GetRequiredService<TelegramHumanEscalation>());
         services.AddSingleton<RevitAgent.Core.Policy.IOwnerApprovalChannel, TelegramOwnerApprovalChannel>();

@@ -1,0 +1,262 @@
+<UserControl x:Class="RevitAgent.Host.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:RevitAgent.Host.ViewModels"
+             xmlns:models="clr-namespace:RevitAgent.Host.Models"
+             xmlns:views="clr-namespace:RevitAgent.Host.Views"
+             xmlns:controls="clr-namespace:RevitAgent.Host.Controls"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
+    <UserControl.Resources>
+        <!-- One setting: name and explanation at the left, control at the right -->
+        <Style x:Key="SettingRow" TargetType="HeaderedContentControl">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="HeaderedContentControl">
+                        <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,13">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="370"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                                    <TextBlock x:Name="Title" Style="{StaticResource Strong}" Text="{TemplateBinding Header}"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                </StackPanel>
+                                <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Header" Value="{x:Null}">
+                                <Setter TargetName="Title" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <!-- Only while something is not saved -->
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource BrushSheet}" BorderBrush="{DynamicResource BrushAct}" BorderThickness="0,2,0,0" Padding="28,11" AutomationProperties.AutomationId="SaveBar"
+                Visibility="{Binding Settings.HasChanges, Converter={StaticResource ShowIf}}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Strong}" Text="{Binding Settings.ChangesText}" VerticalAlignment="Center" Margin="0,0,14,0" AutomationProperties.AutomationId="ChangesText"/>
+                <Button Content="{DynamicResource Str_BtnDiscard}" ToolTip="{DynamicResource Str_Tip_Discard}" Command="{Binding Settings.ReloadConfigCommand}" AutomationProperties.AutomationId="Discard"/>
+                <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnSave}" ToolTip="{DynamicResource Str_Tip_Save}" Command="{Binding Settings.SaveConfigCommand}" Margin="7,0,0,0" AutomationProperties.AutomationId="Save"/>
+                <TextBlock Style="{StaticResource ProblemText}" Text="{Binding Settings.Problem}" VerticalAlignment="Center" Margin="14,0,0,0" AutomationProperties.AutomationId="Problem"/>
+            </StackPanel>
+        </Border>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="246"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel x:Name="Toc" Margin="28,26,16,0" AutomationProperties.Name="{DynamicResource Str_NavSettings}">
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="{DynamicResource Str_SetRevit}" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocRevit"/>
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="Telegram" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocTg"/>
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="{DynamicResource Str_SetAi}" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocAi"/>
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="{DynamicResource Str_AddinTitle}" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocAddins"/>
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="{DynamicResource Str_SetFolders}" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocFolders"/>
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="{DynamicResource Str_SetLook}" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocLook"/>
+                <RadioButton Style="{StaticResource TocItem}" GroupName="Toc" Content="{DynamicResource Str_SetAdvanced}" Click="Jump" Checked="Jump" AutomationProperties.AutomationId="TocAdvanced"/>
+            </StackPanel>
+
+            <ScrollViewer x:Name="Scroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False" ScrollChanged="OnScrolled" PreviewMouseWheel="OwnerScrolls" PreviewMouseDown="OwnerScrolls" PreviewKeyDown="OwnerScrolls">
+                <Grid Margin="28,26,28,240">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="840"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel x:Name="Sections">
+                        <StackPanel x:Name="SectionRevit">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_SetRevit}"/>
+                            <ItemsControl ItemsSource="{Binding Dashboard.InstalledVersions}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type models:InstalledRevitItem}">
+                                        <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,13">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="370"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                                                    <TextBlock Style="{StaticResource Strong}" Text="{Binding YearText, StringFormat=Revit {0}}"/>
+                                                    <TextBlock x:Name="About" Style="{StaticResource Small}" Text="{DynamicResource Str_BridgeInstalled}"/>
+                                                    <TextBlock Style="{StaticResource Small}" Text="{Binding ExePath}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding ExePath}"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button x:Name="Install" Content="{DynamicResource Str_BtnBridgeInstall}" ToolTip="{Binding DataContext.Dashboard.BridgeInstallTooltip, RelativeSource={RelativeSource AncestorType=UserControl}}" AutomationProperties.AutomationId="InstallBridge"
+                                                            Command="{Binding DataContext.Dashboard.InstallBridgeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding CanInstallBridge, Converter={StaticResource ShowIf}}"/>
+                                                    <Button Content="{DynamicResource Str_BtnBridgeRemove}" ToolTip="{Binding DataContext.Dashboard.BridgeUninstallTooltip, RelativeSource={RelativeSource AncestorType=UserControl}}" AutomationProperties.AutomationId="RemoveBridge"
+                                                            Command="{Binding DataContext.Dashboard.UninstallBridgeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding BridgeInstalled, Converter={StaticResource ShowIf}}"/>
+                                                    <Button Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnHideRevit}" ToolTip="{DynamicResource Str_Tip_HideRevit}" Margin="6,0,0,0" AutomationProperties.AutomationId="HideRevit"
+                                                            Command="{Binding DataContext.Dashboard.HideVersionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding BridgeInstalled}" Value="False">
+                                                <Setter TargetName="About" Property="Text" Value="{DynamicResource Str_BridgeMissing}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding BridgeOutdated}" Value="True">
+                                                <Setter TargetName="About" Property="Text" Value="{DynamicResource Str_BridgeOutdated}"/>
+                                                <Setter TargetName="Install" Property="Content" Value="{DynamicResource Str_BtnBridgeUpdate}"/>
+                                                <Setter TargetName="Install" Property="Margin" Value="0,0,7,0"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SupportsBridge}" Value="False">
+                                                <Setter TargetName="About" Property="Text" Value="{DynamicResource Str_BridgeUnsupported}"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <HeaderedContentControl Tag="{DynamicResource Str_RevitListHint}">
+                                <HeaderedContentControl.Style>
+                                    <Style TargetType="HeaderedContentControl" BasedOn="{StaticResource SettingRow}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Dashboard.HasInstalledVersions}" Value="False">
+                                                <Setter Property="Header" Value="{DynamicResource Str_RevitListEmpty}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </HeaderedContentControl.Style>
+                                <Button Content="{DynamicResource Str_BtnAddRevit}" ToolTip="{DynamicResource Str_Tip_AddRevit}" HorizontalAlignment="Left" Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.AddRevit}" AutomationProperties.AutomationId="AddRevit"/>
+                            </HeaderedContentControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SectionTg" Margin="0,34,0,0">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="Telegram"/>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_TgOn}" Tag="{DynamicResource Str_TgOnMore}">
+                                <CheckBox Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Settings.TelegramEnabled}" AutomationProperties.Name="{DynamicResource Str_TgOn}" AutomationProperties.AutomationId="TgOn"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_TgToken}" Tag="{DynamicResource Str_TgTokenMore}">
+                                <PasswordBox controls:PasswordBoxHelper.BindPassword="True" controls:PasswordBoxHelper.BoundPassword="{Binding Settings.TelegramBotToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource Str_TgToken}" AutomationProperties.AutomationId="TgToken"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_TgChat}" Tag="{DynamicResource Str_TgChatMore}">
+                                <TextBox Text="{Binding Settings.TelegramChatIdText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource Str_TgChat}" AutomationProperties.AutomationId="TgChat"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_TgWait}" Tag="{DynamicResource Str_TgWaitMore}">
+                                <TextBox Text="{Binding Settings.TelegramTimeoutText, UpdateSourceTrigger=PropertyChanged}" Width="90" HorizontalAlignment="Left" AutomationProperties.Name="{DynamicResource Str_TgWait}" AutomationProperties.AutomationId="TgWait"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_TgTest}" Tag="{DynamicResource Str_TgTestMore}">
+                                <StackPanel>
+                                    <Button Content="{DynamicResource Str_BtnTgTest}" ToolTip="{DynamicResource Str_TgTestMore}" HorizontalAlignment="Left" Command="{Binding Settings.TestTelegramCommand}" AutomationProperties.AutomationId="TgTest"/>
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding Settings.TelegramTestStatus}" Margin="0,5,0,0" Visibility="{Binding Settings.TelegramTestStatus, Converter={StaticResource ShowIfText}}" AutomationProperties.AutomationId="TgTestStatus"/>
+                                </StackPanel>
+                            </HeaderedContentControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SectionAi" Margin="0,34,0,0">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_SetAi}"/>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_MaxLevel}" Tag="{DynamicResource Str_MaxLevelMore}">
+                                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding Settings.SelectedMaxPermission}" AutomationProperties.Name="{DynamicResource Str_MaxLevel}" AutomationProperties.AutomationId="MaxLevel">
+                                    <ComboBoxItem Tag="Read" Content="{DynamicResource Str_LevelRead}"/>
+                                    <ComboBoxItem Tag="Interact" Content="{DynamicResource Str_LevelInteract}"/>
+                                    <ComboBoxItem Tag="Write" Content="{DynamicResource Str_LevelWrite}"/>
+                                    <ComboBoxItem Tag="Admin" Content="{DynamicResource Str_LevelAdmin}"/>
+                                </ComboBox>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_CopiesOnly}" Tag="{DynamicResource Str_CopiesOnlyMore}">
+                                <CheckBox Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Settings.EnforceSandbox}" AutomationProperties.Name="{DynamicResource Str_CopiesOnly}" AutomationProperties.AutomationId="CopiesOnly"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_OtherApps}" Tag="{DynamicResource Str_OtherAppsMore}">
+                                <TextBox Tag="{DynamicResource Str_OtherAppsHint}" Text="{Binding Settings.AllowedInputProcesses, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource Str_OtherApps}" AutomationProperties.AutomationId="OtherApps"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_FamilyPlaces}" Tag="{DynamicResource Str_FamilyPlacesMore}">
+                                <TextBox Tag="{DynamicResource Str_FamilyPlacesHint}" Text="{Binding Settings.FamilyPlaces, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource Str_FamilyPlaces}" AutomationProperties.AutomationId="FamilyPlaces"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_OnlineFamilies}" Tag="{DynamicResource Str_OnlineFamiliesMore}">
+                                <CheckBox Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Settings.AllowOnlineFamilies}" AutomationProperties.Name="{DynamicResource Str_OnlineFamilies}" AutomationProperties.AutomationId="OnlineFamilies"/>
+                            </HeaderedContentControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SectionAddins" Margin="0,34,0,0">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_AddinTitle}"/>
+                            <TextBlock Style="{StaticResource ProblemText}" Text="{Binding Addins.FileError}" Visibility="{Binding Addins.FileError, Converter={StaticResource ShowIfText}}"/>
+                            <ItemsControl ItemsSource="{Binding Addins.Items}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:AddinAllowlistRow}">
+                                        <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,0,0,1" Padding="0,13">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="370"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                                                    <TextBlock Style="{StaticResource Strong}" Text="{Binding Name}"/>
+                                                    <TextBlock Style="{StaticResource Small}" Text="{Binding PathPattern}"/>
+                                                    <TextBlock Style="{StaticResource Small}" Text="{Binding Note}" Visibility="{Binding Note, Converter={StaticResource ShowIfText}}"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsEnabled}" ToolTip="{DynamicResource Str_Tip_AddinOn}" AutomationProperties.Name="{Binding Name}" AutomationProperties.AutomationId="AddinOn"/>
+                                                    <Button Content="{DynamicResource Str_BtnEdit}" ToolTip="{DynamicResource Str_Tip_AddinEdit}" Margin="12,0,0,0" AutomationProperties.AutomationId="EditAddin"
+                                                            Command="{Binding DataContext.EditAddinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                    <Button Style="{StaticResource BtnStop}" Content="{DynamicResource Str_BtnDelete}" ToolTip="{DynamicResource Str_Tip_AddinDelete}" Margin="7,0,0,0" AutomationProperties.AutomationId="DeleteAddin"
+                                                            Command="{Binding DataContext.Addins.RemoveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{x:Null}" Tag="{DynamicResource Str_AddinHint}">
+                                <Button Content="{DynamicResource Str_BtnAddAddin}" ToolTip="{DynamicResource Str_Tip_AddAddin}" HorizontalAlignment="Left" Command="{Binding EditAddinCommand}" AutomationProperties.AutomationId="AddAddin"/>
+                            </HeaderedContentControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SectionFolders" Margin="0,34,0,0">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_SetFolders}"/>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_ScenarioFolder}" Tag="{DynamicResource Str_ScenarioFolderMore}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnOpen}" ToolTip="{DynamicResource Str_Tip_FolderOpen}" Command="{Binding Settings.OpenScenarioFolderCommand}" AutomationProperties.AutomationId="ScenarioFolderOpen"/>
+                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnPick}" ToolTip="{DynamicResource Str_Tip_FolderPick}" Command="{Binding Settings.BrowseScenarioLibraryDirCommand}" Margin="7,0,2,0" AutomationProperties.AutomationId="ScenarioFolderPick"/>
+                                    <TextBox Text="{Binding Settings.ScenarioLibraryDir, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Settings.ScenarioLibraryDir}" AutomationProperties.Name="{DynamicResource Str_ScenarioFolder}" AutomationProperties.AutomationId="ScenarioFolder"/>
+                                </DockPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_RunsFolder}" Tag="{DynamicResource Str_RunsFolderMore}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnOpen}" ToolTip="{DynamicResource Str_Tip_FolderOpen}" Command="{Binding Settings.OpenRunsFolderCommand}" AutomationProperties.AutomationId="RunsFolderOpen"/>
+                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnPick}" ToolTip="{DynamicResource Str_Tip_FolderPick}" Command="{Binding Settings.BrowseRunStoreRootCommand}" Margin="7,0,2,0" AutomationProperties.AutomationId="RunsFolderPick"/>
+                                    <TextBox Text="{Binding Settings.RunStoreRoot, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Settings.RunStoreRoot}" AutomationProperties.Name="{DynamicResource Str_RunsFolder}" AutomationProperties.AutomationId="RunsFolder"/>
+                                </DockPanel>
+                            </HeaderedContentControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SectionLook" Margin="0,34,0,0">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_SetLook}"/>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_Theme}" Tag="{DynamicResource Str_ThemeMore}">
+                                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding Settings.SelectedThemeMode}" AutomationProperties.Name="{DynamicResource Str_Theme}" AutomationProperties.AutomationId="Theme">
+                                    <ComboBoxItem Tag="Light" Content="{DynamicResource Str_ThemeLight}"/>
+                                    <ComboBoxItem Tag="Dark" Content="{DynamicResource Str_ThemeDark}"/>
+                                    <ComboBoxItem Tag="System" Content="{DynamicResource Str_ThemeSystem}"/>
+                                </ComboBox>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_Language}" Tag="{DynamicResource Str_LanguageMore}">
+                                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding Settings.SelectedLanguage}" AutomationProperties.Name="{DynamicResource Str_Language}" AutomationProperties.AutomationId="Language">
+                                    <ComboBoxItem Tag="vi-VN" Content="Tiếng Việt"/>
+                                    <ComboBoxItem Tag="en-US" Content="English"/>
+                                </ComboBox>
+                            </HeaderedContentControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SectionAdvanced" Margin="0,34,0,0">
+                            <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_SetAdvanced}"/>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_PipeName}" Tag="{DynamicResource Str_PipeNameMore}">
+                                <TextBox Text="{Binding Settings.IpcPipeName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource Str_PipeName}" AutomationProperties.AutomationId="PipeName"/>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_ConfigFile}" Tag="{DynamicResource Str_ConfigFileMore}">
+                                <Button Content="{DynamicResource Str_BtnOpenFolder}" ToolTip="{DynamicResource Str_Tip_ConfigFolder}" HorizontalAlignment="Left" Command="{Binding Settings.OpenConfigFolderCommand}" AutomationProperties.AutomationId="ConfigFolder"/>
+                            </HeaderedContentControl>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

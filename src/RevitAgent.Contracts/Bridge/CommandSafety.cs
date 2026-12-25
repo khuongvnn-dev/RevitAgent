@@ -74,8 +74,10 @@ namespace RevitAgent.Contracts.Bridge
         /// The check for the command id Revit actually resolved (<c>RevitCommandId.Name</c>, e.g. <c>ID_FILE_SAVE</c>): the
         /// id fragments apply whatever the id looks like, so a name that maps to a save / sync / close / exit id is refused
         /// even when the text the agent passed looked harmless. Add-in ids (<c>CustomCtrl_</c>) stay allowed.
+        /// Revit names the resolved id of an add-in command with a plain number (seen live on Revit 2024: "6418"), which
+        /// says nothing about the command: pass the id the agent asked for as <paramref name="requested"/> to recognise it.
         /// </summary>
-        public static string? ResolvedIdBlockReason(string? commandId)
+        public static string? ResolvedIdBlockReason(string? commandId, string? requested = null)
         {
             if (commandId == null)
             {
@@ -83,7 +85,7 @@ namespace RevitAgent.Contracts.Bridge
             }
 
             var c = commandId.Trim();
-            if (c.Length == 0 || IsAddInCommand(c))
+            if (c.Length == 0 || IsAddInCommand(c) || (requested != null && IsAddInCommand(requested.Trim()) && IsNumber(c)))
             {
                 return null;
             }
@@ -101,18 +103,28 @@ namespace RevitAgent.Contracts.Bridge
                 return true;
             }
 
-            var allDigits = true;
             foreach (var ch in c)
             {
                 if (ch == ',' || char.IsWhiteSpace(ch))
                 {
                     return true;
                 }
-
-                allDigits &= char.IsDigit(ch);
             }
 
-            return allDigits;
+            return IsNumber(c);
+        }
+
+        private static bool IsNumber(string c)
+        {
+            foreach (var ch in c)
+            {
+                if (!char.IsDigit(ch))
+                {
+                    return false;
+                }
+            }
+
+            return c.Length > 0;
         }
 
         private static bool HasBlockedFragment(string upper)

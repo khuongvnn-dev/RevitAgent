@@ -9,7 +9,7 @@ Traps common to every recipe:
 - A modal dialog hangs every call (`MODAL_BLOCKED`): use `revit_list_dialogs`. Answer only informational dialogs; **never answer** a security / unsigned add-in / license / recovery / delete / overwrite / replace dialog. Stop and ask the user. (A disabled Delete button on a dialog does not make it forbidden; see [revit-process-and-dialogs.md](revit-process-and-dialogs.md).)
 - Ribbon buttons have ids like `ID_...`; prefer `id=` over `ref` or `name=`.
 - Observe again after each action; do not queue several blind actions.
-- Before assembling UI steps, call `macro_list`: a verified macro ([macros.md](macros.md)) is faster and cheaper.
+- Before assembling UI steps, look for a tool (recipe (e)) or a macro (`macro_list`, [macros.md](macros.md)): one call is faster and cheaper than a chain of clicks, and it is rolled back when it fails.
 
 ---
 
@@ -143,3 +143,99 @@ Shortcut: `macro_run run-addin-command {pid, text: "<button text>", wait_window:
 **Traps**: a ui step that leaves a window open is marked FAILED (`leave_open: false` by default), so close dialogs inside the script. Do not record or replay answers to security / license / recovery / delete / overwrite dialogs: validate refuses them. `scenario_run` runs one at a time and uses its own copy of the model; do not open the model yourself while it runs.
 
 Format details and checks: [scenarios.md](scenarios.md).
+
+---
+
+## (e) Change a model without the UI
+
+**Goal**: set values, create, move, delete, save and export on a sandbox copy with tool calls only. Every call is all or nothing: on any error the model is unchanged and the message names each bad item and the valid values, so correct the arguments and send the call again.
+
+1. **Find ids** (types too: `include_types`, or `class` such as `WallType`):
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "fields": ["Diameter"], "limit": 100 } }
+   ```
+2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit; choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match:
+   ```json
+   { "tool": "model_set_values", "args": { "pid": 12345, "changes": [
+     { "ids": [1001, 1002], "set": { "Comments": "checked", "Diameter": "100 mm" } },
+     { "ids": [2001], "set": { "Name": "SITE - True North", "Orientation": "True North", "View Scale": "1:200", "Visual Style": "Shaded", "Detail Level": "Fine" } }
+   ] } }
+   ```
+   Visual styles: Wireframe, Hidden Line, Shaded, Consistent Colors, Realistic, Textures (from Revit 2024); "Shaded with Edges" and "Realistic with Edges" also show edges.
+3. **Create.** A route of points becomes connected segments with elbows; later items may use earlier ones by name:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "pipe", "level": "Level 1", "points": [[0,0,2700],[5000,0,2700],[5000,4000,2700]], "set": { "Diameter": 100 } },
+     { "kind": "view", "view_type": "floor_plan", "level": "Level 1", "name": "Pipes L1" },
+     { "kind": "sheet", "number": "M-101", "name": "Pipes" },
+     { "kind": "viewport", "sheet": "M-101", "view": "Pipes L1" }
+   ] } }
+   ```
+   Read `notes` in the result: they name every default the tool chose (type, system, height) and every joint it could not make.
+
+   A small building, from materials to roof. Later items use earlier ones by name:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "material", "name": "Clay plaster", "color": [201,167,108] },
+     { "kind": "layered_type", "name": "Clay wall 150", "type": "Generic - 200mm", "layers": [
+       { "material": "Clay plaster", "thickness": 20, "function": "finish1" }, { "material": "Clay plaster", "thickness": 130 } ] },
+     { "kind": "level", "name": "Upper floor", "elevation": 2800 },
+     { "kind": "wall", "type": "Clay wall 150", "level": "Level 1", "points": [[0,0],[0,6000],[8000,6000],[8000,0],[0,0]] },
+     { "kind": "floor", "level": "Upper floor", "points": [[0,0],[8000,0],[8000,6000],[0,6000]], "holes": [[[1000,1000],[2000,1000],[2000,5000],[1000,5000]]] },
+     { "kind": "stair", "level": "Level 1", "top_level": "Upper floor", "points": [[1500,1000],[1500,5000]], "width": 900 },
+     { "kind": "roof", "level": "Upper floor", "points": [[0,0],[8000,0],[8000,6000],[0,6000]], "slope": 30, "slope_edges": [0,2], "overhang": 600 },
+     { "kind": "ground", "level": "Level 1", "elevation": -300, "points": [[-5000,-5000],[13000,-5000],[13000,11000],[-5000,11000]] }
+   ] } }
+   ```
+   - The first layer of a wall type is on the left of the direction of `points`: draw outside walls clockwise.
+   - Three or more `points` with different z make one wall with these corners of its face, in one vertical plane; its first layer is on the left of its base. A gable for the roof above: `{ "kind": "wall", "type": "Clay wall 150", "level": "Upper floor", "points": [[0,0,2800],[0,6000,2800],[0,3000,4532]] }`.
+   - A stair uses the tread depth and the riser limit of its type; `notes` give the real length of the run. Stairs are made after all other items.
+   - `{ "kind": "family", "path": "C:\\Families\\Chair.rfa" }` loads a family; `notes` list its types for `family_instance`. With `"path": "C:\\Samples\\House.rvt", "name": "Chair"` the family is taken out of a model file. `family_search` gives both forms (see "Find a family" below).
+   - Before Revit 2024 the ground is a topography surface: no type, no thickness, no holes.
+   - `{ "kind": "family_type", "type": "Single-Flush: 700 x 2000", "name": "900 x 2100", "set": { "Width": 900, "Height": 2100 } }` copies a type of a loaded family. Here the lengths in `set` are in `units`. A type that has this name and these values already is used as it is; with other values the item is refused.
+
+   **Find a family** before you draw an object yourself, when the task names none:
+   ```json
+   { "tool": "family_search", "args": { "pid": 12345, "words": ["sliding door", "shoji"], "category": "Doors" } }
+   ```
+   1. `family_search` looks in the open model, in the owner's family folders and in Revit's libraries. `words` are alternatives: give the word in the languages the files may use.
+   2. Nothing fits and `not_read` lists model files: call again with `read_models: true`. The first reading of a file takes minutes (a copy is opened in the background, the file itself stays closed); later calls remember it.
+   3. `where` says what to do with a hit: `model` is loaded already, `file` and `model_file` go into kind `family` (`path`, for a model file also `name`).
+   4. Still nothing: `family_load_online`, if the owner allows it (dashboard, Settings, What the AI may do). Without `pick` it returns a numbered picture, with `pick` it loads that one. One family per call; needs the internet and an Autodesk sign-in in that Revit.
+   5. Only then kind `solid`. Name every such stand-in in your report, so that the owner can replace it.
+
+   What no family covers: one element made of simple shapes.
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "solid", "name": "Table lamp", "category": "Lighting Fixtures", "points": [[4200,1100,750]], "rotation": 90, "material": "Black steel", "parts": [
+       { "shape": "cylinder", "radius": 60, "height": 12 },
+       { "shape": "cylinder", "center": [60,0,262], "radius": 5, "height": 130, "axis": "x", "tilt": 15 },
+       { "shape": "cone", "base": [120,0,200], "radius": 70, "top_radius": 35, "height": 90, "material": "Paper" } ] },
+     { "kind": "solid", "name": "Hedge", "category": "Planting", "material": "Leaves", "parts": [
+       { "shape": "extrusion", "points": [[300,300],[5200,300],[5200,800],[300,800]], "z": 0, "height": 1100 } ] }
+   ] } }
+   ```
+   - `points` is one point, the origin of the parts; without it their numbers are model coordinates. `rotation` turns the whole element around that point.
+   - Place of a part: `center` (its middle, also in height), `base` (the middle of its underside) or `corner` (lowest x, y and z). Without one it stands on the origin.
+   - Size: `size` [x, y, z] for a box, a cylinder (also oval) or a sphere (also flattened); or `radius`, and `height` along `axis` (z by default). A cylinder with `size` and no `axis` lies along the direction in which it is round.
+   - `tilt` lifts the end at +x, then `rotation` turns counter-clockwise seen from above, both in degrees around the middle of the part.
+   - 1 to 200 parts, every size at least 0.8 mm. `category` is any that Revit allows for such an element; the error for another one lists them.
+4. **Move, copy, rotate, delete, attach walls:**
+   ```json
+   { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
+   { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "rotate", "ids": [3001], "angle": 90 } }
+   { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "attach_top", "ids": [1001, 1002], "target": 4001 } }
+   ```
+   `attach_top`, `attach_base` and `detach` need Revit 2026: the API of older versions cannot attach walls, so give a wall its shape when you create it (step 3). The result lists what each wall is attached to.
+5. **True North** (the model does not move; a plan turns only when its Orientation is True North, see step 2):
+   ```json
+   { "tool": "project_set_position", "args": { "pid": 12345, "true_north_angle": 30 } }
+   ```
+6. **Save and export** (new files in the run folder; the result has the paths):
+   ```json
+   { "tool": "doc_save", "args": { "pid": 12345 } }
+   { "tool": "doc_export", "args": { "pid": 12345, "format": "pdf", "views": ["M-101"], "name": "pipes" } }
+   ```
+7. **Verify**: the results already hold before/after values read back from the model; look at `warnings`, and at the drawing with `ui_screenshot` when the look matters.
+
+**Traps**: `units` is required for coordinates (there is no default). Coordinates count from the internal origin, as `model_get_element` returns them (feet). A view template can lock a view's scale, detail level or visual style: the error names it. Revit does not change a member of a group that is placed more than once: the error lists those ids, so send the call again without them. No tool manages links or changes Visibility/Graphics: use a Revit command (`run-revit-command`) or the UI.

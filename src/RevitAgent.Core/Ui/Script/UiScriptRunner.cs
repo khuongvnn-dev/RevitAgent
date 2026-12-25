@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using Interop.UIAutomationClient;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
+using RevitAgent.Core.Ui.Tools;
 using RevitAgent.Core.Ui.Native;
 
 namespace RevitAgent.Core.Ui.Script;
@@ -160,6 +161,11 @@ public sealed class UiScriptRunner
             }
 
             sw.Stop();
+            if (status == "failed")
+            {
+                error = TimedOutError(error, DateTime.UtcNow >= _deadline);
+            }
+
             if (status == "failed" && (_refusals > refusals || ForbiddenDialogOpen()))
             {
                 status = "blocked"; // a forbidden dialog is in the way and was left for a human
@@ -191,6 +197,9 @@ public sealed class UiScriptRunner
         WriteReports(report);
         return report;
     }
+
+    /// <summary>A step that failed because the run's time budget ended says so.</summary>
+    public static string TimedOutError(string error, bool budgetOver) => budgetOver ? $"run time budget exhausted: {error}" : error;
 
     private UiScriptReport BuildReport(List<UiStepResult> results, IReadOnlyList<string> warnings, string? verdictOverride)
     {
@@ -289,13 +298,16 @@ public sealed class UiScriptRunner
 
     private string Execute(UiScriptStep st)
     {
-        var remaining = (int)Math.Max(0, (_deadline - DateTime.UtcNow).TotalSeconds);
+        var remaining = (int)Math.Ceiling(Math.Max(0, (_deadline - DateTime.UtcNow).TotalSeconds));
         var s = new StepArgs(st, _vars, _script.TimeoutSeconds, remaining);
+        _op.WaitUntil = DateTime.UtcNow.AddSeconds(s.Timeout);
         switch (s.Action)
         {
             case "pause":
-                _op.Sleep(Math.Clamp(st.Int("ms") ?? 500, 0, 600_000));
-                return "paused";
+                var ms = Math.Clamp(st.Int("ms") ?? 500, 0, 600_000);
+                var left = (int)Math.Max(0, (_deadline - DateTime.UtcNow).TotalMilliseconds);
+                _op.Sleep(Math.Min(ms, left));
+                return ms <= left ? "paused" : throw new GatewayException(GatewayErrorCodes.Timeout, $"paused {left} of {ms} ms");
             case "list_windows":
                 return string.Join("\n", TopLevelWindows.List(_pid)
                     .Where(w => s.Title is null || w.Title.Contains(s.Title, StringComparison.OrdinalIgnoreCase))
@@ -374,6 +386,7 @@ public sealed class UiScriptRunner
     {
         var t = Resolve(s, needEnabled: false, allowWindow: true, wait: false);
         _current = t.Window.Hwnd;
+        var names = new List<string>();
         var snap = TreeSnapshot.Take(_op.Core, t.Element, new SnapshotOptions
         {
             InteractiveOnly = !s.Has("interactive_only") || s.Flag("interactive_only"),
@@ -382,11 +395,11 @@ public sealed class UiScriptRunner
             IncludeOffscreen = s.Flag("include_offscreen"),
             Raw = s.Flag("raw"),
             Budget = TimeSpan.FromSeconds(30),
-        }, i => "e" + i, _op.Token);
+        }, _ => { names.Add(_ui.Refs.NextRef()); return names[^1]; }, _op.Token);
         var set = _ui.Refs.Replace(_op.Session, t.Window);
-        foreach (var n in snap.RefNodes)
+        for (int i = 0; i < snap.RefNodes.Count; i++)
         {
-            set.Add(n);
+            set.Add(names[i], snap.RefNodes[i]);
         }
 
         var sb = new StringBuilder();
@@ -528,14 +541,7 @@ public sealed class UiScriptRunner
 
     private string TypeStep(StepArgs s)
     {
-        bool clear = s.Flag("clear");
-        var text = clear ? string.Empty : s.Text;
-        if (!clear && !s.TextGiven)
-        {
-            throw GatewayException.Validation("type needs 'text' (or clear: true)");
-        }
-
-        text ??= string.Empty;
+        var (text, append) = UiTypeTool.WhatToType(s.TextGiven ? s.Text ?? string.Empty : null, s.Flag("clear"), s.Flag("append"), hasField: s.Ref is not null || s.Selector is not null);
         if (s.Ref is null && s.Selector is null)
         {
             var w = _ui.ResolveWindow(_op, s.Spec(this));
@@ -544,7 +550,7 @@ public sealed class UiScriptRunner
         }
 
         var t = Resolve(s, needEnabled: true);
-        var r = UiActions.Type(_op, t, text, s.Flag("keyboard"), !clear && s.Flag("append"), s.Flag("verify"));
+        var r = UiActions.Type(_op, t, text, s.Flag("keyboard"), append, s.Flag("verify"));
         return r["action"] switch
         {
             "set_value" => $"set value of {t.Node.Describe()} -> \"{UiText.Clip(r["value"] as string, 120)}\"",
@@ -682,12 +688,16 @@ public sealed class UiScriptRunner
         }
 
         var e = new UiActions.Expectation(s.Is, s.TextGiven ? s.Text ?? string.Empty : null, s.Flag("exact"), s.Match, s.Count is { } c && c >= 0 ? c : null);
-        var spec = s.Ref is null && s.Selector is null ? new WindowSpec { Pid = _pid, Window = s.Window } : s.Spec(this);
+        bool window = s.Ref is null && s.Selector is null;
+        var first = window ? new WindowSpec { Pid = _pid, Window = s.Window } : s.Spec(this);
+        var gone = string.Equals(s.Is, "gone", StringComparison.OrdinalIgnoreCase);
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(s.Timeout);
         while (true)
         {
             RunDialogRules();
-            var o = UiActions.Evaluate(_op, spec, s.Ref, s.Selector, e);
+            // The current window may close during the step: take it again (falls back to the main window). "gone" keeps
+            // looking where the step started, so that a like-named element of the main window does not count.
+            var o = UiActions.Evaluate(_op, window || gone ? first : s.Spec(this), s.Ref, s.Selector, e);
             if (o.Pass)
             {
                 return o.Message;
@@ -891,7 +901,7 @@ public sealed class UiScriptRunner
         }
 
         return wait
-            ? _ui.ResolveActionable(_op, spec, reference, selector, needEnabled, TimeSpan.FromSeconds(s.Timeout), allowWindow)
+            ? _ui.ResolveActionable(_op, spec, reference, selector, needEnabled, TimeSpan.FromSeconds(s.Timeout), allowWindow, () => s.Spec(this))
             : _ui.ResolveTarget(_op, spec, reference, selector, allowWindow);
     }
 
@@ -950,7 +960,7 @@ public sealed class UiScriptRunner
         {
             var h = CurrentHwnd();
             var w = TopLevelWindows.Describe(new IntPtr(h));
-            var snap = TreeSnapshot.Take(_op.Core, _op.Core.FromHandle(h), new SnapshotOptions { InteractiveOnly = true, MaxNodes = 300, MaxDepth = 25, Budget = TimeSpan.FromSeconds(15) }, i => "e" + i, _op.Token);
+            var snap = TreeSnapshot.Take(_op.Core, _op.Core.FromHandle(h), new SnapshotOptions { InteractiveOnly = true, MaxNodes = 300, MaxDepth = 25, Budget = TimeSpan.FromSeconds(15) }, _ => _ui.Refs.NextRef(), _op.Token);
             var sb = new StringBuilder();
             sb.AppendLine($"# window: {UiText.Hex(h)} \"{w?.Title}\" pid={_pid}");
             foreach (var o in TopLevelWindows.List(_pid).Where(o => o.Hwnd != h))

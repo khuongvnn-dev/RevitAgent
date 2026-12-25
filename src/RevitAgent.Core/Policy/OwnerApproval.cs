@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RevitAgent.Core.Audit;
 using RevitAgent.Core.Composition;
+using RevitAgent.Core.Notify;
 using RevitAgent.Core.Tools;
 
 namespace RevitAgent.Core.Policy;
@@ -22,13 +23,18 @@ public sealed record OwnerApprovalRequest(string Tool, string SessionId, IReadOn
     /// <summary>What exactly is asked (for example the pid, open documents and consequences of revit_close); appended to <see cref="Describe"/>.</summary>
     public string? Detail { get; init; }
 
-    /// <summary>English one-liner shown to the owner on every channel.</summary>
-    public string Describe() => Tool switch
+    /// <summary>One-liner for the owner, in English unless <paramref name="language"/> says otherwise.</summary>
+    public string Describe(OwnerLanguage? language = null)
     {
-        "bridge_uninstall" => $"'{SessionId}' asks to UNINSTALL the RevitAgent Bridge for Revit {YearsText}",
-        "bridge_install" => $"'{SessionId}' asks to install the RevitAgent Bridge for Revit {YearsText}",
-        _ => $"'{SessionId}' asks to run {Tool} for Revit {YearsText}",
-    } + (string.IsNullOrWhiteSpace(Detail) ? string.Empty : ": " + Detail);
+        language ??= new OwnerLanguage();
+        var years = Years.Count == 0 ? language.Say(YearsText, "(chưa cài bản nào)") : YearsText;
+        return Tool switch
+        {
+            "bridge_uninstall" => language.Say($"'{SessionId}' asks to UNINSTALL the RevitAgent Bridge for Revit {years}", $"'{SessionId}' xin GỠ RevitAgent Bridge khỏi Revit {years}"),
+            "bridge_install" => language.Say($"'{SessionId}' asks to install the RevitAgent Bridge for Revit {years}", $"'{SessionId}' xin cài RevitAgent Bridge cho Revit {years}"),
+            _ => language.Say($"'{SessionId}' asks to run {Tool} for Revit {years}", $"'{SessionId}' xin chạy {Tool} cho Revit {years}"),
+        } + (string.IsNullOrWhiteSpace(Detail) ? string.Empty : ": " + Detail);
+    }
 }
 
 /// <summary>The owner's decision (or the reason there was none). Anything but <see cref="Approved"/> is a deny.</summary>
@@ -64,7 +70,7 @@ public interface IOwnerApproval
 public static class OwnerApprovalExtensions
 {
     public const string RequiredMessage =
-        "Owner approval required. Ask the owner to approve on the RevitAgent dashboard, use its Install Bridge button, or configure Telegram.";
+        "Owner approval required. Ask the owner to approve on the RevitAgent dashboard, use Settings, Revit and Bridge there, or configure Telegram.";
 
     /// <summary>Throws PERMISSION_DENIED unless the owner approved.</summary>
     public static async Task EnsureApprovedAsync(this IOwnerApproval approval, OwnerApprovalRequest request, CancellationToken cancellationToken)
@@ -281,6 +287,9 @@ public sealed class PendingApproval
     public PendingApproval(OwnerApprovalRequest request) => Request = request;
 
     public OwnerApprovalRequest Request { get; }
+
+    /// <summary>When the request came in; it is refused <see cref="OwnerApprovalRequest.Timeout"/> later.</summary>
+    public DateTimeOffset AskedAt { get; } = DateTimeOffset.UtcNow;
 
     public Task<OwnerDecision> Decision => _tcs.Task;
 

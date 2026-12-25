@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,13 +25,17 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     private readonly BridgeClient _client;
     private readonly BridgeToolServices _services;
     private readonly IRevitReadiness? _readiness;
+    private readonly Families.FamilyFiles? _families;
 
-    public BridgeForwardingTool(BridgeToolDefinition definition, BridgeClient client, BridgeToolServices services, IRevitReadiness? readiness = null)
+    /// <param name="families">Makes .rfa files of the families that model_create_elements asks for by model file and name.</param>
+    public BridgeForwardingTool(
+        BridgeToolDefinition definition, BridgeClient client, BridgeToolServices services, IRevitReadiness? readiness = null, Families.FamilyFiles? families = null)
     {
         _definition = definition;
         _client = client;
         _services = services;
         _readiness = readiness;
+        _families = families;
         InputSchema = definition.Arguments(
             Schema.Object().Integer("pid", "Revit pid (revit_list_instances).", required: true, minimum: 1)).Build();
     }
@@ -57,21 +62,13 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             args = _definition.Prepare(call, args, _services);
         }
 
-        if (_definition.SandboxDocument)
-        {
-            args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
-        }
-
-        var forwarded = JsonSerializer.SerializeToElement(args);
         var handled = new List<HandledDialog>();
         using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var watcher = _definition.WatchDialogs && _readiness is not null
-            ? WatchDialogsAsync(pid, handled, watchCts.Token)
-            : Task.CompletedTask;
+        var watcher = _readiness is not null ? WatchDialogsAsync(pid, handled, watchCts.Token) : Task.CompletedTask;
         JsonElement result;
         try
         {
-            result = await _client.CallAsync(pid, Name, forwarded, Timeout, cancellationToken).ConfigureAwait(false);
+            result = await CallBridgeAsync(pid, args, cancellationToken).ConfigureAwait(false);
         }
         catch (GatewayException ex)
         {
@@ -96,7 +93,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             result = _definition.After(pid, result);
         }
 
-        NoteEvidence(call, pid, args);
+        NoteEvidence(call, pid, args, result);
 
         if (handled.Count > 0 && JsonNode.Parse(result.GetRawText()) is JsonObject obj)
         {
@@ -106,6 +103,55 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
         return ToolResult.Json(result);
     }
+
+    /// <summary>
+    /// Sends the call. The Bridge gives it back when a dialog stands in its way; it has not run then. When that dialog goes away by itself
+    /// (<see cref="IRevitReadiness.ClearsByItself"/>, a progress window), the call is sent again within the time of the tool.
+    /// </summary>
+    private async Task<JsonElement> CallBridgeAsync(int pid, JsonObject args, CancellationToken cancellationToken)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                if (_definition.SandboxDocument)
+                {
+                    args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (_families is not null)
+                {
+                    await _families.ResolveAsync(pid, args, cancellationToken).ConfigureAwait(false);
+                }
+
+                var left = Timeout - clock.Elapsed;
+                return await _client.CallAsync(pid, Name, JsonSerializer.SerializeToElement(args), left > TimeToRepeat ? left : TimeToRepeat, cancellationToken).ConfigureAwait(false);
+            }
+            catch (GatewayException ex) when (_readiness is not null && WasGivenBackForADialog(ex))
+            {
+                if (!await Task.Run(() => _readiness.ClearsByItself(pid), cancellationToken).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                if (Timeout - clock.Elapsed < TimeToRepeat)
+                {
+                    throw new GatewayException(
+                        GatewayErrorCodes.Timeout,
+                        $"Revit pid {pid} showed a progress window for {clock.Elapsed.TotalSeconds:0}s, so '{Name}' did NOT run. Look with revit_list_dialogs until the window is gone, then retry.",
+                        new { started = false });
+                }
+            }
+        }
+    }
+
+    /// <summary>A call is not sent again for less than this.</summary>
+    private static readonly TimeSpan TimeToRepeat = TimeSpan.FromSeconds(8);
+
+    private static bool WasGivenBackForADialog(GatewayException ex) =>
+        ex.Code == GatewayErrorCodes.ModalBlocked && ex.Details is JsonElement { ValueKind: JsonValueKind.Object } details &&
+        details.TryGetProperty("started", out var started) && started.ValueKind == JsonValueKind.False;
 
     /// <summary>
     /// Model-changing tools work on sandbox copies only. The Bridge does not know the sandbox root, so the gateway asks it
@@ -154,9 +200,9 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
     /// <summary>
     /// After a successful call: doc_open of a model inside a run makes that run current for the session and the pid;
-    /// view_export_image files are added to the evidence index when they landed in a run's evidence folder.
+    /// files of view_export_image and doc_export are added to the evidence index when they landed in a run's evidence folder.
     /// </summary>
-    private void NoteEvidence(ToolCall call, int pid, JsonObject args)
+    private void NoteEvidence(ToolCall call, int pid, JsonObject args, JsonElement result)
     {
         var evidence = _services.Evidence;
         if (evidence is null)
@@ -172,6 +218,13 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         {
             evidence.Record(shot, "screenshot", Name, call.SessionId, pid, call.CallId);
         }
+        else if (Name == BridgeToolNames.DocExport && result.ValueKind == JsonValueKind.Object && result.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var file in files.EnumerateArray().Select(f => Text(f, "path")).OfType<string>())
+            {
+                evidence.Record(file, "export", Name, call.SessionId, pid, call.CallId);
+            }
+        }
     }
 
     /// <summary>Budget of the doc_info call that resolves the target document of a <see cref="BridgeToolDefinition.SandboxDocument"/> tool.</summary>
@@ -186,7 +239,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// While the Bridge call waits on Revit (e.g. a model opening), answers informational dialogs that match a rule — the
     /// same rules as the readiness gate — and, in a Revit this gateway launched, presses the safe-dismiss button (Close /
     /// Cancel / Later, <see cref="SafeDismissPolicy"/>) of a harmless dialog in the way. Forbidden dialogs are never touched.
-    /// At most two tries per dialog window.
+    /// At most two tries per dialog window. A tool without <see cref="BridgeToolDefinition.WatchDialogs"/> only gets Revit's save
+    /// reminder out of its way, which a call before it left open.
     /// </summary>
     private async Task WatchDialogsAsync(int pid, List<HandledDialog> handled, CancellationToken ct)
     {
@@ -196,6 +250,17 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             try
             {
                 await Task.Delay(DialogWatchInterval, ct).ConfigureAwait(false);
+                if (!_definition.WatchDialogs)
+                {
+                    if (attempts.Values.Sum() < 2 && await Task.Run(() => _readiness!.DismissSaveReminder(pid, Name), ct).ConfigureAwait(false) is { } reminder)
+                    {
+                        attempts[reminder.Hwnd] = attempts.GetValueOrDefault(reminder.Hwnd) + 1;
+                        handled.Add(reminder);
+                    }
+
+                    continue;
+                }
+
                 var skip = attempts.Where(a => a.Value >= 2).Select(a => a.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var h in await Task.Run(() => _readiness!.AnswerRuledDialogs(pid, skip), ct).ConfigureAwait(false))
                 {
@@ -241,7 +306,8 @@ public sealed class BridgeModule : IGatewayModule
                 definition,
                 sp.GetRequiredService<BridgeClient>(),
                 sp.GetRequiredService<BridgeToolServices>(),
-                sp.GetService<IRevitReadiness>()));
+                sp.GetService<IRevitReadiness>(),
+                definition.Name == BridgeToolNames.ModelCreateElements ? sp.GetRequiredService<Families.FamilyFiles>() : null));
         }
     }
 }

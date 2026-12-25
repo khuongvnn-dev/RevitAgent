@@ -1,0 +1,148 @@
+<UserControl x:Class="RevitAgent.Host.Views.RunsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:RevitAgent.Host.ViewModels"
+             xmlns:models="clr-namespace:RevitAgent.Host.Models"
+             xmlns:views="clr-namespace:RevitAgent.Host.Views"
+             xmlns:controls="clr-namespace:RevitAgent.Host.Controls"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MaxWidth="1236"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="28,26,28,0">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Str_NavRuns}"/>
+                <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnRunScenarios}" ToolTip="{DynamicResource Str_Tip_RunScenarios}" Margin="18,0,0,0" AutomationProperties.AutomationId="RunScenarios"
+                        Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.RunScenarios}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <TextBlock Style="{StaticResource Soft}" Text="{Binding Scenarios.ScheduleSummary}" VerticalAlignment="Center" AutomationProperties.AutomationId="ScheduleSummary"/>
+                <Button ToolTip="{DynamicResource Str_Tip_Schedule}" Margin="4,0,0,0" AutomationProperties.AutomationId="EditSchedule" Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.Schedule}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource BtnText}">
+                            <Setter Property="Content" Value="{DynamicResource Str_BtnScheduleSet}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Scenarios.IsScheduleOn}" Value="True">
+                                    <Setter Property="Content" Value="{DynamicResource Str_BtnScheduleEdit}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,12">
+                <Border Style="{StaticResource SegBox}" ToolTip="{DynamicResource Str_Tip_RunsFilter}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Style="{StaticResource Seg}" GroupName="RunsFilter" Content="{DynamicResource Str_FilterAll}" AutomationProperties.AutomationId="RunsAll"
+                                     IsChecked="{Binding Runs.OnlyNotPassed, Converter={StaticResource Match}, ConverterParameter={StaticResource No}}"/>
+                        <RadioButton Style="{StaticResource Seg}" GroupName="RunsFilter" Content="{DynamicResource Str_FilterNotPassed}" AutomationProperties.AutomationId="RunsNotPassed"
+                                     IsChecked="{Binding Runs.OnlyNotPassed, Converter={StaticResource Match}, ConverterParameter={StaticResource Yes}}"/>
+                    </StackPanel>
+                </Border>
+                <TextBox Width="260" Margin="10,0,0,0" Tag="{DynamicResource Str_SearchRuns}" ToolTip="{DynamicResource Str_Tip_SearchRuns}" AutomationProperties.Name="{DynamicResource Str_SearchRuns}" AutomationProperties.AutomationId="SearchRuns"
+                         Text="{Binding Runs.SearchText, UpdateSourceTrigger=PropertyChanged}"/>
+            </StackPanel>
+
+            <!-- Only while something runs -->
+            <Border Background="{DynamicResource BrushSheet}" BorderBrush="{DynamicResource BrushRule}" BorderThickness="1" CornerRadius="6" Padding="16,12" Margin="0,0,0,12" AutomationProperties.AutomationId="LiveRun"
+                    Visibility="{Binding Scenarios.IsRunning, Converter={StaticResource ShowIf}}">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnStop}" ToolTip="{DynamicResource Str_Tip_Stop}" Command="{Binding Scenarios.StopBatchCommand}" AutomationProperties.AutomationId="StopRun">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Btn}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Scenarios.IsStopping}" Value="True">
+                                            <Setter Property="IsEnabled" Value="False"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <TextBlock Text="{DynamicResource Str_VerdictRunning}" Foreground="{DynamicResource BrushWait}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <TextBlock Style="{StaticResource Strong}" Text="{Binding Scenarios.CurrentScenario}" VerticalAlignment="Center" Margin="0,0,14,0" MaxWidth="420" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Style="{StaticResource Soft}" Text="{Binding Scenarios.ProgressText}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <ProgressBar Value="{Binding Scenarios.ProgressPercent, Mode=OneWay}" Visibility="{Binding Scenarios.HasSeveral, Converter={StaticResource ShowIf}}" Maximum="100" Height="4" Margin="0,10,0,0" Foreground="{DynamicResource BrushAct}" Background="{DynamicResource BrushFill}" BorderThickness="0"/>
+                </StackPanel>
+            </Border>
+
+            <Grid Visibility="{Binding Runs.HasRuns, Converter={StaticResource ShowIf}}" Margin="0,4,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="112"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="120"/>
+                    <ColumnDefinition Width="146"/>
+                    <ColumnDefinition Width="122"/>
+                    <ColumnDefinition Width="206"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ColResult}"/>
+                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ColScenario}" Grid.Column="1"/>
+                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ColWho}" Grid.Column="2"/>
+                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ColWhen}" Grid.Column="3"/>
+                <TextBlock Style="{StaticResource Small}" Text="{DynamicResource Str_ColDuration}" Grid.Column="4"/>
+            </Grid>
+            <Rectangle Height="1" Fill="{DynamicResource BrushRule}" Visibility="{Binding Runs.HasRuns, Converter={StaticResource ShowIf}}"/>
+            <TextBlock AutomationProperties.AutomationId="RunsEmpty" Margin="0,6,0,0" Visibility="{Binding Runs.HasRuns, Converter={StaticResource HideIf}}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Soft}">
+                        <Setter Property="Text" Value="{DynamicResource Str_RunsNoMatch}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Runs.IsEmpty}" Value="True">
+                                <Setter Property="Text" Value="{DynamicResource Str_RunsEmpty}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+
+        <ListBox Grid.Row="1" Style="{StaticResource Rows}" ItemsSource="{Binding Runs.RunsView}" Padding="28,0,16,24" AutomationProperties.AutomationId="RunsList" AutomationProperties.Name="{DynamicResource Str_NavRuns}">
+            <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type models:RunHistoryItem}">
+                    <Grid Margin="0,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="112"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="146"/>
+                            <ColumnDefinition Width="122"/>
+                            <ColumnDefinition Width="206"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Result" Text="{Binding VerdictText}" FontWeight="SemiBold" Foreground="{DynamicResource BrushWait}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Scenario}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <TextBlock Grid.Column="2" Text="{Binding TriggerText}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Text="{Binding WhenText}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="4" Text="{Binding DurationText}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="5" Orientation="Horizontal">
+                            <Button Content="{DynamicResource Str_BtnReport}" ToolTip="{DynamicResource Str_Tip_Report}" Command="{Binding DataContext.Runs.OpenReportCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.AutomationId="OpenReport" IsEnabled="{Binding HasReport}"/>
+                            <Button Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnFolder}" ToolTip="{DynamicResource Str_Tip_RunFolder}" Margin="8,0,0,0" Command="{Binding DataContext.Runs.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.AutomationId="OpenRunFolder" IsEnabled="{Binding HasFolder}"/>
+                        </StackPanel>
+                    </Grid>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Verdict}" Value="PASS">
+                            <Setter TargetName="Result" Property="Foreground" Value="{DynamicResource BrushOk}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Verdict}" Value="UNFINISHED">
+                            <Setter TargetName="Result" Property="Foreground" Value="{DynamicResource BrushSoft}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Verdict}" Value="FAIL">
+                            <Setter TargetName="Result" Property="Foreground" Value="{DynamicResource BrushStop}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Verdict}" Value="ERROR">
+                            <Setter TargetName="Result" Property="Foreground" Value="{DynamicResource BrushStop}"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </Grid>
+</UserControl>

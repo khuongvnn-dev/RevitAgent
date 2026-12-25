@@ -20,8 +20,8 @@ public abstract class UiActionToolBase : UiToolBase
     protected Task<T> RunActionAsync<T>(ToolCall call, CancellationToken ct, Func<UiOp, T> work)
     {
         CheckDesktop();
-        var budget = Wait(call) + TimeSpan.FromSeconds(30);
-        return Ui.RunAsync(call.SessionId, budget, input: true, ct, work);
+        var wait = Wait(call);
+        return Ui.RunAsync(call.SessionId, wait + TimeSpan.FromSeconds(30), input: true, ct, work, op => op.WaitUntil = DateTime.UtcNow + wait);
     }
 }
 
@@ -110,24 +110,36 @@ public sealed class UiTypeTool : UiActionToolBase
     protected override Schema BuildSchema() => WithWait(ElementArgs(Targeting(Schema.Object()), "the edit field"))
         .String("text", "Text. With keyboard: \\n = Enter, \\t = Tab.")
         .Boolean("keyboard", "Real keystrokes.", defaultValue: false)
-        .Boolean("clear", "Empty the field.", defaultValue: false)
+        .Boolean("clear", "Empty the field first.", defaultValue: false)
         .Boolean("append", "Append.", defaultValue: false)
         .Boolean("verify", "Read back; fail after 3 tries.", defaultValue: false);
+
+    /// <summary>
+    /// clear with a text replaces what the field holds: many agents pass both. Without a field, clear is refused: it takes "select all" and
+    /// Delete, which must never go to a drawing that happens to have the focus.
+    /// </summary>
+    public static (string Text, bool Append) WhatToType(string? text, bool clear, bool append, bool hasField)
+    {
+        if (text is null && !clear)
+        {
+            throw GatewayException.Validation("Pass 'text' (or clear=true).");
+        }
+
+        if (clear && !hasField)
+        {
+            throw GatewayException.Validation("clear needs the field: pass its ref or selector. Nothing was typed.");
+        }
+
+        return (text ?? string.Empty, append && !clear);
+    }
 
     public override async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var spec = Spec(call);
         var reference = Ref(call);
         var selector = SelectorArg(call);
-        var clear = call.GetBool("clear");
-        var text = clear ? string.Empty : call.GetString("text");
-        if (text is null)
-        {
-            throw GatewayException.Validation("Pass 'text' (or clear=true).");
-        }
-
+        var (text, append) = WhatToType(call.GetString("text"), call.GetBool("clear"), call.GetBool("append"), hasField: reference is not null || selector is not null);
         var keyboard = call.GetBool("keyboard");
-        var append = !clear && call.GetBool("append");
         var verify = call.GetBool("verify");
         var wait = Wait(call);
         var result = await RunActionAsync(call, cancellationToken, op =>
@@ -280,7 +292,12 @@ public sealed class UiKeysTool : UiActionToolBase
         var spec = Spec(call);
         var reference = Ref(call);
         var selector = SelectorArg(call);
-        var keys = call.RequireString("keys");
+        var keys = call.GetString("keys");
+        if (string.IsNullOrEmpty(keys)) // a blank string is a key (space), only absent / empty is missing
+        {
+            throw GatewayException.Validation("Missing required argument 'keys' (string).");
+        }
+
         var strokes = InputSender.ParseSendKeys(keys);
         var result = await RunActionAsync(call, cancellationToken, op =>
         {

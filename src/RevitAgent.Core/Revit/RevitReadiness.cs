@@ -143,6 +143,26 @@ public interface IRevitReadiness
     /// </summary>
     IReadOnlyList<HandledDialog> SafeDismissDialogs(int pid, string operation, IReadOnlySet<string>? skipHwnds = null) => Array.Empty<HandledDialog>();
 
+    /// <summary>
+    /// The same for Revit's save reminder only (<see cref="SafeDismissPolicy.IsSaveReminder"/>), for every other tool that waits on that
+    /// Revit. Null when it is not open.
+    /// </summary>
+    HandledDialog? DismissSaveReminder(int pid, string operation) => null;
+
+    /// <summary>
+    /// For a dialog that nobody has looked after for <paramref name="unattended"/> (<see cref="RevitWatchdog"/>): asks the owner on Telegram
+    /// which button to press, or only tells him when the dialog cannot be answered from there. Runs in the background, once per window, and
+    /// not when a readiness wait has asked about it. Without his answer nothing is pressed.
+    /// False = nothing to tell now: Telegram is off, the window is gone, or it shows progress.
+    /// </summary>
+    bool AskOwner(int pid, IntPtr hwnd, TimeSpan unattended, CancellationToken cancellationToken) => false;
+
+    /// <summary>
+    /// For a call that the Bridge gave back because of a dialog: true when it can simply be sent again, because the window in the way shows
+    /// progress (UI Automation also finds the bar of a WPF window) or nothing is in the way any more.
+    /// </summary>
+    bool ClearsByItself(int pid) => false;
+
     /// <summary>Serializes acting calls per pid; throws BUSY when another acting call holds the pid.</summary>
     IDisposable AcquireActionLock(int pid);
 }
@@ -162,14 +182,17 @@ public sealed class RevitReadiness : IRevitReadiness
     private readonly AuditLog _audit;
     private readonly IHumanEscalation? _escalation;
     private readonly INotifier? _notifier;
+    private readonly OwnerLanguage _language;
     private readonly EvidenceService _evidence;
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _locks = new();
+    private readonly OwnerQuestions<EscalationOutcome> _questions = new();
 
     public RevitReadiness(
         AgentPaths paths, DialogRuleProvider rules, LaunchedProcessRegistry launched, GatewayEvents events, AddinAllowlist allowlist, AuditLog audit,
-        IHumanEscalation? escalation = null, INotifier? notifier = null, EvidenceService? evidence = null)
+        IHumanEscalation? escalation = null, INotifier? notifier = null, EvidenceService? evidence = null, OwnerLanguage? language = null)
     {
         _evidence = evidence ?? new EvidenceService();
+        _language = language ?? new OwnerLanguage();
         _escalation = escalation;
         _notifier = notifier;
         _paths = paths;
@@ -189,35 +212,7 @@ public sealed class RevitReadiness : IRevitReadiness
 
         var windows = Win32Windows.TopLevelWindows(pid);
         var main = Win32Windows.FindMainWindow(windows);
-        var blockers = new List<RawBlocker>();
-
-        var dialogs = windows.Where(w => w.IsDialogClass && !Win32Windows.IsNoise(w)).ToList();
-        blockers.AddRange(dialogs.Select(d => new RawBlocker(d, BlockerKinds.Dialog)));
-
-        if (main is { Enabled: false } && dialogs.Count == 0)
-        {
-            // A non-#32770 modal (WPF/WinForms window of an add-in) disables the main window.
-            var popup = Win32Windows.LastActivePopup(main.Hwnd);
-            var modal = windows
-                .Where(w => w.Hwnd != main.Hwnd && w.Enabled && !w.IsDialogClass && !Win32Windows.IsNoise(w) &&
-                            (w.Title.Length > 0 || w.Hwnd == popup) && !(w.IsToolWindow && w.Title.Length == 0))
-                .OrderByDescending(w => w.Hwnd == popup)
-                .ToList();
-            if (modal.Count > 0)
-            {
-                blockers.AddRange(modal.Select(w => new RawBlocker(w, BlockerKinds.ModalWindow)));
-            }
-            else
-            {
-                blockers.Add(new RawBlocker(main, BlockerKinds.Disabled));
-            }
-        }
-
-        if (main is { Hung: true })
-        {
-            blockers.Add(new RawBlocker(main, BlockerKinds.Hung));
-        }
-
+        var blockers = BlockerFinder.Find(windows, main, Win32Windows.LastActivePopup, Win32Windows.HostsWpfChild);
         return new RevitSnapshot(pid, true, ProcessName(pid), main, blockers);
     }
 
@@ -365,7 +360,11 @@ public sealed class RevitReadiness : IRevitReadiness
                     {
                         escalations[forbidden.Raw.Window.Hwnd] = escalations.GetValueOrDefault(forbidden.Raw.Window.Hwnd) + 1;
                         var asked = wall.Elapsed;
-                        var outcome = await EscalateAsync(pid, forbidden.Raw, snap.ProcessName, rules, options, humanBudget - humanWaited, shots, cancellationToken).ConfigureAwait(false);
+                        var outcome = await _questions.AskOrJoinAsync(
+                            forbidden.Raw.Window.Hwnd,
+                            () => EscalateAsync(pid, forbidden.Raw, snap.ProcessName, rules, options, humanBudget - humanWaited - (wall.Elapsed - asked), shots, cancellationToken),
+                            joined => joined.Resolved || joined.Handled is not null,
+                            cancellationToken).ConfigureAwait(false);
                         humanWaited += wall.Elapsed - asked;
                         if (outcome.Handled is not null)
                         {
@@ -384,7 +383,7 @@ public sealed class RevitReadiness : IRevitReadiness
                     AddShot(shots, shot);
                     var blockers = WithShot(last, forbidden.Blocker.Hwnd, shot);
                     return Result(pid, false, RevitStates.Modal, GatewayErrorCodes.ModalBlocked,
-                        $"Dialog '{forbidden.Blocker.Title}' is in a forbidden category ({forbidden.Blocker.ForbiddenReason}). It was not answered.",
+                        $"Dialog '{forbidden.Raw.Window.Label}' is in a forbidden category ({forbidden.Blocker.ForbiddenReason}). It was not answered.",
                         "Do NOT answer it yourself: show the screenshot to the user and ask them to answer it in Revit, then retry the same call." +
                         (forbidden.Blocker.SavePrompt == true ? " (Only in a Revit the gateway launched, a save prompt of a sandbox copy may be dismissed with revit_handle_dialog button='No' and discard_changes:true.)" : string.Empty),
                         handled, blockers, shots, wall, pipe, rules);
@@ -444,7 +443,7 @@ public sealed class RevitReadiness : IRevitReadiness
                     var shot = Capture(pid, stuck.Raw.Window, stuck.Raw.Kind, options.EvidenceDir);
                     AddShot(shots, shot);
                     var blockers = WithShot(last, stuck.Blocker.Hwnd, shot);
-                    var (code, reason, next) = DescribeStuck(stuck.Blocker, stuck.Raw.Kind);
+                    var (code, reason, next) = DescribeStuck(stuck.Blocker, stuck.Raw);
                     return Result(pid, false, stuck.Raw.Kind == BlockerKinds.Hung ? RevitStates.NotResponding : RevitStates.Modal, code, reason, next, handled, blockers, shots, wall, pipe, rules);
                 }
             }
@@ -460,7 +459,7 @@ public sealed class RevitReadiness : IRevitReadiness
                     blockers = WithShot(blockers, first.Window.HwndHex, shot).ToList();
                 }
 
-                var why = snap.Blockers.Count > 0 ? $"{snap.Blockers.Count} blocker(s): '{snap.Blockers[0].Window.Title}' ({snap.Blockers[0].Kind})"
+                var why = snap.Blockers.Count > 0 ? $"{snap.Blockers.Count} blocker(s): '{snap.Blockers[0].Window.Label}' ({snap.Blockers[0].Kind})"
                     : snap.Main is null ? "no main window yet (still starting?)"
                     : NeedPipe() && pipe == false ? "the RevitAgent Bridge pipe did not appear (add-in not loaded?)"
                     : "state did not stay clear for the settle time";
@@ -503,15 +502,15 @@ public sealed class RevitReadiness : IRevitReadiness
         {
             throw GatewayException.NotFound(
                 details.Buttons.Count == 0
-                    ? $"No clickable button could be read from '{raw.Window.Title}' ({details.Source}{(details.Note is null ? string.Empty : "; " + details.Note)}). Use ui_snapshot / ui_click on this window instead."
-                    : $"Button '{button}' not found on '{raw.Window.Title}'. Use one of the listed buttons (text or id).",
+                    ? $"No clickable button could be read from '{raw.Window.Label}' ({details.Source}{(details.Note is null ? string.Empty : "; " + details.Note)}). Use ui_snapshot / ui_click on this window instead."
+                    : $"Button '{button}' not found on '{raw.Window.Label}'. Use one of the listed buttons (text or id).",
                 new { hwnd = raw.Window.HwndHex, buttons = available });
         }
 
         if (matches.Count > 1)
         {
             throw GatewayException.Validation(
-                $"Button '{button}' is ambiguous on '{raw.Window.Title}' ({matches.Count} matches). Pass the button id instead.",
+                $"Button '{button}' is ambiguous on '{raw.Window.Label}' ({matches.Count} matches). Pass the button id instead.",
                 new { hwnd = raw.Window.HwndHex, buttons = available });
         }
 
@@ -529,18 +528,18 @@ public sealed class RevitReadiness : IRevitReadiness
                     : discardChanges ? " With discard_changes:true only the don't-save button (No / Don't save) may be clicked."
                     : " If the document is a sandbox copy and the user agreed to lose its changes, call again with the don't-save button and discard_changes:true.";
                 throw GatewayException.Denied(
-                    $"Dialog '{raw.Window.Title}' is in a forbidden category ({verdict.Reason}): a human must answer it. The gateway never clicks it — tell the user and ask them to answer it in Revit.{hint}",
+                    $"Dialog '{raw.Window.Label}' is in a forbidden category ({verdict.Reason}): a human must answer it. The gateway never clicks it — tell the user and ask them to answer it in Revit.{hint}",
                     new { hwnd = raw.Window.HwndHex, title = raw.Window.Title, text = blocker.Text, category = blocker.Category, buttons = available });
             }
         }
 
         if (!target.Enabled)
         {
-            throw new GatewayException(GatewayErrorCodes.Conflict, $"Button '{target.Text}' is disabled on '{raw.Window.Title}'.", new { hwnd = raw.Window.HwndHex, buttons = available });
+            throw new GatewayException(GatewayErrorCodes.Conflict, $"Button '{target.Text}' is disabled on '{raw.Window.Label}'.", new { hwnd = raw.Window.HwndHex, buttons = available });
         }
 
         var handled = Click(raw.Window, target, by, verifyTimeout);
-        _events.RaiseStatus("dialog", $"pid {pid}: '{raw.Window.Title}' → '{target.Text}' ({by}, {handled.Method}{(handled.DialogClosed ? string.Empty : ", still open")})");
+        _events.RaiseStatus("dialog_click", $"pid {pid}: '{raw.Window.Label}' → '{target.Text}' ({by}, {handled.Method}{(handled.DialogClosed ? string.Empty : ", still open")})");
         var after = Detect(pid);
         return new DialogClickResult
         {
@@ -565,7 +564,7 @@ public sealed class RevitReadiness : IRevitReadiness
                 b.Kind == BlockerKinds.Hung ? GatewayErrorCodes.TargetNotReady : GatewayErrorCodes.ModalBlocked,
                 b.Kind == BlockerKinds.Hung
                     ? $"Revit (pid {pid}) is not responding. Retry in a few seconds."
-                    : $"Revit (pid {pid}) is blocked by '{b.Window.Title}' ({b.Kind}). Inspect it with revit_list_dialogs.",
+                    : $"Revit (pid {pid}) is blocked by '{b.Window.Label}' ({b.Kind}). Inspect it with revit_list_dialogs.",
                 new { blockers = snap.Blockers.Select(x => new { hwnd = x.Window.HwndHex, title = x.Window.Title, kind = x.Kind }).ToArray() });
         }
 
@@ -681,7 +680,7 @@ public sealed class RevitReadiness : IRevitReadiness
         var verdict = details is null ? DialogSafety.Classify(w.Title, null) : Verdict(w, details);
 
         // A rule only applies to a fully read dialog: a forbidden word could hide in the unread part.
-        var rule = verdict.IsForbidden || details is not { Complete: true } ? null : rules.Match(processName, w.Title, texts);
+        var rule = details is not { Complete: true } || DialogSafety.ClassifyDialog(w.Title, details, typedTextCounts: true).IsForbidden ? null : rules.Match(processName, w.Title, texts);
         var joined = texts.Count == 0 ? null : string.Join("\n", texts);
         if (joined is { Length: > 2000 })
         {
@@ -779,6 +778,19 @@ public sealed class RevitReadiness : IRevitReadiness
         return handled;
     }
 
+    /// <inheritdoc />
+    public bool ClearsByItself(int pid)
+    {
+        var snap = Detect(pid);
+        return snap.IsClear ||
+            (snap.Blockers.FirstOrDefault() is { Kind: BlockerKinds.Dialog or BlockerKinds.ModalWindow } inTheWay && DialogInspector.Inspect(inTheWay.Window, UiaTimeout).HasProgressBar);
+    }
+
+    /// <inheritdoc />
+    public HandledDialog? DismissSaveReminder(int pid, string operation) =>
+        Detect(pid).Blockers.Where(b => b.Kind == BlockerKinds.Dialog && SafeDismissPolicy.IsSaveReminder(b.Window.Title))
+            .Select(b => TrySafeDismiss(pid, b, operation)).FirstOrDefault(h => h is not null);
+
     /// <summary>
     /// Presses the safe-dismiss button of one dialog that blocks the gateway operation <paramref name="operation"/>, when
     /// <see cref="SafeDismissPolicy"/> allows it (Revit launched by this gateway, harmless title / text / enabled buttons, one
@@ -800,7 +812,7 @@ public sealed class RevitReadiness : IRevitReadiness
         }
 
         details ??= DialogInspector.Inspect(window, UiaTimeout);
-        var button = SafeDismissPolicy.Pick(window.Title, details, owned, blocksGatewayOperation: true, allowCancel);
+        var button = SafeDismissPolicy.Pick(window.Title, details, owned, blocksGatewayOperation: true, allowCancel, opensDocument: operation is "doc_open" or Contracts.Bridge.BridgeToolNames.FamilyRead);
         if (button is null)
         {
             return null;
@@ -821,7 +833,7 @@ public sealed class RevitReadiness : IRevitReadiness
 
         var info = new SafeDismissInfo { Operation = operation, Text = text.Length > 0 ? text : null, ScreenshotPath = shot };
         var clicked = Click(window, button, "safe_dismiss: " + operation, TimeSpan.FromSeconds(3)) with { SafeDismiss = info };
-        _events.RaiseStatus("safe_dismiss", $"pid {pid}: '{window.Title}' → '{button.Text}' to unblock {operation}" +
+        _events.RaiseStatus("safe_dismiss", $"pid {pid}: '{window.Label}' → '{button.Text}' to unblock {operation}" +
             (clicked.Error is null ? string.Empty : $" — click failed: {clicked.Error}"));
         try
         {
@@ -842,7 +854,7 @@ public sealed class RevitReadiness : IRevitReadiness
             // Audit must never break the gate.
         }
 
-        NotifySafeDismiss(pid, window.Title, button.Text, operation, text, shot);
+        NotifySafeDismiss(pid, window.Label, button.Text, operation, text, shot);
         return clicked;
     }
 
@@ -854,10 +866,7 @@ public sealed class RevitReadiness : IRevitReadiness
             return;
         }
 
-        var year = _launched.Get(pid)?.Year;
-        var body = text.Length > MaxNotifyTextChars ? text[..MaxNotifyTextChars] + "…" : text;
-        var message = $"Revit pid {pid}{(year is null ? string.Empty : $" ({year})")}: the gateway clicked '{button}' on the dialog '{title}' to continue {operation}." +
-            (body.Length > 0 ? "\n\n" + body : string.Empty);
+        var message = SafeDismissMessage(_language, pid, _launched.Get(pid)?.Year, title, button, operation, text);
         var images = shot is not null ? new[] { shot } : null;
         var notifier = _notifier;
         _ = Task.Run(async () =>
@@ -871,6 +880,17 @@ public sealed class RevitReadiness : IRevitReadiness
                 _audit.Diagnostic("Safe-dismiss notification failed", ex);
             }
         });
+    }
+
+    /// <summary>What the owner reads after the gateway dismissed a dialog.</summary>
+    public static string SafeDismissMessage(OwnerLanguage language, int pid, int? year, string title, string button, string operation, string text)
+    {
+        var revit = $"Revit pid {pid}{(year is null ? string.Empty : $" ({year})")}";
+        var body = text.Length > MaxNotifyTextChars ? text[..MaxNotifyTextChars] + "…" : text;
+        return language.Say(
+                $"{revit}: the gateway clicked '{button}' on the dialog '{title}' to continue {operation}.",
+                $"{revit}: RevitAgent đã bấm '{button}' trong hộp thoại '{title}' để tiếp tục {operation}.") +
+            (body.Length > 0 ? "\n\n" + body : string.Empty);
     }
 
     /// <summary>Wall clock minus the time spent waiting for the owner (escalations).</summary>
@@ -904,7 +924,7 @@ public sealed class RevitReadiness : IRevitReadiness
         }
 
         var handled = Click(window, matches[0], "rule: " + rule.Id, TimeSpan.FromSeconds(3));
-        _events.RaiseStatus("dialog", $"pid {pid}: rule '{rule.Id}' answered '{window.Title}' with '{matches[0].Text}'");
+        _events.RaiseStatus("dialog", $"pid {pid}: rule '{rule.Id}' answered '{window.Label}' with '{matches[0].Text}'");
         return handled;
     }
 
@@ -972,7 +992,81 @@ public sealed class RevitReadiness : IRevitReadiness
         return (clicked, false);
     }
 
+    /// <summary>The question to the owner about one dialog. <paramref name="safeButton"/>: pressed on timeout (null = nothing is pressed).</summary>
+    /// <param name="unattended">How long nobody has looked after the dialog, when no agent asked (<see cref="AskOwner"/>).</param>
+    public static HumanQuestion DialogQuestion(
+        OwnerLanguage language, int pid, int? year, string title, string text, string? shot, IReadOnlyList<string> buttons, string? safeButton, TimeSpan timeout, Func<bool> handledInRevit,
+        TimeSpan? unattended = null)
+    {
+        text += $"\n\nRevit pid {pid}{(year is null ? string.Empty : $" ({year})")}." +
+            (unattended is { } time
+                ? language.Say(
+                    $" Nobody has answered it for {time.TotalSeconds:0} s. Without your answer nothing will be clicked.",
+                    $" Đã {time.TotalSeconds:0} giây chưa ai trả lời. Bạn không trả lời thì không bấm nút nào.")
+                : safeButton is null
+                    ? language.Say(" No safe button: nothing will be clicked on timeout.", " Không có nút an toàn: hết hạn thì không bấm nút nào.")
+                    : string.Empty); // the form names the safe button
+        return new HumanQuestion(TitleFor(language, title), text, shot, buttons, safeButton ?? string.Empty, timeout)
+        {
+            From = "RevitAgent",
+            BypassQueue = unattended is not null, // nobody waits for this answer: it must not hold back a question of an agent
+            CancelNote = () => handledInRevit()
+                ? language.Say("Already handled directly in Revit.", "Bạn đã xử lý trực tiếp trong Revit.")
+                : language.Say("Question cancelled (the run stopped).", "Câu hỏi đã hủy (lần chạy đã dừng)."),
+        };
+    }
+
+    /// <summary>What the owner reads about a dialog that nobody looks after and that cannot be answered from Telegram.</summary>
+    public static string UnansweredMessage(OwnerLanguage language, int pid, int? year, string title, TimeSpan unattended) =>
+        $"Revit pid {pid}{(year is null ? string.Empty : $" ({year})")}: " + language.Say(
+            $"nobody has answered the dialog '{TitleFor(language, title)}' for {unattended.TotalSeconds:0} s. It cannot be answered from here: please do it in Revit.",
+            $"đã {unattended.TotalSeconds:0} giây chưa ai trả lời hộp thoại '{TitleFor(language, title)}'. Không trả lời được từ đây: bạn hãy xử lý trong Revit.");
+
+    private static string TitleFor(OwnerLanguage language, string title) =>
+        string.IsNullOrWhiteSpace(title) ? language.Say("(no title)", "(không có tiêu đề)") : title;
+
     private sealed record EscalationOutcome(bool Resolved, HandledDialog? Handled);
+
+    /// <inheritdoc />
+    public bool AskOwner(int pid, IntPtr hwnd, TimeSpan unattended, CancellationToken cancellationToken)
+    {
+        if (_escalation is not { IsAvailable: true } || !_launched.IsOwned(pid))
+        {
+            return false;
+        }
+
+        var snap = Detect(pid);
+        var raw = snap.Blockers.FirstOrDefault(b => b.Window.Hwnd == hwnd && b.Kind is BlockerKinds.Dialog or BlockerKinds.ModalWindow);
+        if (raw is null)
+        {
+            return false;
+        }
+
+        var rules = _rules.Load();
+        Describe(raw, snap.ProcessName, rules, includeDetails: true, out var details);
+        if (details is null or { HasProgressBar: true })
+        {
+            return false;
+        }
+
+        _ = _questions.Ask(hwnd, AskAsync, onlyOnce: true);
+        return true;
+
+        async Task<EscalationOutcome> AskAsync()
+        {
+            try
+            {
+                var time = _escalation.DefaultTimeout ?? TimeSpan.FromMinutes(30);
+                return await EscalateAsync(
+                    pid, raw, snap.ProcessName, rules, new ReadinessOptions(), time, new List<string>(), cancellationToken, (details, unattended)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _audit.Diagnostic($"Telling the owner about the dialog '{raw.Window.Label}' of pid {pid} failed", ex);
+                return new EscalationOutcome(false, null);
+            }
+        }
+    }
 
     private static readonly TimeSpan MinAskTime = TimeSpan.FromSeconds(3);
     private const int MaxOptions = 6;
@@ -984,25 +1078,35 @@ public sealed class RevitReadiness : IRevitReadiness
     /// Resolved = the dialog is gone or was answered (re-observe); not resolved = nothing was pressed, the caller reports MODAL_BLOCKED.
     /// Fails closed: an unreadable dialog, a changed window, an unreachable owner or a missing/ambiguous safe button press nothing.
     /// </summary>
+    /// <param name="unattended">Set by <see cref="AskOwner"/>: what was read from the dialog and how long nobody has looked after it. Nobody
+    /// opted in to a click then, so a timeout presses nothing; a dialog that cannot be answered from Telegram is reported to the owner.</param>
     private async Task<EscalationOutcome> EscalateAsync(
-        int pid, RawBlocker raw, string? processName, DialogRuleSet rules, ReadinessOptions options, TimeSpan remaining, List<string> shots, CancellationToken ct)
+        int pid, RawBlocker raw, string? processName, DialogRuleSet rules, ReadinessOptions options, TimeSpan remaining, List<string> shots, CancellationToken ct,
+        (DialogDetails Details, TimeSpan For)? unattended = null)
     {
         var none = new EscalationOutcome(false, null);
         var window = raw.Window;
-        Describe(raw, processName, rules, includeDetails: true, out var details);
+        var details = unattended?.Details;
+        if (details is null)
+        {
+            Describe(raw, processName, rules, includeDetails: true, out details);
+        }
+
         if (details is not { Complete: true } || details.Buttons.Count == 0 || remaining < MinAskTime)
         {
+            await ReportUnansweredAsync(pid, window, details, unattended?.For, ct).ConfigureAwait(false);
             return none;
         }
 
         var verdict = Verdict(window, details);
-        var safe = SafeButtonPolicy.Pick(details.Buttons, verdict.IsSavePrompt, verdict.DiscardExceptionAllowed);
+        var safe = unattended is null ? SafeButtonPolicy.Pick(details.Buttons, verdict.IsSavePrompt, verdict.DiscardExceptionAllowed) : null;
 
         // Offered labels: enabled, non-empty, unique; at most MaxOptions with the safe one always kept.
         var offered = details.Buttons.Where(b => b.Enabled && SafeButtonPolicy.Normalize(b.Text).Length > 0)
             .GroupBy(b => SafeButtonPolicy.Normalize(b.Text)).Where(g => g.Count() == 1).Select(g => g.First()).ToList();
         if (offered.Count == 0)
         {
+            await ReportUnansweredAsync(pid, window, details, unattended?.For, ct).ConfigureAwait(false);
             return none;
         }
 
@@ -1027,17 +1131,11 @@ public sealed class RevitReadiness : IRevitReadiness
             text = text[..MaxTextChars] + "…";
         }
 
-        var year = _launched.Get(pid)?.Year;
-        text += $"\n\nRevit pid {pid}{(year is null ? string.Empty : $" ({year})")}. " +
-            (safeLabel is null ? "No safe button: nothing will be clicked on timeout." : $"On timeout the gateway will click: {safeLabel}.");
-
         var configured = _escalation!.DefaultTimeout;
         var askTimeout = configured is { } c && c < remaining ? c : remaining;
         var vanished = false;
-        var question = new HumanQuestion(window.Title, text, shot, offered.Select(b => b.Text).ToArray(), safeLabel ?? string.Empty, askTimeout)
-        {
-            CancelNote = () => vanished ? "Already handled directly in Revit." : "Question cancelled (the run stopped).",
-        };
+        var question = DialogQuestion(
+            _language, pid, _launched.Get(pid)?.Year, window.Title, text, shot, offered.Select(b => b.Text).ToArray(), safeLabel, askTimeout, () => vanished, unattended?.For);
 
         using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var ask = _escalation.AskAsync(question, askCts.Token);
@@ -1069,7 +1167,7 @@ public sealed class RevitReadiness : IRevitReadiness
             }
 
             ct.ThrowIfCancellationRequested();
-            _events.RaiseStatus("human_dialog", $"pid {pid}: '{window.Title}' was handled directly in Revit; the Telegram question was withdrawn");
+            _events.RaiseStatus("human_dialog", $"pid {pid}: '{window.Label}' was handled directly in Revit; the Telegram question was withdrawn");
             return new EscalationOutcome(true, null);
         }
 
@@ -1080,7 +1178,7 @@ public sealed class RevitReadiness : IRevitReadiness
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _audit.Diagnostic($"Telegram escalation of '{window.Title}' failed: {ex.Message}");
+            _audit.Diagnostic($"Telegram escalation of '{window.Label}' failed: {ex.Message}");
             return none;
         }
         catch (OperationCanceledException)
@@ -1134,7 +1232,7 @@ public sealed class RevitReadiness : IRevitReadiness
         var started = Stopwatch.StartNew();
         var human = new HumanDecision { Choice = matches[0].Text, AnsweredBy = answer.AnsweredBy, TimedOut = answer.TimedOut, AskedAt = answer.AskedAt, AnsweredAt = answer.AnsweredAt };
         var clicked = Click(again.Window, matches[0], answer.TimedOut ? "telegram (timeout, safe button)" : "telegram", TimeSpan.FromSeconds(3)) with { Human = human };
-        _events.RaiseStatus("human_dialog", $"pid {pid}: '{window.Title}' → '{matches[0].Text}' ({(answer.TimedOut ? "owner did not answer, safe button" : "answered on Telegram by " + answer.AnsweredBy)})" +
+        _events.RaiseStatus("human_dialog", $"pid {pid}: '{window.Label}' → '{matches[0].Text}' ({(answer.TimedOut ? "owner did not answer, safe button" : "answered on Telegram by " + answer.AnsweredBy)})" +
             (clicked.Error is null ? string.Empty : $" — click failed: {clicked.Error}"));
         try
         {
@@ -1156,6 +1254,20 @@ public sealed class RevitReadiness : IRevitReadiness
         }
 
         return new EscalationOutcome(clicked.Error is null, clicked);
+    }
+
+    /// <summary>A notification without buttons about a dialog that nobody looks after and that cannot be answered from Telegram; nothing for a readiness wait.</summary>
+    private async Task ReportUnansweredAsync(int pid, WindowInfo window, DialogDetails? details, TimeSpan? unattended, CancellationToken ct)
+    {
+        if (unattended is not { } time || _notifier is null)
+        {
+            return;
+        }
+
+        var text = string.Join("\n", details?.Texts ?? Array.Empty<string>());
+        var message = UnansweredMessage(_language, pid, _launched.Get(pid)?.Year, window.Title, time) + (text.Length > 0 ? "\n\n" + (text.Length > MaxNotifyTextChars ? text[..MaxNotifyTextChars] + "…" : text) : string.Empty);
+        var shot = Capture(pid, window, "unattended", null);
+        await _notifier.NotifyAsync(NotificationKind.AgentNeedsHuman, message, shot is null ? null : new[] { shot }, ct).ConfigureAwait(false);
     }
 
     /// <summary>Clicks exactly one button and waits for the dialog to close.</summary>
@@ -1235,7 +1347,7 @@ public sealed class RevitReadiness : IRevitReadiness
         return !Win32Windows.Exists(hwnd) || !Win32Windows.IsVisible(hwnd);
     }
 
-    private static (string Code, string Reason, string Next) DescribeStuck(Blocker b, string kind) => kind switch
+    private static (string Code, string Reason, string Next) DescribeStuck(Blocker b, RawBlocker raw) => raw.Kind switch
     {
         BlockerKinds.Hung => (GatewayErrorCodes.TargetNotReady,
             $"Revit main window '{b.Title}' is Not Responding (for {b.SeenForSec:0} s).",
@@ -1244,7 +1356,7 @@ public sealed class RevitReadiness : IRevitReadiness
             $"Revit main window '{b.Title}' is disabled by a modal window that is not a standard dialog (for {b.SeenForSec:0} s).",
             "Find the modal window with revit_list_dialogs / ui_screenshot and close it with the ui_* tools if it is informational; otherwise ask the user."),
         _ => (GatewayErrorCodes.ModalBlocked,
-            $"Dialog '{b.Title}' has no rule and is still open after {b.SeenForSec:0} s.",
+            $"Dialog '{raw.Window.Label}' has no rule and is still open after {b.SeenForSec:0} s.",
             "Read it (revit_list_dialogs; screenshot attached). If it is clearly informational, answer it with revit_handle_dialog; if unsure, ask the user. " +
             "A recurring informational dialog can get a rule in %REVITAGENT_HOME%\\config\\dialog-rules.json."),
     };

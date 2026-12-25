@@ -15,7 +15,6 @@ public class SettingsPolicyTests
         var vm = rig.NewSettings(policy);
         Assert.Equal(ToolPermission.Admin, policy.MaxPermission);
         Assert.True(policy.EnforceSandbox);
-        Assert.Equal(new[] { "Read", "Interact", "Write", "Admin" }, vm.PermissionOptions);
 
         vm.SelectedMaxPermission = "Interact";
         vm.EnforceSandbox = false;
@@ -79,6 +78,31 @@ public class SettingsPolicyTests
         var next = rig.NewSettings(nextPolicy);
         Assert.Equal("notepad, mspaint", next.AllowedInputProcesses);
         Assert.True(nextPolicy.IsInputProcessAllowed("MSPaint.exe"));
+    }
+
+    [Fact]
+    public void FamilySettings_DefaultOff_AreAppliedAndPersisted()
+    {
+        using var rig = new HostRig();
+        var policy = new GatewayPolicy();
+        var vm = rig.NewSettings(policy);
+        Assert.Equal(string.Empty, vm.FamilyPlaces);
+        Assert.False(vm.AllowOnlineFamilies);
+        Assert.False(policy.AllowOnlineFamilies);
+
+        vm.FamilyPlaces = " D:\\Doors, windows ; \"E:\\House.rvt\";; d:\\doors, windows";
+        vm.AllowOnlineFamilies = true;
+        Assert.Equal(2, vm.ChangeCount);
+        vm.SaveConfigCommand.Execute(null);
+        Assert.True(vm.IsConfigStatusSuccess);
+        Assert.Equal(new[] { @"D:\Doors, windows", @"E:\House.rvt" }, policy.FamilyPlaces);
+        Assert.True(policy.AllowOnlineFamilies);
+
+        var nextPolicy = new GatewayPolicy();
+        var next = rig.NewSettings(nextPolicy);
+        Assert.Equal(@"D:\Doors, windows; E:\House.rvt", next.FamilyPlaces);
+        Assert.True(next.AllowOnlineFamilies);
+        Assert.True(nextPolicy.AllowOnlineFamilies);
     }
 
     [Fact]

@@ -63,6 +63,23 @@ public class BridgeEndToEndTests
     }
 
     [Fact]
+    public async Task CallThatWaitsForRevit_IsInFlight_ButDoesNotRun()
+    {
+        using var h = new BridgeHarness();
+        h.Ui.Pause(); // the user is busy in his own Revit: a save reminder that opens now is his
+        var slow = h.Client.CallAsync(BridgeHarness.Pid, "slow", null, TimeSpan.FromSeconds(20), CancellationToken.None);
+        await WaitUntil(() => !h.Executor.Scheduled.IsEmpty);
+        Assert.Equal("slow", h.Server.BusyTool);
+        Assert.Null(h.Server.RunningTool);
+
+        h.Ui.Resume();
+        await WaitUntil(() => h.Server.RunningTool == "slow");
+        h.Executor.SlowGate.Set();
+        await slow;
+        Assert.Null(h.Server.RunningTool);
+    }
+
+    [Fact]
     public async Task Timeout_WhenRevitNeverStartsTheCall_CancelsItAndFreesTheBridge()
     {
         using var h = new BridgeHarness(margin: TimeSpan.FromSeconds(1));
@@ -77,6 +94,138 @@ public class BridgeEndToEndTests
         var ok = await h.Client.CallAsync(BridgeHarness.Pid, "echo", Args(new { again = true }), TimeSpan.FromSeconds(10), CancellationToken.None);
         Assert.True(ok.GetProperty("echo").GetProperty("again").GetBoolean());
         Assert.True(h.Executor.Scheduled.First().Completion.IsCanceled); // the timed-out item never ran
+    }
+
+    [Fact]
+    public async Task ADialogThatStaysOpen_GivesTheWaitingCallBack_AndItNeverRuns()
+    {
+        using var h = new BridgeHarness();
+        h.Server.ModalGrace = TimeSpan.FromMilliseconds(600);
+        h.Server.ModalDialog = () => (1, "Project Units");
+        h.Ui.Pause();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var ex = await Assert.ThrowsAsync<GatewayException>(() =>
+            h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(60), CancellationToken.None));
+        Assert.Equal(GatewayErrorCodes.ModalBlocked, ex.Code);
+        Assert.Contains("'Project Units'", ex.Message);
+        Assert.Contains("did NOT run", ex.Message);
+        Assert.InRange(sw.Elapsed.TotalSeconds, 0.6, 20);
+        var details = Assert.IsType<JsonElement>(ex.Details);
+        Assert.False(details.GetProperty("started").GetBoolean());
+        Assert.Equal("Project Units", details.GetProperty("dialog").GetString());
+        Assert.Null(h.Server.BusyTool);
+
+        h.Server.ModalDialog = () => null;
+        h.Ui.Resume();
+        var ok = await h.Client.CallAsync(BridgeHarness.Pid, "echo", Args(new { again = true }), TimeSpan.FromSeconds(10), CancellationToken.None);
+        Assert.True(ok.GetProperty("echo").GetProperty("again").GetBoolean());
+        Assert.True(h.Executor.Scheduled.First().Completion.IsCanceled);
+    }
+
+    [Fact]
+    public async Task ADialogThatClosesInTime_DoesNotStopTheCall()
+    {
+        using var h = new BridgeHarness();
+        var looks = 0;
+        h.Server.ModalGrace = TimeSpan.FromSeconds(30);
+        h.Server.ModalDialog = () =>
+        {
+            if (Interlocked.Increment(ref looks) == 2)
+            {
+                h.Ui.Resume(); // the owner closed it
+            }
+
+            return Volatile.Read(ref looks) <= 2 ? (1, "Options") : null;
+        };
+        h.Ui.Pause();
+        var ok = await h.Client.CallAsync(BridgeHarness.Pid, "echo", Args(new { n = 1 }), TimeSpan.FromSeconds(30), CancellationToken.None);
+        Assert.Equal(1, ok.GetProperty("echo").GetProperty("n").GetInt32());
+    }
+
+    [Fact]
+    public async Task TheGraceStartsAgain_WhenTheDialogWasGoneForAMoment()
+    {
+        using var h = new BridgeHarness(margin: TimeSpan.FromSeconds(1));
+        var looks = 0;
+        h.Server.ModalGrace = TimeSpan.FromMilliseconds(900);
+        h.Server.ModalDialog = () => Interlocked.Increment(ref looks) % 2 == 0 ? null : (1, "Flicker"); // never two looks in a row
+        h.Ui.Pause();
+        var ex = await Assert.ThrowsAsync<GatewayException>(() =>
+            h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(4), CancellationToken.None));
+        Assert.Equal(GatewayErrorCodes.Timeout, ex.Code);
+        h.Ui.Resume();
+    }
+
+    [Theory]
+    [InlineData(true, GatewayErrorCodes.Timeout)] // an add-in shows one short message after the other
+    [InlineData(false, GatewayErrorCodes.ModalBlocked)] // one window with a counter in its title
+    public async Task TheGraceStartsAgain_ForAnotherWindow_NotForAnotherTitle(bool anotherWindow, string code)
+    {
+        using var h = new BridgeHarness(margin: TimeSpan.FromSeconds(1));
+        var looks = 0;
+        h.Server.ModalGrace = TimeSpan.FromMilliseconds(900);
+        h.Server.ModalDialog = () =>
+        {
+            var look = Interlocked.Increment(ref looks);
+            return (anotherWindow ? look : 1, "Dialog " + look);
+        };
+        h.Ui.Pause();
+        var ex = await Assert.ThrowsAsync<GatewayException>(() =>
+            h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(5), CancellationToken.None));
+        Assert.Equal(code, ex.Code);
+        h.Ui.Resume();
+    }
+
+    [Fact]
+    public async Task NobodyLooksForADialog_AfterTheCallHasTimedOut()
+    {
+        using var h = new BridgeHarness(margin: TimeSpan.FromSeconds(1));
+        var looks = 0;
+        h.Server.ModalDialog = () =>
+        {
+            Interlocked.Increment(ref looks);
+            return null; // Revit works, no dialog
+        };
+        h.Ui.Pause();
+        for (var i = 0; i < 2; i++)
+        {
+            var ex = await Assert.ThrowsAsync<GatewayException>(() =>
+                h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(2.5), CancellationToken.None));
+            Assert.Equal(GatewayErrorCodes.Timeout, ex.Code);
+        }
+
+        var before = Volatile.Read(ref looks);
+        Assert.True(before > 0);
+        await Task.Delay(1600); // three more looks for every call that still waits
+        Assert.Equal(before, Volatile.Read(ref looks));
+        h.Ui.Resume();
+    }
+
+    [Fact]
+    public async Task ACallThatHasStarted_IsNotGivenBackForItsOwnDialog()
+    {
+        using var h = new BridgeHarness();
+        h.Server.ModalGrace = TimeSpan.FromMilliseconds(300);
+        h.Server.ModalDialog = () => (1, "Opening the model");
+        var slow = h.Client.CallAsync(BridgeHarness.Pid, "slow", null, TimeSpan.FromSeconds(30), CancellationToken.None);
+        await WaitUntil(() => h.Server.RunningTool == "slow");
+        await Task.Delay(1500);
+        Assert.False(slow.IsCompleted);
+        h.Executor.SlowGate.Set();
+        Assert.Equal("done", (await slow).GetProperty("slow").GetString());
+    }
+
+    [Fact]
+    public async Task ALookThatFails_LeavesTheCallToItsTimeout()
+    {
+        using var h = new BridgeHarness(margin: TimeSpan.FromSeconds(1));
+        h.Server.ModalGrace = TimeSpan.FromMilliseconds(300);
+        h.Server.ModalDialog = () => throw new InvalidOperationException("no window");
+        h.Ui.Pause();
+        var ex = await Assert.ThrowsAsync<GatewayException>(() =>
+            h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(3), CancellationToken.None));
+        Assert.Equal(GatewayErrorCodes.Timeout, ex.Code);
+        h.Ui.Resume();
     }
 
     [Fact]
@@ -95,6 +244,27 @@ public class BridgeEndToEndTests
         h.Executor.SlowGate.Set();
         await WaitUntil(() => h.Server.BusyTool is null);
         await h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(10), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CallAfterACancelledOne_WaitsUntilRevitHasFinishedIt()
+    {
+        // A stopped scenario run closes its model copy right after it has cancelled the step Revit still works on.
+        using var h = new BridgeHarness();
+        using var client = new CancellationTokenSource();
+        var slow = h.Client.CallAsync(BridgeHarness.Pid, "slow", null, TimeSpan.FromSeconds(600), client.Token);
+        await WaitUntil(() => h.Server.BusyTool == "slow");
+        client.Cancel();
+        var ex = await Assert.ThrowsAsync<GatewayException>(() => slow);
+        Assert.Equal(GatewayErrorCodes.Timeout, ex.Code);
+        Assert.Contains("may still be running", ex.Message);
+        Assert.DoesNotContain("600", ex.Message); // it did not wait that long
+
+        var next = h.Client.CallAsync(BridgeHarness.Pid, "echo", null, TimeSpan.FromSeconds(20), CancellationToken.None);
+        await WaitUntil(() => h.Server.RequestCount >= 3); // "slow", "echo" (BUSY), "echo" again
+        h.Executor.SlowGate.Set();
+
+        Assert.True((await next).TryGetProperty("echo", out _));
     }
 
     [Fact]

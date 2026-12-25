@@ -33,21 +33,25 @@ namespace RevitAgent.Host.ViewModels
 
         [ObservableProperty]
         private bool _isEnabled;
+
+        /// <summary>The name of the row for a screen reader.</summary>
+        public override string ToString() => Name;
     }
 
     /// <summary>
-    /// Dashboard page "Allowed add-ins": the owner's allowlist of unsigned add-ins. This is the ONLY writer of
+    /// Settings, "Allowed add-ins": the owner's allowlist of unsigned add-ins. This is the ONLY writer of
     /// <c>addin-allowlist.json</c> (no MCP tool can change it).
     /// </summary>
     public partial class AddinAllowlistViewModel : ObservableObject
     {
         private readonly AddinAllowlistStore _store;
         private readonly ILocalizationService _localization;
+        private readonly INotificationService? _notifications;
         private bool _loading;
-        private bool _refreshing;
 
-        public AddinAllowlistViewModel(AddinAllowlistStore store, ILocalizationService localization)
+        public AddinAllowlistViewModel(AddinAllowlistStore store, ILocalizationService localization, INotificationService? notifications = null)
         {
+            _notifications = notifications;
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _localization = localization ?? throw new ArgumentNullException(nameof(localization));
             Reload();
@@ -55,14 +59,8 @@ namespace RevitAgent.Host.ViewModels
 
         public ObservableCollection<AddinAllowlistRow> Items { get; } = new();
 
-        /// <summary>The folder segments of the typed path that can be turned into a "*" (empty when the path is not a plain file path).</summary>
-        public ObservableCollection<string> FolderSegments { get; } = new();
-
         /// <summary>Browse dialog: returns the chosen DLL path or null. Replaceable in tests.</summary>
         public Func<string?> BrowseFile { get; set; } = DefaultBrowse;
-
-        /// <summary>Asks before removing an entry. Replaceable in tests.</summary>
-        public Func<string, bool> ConfirmRemove { get; set; } = _ => true;
 
         public string FilePath => _store.FilePath;
 
@@ -74,17 +72,6 @@ namespace RevitAgent.Host.ViewModels
 
         [ObservableProperty]
         private string _editNote = string.Empty;
-
-        [ObservableProperty]
-        private bool _useFolderPattern;
-
-        /// <summary>Index into <see cref="FolderSegments"/> of the folder replaced by "*" (-1 = none).</summary>
-        [ObservableProperty]
-        private int _patternSegmentIndex = -1;
-
-        /// <summary>The pattern that will be saved (the typed path, or the path with one folder replaced by "*").</summary>
-        [ObservableProperty]
-        private string _patternPreview = string.Empty;
 
         [ObservableProperty]
         private string? _editingId;
@@ -102,11 +89,13 @@ namespace RevitAgent.Host.ViewModels
 
         partial void OnEditingIdChanged(string? value) => OnPropertyChanged(nameof(IsEditing));
 
-        partial void OnEditPathChanged(string value) => RefreshPattern(resetSegment: true);
+        // What was wrong is being corrected.
+        partial void OnEditNameChanged(string value) => ClearMessage();
 
-        partial void OnUseFolderPatternChanged(bool value) => RefreshPattern(resetSegment: value);
+        partial void OnEditPathChanged(string value) => ClearMessage();
 
-        partial void OnPatternSegmentIndexChanged(int value) => RefreshPattern(resetSegment: false);
+        /// <summary>The add-in was saved: the form can close.</summary>
+        public event Action? Saved;
 
         /// <summary>Re-reads the file (also picks up hand edits).</summary>
         [RelayCommand]
@@ -139,6 +128,10 @@ namespace RevitAgent.Host.ViewModels
             if (!string.IsNullOrWhiteSpace(path))
             {
                 EditPath = path;
+                if (EditName.Trim().Length == 0)
+                {
+                    EditName = Path.GetFileNameWithoutExtension(path);
+                }
             }
         }
 
@@ -146,7 +139,7 @@ namespace RevitAgent.Host.ViewModels
         public void Save()
         {
             var name = EditName.Trim();
-            var pattern = PatternPreview.Trim();
+            var pattern = EditPath.Trim();
             if (name.Length == 0)
             {
                 SetMessage("Str_AddinErrName", error: true);
@@ -156,6 +149,12 @@ namespace RevitAgent.Host.ViewModels
             if (AddinAllowlistPolicy.ValidatePattern(pattern) is { } problem)
             {
                 SetMessage(_localization.GetString("Str_AddinErrPattern") + " " + problem, error: true, literal: true);
+                return;
+            }
+
+            if (IsListed(name, pattern, EditingId))
+            {
+                SetMessage("Str_AddinErrDuplicate", error: true);
                 return;
             }
 
@@ -191,8 +190,13 @@ namespace RevitAgent.Host.ViewModels
 
             Reload();
             ClearForm();
-            SetMessage("Str_AddinSaved", error: false);
+            Saved?.Invoke();
         }
+
+        // The file, not the rows: it may have been edited by hand since they were read.
+        private bool IsListed(string name, string pattern, string? except) => _store.Load().Entries.Any(e => e.Id != except &&
+            string.Equals(e.Name.Trim(), name, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(e.PathPattern.Trim().Replace('/', '\\'), pattern.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
 
         [RelayCommand]
         public void Edit(AddinAllowlistRow? row)
@@ -215,8 +219,12 @@ namespace RevitAgent.Host.ViewModels
             EditingId = null;
             EditName = string.Empty;
             EditNote = string.Empty;
-            UseFolderPattern = false;
             EditPath = string.Empty;
+            ClearMessage();
+        }
+
+        private void ClearMessage()
+        {
             Message = string.Empty;
             MessageIsError = false;
         }
@@ -224,7 +232,7 @@ namespace RevitAgent.Host.ViewModels
         [RelayCommand]
         public void Remove(AddinAllowlistRow? row)
         {
-            if (row is null || !ConfirmRemove(row.Name))
+            if (row is null)
             {
                 return;
             }
@@ -245,7 +253,31 @@ namespace RevitAgent.Host.ViewModels
             }
 
             Reload();
-            SetMessage("Str_AddinRemoved", error: false);
+            _notifications?.ShowInfo(
+                _localization.GetString("Str_AddinTitle"),
+                string.Format(System.Globalization.CultureInfo.CurrentCulture, _localization.GetString("Str_AddinRemovedFmt"), row.Name),
+                UndoSeconds,
+                new RelayCommand(() => PutBack(row.Entry)),
+                _localization.GetString("Str_BtnUndo"));
+        }
+
+        private const int UndoSeconds = 10;
+
+        private void PutBack(AddinAllowlistEntry entry)
+        {
+            try
+            {
+                if (!IsListed(entry.Name.Trim(), entry.PathPattern.Trim(), null)) // added again before Undo
+                {
+                    _store.Add(entry);
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                SetMessage(ex.Message, error: true, literal: true);
+            }
+
+            Reload();
         }
 
         private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -264,73 +296,6 @@ namespace RevitAgent.Host.ViewModels
                 SetMessage(ex.Message, error: true, literal: true);
                 Reload();
             }
-        }
-
-        private void RefreshPattern(bool resetSegment)
-        {
-            if (_refreshing)
-            {
-                return; // the ComboBox rewrites its selection while the list is rebuilt
-            }
-
-            _refreshing = true;
-            try
-            {
-                var path = EditPath.Trim();
-                var segments = UseFolderPattern ? FolderSegmentsOf(path) : new List<string>();
-
-                if (!FolderSegments.SequenceEqual(segments))
-                {
-                    FolderSegments.Clear();
-                    foreach (var s in segments)
-                    {
-                        FolderSegments.Add(s);
-                    }
-
-                    resetSegment = true;
-                }
-
-                if (resetSegment || PatternSegmentIndex >= segments.Count)
-                {
-                    // Default: the folder that contains the file's own folder (e.g. the worktree in ...\<worktree>\Outcome\X.dll).
-                    PatternSegmentIndex = segments.Count >= 2 ? segments.Count - 2 : -1;
-                }
-
-                PatternPreview = UseFolderPattern ? BuildPattern(path, PatternSegmentIndex) : path;
-            }
-            finally
-            {
-                _refreshing = false;
-            }
-        }
-
-        /// <summary>The folders of a full file path after the drive/share root, outermost first (empty when it is not a full path).</summary>
-        public static List<string> FolderSegmentsOf(string path)
-        {
-            var result = new List<string>();
-            if (string.IsNullOrWhiteSpace(path) || path.IndexOfAny(new[] { '*', '?' }) >= 0 || !Path.IsPathFullyQualified(path))
-            {
-                return result;
-            }
-
-            var root = Path.GetPathRoot(path) ?? string.Empty;
-            var rest = path[root.Length..].Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
-            return rest.Take(Math.Max(0, rest.Length - 1)).ToList();
-        }
-
-        /// <summary>Replaces the folder at <paramref name="segmentIndex"/> (see <see cref="FolderSegmentsOf"/>) by "*". Index -1 / out of range returns the path unchanged.</summary>
-        public static string BuildPattern(string path, int segmentIndex)
-        {
-            var folders = FolderSegmentsOf(path);
-            if (segmentIndex < 0 || segmentIndex >= folders.Count)
-            {
-                return path;
-            }
-
-            var root = Path.GetPathRoot(path) ?? string.Empty;
-            var rest = path[root.Length..].Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
-            rest[segmentIndex] = "*";
-            return root + string.Join('\\', rest);
         }
 
         private void SetMessage(string keyOrText, bool error, bool literal = false)

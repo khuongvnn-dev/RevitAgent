@@ -27,6 +27,13 @@ public sealed class ToolCall
     /// <summary>Identifies the MCP client session (for recorder/audit correlation).</summary>
     public string SessionId { get; }
 
+    /// <summary>
+    /// Cancelled when the client of this call has disconnected or cancelled the call. A cancel also reaches the token of
+    /// <see cref="IGatewayTool.ExecuteAsync"/>; a lost connection does not: tools finish what they started (a half-done Revit operation is
+    /// worse than an unread result). Only a tool that is useless without its caller, a question to the owner, stops on this one.
+    /// </summary>
+    public CancellationToken ClientGone { get; init; }
+
     /// <summary>Correlation id for audit/log lines of this call.</summary>
     public string CallId { get; } = Guid.NewGuid().ToString("N")[..12];
 

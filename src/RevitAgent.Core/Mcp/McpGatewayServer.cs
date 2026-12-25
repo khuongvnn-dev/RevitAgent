@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,17 +32,18 @@ public sealed class McpGatewayServer
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
     }
 
-    public static string Version =>
-        typeof(McpGatewayServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "2.0.0";
+    public static string Version => ProgramInfo.Version;
 
     /// <summary>
     /// Serves one MCP session over a duplex stream pair (named pipe or stdio) until the client disconnects.
     /// <paramref name="profile"/> fixes the tool profile (headless Shim); null = what the Shim or client announced, else core.
+    /// <paramref name="clientGone"/> is cancelled when the client has disconnected (see <see cref="ToolCall.ClientGone"/>).
     /// </summary>
-    public async Task RunSessionAsync(Stream input, Stream output, string sessionId, CancellationToken cancellationToken, string? profile = null)
+    public async Task RunSessionAsync(
+        Stream input, Stream output, string sessionId, CancellationToken cancellationToken, string? profile = null, CancellationToken clientGone = default)
     {
         var transport = new StreamServerTransport(input, output, ServerName, _loggerFactory);
-        await using var server = McpServer.Create(transport, BuildOptions(sessionId, profile), _loggerFactory, _services);
+        await using var server = McpServer.Create(transport, BuildOptions(sessionId, profile, clientGone), _loggerFactory, _services);
         _events.RaiseClientConnected(sessionId);
         try
         {
@@ -60,7 +60,7 @@ public sealed class McpGatewayServer
     public Task RunStdioAsync(CancellationToken cancellationToken, string? profile = null) =>
         RunSessionAsync(Console.OpenStandardInput(), Console.OpenStandardOutput(), "stdio-" + Environment.ProcessId, cancellationToken, profile);
 
-    public McpServerOptions BuildOptions(string sessionId, string? profile = null)
+    public McpServerOptions BuildOptions(string sessionId, string? profile = null, CancellationToken clientGone = default)
     {
         string? announced = null; // set by the relay Shim's profile notification (one per session)
 
@@ -93,8 +93,18 @@ public sealed class McpGatewayServer
                     }
 
                     JsonElement? args = p.Arguments is null ? null : JsonSerializer.SerializeToElement(p.Arguments);
-                    var result = await _registry.InvokeAsync(new ToolCall(p.Name, args, sessionId), ct).ConfigureAwait(false);
-                    return ToMcpResult(result);
+                    using var gone = CancellationTokenSource.CreateLinkedTokenSource(clientGone, ct);
+                    try
+                    {
+                        return ToMcpResult(await _registry.InvokeAsync(new ToolCall(p.Name, args, sessionId) { ClientGone = gone.Token }, ct).ConfigureAwait(false));
+                    }
+                    finally
+                    {
+                        if (ct.IsCancellationRequested)
+                        {
+                            gone.Cancel(); // InvokeAsync returns first and disposing would drop the link before it fires
+                        }
+                    }
                 },
                 NotificationHandlers = new[]
                 {

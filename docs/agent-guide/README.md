@@ -19,16 +19,18 @@ Related documents:
 
 ## 1. Connect an AI client
 
-Every client launches `RevitAgent.Shim.exe` over stdio. The Shim connects to the Host (dashboard) on the pipe `\\.\pipe\revitagent-mcp`; if the Host is not running, the Shim starts it (minimized). If it still cannot connect, the Shim runs the gateway in its own process (headless).
+Every client launches `RevitAgent.Shim.exe` over stdio. The Shim connects to the Host (dashboard) on the pipe `\\.\pipe\revitagent-mcp`; if the Host is not running, the Shim starts it (minimized). If it still cannot connect, the Shim runs the gateway in its own process (headless). It does not do that while the dashboard runs with a closed AI gate: then the first request gets a JSON-RPC error that says so and the Shim ends with exit code 3. Ask the owner to open the gate (page **Now**) and connect again; closing the gate also ends every session that is open.
 
-Shim flags: `--headless` (always run the gateway in-process, no dashboard), `--pipe <name>`, `--no-autostart`, `--host-exe <path>` (or env `REVITAGENT_HOST_EXE`), `--profile core|full` (or env `REVITAGENT_PROFILE`; the flag wins), `--check-machine [--year N]` (section 6).
+Shim flags: `--headless` (always run the gateway in-process, no dashboard), `--pipe <name>`, `--no-autostart`, `--host-exe <path>` (or env `REVITAGENT_HOST_EXE`), `--profile core|full` (or env `REVITAGENT_PROFILE`; the flag wins), `--check-machine [--year N]` (section 6). `RevitAgent.Shim.exe ask ...` is a separate command, not an MCP session (section 4).
+
+Installed path: `%LOCALAPPDATA%\RevitAgentApp\current\RevitAgent.Shim.exe`. `RevitAgent.Shim.exe report` is another separate command: it gathers logs, versions and errors into one ZIP for a problem report and sends nothing (see `report --help`).
 
 Development build path: `src\RevitAgent.Shim\bin\Debug\net10.0-windows\RevitAgent.Shim.exe`. In the examples below, `<Shim.exe>` stands for the full path of that file.
 
 | Profile | Tools the model sees | Approx. tokens for tools + instructions |
 |---|---|---|
-| `core` (default) | 18: `gateway_get_info`, `revit_list_instances`, `revit_launch`, `revit_close`, `revit_list_dialogs`, `revit_handle_dialog`, `sandbox_copy_model`, `doc_open`, `model_query_elements`, `model_get_warnings`, `view_activate`, `ui_snapshot`, `ui_click`, `ui_type`, `ui_screenshot`, `human_ask`, `macro_list`, `macro_run` | ~5k |
-| `full` | all 67 | ~22k |
+| `core` (default) | 27: `gateway_get_info`, `revit_list_instances`, `revit_launch`, `revit_close`, `revit_list_dialogs`, `revit_handle_dialog`, `sandbox_copy_model`, `doc_open`, `doc_save`, `doc_export`, `model_query_elements`, `model_get_element`, `model_get_warnings`, `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `family_search`, `family_load_online`, `view_activate`, `ui_snapshot`, `ui_click`, `ui_type`, `ui_screenshot`, `human_ask`, `macro_list`, `macro_run` | ~8k |
+| `full` | all 75 | ~24.5k |
 
 A profile changes the tool list sent to the model, and a direct call to a tool outside it is refused with `NOT_FOUND` (`details: {profile, tool}`), the same for every client; macros and scenarios still run those tools internally. If the model must call a non-core tool directly (for example `schedule_read`, `ribbon_list_items`), use `full`. For a task that already has a macro (`create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule`; see [macros.md](macros.md)), call `macro_list` then `macro_run` ([macros.md](macros.md)): one call replaces about 15 UI steps. `gateway_get_info` reports `profile`, `tools_listed`, `tools_total`, a `hint` when tools are hidden, and the `macros` available.
 
@@ -131,7 +133,7 @@ Any MCP client that can run a stdio server works, provided:
 |---|---|
 | Model | Supports tool / function calling |
 | Client tool timeout | At least 10 minutes (600 s) |
-| Context | At least ~16k tokens with `core` |
+| Context | At least ~20k tokens with `core` |
 
 Generic form (most clients read this):
 
@@ -159,8 +161,8 @@ Checked against official documentation, not run on this machine:
 | Model class | Profile | Prefer macros? | Output limits to set |
 |---|---|---|---|
 | Frontier, large context | `core`; `full` when non-core tools are needed | Yes, when a macro fits | `limit` + `fields` for `model_query_elements`; `ui_snapshot` by `selector`/`ref` |
-| Small/fast (Flash, Haiku...) | `core` | Always: `macro_list` first, do UI steps only when no macro fits | As above, plus `max_nodes` for `ui_snapshot` and a small `max_width` (for example 1000) for `ui_screenshot` |
-| Local/open, context <= 32k | `core` (the `full` tool list alone is ~22k) | Macros only; avoid long UI chains | Small `limit` (for example 20); never snapshot the Revit main window; for a model that cannot read images, `ui_screenshot` with `include_image: false` |
+| Small/fast (Flash, Haiku...) | `core` | Yes; UI steps only when no tool and no macro fits | As above, plus `max_nodes` for `ui_snapshot` and a small `max_width` (for example 1000) for `ui_screenshot` |
+| Local/open, context <= 32k | `core` (the `full` tool list alone is ~24k) | Tools and macros only; avoid long UI chains | Small `limit` (for example 20); never snapshot the Revit main window; for a model that cannot read images, `ui_screenshot` with `include_image: false` |
 
 Keeping context small:
 
@@ -181,11 +183,18 @@ Call `revit_launch` only when the user asks for it. If the Bridge add-in is not 
 
 Never assume an action succeeded; always check the result.
 
+**Use the first means that can do the job:**
+
+1. **A tool.** `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `doc_save`, `doc_export`, `schedule_create`, or a macro. One call through the Revit API replaces dozens of UI steps, is rolled back on any error and returns what it changed. Examples: [recipes.md](recipes.md) (e).
+2. **A command.** Revit or add-in, with `macro_run` (`run-revit-command`, `run-addin-command`) or `command_post`.
+3. **The UI.** Only for what 1 and 2 cannot do.
+
 | Phase | What to do | Tools |
 |---|---|---|
 | Pick the target | Find Revit, check readiness | `revit_list_instances`, `revit_get_state`, `revit_wait_ready` |
 | Observe (UI) | UI tree with `ref`s, images, find/inspect controls | `ui_list_windows`, `ui_snapshot`, `ui_find`, `ui_inspect`, `ui_screenshot`, `ui_read_table` |
 | Observe (model) | Read Revit state | `doc_info`, `model_list_categories`, `model_query_elements`, `model_list_views`, `ribbon_list_items`, `command_list_postable` |
+| Act (model) | Change a sandbox copy through the Revit API | `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `schedule_create` |
 | Act (UI) | Click, type, select, wait | `ui_click`, `ui_type`, `ui_select`, `ui_toggle`, `ui_expand`, `ui_keys`, `ui_scroll`, `ui_wait` |
 | Act (commands) | Run ribbon / add-in commands | `command_post`, `view_activate`, `selection_set` |
 | Verify | The UI can lie, the model cannot | `ui_expect`, `schedule_read`, `model_query_elements`, `model_get_element`, `doc_info`, `model_get_warnings`, `selection_get` |
@@ -202,10 +211,70 @@ Rules:
 - **Work only on a copy.** Open models with `sandbox_copy_model {source_path}` (it creates the run folder itself; call `sandbox_create_run` only to group several copies in one existing run through `run_id`), then `doc_open {pid, path: copy_path}`. Never save over the original.
 - **A modal dialog blocks every call.** Inspect it with `revit_list_dialogs`; answer only informational dialogs (`revit_handle_dialog`). **NEVER answer** a dialog about security / unsigned add-ins, licensing, file recovery, or deleting / overwriting / replacing data: stop and ask the user. The gateway itself presses a harmless Later / Close / Cancel only in a Revit it launched, only while the dialog blocks one of its own operations, and logs it (`safe_dismiss`); see [revit-process-and-dialogs.md](revit-process-and-dialogs.md). The unsigned add-in prompt of a gateway-launched Revit is answered only from the owner's allowlist; an agent never answers it.
 - **Close or kill only a Revit you started** (`revit_launch`). Do not touch the user's Revit.
-- **A Revit the user started is read-only to you, unless the user turned on "Let AI act on my Revit" on the RevitAgent dashboard** (time-limited, cleared when the Host exits). Tools of permission Interact or higher (ui_click/type/keys/select/toggle/expand/scroll, ui_run_script, command_post, view_activate, selection_set, doc_open/doc_close, revit_wait_ready, revit_handle_dialog, scenario_run with a pid...) aimed at that Revit return `PERMISSION_DENIED` without the grant. Do not retry or look for a workaround: ask the user to enable it, then call again. Read tools (revit_list_instances, ui_snapshot, ui_screenshot, doc_info, model_*...) always work. A Revit started by `revit_launch` does not need the grant.
+- **A Revit the user started is read-only to you, unless the user pressed "Let AI act" on that Revit in the RevitAgent dashboard** (time-limited, cleared when the Host exits). Tools of permission Interact or higher (ui_click/type/keys/select/toggle/expand/scroll, ui_run_script, command_post, view_activate, selection_set, doc_open/doc_save/doc_close, model_set_values and the other editing tools, revit_wait_ready, revit_handle_dialog, scenario_run with a pid...) aimed at that Revit return `PERMISSION_DENIED` without the grant. Do not retry or look for a workaround: ask the user to enable it, then call again. Read tools (revit_list_instances, ui_snapshot, ui_screenshot, doc_info, model_*...) always work. A Revit started by `revit_launch` does not need the grant.
 - Never type passwords, tokens or secrets into any field.
-- Close a copy with `doc_close`, which **does not save** (changes are discarded). Do not save unless the user explicitly asks, and only on the copy.
+- Close a copy with `doc_close`, which **does not save** (changes are discarded). When the result must be kept, call `doc_save` first: it saves the copy in place or as a new file in the sandbox, never an original.
 - Every call passes through the policy and is audited; a refused tool returns `PERMISSION_DENIED` or `SANDBOX_VIOLATION`.
+
+### Ask the owner
+
+When work must stop until the owner decides, ask on Telegram and wait. While the owner is talking with you in the chat, ask there instead.
+
+**Two ways, one form.** With the RevitAgent tools call `human_ask`. Any other agent or script runs the command; it needs no MCP connection:
+
+```bash
+<Shim.exe> ask --from "Tower A" --title "Missing view template" --text "The plan template does not exist. Go on without it?" --options "Go on|Stop" --safe "Stop" --timeout 30
+```
+
+```powershell
+$answer = & <Shim.exe> ask --from "Tower A" --title "Missing view template" --text "Go on without it?" --options "Go on|Stop" --safe "Stop" | ConvertFrom-Json
+if ($LASTEXITCODE -eq 0 -and $answer.choice -eq "Go on") { "continue" } else { "stop" }
+```
+
+- `<Shim.exe>` is the file of section 1; in an installed copy it is next to `RevitAgent.Host.exe`. The command is a client of the running RevitAgent and starts it if needed. Never call Telegram directly: a bot has only one reader of answers, and a second one takes answers away.
+- **Setup, once, by the owner:** dashboard > Settings > Telegram: bot token, your chat ID, *Use Telegram*, *Send test*, *Save changes*. `notify_status` (profile `full`) shows whether it is ready.
+
+| `ask` | `human_ask` | Meaning |
+|---|---|---|
+| `--text`* | `question`* | The question, up to 3,500 characters. Say what happened and what each choice does. |
+| `--options`* | `options`* | 2-100 different choices, up to 64 characters each; in the command separated by `\|`. |
+| `--safe`* | `safe_option`* | The choice taken without an answer. Pick the one that changes nothing. |
+| `--title`* | `title` | Heading, up to 200 characters. |
+| `--from`* | `from` | Who asks (job, project), up to 100 characters. Several agents share one chat, so always give it. |
+| `--timeout` | `timeout_minutes` | 1-240 minutes; default from the dashboard settings (30). |
+| `--image` | `screenshot_path` | A PNG under `REVITAGENT_HOME` or in the run folder; copy other pictures there first. |
+| `--columns` | `columns` | Buttons per row, 1-8. Leave it out unless the automatic layout is wrong. |
+| `--confirm`, `--no-confirm` | `confirm` | Ask "is that right?" after a choice. Automatic over 20 options; switch it on for a risky question. |
+
+The owner sees title, who asks, text, deadline and the choice taken without an answer. The fixed words are in the dashboard language; write the rest in the owner's language.
+
+| Options | Buttons |
+|---|---|
+| 2-6 | One per row |
+| 7-20 | 2-3 columns; labels over 24 characters stay one per row |
+| 21-100 | Pages of up to 12, with Previous / Next, and "is that right?" after a choice |
+
+The safe option is always alone on the last row, on every page, and is accepted at once. Any other choice that was not confirmed in time does not count.
+
+**Result.** Both return `choice`, `answered_by`, `timed_out`, `asked_at`, `answered_at` and `reason`. `ask` prints them as one JSON line (letters outside ASCII are escaped, so parse it) and ends with an exit code:
+
+| Exit code | Meaning | What to do |
+|---|---|---|
+| `0` | The owner pressed a button | Do what `choice` says |
+| `2` | Wrong arguments, nothing was sent; the message says what to fix | Fix them and call again |
+| `3` | The owner got the question and did not answer in time | Take the safe option |
+| `4` | No answer possible: RevitAgent not reachable or older than the command, Telegram off, connection lost, call stopped | Take the safe option and report that the owner may not have been asked |
+
+With `human_ask`, `timed_out: true` covers 3 and 4: only `reason: "Timed out waiting for response"` means that the owner got the question.
+
+**Good to know**
+
+- The call waits for the answer. If your shell stops commands after some minutes, run it in the background or use a shorter timeout. Stopping the command, or cancelling `human_ask`, withdraws the question.
+- Questions are asked one at a time; a second one waits for the first. Owner approvals do not wait.
+- Only buttons count. An owner who types a reply is told so once; the question stays open.
+- The audit log keeps the final answer, not the pages turned.
+- Windows PowerShell 5.1 reads a `.ps1` file without a BOM as ANSI: save a script with Vietnamese text as UTF-8 with BOM.
+- "The running RevitAgent is older than this command": rebuild or update RevitAgent and restart it.
 
 ## 5. Error codes
 
@@ -216,12 +285,16 @@ Errors come back as `{code, message}`.
 | `TARGET_NOT_READY` | Revit is not ready (starting, loading) | Observe and fix the state: `revit_get_state`, `revit_wait_ready` |
 | `MODAL_BLOCKED` | A modal dialog is blocking | `revit_list_dialogs`; handle it if informational, otherwise ask the user |
 | `BUSY` | The gateway or Revit is busy with something else | Wait and retry |
-| `TIMEOUT` | Time ran out; the work may still be running | Check state (`revit_get_state`, a screenshot) before retrying |
+| `TIMEOUT` | Time ran out or the call was cancelled; the work may still be running | Check state (`revit_get_state`, a screenshot) before retrying |
 | `PERMISSION_DENIED` | Policy does not allow it | Ask the user; do not work around it |
 | `SANDBOX_VIOLATION` | Path is outside the sandbox | Use `sandbox_copy_model` and work on the copy |
 | `DEPENDENCY_FAILED` | A dependency is missing (for example the Bridge is not loaded) | Check `bridge_status`; or verify through the UI |
 
-You may also see `VALIDATION_FAILED`, `NOT_FOUND` and `CONFLICT` (bad parameter, does not exist, already exists / wrong state), and `EXPECTATION_FAILED` from a macro.
+You may also see `VALIDATION_FAILED`, `NOT_FOUND` and `CONFLICT` (bad parameter, does not exist, already exists / wrong state), and `EXPECTATION_FAILED` from a macro. A call with an unknown argument, a wrong type or a word outside the listed ones is never run with a default instead: `VALIDATION_FAILED` names each one and what the tool accepts. Correct the call and send it again.
+
+Cancelling a call (`notifications/cancelled`) stops the tool: a UI script sends no more input, a scenario run closes what it opened. The call ends within about 2 seconds, also when the tool needs longer to clean up. One thing cannot be stopped: a Bridge call that Revit already has. It runs to its end, and the next Bridge call waits up to 15 s for it.
+
+An answer has at most 120,000 characters. A longer one loses whole items from the end of its longest list and stays valid JSON: `returned` (`returned_rows`) and `truncated` are correct, and `size_limit` names what is missing and the `offset` to continue with. Page by `returned`, never by the `limit` you asked for.
 
 ## 6. Check the machine before an unattended run
 
@@ -246,4 +319,4 @@ Before an unattended overnight run, an agent or operator can check that the mach
 
 - A specific task: [recipes.md](recipes.md) or [macros.md](macros.md).
 - Turn an exploratory session into a scenario that replays without an AI: [scenarios.md](scenarios.md), section "Recorder".
-- Gateway home: `%LOCALAPPDATA%\RevitAgent` (override with `REVITAGENT_HOME`); runs are in `<home>\runs\`.
+- Gateway home: `%LOCALAPPDATA%\RevitAgent` (override with `REVITAGENT_HOME`; a dashboard and a Shim with the same home find each other, on a pipe of their own); runs are in `<home>\runs\`, or in the folder the owner chose in Settings (`paths.runs` of `gateway_get_info`).

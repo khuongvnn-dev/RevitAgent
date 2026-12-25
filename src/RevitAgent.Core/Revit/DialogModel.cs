@@ -48,6 +48,12 @@ public sealed record DialogDetails
 {
     public IReadOnlyList<string> Texts { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    /// Those of <see cref="Texts"/> that stand in a box somebody types into: data, not what the dialog says. "Replace the old pipe" typed into
+    /// Revit's "Edit Text" window must not lock its OK. An automatic answer still counts them.
+    /// </summary>
+    public IReadOnlyList<string> Typed { get; init; } = Array.Empty<string>();
+
     public IReadOnlyList<DialogButton> Buttons { get; init; } = Array.Empty<DialogButton>();
 
     /// <summary>comctl32 TaskDialog (#32770 hosting a DirectUIHWND) — what Revit's TaskDialog uses.</summary>

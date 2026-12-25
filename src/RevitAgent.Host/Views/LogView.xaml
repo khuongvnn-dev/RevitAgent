@@ -1,0 +1,62 @@
+<UserControl x:Class="RevitAgent.Host.Views.LogView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:RevitAgent.Host.ViewModels"
+             xmlns:views="clr-namespace:RevitAgent.Host.Views"
+             xmlns:controls="clr-namespace:RevitAgent.Host.Controls"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MaxWidth="1236"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="28,26,28,8">
+            <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Str_NavLog}" HorizontalAlignment="Left"/>
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <Border Style="{StaticResource SegBox}" ToolTip="{DynamicResource Str_Tip_LogFilter}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Style="{StaticResource Seg}" GroupName="LogFilter" Content="{DynamicResource Str_FilterNotable}" AutomationProperties.AutomationId="LogNotable"
+                                     IsChecked="{Binding Log.ShowEverything, Converter={StaticResource Match}, ConverterParameter={StaticResource No}}"/>
+                        <RadioButton Style="{StaticResource Seg}" GroupName="LogFilter" Content="{DynamicResource Str_FilterAll}" AutomationProperties.AutomationId="LogAll"
+                                     IsChecked="{Binding Log.ShowEverything, Converter={StaticResource Match}, ConverterParameter={StaticResource Yes}}"/>
+                    </StackPanel>
+                </Border>
+                <TextBox Width="260" Margin="10,0,0,0" Tag="{DynamicResource Str_SearchLog}" ToolTip="{DynamicResource Str_Tip_SearchLog}" AutomationProperties.Name="{DynamicResource Str_SearchLog}" AutomationProperties.AutomationId="SearchLog"
+                         Text="{Binding Log.SearchText, UpdateSourceTrigger=PropertyChanged}"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_LogNoMatch}" Margin="0,14,0,0" Visibility="{Binding Log.HasLines, Converter={StaticResource HideIf}}" AutomationProperties.AutomationId="LogEmpty"/>
+        </StackPanel>
+
+        <ListBox Grid.Row="1" Style="{StaticResource Rows}" ItemsSource="{Binding Log.LinesView}" Padding="28,0,16,24" AutomationProperties.AutomationId="LogList" AutomationProperties.Name="{DynamicResource Str_NavLog}">
+            <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:ActivityLine}">
+                    <Expander IsExpanded="{Binding IsOpen, Mode=TwoWay}" ToolTip="{DynamicResource Str_Tip_LogLine}" AutomationProperties.Name="{Binding DisplayText}">
+                        <Expander.Header>
+                            <Grid Margin="0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="98"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource TimeText}" Text="{Binding TimeText}"/>
+                                <TextBlock x:Name="Words" Grid.Column="1" Text="{Binding DisplayText}" TextWrapping="Wrap"/>
+                            </Grid>
+                        </Expander.Header>
+                        <TextBox Text="{Binding Detail, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource BrushSoft}" FontSize="13" Margin="91,0,0,8" Padding="0" MaxHeight="260"
+                                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Str_Name_Detail}"/>
+                    </Expander>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                            <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource BrushStop}"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </Grid>
+</UserControl>

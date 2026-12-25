@@ -11,12 +11,13 @@ Bật dashboard (hoặc để AI client tự bật). Mọi agent hỗ trợ MCP,
 ## Tính năng chính
 
 - **Không phụ thuộc agent:** MCP thuần qua stdio; luật an toàn nằm ở gateway chứ không ở client.
-- **Chạy với mọi bản Revit và mọi add-in:** tầng UI Automation không cần cài gì vào Revit; add-in Bridge tuỳ chọn bổ sung đọc ở mức API và ribbon của mọi add-in.
+- **Chạy với mọi bản Revit và mọi add-in:** tầng UI Automation không cần cài gì vào Revit; add-in Bridge tuỳ chọn bổ sung đọc và sửa model ở mức API, cùng ribbon của mọi add-in.
+- **Tool trước, giao diện sau:** sáu tool tổng quát sửa model qua Revit API (sửa giá trị, tạo mới, dời/copy/xoay/xoá, True North, lưu, xuất file), chỉ trên bản sao sandbox và tự hoàn tác khi có lỗi. Giao diện chỉ dùng cho việc chưa có tool.
 - **Quan sát, hành động, kiểm chứng:** ảnh chụp/snapshot UI, dò hộp thoại, đọc model/schedule để kiểm tra kết quả thao tác UI.
 - **An toàn mặc định:** chỉ mở model từ bản sao sandbox, không bao giờ lưu đè; hộp thoại cần người quyết thì AI không bao giờ tự trả lời.
 - **Kịch bản và macro:** kịch bản là một thư mục có `scenario.yaml` do gateway chạy; macro là công thức đã kiểm chứng, truy cập qua hai tool.
 - **Ghi và phát lại:** ghi một lần AI giải, phát lại không cần AI.
-- **Bề mặt tool nhỏ cho model nhỏ:** 67 tool; profile `core` mặc định chỉ liệt kê 18.
+- **Bề mặt tool nhỏ cho model nhỏ:** 75 tool; profile `core` mặc định chỉ liệt kê 27.
 - **Có audit:** mọi lời gọi tool đều được ghi; bằng chứng của mỗi lần chạy nằm trong run store.
 
 ## Cách hoạt động
@@ -26,20 +27,32 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
                          (hoặc --headless: gateway chạy ngay trong Shim)
                                                     |
         Tầng UI (mọi Revit, không cần cài gì)       |   Tầng API (add-in Bridge, pipe revitagent-bridge-<pid>)
-        UI Automation ngoài tiến trình,             |   đọc model và schedule, ribbon của MỌI add-in,
-        ảnh chụp, dò hộp thoại Win32                |   PostCommand, mở/đóng tài liệu sandbox
+        UI Automation ngoài tiến trình,             |   đọc và sửa model, schedule, ribbon của MỌI add-in,
+        ảnh chụp, dò hộp thoại Win32                |   PostCommand, mở/lưu/xuất/đóng tài liệu sandbox
 ```
 
 | Project | Vai trò |
 |---|---|
 | `src/RevitAgent.Shim` | Điểm vào MCP stdio cho client; chuyển tiếp tới Host hoặc chạy gateway headless. |
-| `src/RevitAgent.Host` | Dashboard WPF (cài Bridge, các Revit đang chạy, quyền, audit) và gateway. |
+| `src/RevitAgent.Host` | Dashboard WPF (AI đang làm gì, các lần chạy, nhật ký, cài đặt) và gateway. |
 | `src/RevitAgent.Core` | Logic gateway: tool, policy, UI automation, xử lý tiến trình/hộp thoại Revit, sandbox, kịch bản, macro. |
 | `src/RevitAgent.Bridge` | Add-in chạy trong Revit, mỗi năm Revit một bản build (net48 cho 2022-2024, net8 cho 2025-2026). |
 | `src/RevitAgent.Contracts` | Hằng số và mã wire dùng chung (netstandard2.0). |
 | `tools/RevitAgent.E2E` | Bộ kiểm thử đầu-cuối trên Revit thật; bằng chứng ghi vào `%REVITAGENT_HOME%\runs`. |
 
-## Bắt đầu nhanh
+## Cài đặt
+
+Cần Windows và Revit 2022-2026.
+
+1. Tải và chạy [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/latest/download/RevitAgentApp-win-Setup.exe). Không cần quyền quản trị (administrator). Windows có thể cảnh báo vì tệp chưa được ký số.
+2. Trên dashboard, bấm *Cài Bridge* cho bản Revit của bạn (Cài đặt, Revit và Bridge). Nếu Revit đang mở thì mở lại.
+3. Bấm *Kết nối AI* và làm theo hướng dẫn.
+
+- **Cập nhật:** RevitAgent tìm bản mới khi khởi động và mỗi ngày một lần, rồi cài khi bạn đóng nó. Các Bridge do nó cài được cập nhật cùng, và dùng được sau khi mở lại Revit.
+- **Truy cập sớm:** một công tắc trong *Giới thiệu*. Bật lên để nhận tính năng mới trước bản chính thức. Có thể còn lỗi.
+- **Báo lỗi:** tạo một tệp zip trên máy bạn và không gửi đi đâu cả. *Nhật ký đầy đủ* và *Lần chạy lỗi gần nhất* có tên tệp và tên dự án của bạn; lần chạy còn có chữ đã gõ và ảnh chụp Revit. [Trang Issues](https://github.com/khuongvnn-dev/RevitAgent/issues) là công khai: ai cũng đọc được bài và tải được tệp bạn gắn.
+
+## Tự build từ mã nguồn
 
 Cần Windows, .NET 10 SDK (thêm .NET 8 SDK để build Bridge cho Revit 2025/2026) và Revit 2022-2026.
 
@@ -49,7 +62,7 @@ dotnet test tests\RevitAgent.Tests\RevitAgent.Tests.csproj     # test UI/hộp t
 src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard: cài Bridge, xem Revit, kết nối AI
 ```
 
-1. **Cài Bridge (tuỳ chọn nhưng nên làm):** nút *Install Bridge* trên dashboard, hoặc tool `bridge_install`. Build đủ các năm bằng `scripts\build-bridge.ps1`. Revit đang mở phải khởi động lại.
+1. **Cài Bridge (tuỳ chọn nhưng nên làm):** nút *Cài Bridge* trên dashboard (Cài đặt, Revit và Bridge), hoặc tool `bridge_install`. Build đủ các năm bằng `scripts\build-bridge.ps1`. Revit đang mở phải khởi động lại.
 2. **Kết nối AI client:** mọi client chạy Shim qua stdio, ví dụ
 
    ```powershell
@@ -57,7 +70,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    ```
 
    Cấu hình cho Claude Code, Claude Desktop, Cursor, Antigravity (agy), Codex CLI, client MCP khác và model mở, cùng cách chọn profile theo model: mục 1 của [docs/agent-guide/README.md](docs/agent-guide/README.md).
-3. **Profile tool:** `--profile core|full` (hoặc biến môi trường `REVITAGENT_PROFILE`; mặc định `core`). `core` liệt kê 18 tool, `full` liệt kê cả 67. Gọi thẳng một tool ngoài profile sẽ bị từ chối (`NOT_FOUND`); macro và kịch bản vẫn dùng được các tool đó ở bên trong.
+3. **Profile tool:** `--profile core|full` (hoặc biến môi trường `REVITAGENT_PROFILE`; mặc định `core`). `core` liệt kê 27 tool, `full` liệt kê cả 75. Gọi thẳng một tool ngoài profile sẽ bị từ chối (`NOT_FOUND`); macro và kịch bản vẫn dùng được các tool đó ở bên trong.
 4. **Nghiệm thu trên Revit thật:** mở Revit 2024, rồi `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
 ## Nhóm tool
@@ -67,12 +80,14 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `gateway_*`, `bridge_*` | gateway_get_info; bridge_status, list_installs, install, uninstall | Tự mô tả gateway, cài Bridge cho từng năm Revit. |
 | `revit_*` | list_installed, list_instances, launch, close, get_state, wait_ready, list_dialogs, handle_dialog | Tìm, mở, đóng Revit; cổng "sẵn sàng"; hộp thoại. |
 | `ui_*` | list_windows, snapshot, find, inspect, click, type, select, toggle, expand, keys, scroll, wait, expect, read_table, screenshot, run_script | Điều khiển Revit và cửa sổ add-in. |
-| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, schedule_create, ... | Đọc model qua Bridge; `schedule_create` chỉ trên bản sao sandbox. |
+| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, ... | Đọc model qua Bridge. |
+| `model_*`, `project_*`, `doc_*`, `schedule_*` (sửa) | model_set_values, model_create_elements, model_transform_elements, project_set_position, doc_save, doc_export, schedule_create | Sửa, lưu, xuất model qua Revit API; chỉ sửa trên bản sao sandbox, lỗi thì hoàn tác tất cả. |
+| `family_*` | search, load_online | Tìm family phù hợp: model đang mở, thư mục `.rfa`, tệp model; thư viện trên mạng của Autodesk chỉ khi chủ máy bật. |
 | `ribbon_list_items`, `command_post` | | Thấy và chạy nút ribbon của bất kỳ add-in nào. |
 | `sandbox_*` | create_run, copy_model, list_runs | Bản sao model kèm băm SHA-256 chứng minh bản gốc không đổi. |
 | `scenario_*`, `recorder_*` | validate, run, list_runs; start, stop, export | Kịch bản có kiểm tra và báo cáo; ghi và phát lại. |
 | `macro_list`, `macro_run` | `create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule` có sẵn | Công thức nhiều bước đã kiểm chứng ([macros](docs/agent-guide/macros.md)). |
-| `human_ask` | | Hỏi chủ máy một câu. |
+| `human_ask` | | Hỏi chủ máy qua Telegram bằng nút bấm và chờ trả lời. Script và agent không dùng MCP thì gọi `RevitAgent.Shim.exe ask` ([hướng dẫn](docs/agent-guide/README.md#ask-the-owner)). |
 
 Danh mục đầy đủ: [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
 
@@ -85,13 +100,13 @@ Do gateway thực thi, đúng cho mọi client:
    - Gateway có thể tự đóng an toàn các hộp thoại vô hại đang chặn chính thao tác của nó trong Revit do nó mở (xem [revit-process-and-dialogs.md](docs/agent-guide/revit-process-and-dialogs.md)).
    - Tuỳ chọn: khi chạy không người trực, hộp thoại bị cấm có thể được chuyển cho chủ máy, người này chọn nút.
    - Kiểm tra an toàn hộp thoại chỉ nhận biết Revit tiếng Anh và tiếng Việt; hộp thoại ở ngôn ngữ giao diện khác để người trả lời.
-2. **Chỉ đóng/kill Revit do gateway mở.** Đóng Revit của chính người dùng cần chủ máy duyệt (dashboard hoặc Telegram) và chỉ đóng nhẹ nhàng: gửi một yêu cầu đóng, hộp thoại lưu của Revit để người dùng trả lời, không bao giờ kill. Với Revit của chính người dùng, AI luôn được đọc, nhưng chỉ được thao tác (click, gõ, chạy lệnh, mở/đóng tài liệu) khi chủ máy bật **"Let AI act on my Revit"** trên dashboard. Quyền này có thời hạn, chỉ lưu trong bộ nhớ Host, thu hồi được bất cứ lúc nào, và mỗi lần dùng đều được audit.
+2. **Chỉ đóng/kill Revit do gateway mở.** Đóng Revit của chính người dùng cần chủ máy duyệt (dashboard hoặc Telegram) và chỉ đóng nhẹ nhàng: gửi một yêu cầu đóng, hộp thoại lưu của Revit để người dùng trả lời, không bao giờ kill. Với Revit của chính người dùng, AI luôn được đọc, nhưng chỉ được thao tác (click, gõ, chạy lệnh, mở/đóng tài liệu) sau khi chủ máy bấm **"Cho AI thao tác"** ở Revit đó trên dashboard. Quyền này có thời hạn, chỉ lưu trong bộ nhớ Host, thu hồi được bất cứ lúc nào, và mỗi lần dùng đều được audit.
    - Thao tác giao diện (`ui_*`, script, `revit_handle_dialog`) chỉ tới Revit và các ứng dụng chủ máy liệt kê trong cài đặt dashboard, không bao giờ tới dashboard RevitAgent hay tiến trình khác của gateway; đọc mọi cửa sổ vẫn được.
 3. **Model chỉ mở từ sandbox** (`%REVITAGENT_HOME%\runs`, mặc định `%LOCALAPPDATA%\RevitAgent\runs`) và không bao giờ lưu đè bản gốc. Trong Revit do gateway mở, Bridge huỷ mọi lần lưu ra ngoài sandbox và mọi lần đồng bộ với central; bản sao workshared luôn được mở tách khỏi central.
-   - Rủi ro còn lại: trong Revit của chính người dùng khi đã bật "Let AI act on my Revit", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
+   - Rủi ro còn lại: trong Revit của chính người dùng khi đã bấm "Cho AI thao tác", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
 4. **Mọi lời gọi tool đều được audit** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); trần quyền (Read/Interact/Write/Admin) chỉnh ở dashboard.
 5. **Không có tool nào chạy mã tuỳ ý.**
-6. **Cài Bridge cần chủ máy duyệt.** `bridge_install` ghi manifest của add-in và tin cậy trước AddInId của Bridge trong khoá registry CodeSigning theo người dùng của Revit, nên Revit không hiện hộp thoại add-in chưa ký cho Bridge. Việc này cần chủ máy duyệt, và `bridge_uninstall` xoá mục tin cậy đó.
+6. **Cài Bridge cần chủ máy duyệt.** `bridge_install` ghi manifest của add-in và tin cậy trước AddInId của Bridge trong khoá registry CodeSigning theo người dùng của Revit, nên Revit không hiện hộp thoại add-in chưa ký cho Bridge. Việc này cần chủ máy duyệt, và `bridge_uninstall` xoá mục tin cậy đó. Sau khi cập nhật, RevitAgent thay các Bridge do chính nó cài bằng bản build mới mà không hỏi lại. Nó không bao giờ thêm Bridge vào bản Revit chưa có, và không đụng tới Bridge cài từ nơi khác.
 
 ## Tài liệu
 

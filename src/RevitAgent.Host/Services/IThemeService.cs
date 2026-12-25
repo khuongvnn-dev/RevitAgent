@@ -33,18 +33,5 @@ namespace RevitAgent.Host.Services
         /// If "System", detects Windows OS theme and dynamically reacts to changes.
         /// </summary>
         void SetThemeMode(string? mode);
-
-        /// <summary>
-        /// Cycles to the next theme mode (System -> Dark -> Light -> System).
-        /// </summary>
-        /// <returns>The newly selected theme mode.</returns>
-        string ToggleNextThemeMode();
-
-        /// <summary>
-        /// Toggles binary theme between Dark and Light immediately (1-Click Toggle).
-        /// If currently in System mode, resolves to the opposite of current active theme.
-        /// </summary>
-        /// <returns>The newly selected theme mode ("Dark" or "Light").</returns>
-        string ToggleBinaryTheme();
     }
 }

@@ -63,6 +63,21 @@ public class TelegramHumanEscalationTests : IDisposable
         Assert.Empty(fakeHandler.Requests);
     }
 
+    [Theory]
+    [InlineData(true, BotToken, ConfiguredChatId, true)]
+    [InlineData(false, BotToken, ConfiguredChatId, false)]
+    [InlineData(true, null, ConfiguredChatId, false)]
+    [InlineData(true, BotToken, 0, false)]
+    public void IsAvailable_OnlyWhenTelegramIsOnAndConfigured(bool enabled, string? token, long chatId, bool available)
+    {
+        using var client = new TelegramClient(new FakeHttpMessageHandler());
+        var escalation = new TelegramHumanEscalation(_configStore, client, _auditLog);
+        Assert.False(escalation.IsAvailable);
+
+        _configStore.Save(new TelegramOptions { Enabled = enabled, BotToken = token, ChatId = chatId });
+        Assert.Equal(available, escalation.IsAvailable);
+    }
+
     [Fact]
     public async Task AskAsync_AnswerFlow_ReceivesCallbackAnswersRemovesButtonsAndReturnsChoice()
     {

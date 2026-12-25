@@ -13,13 +13,26 @@ public sealed record HumanQuestion(
     [property: JsonPropertyName("safe_option")] string SafeOption,
     [property: JsonPropertyName("timeout")] TimeSpan? Timeout = null)
 {
+    /// <summary>Who asks (job, project), shown under the title; null = not shown.</summary>
+    [JsonPropertyName("from")]
+    public string? From { get; init; }
+
+    /// <summary>Buttons per row (1-8); null = chosen from the number and length of the options.</summary>
+    [JsonPropertyName("columns")]
+    public int? Columns { get; init; }
+
+    /// <summary>Ask "is that right?" after any choice but the safe one; null = only for lists that need pages.</summary>
+    [JsonPropertyName("confirm")]
+    public bool? Confirm { get; init; }
+
     /// <summary>Text sent to the owner when the question is cancelled by the caller (e.g. answered elsewhere); evaluated at cancel time.</summary>
     [JsonIgnore]
     public Func<string>? CancelNote { get; init; }
 
     /// <summary>
     /// True for owner approvals: the question is not queued behind a pending human_ask (which can stay open for hours and
-    /// would starve the approval until it auto-denied). Concurrent questions are told apart by their callback ids.
+    /// would starve the approval until it auto-denied). Also for the watchdog's question about a dialog, which would hold back a human_ask.
+    /// Concurrent questions are told apart by their callback ids.
     /// </summary>
     [JsonIgnore]
     public bool BypassQueue { get; init; }
@@ -48,6 +61,9 @@ public sealed record HumanAnswer(
 /// </summary>
 public interface IHumanEscalation
 {
+    /// <summary>False: a question would not reach the owner (Telegram is off or not configured).</summary>
+    bool IsAvailable => true;
+
     /// <summary>The question timeout used when <see cref="HumanQuestion.Timeout"/> is null (null = unknown).</summary>
     TimeSpan? DefaultTimeout => null;
 

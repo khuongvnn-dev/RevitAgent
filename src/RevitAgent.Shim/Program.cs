@@ -4,11 +4,18 @@ namespace RevitAgent.Shim
     using System.Diagnostics;
     using System.IO;
     using System.IO.Pipes;
+    using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.Extensions.DependencyInjection;
+    using RevitAgent.Contracts.Protocol;
+    using RevitAgent.Core;
+    using RevitAgent.Core.Audit;
     using RevitAgent.Core.Composition;
     using RevitAgent.Core.Mcp;
+    using RevitAgent.Core.Notify;
+    using RevitAgent.Core.Report;
 
     /// <summary>
     /// MCP stdio entry point for AI clients (Claude Code / Desktop, Cursor, Antigravity...).
@@ -16,19 +23,35 @@ namespace RevitAgent.Shim
     /// Default (relay): connect to the RevitAgent Host dashboard on \\.\pipe\revitagent-mcp and copy bytes
     /// both ways — the Host runs the official MCP SDK, so the Shim never parses the protocol. If the Host is
     /// not running it is started (minimized) and awaited. If it still cannot be reached, the Shim falls back to
-    /// running the gateway in-process (headless) so the agent always gets a working server.
+    /// running the gateway in-process (headless) so the agent always gets a working server. Not when the dashboard runs with a
+    /// closed pipe: then the owner closed the gate, and the client gets that as an error (exit code 3).
+    ///
+    /// First argument "ask": send one question to the owner on Telegram and print the answer (see <see cref="AskCommand"/>); no MCP on stdio.
+    /// First argument "report": gather the logs into a ZIP for a problem report (see <see cref="ReportCommand"/>); no MCP on stdio.
     ///
     /// Flags: --headless (always in-process), --pipe &lt;name&gt;, --no-autostart, --host-exe &lt;path&gt;,
     /// --profile core|full (tools/list profile; default core; env REVITAGENT_PROFILE, the flag wins). In relay mode the
     /// Shim writes one notification line with the profile (<see cref="ToolProfiles.NotificationLine"/>) before relaying
     /// the client's bytes unchanged; headless mode passes it to the in-process gateway.
-    /// Diagnostics go to stderr only (stdout belongs to the MCP protocol).
+    /// Diagnostics go to stderr (stdout belongs to the MCP protocol) and to logs\shim-yyyyMMdd.log.
     /// </summary>
     public static class Program
     {
         public static async Task<int> Main(string[] args)
         {
-            string pipeName = GatewayPipeListener.DefaultPipeName;
+            if (args.Length > 0 && args[0] == AskCommand.Verb)
+            {
+                return await RunAskAsync(args[1..]).ConfigureAwait(false);
+            }
+
+            if (args.Length > 0 && args[0] == ReportCommand.Verb)
+            {
+                // A run without a result may still be going on in the dashboard.
+                var othersWork = HostInstance.IsRunning() || HostInstance.IsRunning(HostInstance.WorkName);
+                return ReportCommand.Run(args[1..], new ProblemReport(Paths, allRunsBegan: othersWork ? DateTimeOffset.MinValue : null), Console.Out);
+            }
+
+            string pipeName = HostInstance.PipeName;
             bool headless = false, autostart = true;
             string? hostExe = Environment.GetEnvironmentVariable("REVITAGENT_HOST_EXE");
             string? profileArg = Environment.GetEnvironmentVariable(ToolProfiles.EnvironmentVariable);
@@ -88,12 +111,7 @@ namespace RevitAgent.Shim
 
             if (!headless)
             {
-                var pipe = await ConnectAsync(pipeName, TimeSpan.FromMilliseconds(800), cts.Token).ConfigureAwait(false);
-                if (pipe is null && autostart && TryStartHost(hostExe))
-                {
-                    pipe = await ConnectAsync(pipeName, TimeSpan.FromSeconds(25), cts.Token).ConfigureAwait(false);
-                }
-
+                var pipe = await ConnectOrStartHostAsync(pipeName, autostart, hostExe, cts.Token).ConfigureAwait(false);
                 if (pipe is not null)
                 {
                     await using (pipe)
@@ -105,13 +123,65 @@ namespace RevitAgent.Shim
                     return 0;
                 }
 
+                if (HostInstance.IsRunning())
+                {
+                    return await RefuseAsync(GateClosed, cts.Token).ConfigureAwait(false);
+                }
+
                 Log("RevitAgent Host not reachable; running the gateway headless in this process.");
             }
 
+            using var working = new Mutex(false, HostInstance.WorkName);
+            LogFiles.Write(Paths, "gateway", ProgramInfo.Describe() + ", headless");
             await using var services = GatewayServices.BuildGateway();
+            var revitList = new RevitAgent.Core.Revit.RevitListStore(services.GetRequiredService<AgentPaths>());
+            RevitAgent.Core.Revit.RevitInstallations.ExtraExecutables = () => revitList.Load().Executables; // as the dashboard does
             services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Start();
             await services.GetRequiredService<McpGatewayServer>().RunStdioAsync(cts.Token, profile).ConfigureAwait(false);
             return 0;
+        }
+
+        private static async Task<NamedPipeClientStream?> ConnectOrStartHostAsync(string pipeName, bool autostart, string? hostExe, CancellationToken ct)
+        {
+            var pipe = await ConnectAsync(pipeName, TimeSpan.FromMilliseconds(800), ct).ConfigureAwait(false);
+            if (pipe is null && HostInstance.IsRunning())
+            {
+                pipe = await ConnectAsync(pipeName, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false); // it may be starting
+            }
+            else if (pipe is null && autostart && TryStartHost(hostExe))
+            {
+                pipe = await ConnectAsync(pipeName, TimeSpan.FromSeconds(25), ct).ConfigureAwait(false);
+            }
+
+            return pipe;
+        }
+
+        private const string GateClosed = "RevitAgent is running, but its AI gate is closed (or it uses another pipe name). Ask the owner to open the gate in the dashboard, page Now, then connect again.";
+
+        /// <summary>Answers the client's first request with the reason, so that it shows more than "connection closed".</summary>
+        private static async Task<int> RefuseAsync(string reason, CancellationToken ct)
+        {
+            Log(reason);
+            try
+            {
+                using var reader = new StreamReader(Console.OpenStandardInput());
+                if (await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false) is { } line &&
+                    JsonNode.Parse(line)?["id"] is { } id)
+                {
+                    Console.WriteLine(new JsonObject
+                    {
+                        ["jsonrpc"] = "2.0",
+                        ["id"] = id.DeepClone(),
+                        ["error"] = new JsonObject { ["code"] = -32001, ["message"] = reason },
+                    }.ToJsonString());
+                }
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException)
+            {
+                // The exit code and stderr still say it.
+            }
+
+            return 3;
         }
 
         private static async Task<NamedPipeClientStream?> ConnectAsync(string pipeName, TimeSpan timeout, CancellationToken ct)
@@ -251,7 +321,57 @@ namespace RevitAgent.Shim
             return null;
         }
 
-        private static void Log(string message) => Console.Error.WriteLine($"[revitagent-shim] {message}");
+        private static readonly AgentPaths Paths = new();
+
+        private static void Log(string message)
+        {
+            Console.Error.WriteLine($"[revitagent-shim] {message}");
+            LogFiles.Write(Paths, "shim", $"pid {Environment.ProcessId}: {message}");
+        }
+
+        private static async Task<int> RunAskAsync(string[] args)
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            if (args.Length == 0 || args[0] is "--help" or "-h")
+            {
+                Console.WriteLine(AskCommand.Usage);
+                return args.Length == 0 ? AskCommand.ExitInvalid : 0;
+            }
+
+            var ask = AskCommand.Parse(args, out var error);
+            if (ask is null)
+            {
+                return Print(AskCommand.Error(AskCommand.ExitInvalid, GatewayErrorCodes.ValidationFailed, error + " Nothing was sent. See: RevitAgent.Shim.exe ask --help"));
+            }
+
+            using var cts = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true; // let RevitAgent withdraw the question first
+                cts.Cancel();
+            };
+
+            try
+            {
+                // Never in-process: a second reader of the same bot would take answers away from a running RevitAgent.
+                await using var pipe = await ConnectOrStartHostAsync(
+                    ask.PipeName ?? HostInstance.PipeName, ask.Autostart,
+                    ask.HostExe ?? Environment.GetEnvironmentVariable("REVITAGENT_HOST_EXE"), cts.Token).ConfigureAwait(false);
+                return Print(pipe is null
+                    ? AskCommand.Error(AskCommand.ExitUnavailable, GatewayErrorCodes.DependencyFailed, (HostInstance.IsRunning() ? GateClosed : "RevitAgent is not running and could not be started.") + " Nothing was sent.")
+                    : await AskCommand.RunAsync(pipe, ask, cts.Token).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException)
+            {
+                return Print(AskCommand.Error(AskCommand.ExitUnavailable, GatewayErrorCodes.Timeout, "Stopped before the question was sent."));
+            }
+
+            static int Print(AskOutcome outcome)
+            {
+                Console.WriteLine(outcome.Json);
+                return outcome.ExitCode;
+            }
+        }
 
         private static int RunCheckMachine(int year)
         {

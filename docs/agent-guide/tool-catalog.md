@@ -1,6 +1,6 @@
 # RevitAgent tool catalog (generated from `tools/list`)
 
-67 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (18 tools); other tools need `--profile full` or a macro.
+75 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (27 tools); other tools need `--profile full` or a macro.
 
 ## `addin_*`
 
@@ -34,10 +34,19 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (changes are discarded; it never saves). |
+| `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). |
+| `doc_export` | yes | Read | `pid`*, `document`, `format`*, `views`, `name`, `combine`, `setup`, `folder` | Export views and sheets to PDF or DWG, or the model to IFC, as new files in the run folder. `files[].view` says which sheet or view a file shows. |
 | `doc_info` |  | Read | `pid`*, `document` | Describe a document open in Revit pid: title, path, is_workshared, is_modifiable/modified, active view (name, id, type), project info, display units (length/area/volume/angle) and the Revit version/build. |
 | `doc_list_open` |  | Read | `pid`* | List the documents open in Revit pid (title, path, active, linked, family, workshared, modified). |
 | `doc_open` | yes | Write | `pid`*, `path`*, `detach_from_central`, `audit`, `activate`, `worksets` | Open a model COPY in Revit pid: the path must be in the sandbox (sandbox_copy_model); originals get SANDBOX_VIOLATION. |
+| `doc_save` | yes | Write | `pid`*, `document`, `save_as` | Save a sandbox copy in place, or as a new file (save_as). |
+
+## `family_*`
+
+| Tool | Core | Permission | Parameters | Description (short) |
+|---|---|---|---|---|
+| `family_load_online` | yes | Write | `pid`*, `text`*, `pick` | Autodesk's online family library, if the owner allows it: without pick a numbered picture of what the search finds, with pick that family is loaded into the active sandbox copy. |
+| `family_search` | yes | Read | `pid`*, `words`, `category`, `places`, `read_models`, `limit` | Find families (doors, furniture, lamps, fittings...) in the open model, the family folders of this machine and the sample models of Revit. |
 
 ## `gateway_*`
 
@@ -49,7 +58,7 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `human_ask` | yes | Interact | `question`*, `options`*, `safe_option`*, `timeout_minutes`, `screenshot_path` | Ask the owner on Telegram with 2-6 buttons and wait. |
+| `human_ask` | yes | Interact | `question`*, `options`*, `safe_option`*, `timeout_minutes`, `screenshot_path`, `title`, `from`, `columns`, `confirm` | Ask the owner on Telegram with 2-100 buttons and wait. |
 
 ## `machine_*`
 
@@ -68,17 +77,26 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `model_get_element` |  | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element by id or unique_id: name, category, class, type, level, workset, location (internal units, feet), bounding box and ALL parameters (name, storage type, value, display value, read_only, builtin, group, sha |
+| `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
+| `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location and bounding box (feet) and all parameters (name, value, display, read_only, builtin...). |
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
 | `model_list_categories` |  | Read | `pid`*, `document`, `name_contains`, `type`, `limit` | List the categories of a model: name (localized), id, builtin (OST_* name, use it in model_query_elements), type (model/annotation/...), schedulable, subcategory_count. |
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
 | `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `view_id`, `include_types`, `offset`, `limit` | Query model elements by category and/or class with parameter filters (name = parameter or BuiltInParameter; numbers in display units) and return fields: value (raw, lengths in feet), display, display_number/unit. |
+| `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
+| `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate or delete elements, or attach walls to a roof or floor (Revit 2026 or later), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
 
 ## `notify_*`
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `notify_status` |  | Read | — | Check whether Telegram notification and human escalation channel is configured and enabled. |
+
+## `project_*`
+
+| Tool | Core | Permission | Parameters | Description (short) |
+|---|---|---|---|---|
+| `project_set_position` | yes | Write | `pid`*, `document`, `true_north_angle`, `east_west`, `north_south`, `elevation`, `units` | Set True North or the shared coordinates of the project base point in a sandbox copy (else SANDBOX_VIOLATION); without values it only reads them. |
 
 ## `recorder_*`
 
@@ -100,7 +118,7 @@
 | `revit_list_installed` |  | Read | `year` | List the Revit versions installed on this machine (registry, uninstall entries, default folders; any drive): year, Revit.exe path, product version, add-in folders, and bridge_manifest_installed (the RevitAgent Bridge add |
 | `revit_list_instances` | yes | Read | `year`, `launched_by_gateway`, `limit` | Running Revit processes: pid (for other tools), year, state (ready\|busy\|modal\|not_responding), launched_by_gateway (only those can be closed), bridge_pipe_available (Bridge loaded: doc/model tools work), active_docume |
 | `revit_wait_ready` |  | Interact | `pid`*, `timeout_sec`, `settle_sec`, `phase`, `apply_rules`, `require_bridge`, `run_id`, `escalate_dialogs` | Wait until Revit is ready: main window present, enabled and responding, no dialog, stable for settle_sec. |
-| `revit_watchdog_status` |  | Read | — | Inspect the Revit watchdog background service: watched processes (PIDs launched by the gateway), their liveness and hang states, configuration (hang_after_sec, enabled), and recent watchdog events (hang, recovered, crash |
+| `revit_watchdog_status` |  | Read | — | Inspect the Revit watchdog background service: watched processes (PIDs launched by the gateway), their liveness and hang states, configuration (enabled, hang_after_sec, dialog_after_sec), and recent watchdog events (hang |
 
 ## `ribbon_*`
 
@@ -171,5 +189,5 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view of the active document the active view (view_id, or exact name plus optional type). |
+| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id, or name plus optional type). |
 | `view_export_image` |  | Read | `pid`*, `document`, `view_id`, `name`, `pixel_width`, `save_path` | Render a view to PNG with the Revit API (ExportImage): independent of the screen, so it works when Revit is covered, minimized, or the session is locked or RDP-disconnected. |

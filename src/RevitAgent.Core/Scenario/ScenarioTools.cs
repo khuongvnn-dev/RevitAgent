@@ -182,7 +182,7 @@ public sealed class ScenarioListRunsTool : GatewayTool
 
     protected override Schema BuildSchema() => Schema.Object()
         .String("scenario", "Only runs whose scenario name contains this text (case-insensitive).")
-        .String("verdict", "Only runs with this verdict.", enumValues: new[] { "PASS", "FAIL", "SUSPECT", "ERROR" })
+        .String("verdict", "Only runs with this verdict.", enumValues: new[] { "PASS", "FAIL", "SUSPECT", "ERROR", "RUNNING" })
         .Integer("limit", "Maximum runs to return (default 20, max 100).", defaultValue: 20, minimum: 1, maximum: 100);
 
     public override Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
@@ -194,19 +194,23 @@ public sealed class ScenarioListRunsTool : GatewayTool
 
         if (_runStore != null)
         {
-            var allRuns = _runStore.ListRuns(new RunStore.RunFilter { Scenario = scenario, Verdict = verdict, Limit = 1000 });
-            var rows = allRuns.Select(r => new
-            {
-                run_id = r.Id,
-                scenario = r.Scenario,
-                verdict = r.Verdict,
-                started = r.StartedAt.ToString("O", CultureInfo.InvariantCulture),
-                ended = r.EndedAt?.ToString("O", CultureInfo.InvariantCulture),
-                error = (string?)null,
-                run_dir = r.RunDir,
-                report_md = File.Exists(Path.Combine(r.RunDir, "report.md")) ? Path.Combine(r.RunDir, "report.md") : null,
-                report_html = File.Exists(Path.Combine(r.RunDir, "report.html")) ? Path.Combine(r.RunDir, "report.html") : null,
-            }).ToArray();
+            // The store also holds sandbox and macro runs: only folders written by scenario_run belong here.
+            var rows = _runStore.ListRuns(new RunStore.RunFilter { Scenario = scenario, Verdict = verdict, Limit = int.MaxValue })
+                .Select(r => (Run: r, Info: ReadRunInfo(Path.Combine(r.RunDir, "run-info.json"))))
+                .Where(x => ResultFields.FindString(x.Info, "runner") == ScenarioRunner.RunnerName)
+                .Take(1000)
+                .Select(x => new
+                {
+                    run_id = x.Run.Id,
+                    scenario = x.Run.Scenario,
+                    verdict = x.Run.Verdict,
+                    started = x.Run.StartedAt.ToString("O", CultureInfo.InvariantCulture),
+                    ended = x.Run.EndedAt?.ToString("O", CultureInfo.InvariantCulture),
+                    error = ResultFields.FindString(x.Info, "error"),
+                    run_dir = x.Run.RunDir,
+                    report_md = File.Exists(Path.Combine(x.Run.RunDir, "report.md")) ? Path.Combine(x.Run.RunDir, "report.md") : null,
+                    report_html = File.Exists(Path.Combine(x.Run.RunDir, "report.html")) ? Path.Combine(x.Run.RunDir, "report.html") : null,
+                }).ToArray();
 
             return Task.FromResult(ToolResult.Json(new
             {
@@ -276,6 +280,19 @@ public sealed class ScenarioListRunsTool : GatewayTool
             returned = Math.Min(limit, ordered.Length),
             runs = ordered.Take(limit).Select(r => r.Row).ToArray(),
         }));
+    }
+
+    private static JsonElement? ReadRunInfo(string path)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.Clone();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>run-info.json files at depth 1 or 2 under the runs folder (sandbox_create_run may nest run folders).</summary>

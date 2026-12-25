@@ -135,6 +135,9 @@ public sealed record CloseResult
     public bool LaunchedByGateway { get; init; }
 }
 
+/// <summary>Starts the Revit process of a launch. A service of its own so that tests can refuse it: no unit test may start a real Revit.</summary>
+public delegate Process? RevitStarter(ProcessStartInfo start, IReadOnlyDictionary<string, string?> environment);
+
 /// <summary>Lists, launches and closes Revit processes. Closing is limited to processes the gateway launched.</summary>
 public sealed class RevitProcessService : IDisposable
 {
@@ -151,6 +154,8 @@ public sealed class RevitProcessService : IDisposable
     private readonly Policy.IOwnerApproval? _approval;
     private readonly Policy.GatewayPolicy? _policy;
     private readonly AgentPaths? _paths;
+    private readonly Notify.OwnerLanguage? _language;
+    private readonly RevitStarter _starter;
     private readonly object _jobGate = new();
     private KillOnCloseJob? _job;
 
@@ -161,7 +166,9 @@ public sealed class RevitProcessService : IDisposable
         GatewayEvents events,
         Policy.IOwnerApproval? approval = null,
         Policy.GatewayPolicy? policy = null,
-        AgentPaths? paths = null)
+        AgentPaths? paths = null,
+        Notify.OwnerLanguage? language = null,
+        RevitStarter? starter = null)
     {
         _launched = launched;
         _readiness = readiness;
@@ -170,6 +177,8 @@ public sealed class RevitProcessService : IDisposable
         _approval = approval; // null = no owner channel: a foreign close is always denied
         _policy = policy;
         _paths = paths;
+        _language = language;
+        _starter = starter ?? StartWithEnvironment;
     }
 
     /// <summary>Every Revit.exe process. Message-free: nothing is sent to the processes.</summary>
@@ -235,7 +244,7 @@ public sealed class RevitProcessService : IDisposable
         Process process;
         try
         {
-            process = StartWithEnvironment(psi, LaunchEnvironment()) ?? throw GatewayException.Dependency($"Revit {install.Year} did not start.");
+            process = _starter(psi, LaunchEnvironment()) ?? throw GatewayException.Dependency($"Revit {install.Year} did not start.");
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
@@ -384,12 +393,15 @@ public sealed class RevitProcessService : IDisposable
     }
 
     /// <summary>The owner's question for closing the foreign Revit of <paramref name="request"/> (pid, open document if known, unsaved work).</summary>
-    public static Policy.OwnerApprovalRequest ForeignCloseApproval(CloseRequest request, int? year, string? mainWindowTitle)
+    public static Policy.OwnerApprovalRequest ForeignCloseApproval(CloseRequest request, int? year, string? mainWindowTitle, Notify.OwnerLanguage? language = null)
     {
+        language ??= new Notify.OwnerLanguage();
         var (doc, _) = GuessDocument(mainWindowTitle);
         var detail = $"Revit pid {request.Pid}" +
-                     (doc is null ? string.Empty : $", open document '{doc}'") +
-                     ". Unsaved work in it may be lost. The gateway sends one WM_CLOSE only: a save prompt stays for you to answer, nothing is killed";
+                     (doc is null ? string.Empty : language.Say($", open document '{doc}'", $", đang mở '{doc}'")) +
+                     language.Say(
+                         ". Unsaved work in it may be lost. The gateway sends one WM_CLOSE only: a save prompt stays for you to answer, nothing is killed",
+                         ". Phần chưa lưu trong đó có thể mất. RevitAgent chỉ gửi một yêu cầu đóng: hộp thoại lưu để bạn trả lời, không tắt ngang chương trình nào");
         return new Policy.OwnerApprovalRequest("revit_close", request.SessionId, year is { } y ? new[] { y } : Array.Empty<int>(), Policy.OwnerApprovalRequest.DefaultTimeout)
         {
             Detail = detail,
@@ -401,7 +413,7 @@ public sealed class RevitProcessService : IDisposable
         var pid = request.Pid;
         var start = Win32Windows.ProcessStartUtc(process);
         var exe = Win32Windows.ProcessImagePath(pid);
-        var question = ForeignCloseApproval(request, exe is null ? null : RevitInstallations.YearOfExecutable(exe), _readiness.Detect(pid).Main?.Title);
+        var question = ForeignCloseApproval(request, exe is null ? null : RevitInstallations.YearOfExecutable(exe), _readiness.Detect(pid).Main?.Title, _language);
         var decision = _approval is null
             ? Policy.OwnerDecision.Deny("none", "system", "no owner approval service")
             : await _approval.RequestAsync(question, cancellationToken).ConfigureAwait(false);
@@ -654,7 +666,7 @@ public sealed class RevitProcessService : IDisposable
             {
                 throw new GatewayException(
                     GatewayErrorCodes.ModalBlocked,
-                    $"Revit (pid {snap.Pid}) asks to save changes ('{raw.Window.Title}'). This Revit was not launched by the gateway, so discard_changes is not honored: the user must answer it.",
+                    $"Revit (pid {snap.Pid}) asks to save changes ('{raw.Window.Label}'). This Revit was not launched by the gateway, so discard_changes is not honored: the user must answer it.",
                     new { pid = snap.Pid, blocker, handled });
             }
 
@@ -691,14 +703,14 @@ public sealed class RevitProcessService : IDisposable
             }
 
             var message = !owned
-                ? $"Revit (pid {snap.Pid}, not launched by the gateway) shows '{raw.Window.Title}'{(closing ? " after WM_CLOSE" : string.Empty)}. The gateway never answers dialogs of a Revit it did not launch: " +
+                ? $"Revit (pid {snap.Pid}, not launched by the gateway) shows '{raw.Window.Label}'{(closing ? " after WM_CLOSE" : string.Empty)}. The gateway never answers dialogs of a Revit it did not launch: " +
                   "the user answers it (a save prompt is theirs to decide). Nothing else was sent."
                 : verdict.IsSavePrompt
                 ? discard && !verdict.DiscardExceptionAllowed
-                    ? $"Revit (pid {snap.Pid}) shows '{raw.Window.Title}', a save prompt that also matches a forbidden category ({verdict.ForbiddenTerm}); it was not answered. Ask the user."
-                    : $"Revit (pid {snap.Pid}) asks to save changes ('{raw.Window.Title}'); it was not answered and Revit is still open. " +
+                    ? $"Revit (pid {snap.Pid}) shows '{raw.Window.Label}', a save prompt that also matches a forbidden category ({verdict.ForbiddenTerm}); it was not answered. Ask the user."
+                    : $"Revit (pid {snap.Pid}) asks to save changes ('{raw.Window.Label}'); it was not answered and Revit is still open. " +
                       "If the open document is a sandbox copy (or the user agreed to lose its changes), call revit_close again with discard_changes:true; otherwise ask the user."
-                : $"Dialog '{raw.Window.Title}' {(closing ? "appeared while closing" : "is open")} in Revit (pid {snap.Pid}), so it cannot close. The gateway does not answer it automatically: inspect it with revit_list_dialogs, " +
+                : $"Dialog '{raw.Window.Label}' {(closing ? "appeared while closing" : "is open")} in Revit (pid {snap.Pid}), so it cannot close. The gateway does not answer it automatically: inspect it with revit_list_dialogs, " +
                   "answer it with revit_handle_dialog if it is informational (or ask the user), then call revit_close again; force_kill:true kills Revit and loses unsaved changes.";
             throw new GatewayException(GatewayErrorCodes.ModalBlocked, message, new { pid = snap.Pid, blocker, handled });
         }

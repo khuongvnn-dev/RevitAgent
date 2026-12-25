@@ -15,7 +15,6 @@ namespace RevitAgent.Host.ViewModels
     using System.Windows.Media.Imaging;
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
-    using RevitAgent.Contracts.Protocol;
     using RevitAgent.Core;
     using RevitAgent.Core.Audit;
     using RevitAgent.Core.Install;
@@ -28,8 +27,8 @@ namespace RevitAgent.Host.ViewModels
     using RevitAgent.Host.Services;
 
     /// <summary>
-    /// Dashboard of the v2 gateway: running Revit instances, installed versions + Bridge, and how to connect an AI client.
-    /// It only ever LISTS processes by itself; anything that touches a Revit (capture, close, launch, dialogs, Bridge)
+    /// The running Revit instances, the Revit list + Bridge, and how to connect an AI client.
+    /// It only ever LISTS processes by itself; anything that touches a Revit (capture, close, launch, Bridge)
     /// runs when the user presses a button, and goes through the gateway ToolRegistry (policy + audit, session "dashboard").
     /// </summary>
     public partial class DashboardViewModel : ObservableObject
@@ -51,6 +50,9 @@ namespace RevitAgent.Host.ViewModels
         private readonly INotificationService? _notificationService;
         private readonly BridgeInstaller? _bridgeInstaller;
         private readonly AuditLog? _gatewayAudit;
+        private readonly RevitListStore _revitList;
+        private readonly Func<IReadOnlyList<string>> _discoverExes;
+        private readonly Func<string?> _pickExe;
 
         private readonly Func<IReadOnlyList<RevitInstance>> _listInstances;
         private readonly Func<int, bool> _uacParity;
@@ -65,17 +67,24 @@ namespace RevitAgent.Host.ViewModels
         private volatile string[] _manifestPaths = Array.Empty<string>();
         private volatile string _manifestFingerprint = string.Empty;
 
+        /// <summary>The Revit.exe files found at the last check; a change means Revit was installed or removed.</summary>
+        private volatile string _exeFingerprint = string.Empty;
+
+        /// <summary>Every release found on this machine, on the owner's list or not.</summary>
+        private IReadOnlyList<InstalledRevitItem> _found = Array.Empty<InstalledRevitItem>();
+
         [ObservableProperty]
         private ObservableCollection<RevitInstanceItem> _revitInstances = new();
 
+        /// <summary>The owner's Revit list: Settings, "Open Revit" and the overnight schedule all use this one.</summary>
         [ObservableProperty]
-        [NotifyCanExecuteChangedFor(nameof(CaptureScreenshotCommand))]
-        [NotifyCanExecuteChangedFor(nameof(ListDialogsCommand))]
-        [NotifyCanExecuteChangedFor(nameof(CloseRevitCommand))]
-        private RevitInstanceItem? _selectedRevitInstance;
-
-        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasInstalledVersions))]
         private ObservableCollection<InstalledRevitItem> _installedVersions = new();
+
+        /// <summary>Found on this machine, but not on the owner's list.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasHiddenVersions))]
+        private ObservableCollection<InstalledRevitItem> _hiddenVersions = new();
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(LaunchRevitCommand))]
@@ -104,21 +113,6 @@ namespace RevitAgent.Host.ViewModels
         private string _bridgeUninstallTooltip = string.Empty;
 
         [ObservableProperty]
-        private string _closeRevitTooltip = string.Empty;
-
-        [ObservableProperty]
-        private string _revitCountText = string.Empty;
-
-        [ObservableProperty]
-        private bool _hasDialogResults;
-
-        [ObservableProperty]
-        private ObservableCollection<string> _dialogResults = new();
-
-        [ObservableProperty]
-        private string _pipeText = string.Empty;
-
-        [ObservableProperty]
         private int _activeSessions;
 
         [ObservableProperty]
@@ -139,22 +133,32 @@ namespace RevitAgent.Host.ViewModels
         [ObservableProperty]
         private ImageSource? _screenshotPreview;
 
+        /// <summary>The Revit shown in <see cref="ScreenshotPreview"/>; "Capture again" uses it.</summary>
+        [ObservableProperty]
+        private RevitInstanceItem? _screenshotOf;
+
+        /// <summary>The release being opened, or null.</summary>
+        [ObservableProperty]
+        private int? _launchingYear;
+
         [ObservableProperty]
         private bool _hasScreenshot;
 
         [ObservableProperty]
-        private string _serverToggleText = "Start Server";
-
-        [ObservableProperty]
         private bool _isServerRunning;
 
-        /// <summary>"Let AI act on my Revit": time-limited action grants (Host memory only).</summary>
+        /// <summary>"Let AI act": time-limited action grants (Host memory only).</summary>
         public ActionGrantViewModel Grants { get; }
 
         /// <summary>Owner approval requests (agents asking to install / uninstall the Bridge), null when not wired.</summary>
         public OwnerApprovalViewModel? Approvals { get; }
 
-        public event Action<string>? StatusMessage;
+        public bool HasInstalledVersions => InstalledVersions.Count > 0;
+
+        public bool HasHiddenVersions => HiddenVersions.Count > 0;
+
+        /// <summary>Raised on the UI thread after every pass over the Revit processes.</summary>
+        public event Action? Refreshed;
 
         public DashboardViewModel(
             ToolRegistry tools,
@@ -174,7 +178,10 @@ namespace RevitAgent.Host.ViewModels
             RevitAgent.Core.Policy.ActionGrantStore? grants = null,
             BridgeInstaller? bridgeInstaller = null,
             AuditLog? gatewayAudit = null,
-            DashboardApprovalChannel? approvalChannel = null)
+            DashboardApprovalChannel? approvalChannel = null,
+            RevitListStore? revitList = null,
+            Func<IReadOnlyList<string>>? discoverExes = null,
+            Func<string?>? pickExe = null)
         {
             _tools = tools ?? throw new ArgumentNullException(nameof(tools));
             _processes = processes ?? throw new ArgumentNullException(nameof(processes));
@@ -190,7 +197,7 @@ namespace RevitAgent.Host.ViewModels
             _gatewayAudit = gatewayAudit;
             if (approvalChannel is not null)
             {
-                Approvals = new OwnerApprovalViewModel(approvalChannel, _localizationService, notificationService);
+                Approvals = new OwnerApprovalViewModel(approvalChannel, _localizationService, notificationService, auditLogService);
             }
 
             Grants = new ActionGrantViewModel(grants ?? new RevitAgent.Core.Policy.ActionGrantStore(), _localizationService);
@@ -199,6 +206,9 @@ namespace RevitAgent.Host.ViewModels
             _uacParity = uacParity ?? DefaultUacParity;
             _capture = capture ?? (hwnd => RevitAgent.Core.Ui.WindowCapture.CapturePng(hwnd));
             _setClipboard = setClipboard ?? DefaultSetClipboard;
+            _revitList = revitList ?? new RevitListStore(paths);
+            _discoverExes = discoverExes ?? (() => RevitInstallations.Discover().Select(i => i.ExePath).ToArray());
+            _pickExe = pickExe ?? DefaultPickExe;
 
             _ipcService.ServerStateChanged += OnServerStateChanged;
             _localizationService.LanguageChanged += _ => UpdateLocalizedTexts();
@@ -208,9 +218,6 @@ namespace RevitAgent.Host.ViewModels
             ResolveShim();
             UpdateLocalizedTexts();
         }
-
-        /// <summary>The UI-thread-safe snapshot used by the header UAC badge: null when no Revit is selected.</summary>
-        public bool? SelectedUacMatched => SelectedRevitInstance?.UacMatched;
 
         public string PipeFullName => $@"\\.\pipe\{_listener.PipeName ?? _ipcService.ActivePipeName}";
 
@@ -223,20 +230,14 @@ namespace RevitAgent.Host.ViewModels
 
         private void UpdateLocalizedTexts()
         {
-            ServerToggleText = IsServerRunning ? L("Str_BtnStopServer") : L("Str_BtnStartServer");
-            BridgeInstallTooltip = AreBridgeToolsAvailable ? L("Str_Tooltip_BtnInstallBridge") : L("Str_Tooltip_BridgeUnavailable");
-            BridgeUninstallTooltip = AreBridgeToolsAvailable ? L("Str_Tooltip_BtnUninstallBridge") : L("Str_Tooltip_BridgeUnavailable");
-            CloseRevitTooltip = SelectedRevitInstance is { LaunchedByGateway: false }
-                ? L("Str_Tooltip_BtnCloseRevitForeign")
-                : L("Str_Tooltip_BtnCloseRevit");
-            RevitCountText = L("Str_RevitCountFmt", RevitInstances.Count);
+            BridgeInstallTooltip = AreBridgeToolsAvailable ? L("Str_Tip_BridgeInstall") : L("Str_Tooltip_BridgeUnavailable");
+            BridgeUninstallTooltip = AreBridgeToolsAvailable ? L("Str_Tip_BridgeRemove") : L("Str_Tooltip_BridgeUnavailable");
             ShimText = ShimPath ?? L("Str_ValShimNotFound");
         }
 
         private void OnServerStateChanged(bool running)
         {
             IsServerRunning = running;
-            ServerToggleText = running ? L("Str_BtnStopServer") : L("Str_BtnStartServer");
             OnPropertyChanged(nameof(PipeFullName));
         }
 
@@ -266,7 +267,6 @@ namespace RevitAgent.Host.ViewModels
             {
                 _setClipboard(text);
                 Notify(NotificationKind.Success, L("Str_TitleConnectAi"), IsShimAvailable ? L("Str_MsgCopied") : L("Str_MsgCopiedNoShim"));
-                StatusMessage?.Invoke(L("Str_MsgCopied"));
             }
             catch (Exception ex)
             {
@@ -279,13 +279,15 @@ namespace RevitAgent.Host.ViewModels
         // ---------------------------------------------------------------- polling (never blocks the UI thread)
 
         /// <summary>
-        /// Called by the shell timer (1 s tick): every 3rd tick re-lists Revit; every 30th checks the Bridge manifests of the known
-        /// installs and re-reads the installed versions (an audited revit_list_installed call) only when one appeared or disappeared.
+        /// Called by the shell timer (1 s tick): every 3rd tick re-lists Revit; every 30th checks the installed Revit.exe files and
+        /// their Bridge manifests, and re-reads the installed versions (an audited revit_list_installed call) only when one
+        /// appeared or disappeared.
         /// </summary>
         public void OnPollTick()
         {
             _pollCount++;
             Grants.Tick();
+            Approvals?.Tick();
             if (_pollCount % 3 == 0)
             {
                 _ = RefreshAsync();
@@ -300,15 +302,22 @@ namespace RevitAgent.Host.ViewModels
         private async Task RefreshInstalledIfChangedAsync()
         {
             var paths = _manifestPaths;
-            if (paths.Length == 0)
-            {
-                return; // nothing installed was found at start; a newly installed Revit shows after a dashboard restart
-            }
-
-            var now = await Task.Run(() => ManifestFingerprint(paths)).ConfigureAwait(true);
-            if (!string.Equals(now, _manifestFingerprint, StringComparison.Ordinal))
+            var (manifests, exes) = await Task.Run(() => (ManifestFingerprint(paths), ExeFingerprint())).ConfigureAwait(true);
+            if (!string.Equals(manifests, _manifestFingerprint, StringComparison.Ordinal) || !string.Equals(exes, _exeFingerprint, StringComparison.Ordinal))
             {
                 await RefreshInstalledAsync().ConfigureAwait(true);
+            }
+        }
+
+        private string ExeFingerprint()
+        {
+            try
+            {
+                return string.Join("|", _discoverExes());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return _exeFingerprint; // unreadable registry: keep what was found
             }
         }
 
@@ -317,6 +326,7 @@ namespace RevitAgent.Host.ViewModels
 
         public async Task InitializeAsync()
         {
+            await RenewBridgesAsync().ConfigureAwait(true);
             await RefreshInstalledAsync().ConfigureAwait(true);
             await RefreshAsync().ConfigureAwait(true);
         }
@@ -341,7 +351,7 @@ namespace RevitAgent.Host.ViewModels
                 ActiveSessions = _listener.ActiveSessions;
                 OnPropertyChanged(nameof(PipeFullName));
                 UpdateLocalizedTexts();
-
+                Refreshed?.Invoke();
             }
             catch (Exception ex)
             {
@@ -388,16 +398,7 @@ namespace RevitAgent.Host.ViewModels
                 return;
             }
 
-            int? previousPid = SelectedRevitInstance?.Pid;
             RevitInstances = new ObservableCollection<RevitInstanceItem>(snapshot);
-            SelectedRevitInstance = previousPid is int pid ? snapshot.FirstOrDefault(i => i.Pid == pid) : null;
-            OnPropertyChanged(nameof(SelectedUacMatched));
-        }
-
-        partial void OnSelectedRevitInstanceChanged(RevitInstanceItem? value)
-        {
-            OnPropertyChanged(nameof(SelectedUacMatched));
-            CloseRevitTooltip = value is { LaunchedByGateway: false } ? L("Str_Tooltip_BtnCloseRevitForeign") : L("Str_Tooltip_BtnCloseRevit");
         }
 
         partial void OnAreBridgeToolsAvailableChanged(bool value) => UpdateLocalizedTexts();
@@ -422,6 +423,9 @@ namespace RevitAgent.Host.ViewModels
                     return;
                 }
 
+                var bridges = _bridgeInstaller is { } installer
+                    ? (await Task.Run(installer.States).ConfigureAwait(true)).ToDictionary(b => b.Year)
+                    : new Dictionary<int, BridgeState>();
                 var items = new List<InstalledRevitItem>();
                 var manifests = new List<string>();
                 var fingerprint = new System.Text.StringBuilder();
@@ -436,22 +440,25 @@ namespace RevitAgent.Host.ViewModels
 
                     if (e.TryGetProperty("year", out var y) && y.TryGetInt32(out var year))
                     {
+                        var bridge = bridges.GetValueOrDefault(year);
                         items.Add(new InstalledRevitItem
                         {
                             Year = year,
                             ExePath = e.TryGetProperty("exe_path", out var p) ? p.GetString() ?? string.Empty : string.Empty,
                             BridgeInstalled = e.TryGetProperty("bridge_manifest_installed", out var b) && b.ValueKind == JsonValueKind.True,
+                            BridgeVersion = bridge?.Version,
+                            BridgeOutdated = bridge is { Installed: true, UpToDate: false },
                         });
                     }
                 }
 
                 _manifestFingerprint = fingerprint.ToString();
                 _manifestPaths = manifests.ToArray();
+                _exeFingerprint = await Task.Run(ExeFingerprint).ConfigureAwait(true);
 
                 items.Sort((a, b) => b.Year.CompareTo(a.Year));
-                int? selectedYear = SelectedInstalled?.Year;
-                InstalledVersions = new ObservableCollection<InstalledRevitItem>(items);
-                SelectedInstalled = items.FirstOrDefault(i => i.Year == selectedYear) ?? items.FirstOrDefault();
+                _found = items;
+                ApplyRevitList();
             }
             catch (Exception ex)
             {
@@ -459,15 +466,96 @@ namespace RevitAgent.Host.ViewModels
             }
         }
 
-        private bool CanBridge() => AreBridgeToolsAvailable && !IsBridgeBusy && SelectedInstalled is not null;
+        /// <summary>Splits what was found into the owner's list and the rest.</summary>
+        private void ApplyRevitList()
+        {
+            var hidden = _revitList.Load().Hidden.ToHashSet();
+            int? selectedYear = SelectedInstalled?.Year;
+            InstalledVersions = new ObservableCollection<InstalledRevitItem>(_found.Where(i => !hidden.Contains(i.Year)));
+            HiddenVersions = new ObservableCollection<InstalledRevitItem>(_found.Where(i => hidden.Contains(i.Year)));
+            SelectedInstalled = InstalledVersions.FirstOrDefault(i => i.Year == selectedYear) ?? InstalledVersions.FirstOrDefault();
+        }
+
+        /// <summary>Takes a release off the list. Revit and its Bridge stay installed.</summary>
+        [RelayCommand]
+        public void HideVersion(InstalledRevitItem? item) => EditRevitList(item, _revitList.Hide, "Str_MsgRevitHidden");
+
+        [RelayCommand]
+        public void ShowVersion(InstalledRevitItem? item) => EditRevitList(item, _revitList.Show, "Str_MsgRevitShown");
+
+        private void EditRevitList(InstalledRevitItem? item, Action<int> edit, string messageKey)
+        {
+            if (item is null)
+            {
+                return;
+            }
+
+            try
+            {
+                edit(item.Year);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Notify(NotificationKind.Error, L("Str_TitleRevit"), ex.Message);
+                return;
+            }
+
+            ApplyRevitList();
+            _auditLogService.AddLog("CONFIG", "Revit List", L(messageKey, item.Year));
+            Notify(NotificationKind.Success, L("Str_TitleRevit"), L(messageKey, item.Year));
+        }
+
+        /// <summary>Points at a Revit.exe in an unusual folder; its year is read from the file.</summary>
+        [RelayCommand]
+        public async Task PickRevitExeAsync()
+        {
+            if (_pickExe() is not { Length: > 0 } path)
+            {
+                return;
+            }
+
+            int? year;
+            try
+            {
+                year = _revitList.AddExecutable(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Notify(NotificationKind.Error, L("Str_TitleRevit"), ex.Message);
+                return;
+            }
+
+            if (year is null)
+            {
+                Notify(NotificationKind.Warning, L("Str_TitleRevit"), L("Str_MsgNotRevitExe"));
+                return;
+            }
+
+            await RefreshInstalledAsync().ConfigureAwait(true);
+            Notify(NotificationKind.Success, L("Str_TitleRevit"), L("Str_MsgRevitShown", year));
+        }
+
+        private string? DefaultPickExe()
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = L("Str_BtnPickRevitExe"),
+                Filter = "Revit.exe|Revit.exe",
+                CheckFileExists = true,
+            };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        }
+
+        private bool CanBridge(InstalledRevitItem? item) =>
+            AreBridgeToolsAvailable && !IsBridgeBusy && (item ?? SelectedInstalled) is { SupportsBridge: true };
 
         [RelayCommand(CanExecute = nameof(CanBridge))]
-        public Task InstallBridgeAsync() => RunBridgeAsync(BridgeInstallTool, "Str_MsgBridgeInstalled");
+        public Task InstallBridgeAsync(InstalledRevitItem? item) => RunBridgeAsync(item, BridgeInstallTool, "Str_MsgBridgeInstalled");
 
         [RelayCommand(CanExecute = nameof(CanBridge))]
-        public Task UninstallBridgeAsync() => RunBridgeAsync(BridgeUninstallTool, "Str_MsgBridgeRemoved");
+        public Task UninstallBridgeAsync(InstalledRevitItem? item) => RunBridgeAsync(item, BridgeUninstallTool, "Str_MsgBridgeRemoved");
 
-        private async Task RunBridgeAsync(string tool, string successKey)
+        private async Task RunBridgeAsync(InstalledRevitItem? item, string tool, string successKey)
         {
             if (!_tools.TryGet(tool, out _))
             {
@@ -475,7 +563,7 @@ namespace RevitAgent.Host.ViewModels
                 return;
             }
 
-            if (SelectedInstalled is not { } installed)
+            if ((item ?? SelectedInstalled) is not { } installed)
             {
                 Notify(NotificationKind.Warning, L("Str_TitleBridge"), L("Str_MsgSelectYear"));
                 return;
@@ -497,7 +585,6 @@ namespace RevitAgent.Host.ViewModels
                 else
                 {
                     Notify(NotificationKind.Success, L("Str_TitleBridge"), L(successKey, installed.Year));
-                    StatusMessage?.Invoke(L(successKey, installed.Year));
                 }
             }
             finally
@@ -506,6 +593,40 @@ namespace RevitAgent.Host.ViewModels
             }
 
             await RefreshInstalledAsync().ConfigureAwait(true);
+        }
+
+        /// <summary>
+        /// An update of RevitAgent brings newer Bridges along. They replace the ones that RevitAgent installed before, without asking:
+        /// the owner approved the Bridge when it was installed. Revit loads them at its next start.
+        /// </summary>
+        private async Task RenewBridgesAsync()
+        {
+            if (_bridgeInstaller is not { } installer)
+            {
+                return;
+            }
+
+            try
+            {
+                var renewed = await Task.Run(() => installer.RenewFrom(Path.Combine(_baseDirectory ?? AppContext.BaseDirectory, "bridge"))).ConfigureAwait(true);
+                foreach (var bridge in renewed)
+                {
+                    AuditBridge(BridgeInstallTool, bridge.Year, bridge.Problem, 0, "renewed after an update of RevitAgent");
+                    if (bridge.Problem is not null)
+                    {
+                        Notify(NotificationKind.Warning, L("Str_TitleBridge"), L("Str_MsgBridgeNotRenewed", bridge.Year, bridge.Problem));
+                    }
+                }
+
+                if (renewed.Where(b => b.Problem is null).Select(b => b.Year).ToArray() is { Length: > 0 } years)
+                {
+                    Notify(NotificationKind.Info, L("Str_TitleBridge"), L("Str_MsgBridgeRenewed", string.Join(", ", years)));
+                }
+            }
+            catch (Exception ex)
+            {
+                _auditLogService.AddLog("ERROR", "Bridge Renewal Failed", ex.Message);
+            }
         }
 
         /// <summary>Runs the installer for one year on the owner's behalf; returns a failure text or null. Audited as session "dashboard".</summary>
@@ -520,7 +641,7 @@ namespace RevitAgent.Host.ViewModels
                 var bad = results.OfType<Dictionary<string, object?>>().FirstOrDefault(d => d.TryGetValue("ok", out var ok) && ok is not true);
                 if (bad is not null)
                 {
-                    failure = bad.TryGetValue("message", out var m) && m is string text && text.Length > 0 ? text : "failed";
+                    failure = Str(GatewayJson.ToElement(bad["error"]), "message");
                 }
             }
             catch (Exception ex)
@@ -528,6 +649,11 @@ namespace RevitAgent.Host.ViewModels
                 failure = ex.Message;
             }
 
+            AuditBridge(tool, year, failure, (long)sw.Elapsed.TotalMilliseconds, "owner action (dashboard button)");
+            return failure;
+        }
+
+        private void AuditBridge(string tool, int year, string? failure, long milliseconds, string why) =>
             _gatewayAudit?.Record(new AuditEntry(
                 DateTimeOffset.Now,
                 Guid.NewGuid().ToString("N")[..12],
@@ -537,10 +663,8 @@ namespace RevitAgent.Host.ViewModels
                 "{\"years\":[" + year.ToString(CultureInfo.InvariantCulture) + "]}",
                 failure is null,
                 failure is null ? null : "DEPENDENCY_FAILED",
-                (long)sw.Elapsed.TotalMilliseconds,
-                Note: "owner action (dashboard button)"));
-            return failure;
-        }
+                milliseconds,
+                Note: failure is null ? why : why + ": " + failure));
 
         // ---------------------------------------------------------------- launch / close / dialogs / capture
 
@@ -556,9 +680,9 @@ namespace RevitAgent.Host.ViewModels
                 return;
             }
 
+            LaunchingYear = installed.Year;
             IsLaunching = true;
-            StatusMessage?.Invoke(L("Str_MsgLaunching", installed.Year));
-            Notify(NotificationKind.Info, L("Str_TitleRevit"), L("Str_MsgLaunching", installed.Year));
+            Refreshed?.Invoke(); // the status sentence says so at once
             try
             {
                 var result = await CallToolAsync("revit_launch", new { year = installed.Year }).ConfigureAwait(true);
@@ -583,22 +707,23 @@ namespace RevitAgent.Host.ViewModels
             finally
             {
                 IsLaunching = false;
+                LaunchingYear = null;
             }
 
             await RefreshAsync().ConfigureAwait(true);
         }
 
-        private bool CanActOnSelection() => SelectedRevitInstance is not null;
+        private static bool CanActOn(RevitInstanceItem? item) => item is not null;
 
-        private bool CanClose() => SelectedRevitInstance is { LaunchedByGateway: true };
+        private static bool CanClose(RevitInstanceItem? item) => item is { LaunchedByGateway: true };
 
-        /// <summary>Screenshot of the selected Revit's main window into the preview + captures folder.</summary>
-        [RelayCommand(CanExecute = nameof(CanActOnSelection))]
-        public async Task CaptureScreenshotAsync()
+        /// <summary>Screenshot of one Revit's main window into <see cref="ScreenshotPreview"/> and the captures folder.</summary>
+        [RelayCommand(CanExecute = nameof(CanActOn))]
+        public async Task CaptureScreenshotAsync(RevitInstanceItem? item)
         {
-            if (SelectedRevitInstance is not { } item)
+            HasScreenshot = false;
+            if (item is null)
             {
-                Notify(NotificationKind.Warning, L("Str_TitleRevit"), L("Str_MsgSelectRevit"));
                 return;
             }
 
@@ -630,10 +755,9 @@ namespace RevitAgent.Host.ViewModels
                 }
 
                 ScreenshotPreview = LoadPreview(png);
+                ScreenshotOf = item;
                 HasScreenshot = true;
                 _auditLogService.AddLog("CAPTURE", "Screenshot", $"Revit pid {item.Pid} → {path}");
-                StatusMessage?.Invoke(L("Str_MsgCaptureSaved", path));
-                Notify(NotificationKind.Success, L("Str_TitleRevit"), L("Str_MsgCaptureSaved", path));
             }
             catch (Exception ex)
             {
@@ -654,63 +778,12 @@ namespace RevitAgent.Host.ViewModels
             return bitmap;
         }
 
-        /// <summary>Lists the dialogs blocking the selected Revit (revit_list_dialogs is read-only: it answers nothing).</summary>
-        [RelayCommand(CanExecute = nameof(CanActOnSelection))]
-        public async Task ListDialogsAsync()
-        {
-            if (SelectedRevitInstance is not { } item)
-            {
-                Notify(NotificationKind.Warning, L("Str_TitleRevit"), L("Str_MsgSelectRevit"));
-                return;
-            }
-
-            var result = await CallToolAsync("revit_list_dialogs", new { pid = item.Pid }).ConfigureAwait(true);
-            if (result.IsError)
-            {
-                Notify(NotificationKind.Error, L("Str_TitleDialogs"), L("Str_MsgToolFailed", "revit_list_dialogs", Describe(result)));
-                return;
-            }
-
-            var lines = new List<string>();
-            if (result.Structured is { } json && json.TryGetProperty("dialogs", out var dialogs) && dialogs.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var d in dialogs.EnumerateArray())
-                {
-                    var title = Str(d, "title");
-                    var text = Str(d, "text");
-                    var category = Str(d, "category");
-                    var buttons = d.TryGetProperty("buttons", out var bs) && bs.ValueKind == JsonValueKind.Array
-                        ? string.Join(" | ", bs.EnumerateArray().Select(b => Str(b, "text")).Where(t => t.Length > 0))
-                        : string.Empty;
-                    lines.Add($"[{category}] {title}: {Truncate(text, 140)}" + (buttons.Length > 0 ? $"  ({buttons})" : string.Empty));
-                }
-            }
-
-            DialogResults = new ObservableCollection<string>(lines);
-            HasDialogResults = lines.Count > 0;
-            if (lines.Count == 0)
-            {
-                Notify(NotificationKind.Info, L("Str_TitleDialogs"), L("Str_MsgDialogsNone", item.Pid));
-            }
-            else
-            {
-                Notify(NotificationKind.Warning, L("Str_TitleDialogs"), L("Str_MsgDialogsCount", lines.Count, item.Pid) + "\n" + string.Join("\n", lines.Take(3)));
-            }
-        }
-
         /// <summary>Closes a Revit the gateway launched. Foreign (user-owned) Revit instances are never closed from here.</summary>
         [RelayCommand(CanExecute = nameof(CanClose))]
-        public async Task CloseRevitAsync()
+        public async Task CloseRevitAsync(RevitInstanceItem? item)
         {
-            if (SelectedRevitInstance is not { } item)
+            if (item is not { LaunchedByGateway: true })
             {
-                Notify(NotificationKind.Warning, L("Str_TitleRevit"), L("Str_MsgSelectRevit"));
-                return;
-            }
-
-            if (!item.LaunchedByGateway)
-            {
-                Notify(NotificationKind.Warning, L("Str_TitleRevit"), L("Str_Tooltip_BtnCloseRevitForeign"));
                 return;
             }
 
@@ -727,7 +800,7 @@ namespace RevitAgent.Host.ViewModels
             await RefreshAsync().ConfigureAwait(true);
         }
 
-        // ---------------------------------------------------------------- gateway toggle + folders
+        // ---------------------------------------------------------------- gateway toggle
 
         [RelayCommand]
         public async Task ToggleServerAsync()
@@ -735,27 +808,11 @@ namespace RevitAgent.Host.ViewModels
             if (IsServerRunning)
             {
                 await _ipcService.StopServerAsync();
-                StatusMessage?.Invoke(L("Str_MsgGatewayStopped"));
             }
             else
             {
-                string pipeName = _configService.CurrentConfig.IpcPipeName ?? IpcConstants.DefaultMcpPipeName;
+                string pipeName = _configService.CurrentConfig.IpcPipeName ?? HostInstance.PipeName;
                 await _ipcService.StartServerAsync(pipeName);
-                StatusMessage?.Invoke(L("Str_MsgGatewayListening", $@"\\.\pipe\{_ipcService.ActivePipeName}"));
-            }
-        }
-
-        [RelayCommand]
-        public void OpenRunsFolder()
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{_paths.RunsDir}\"", UseShellExecute = true });
-                _auditLogService.AddLog("SANDBOX", "Open Folder", _paths.RunsDir);
-            }
-            catch (Exception ex)
-            {
-                _auditLogService.AddLog("ERROR", "Open Runs Folder Failed", ex.Message);
             }
         }
 
@@ -803,8 +860,5 @@ namespace RevitAgent.Host.ViewModels
 
         private static string Str(JsonElement e, string name) =>
             e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
-
-        private static string Truncate(string text, int max) =>
-            text.Length <= max ? text : text[..(max - 1)] + "…";
     }
 }

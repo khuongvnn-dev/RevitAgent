@@ -50,6 +50,9 @@ public sealed record RunSummary
 
     public string Verdict { get; init; } = "UNKNOWN";
 
+    /// <summary>Somebody stopped the run before its end; the verdict is then ERROR.</summary>
+    public bool Stopped { get; init; }
+
     public DateTimeOffset StartedAt { get; init; }
 
     public DateTimeOffset? EndedAt { get; init; }
@@ -77,6 +80,8 @@ public sealed record RunFinishInfo
 
     public string Verdict { get; init; } = "UNKNOWN";
 
+    public bool Stopped { get; init; }
+
     public int? Pid { get; init; }
 
     public int? RevitYear { get; init; }
@@ -92,8 +97,6 @@ public sealed record RunFinishInfo
     public string? ModelShaAfter { get; init; }
 
     public bool ModelUnchanged { get; init; }
-
-    public string? SessionId { get; init; }
 
     public string? PreviousRunId { get; init; }
 

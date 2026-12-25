@@ -24,6 +24,7 @@ dotnet test tests/RevitAgent.Tests/RevitAgent.Tests.csproj
 3. **Arrange, Act, Assert** in that order.
 4. **A change in behaviour comes with a test** that fails without it.
 5. Prefer waiting for a condition over fixed sleeps.
+6. **A unit test never starts Revit**, moves the mouse, writes to Telegram or uses the developer's own `%LOCALAPPDATA%\RevitAgent`. Build a gateway with `TestGateway.BuildProvider` or `AddTestGateway`: its launcher refuses, and fails the test that tried. Scenario runs use the scripted Revit (`FakeRevit`, `ScenarioHost`).
 
 ## 2. Pipes and framing
 

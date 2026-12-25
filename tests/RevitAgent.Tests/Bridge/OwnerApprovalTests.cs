@@ -99,6 +99,21 @@ public class OwnerApprovalTests
         Assert.Equal(new[] { 2024 }, asked.Years);
     }
 
+    /// <summary>"year" used to be dropped, and the call asked the owner for every installed Revit.</summary>
+    [Fact]
+    public async Task MisspeltYears_IsRefused_BeforeTheOwnerIsAsked()
+    {
+        var channel = new FakeChannel();
+        using var rig = new Rig(channel);
+
+        var result = await rig.Registry.InvokeAsync("bridge_install", JsonSerializer.SerializeToElement(new { year = 2024 }), "agent-1", CancellationToken.None);
+
+        Assert.Equal(GatewayErrorCodes.ValidationFailed, result.ErrorCode);
+        Assert.Contains("no argument 'year' (did you mean 'years'?). Accepted: years.", (result.Content[0] as TextContent)?.Text);
+        Assert.Empty(channel.Asked);
+        Assert.False(File.Exists(rig.Manifest));
+    }
+
     [Fact]
     public async Task Approve_RunsTheInstall_AndUninstallAsksAgain()
     {
@@ -230,7 +245,8 @@ public class OwnerApprovalTests
 
         var result = await rig.Registry.InvokeAsync("bridge_install", args, "agent-1", CancellationToken.None);
 
-        Assert.Equal(GatewayErrorCodes.PermissionDenied, result.ErrorCode);
+        Assert.Equal(GatewayErrorCodes.ValidationFailed, result.ErrorCode); // the tool has no such arguments at all
+        Assert.Empty(channel.Asked);
         Assert.False(File.Exists(rig.Manifest));
     }
 

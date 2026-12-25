@@ -56,6 +56,62 @@ public class GatewayMcpTests
         }
     }
 
+    /// <summary>notifications/cancelled stops the running tool; a client that is only gone does not (ADR-005: tools finish what they started).</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, "2025-11-25")]
+    [InlineData(false, null)]
+    [InlineData(false, "2025-11-25")]
+    public async Task CancelledCall_StopsTheTool_ALostClientDoesNot(bool cancel, string? protocol)
+    {
+        await using var sp = TestGateway.BuildProvider(out _);
+        var started = new TaskCompletionSource<ToolCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tool = new RegistryRig.ScriptedTool(async (call, ct) =>
+        {
+            call.ClientGone.Register(() => gone.TrySetResult());
+            started.SetResult(call);
+            await Task.WhenAny(release.Task, Task.Delay(Timeout.Infinite, ct));
+            stopped.SetResult(ct.IsCancellationRequested);
+            return ToolResult.Json(new { ok = true });
+        }, Schema.Object().Build(), TimeSpan.FromMinutes(5));
+        var audit = sp.GetRequiredService<AuditLog>();
+        var registry = new ToolRegistry([tool], new RevitAgent.Core.Policy.GatewayPolicy(), sp.GetRequiredService<RevitAgent.Core.Policy.ActionGuard>(), audit, []);
+        await using var listener = new GatewayPipeListener(new McpGatewayServer(registry, sp.GetRequiredService<GatewayEvents>(), sp, sp.GetRequiredService<SessionProfiles>()), audit);
+        var pipeName = "revitagent-test-" + Guid.NewGuid().ToString("N")[..8];
+        listener.Start(pipeName);
+        await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await pipe.ConnectAsync(5000);
+        await using var client = await McpClient.CreateAsync(new StreamClientTransport(pipe, pipe), new McpClientOptions
+        {
+            ProtocolVersion = protocol,
+            Capabilities = new ClientCapabilities { Experimental = new Dictionary<string, object> { [ToolProfiles.CapabilityKey] = JsonDocument.Parse("""{"profile":"full"}""").RootElement.Clone() } },
+        });
+        using var cts = new CancellationTokenSource();
+        var call = client.CallToolAsync(tool.Name, new Dictionary<string, object?>(), cancellationToken: cts.Token).AsTask();
+        _ = call.ContinueWith(t => t.Exception, TaskScheduler.Default); // it ends with an error either way
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        if (cancel)
+        {
+            cts.Cancel();
+        }
+        else
+        {
+            await pipe.DisposeAsync();
+        }
+
+        await gone.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        if (!cancel)
+        {
+            release.SetResult();
+        }
+
+        Assert.Equal(cancel, await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
     [Fact]
     public async Task Registry_MapsExceptionsToErrorCodes_AndAudits()
     {

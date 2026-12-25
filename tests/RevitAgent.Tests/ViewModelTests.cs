@@ -1,15 +1,10 @@
 namespace RevitAgent.Tests
 {
     using System;
-    using System.Collections.Generic;
-    using System.IO;
-    using System.Threading;
     using System.Threading.Tasks;
-    using System.Windows.Media;
     using Microsoft.Extensions.DependencyInjection;
     using RevitAgent.Host;
     using RevitAgent.Host.Converters;
-    using RevitAgent.Host.Models;
     using RevitAgent.Host.Services;
     using RevitAgent.Host.ViewModels;
     using Xunit;
@@ -38,50 +33,14 @@ namespace RevitAgent.Tests
             Assert.NotNull(provider.GetRequiredService<RevitAgent.Core.Notify.TelegramConfigStore>());
 
             // Act & Assert - ViewModels
-            Assert.NotNull(provider.GetRequiredService<AuditLogViewModel>());
+            Assert.NotNull(provider.GetRequiredService<ActivityLogViewModel>());
             Assert.NotNull(provider.GetRequiredService<SettingsViewModel>());
             Assert.NotNull(provider.GetRequiredService<DashboardViewModel>());
-            Assert.NotNull(provider.GetRequiredService<NotificationsViewModel>());
+            Assert.NotNull(provider.GetRequiredService<NowViewModel>());
+            Assert.NotNull(provider.GetRequiredService<RunHistoryViewModel>());
+            Assert.NotNull(provider.GetRequiredService<ScenarioRunnerViewModel>());
+            Assert.NotNull(provider.GetRequiredService<AddinAllowlistViewModel>());
             Assert.NotNull(provider.GetRequiredService<MainViewModel>());
-        }
-
-        [Fact]
-        public void AuditLogViewModel_FilteringAndSearching_WorksCorrectly()
-        {
-            // Arrange
-            var logService = new AuditLogService();
-            var vm = new AuditLogViewModel(logService);
-
-            var notifiedProperties = new List<string>();
-            vm.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName != null) notifiedProperties.Add(e.PropertyName);
-            };
-
-            // Act - Add logs
-            logService.AddLog("INFO", "Action1", "Details one");
-            logService.AddLog("WARN", "Action2", "Details two with Warning");
-            logService.AddLog("ERROR", "Action3", "Details three with Error");
-            logService.AddLog("IPC", "Action4", "Details four IPC message");
-
-            // Assert initial state
-            Assert.Equal(4, vm.EventLogs.Count);
-            Assert.Equal("ALL", vm.CurrentLogLevelFilter);
-
-            // Act - Filter WARN
-            vm.FilterLogLevelCommand.Execute("WARN");
-
-            // Assert
-            Assert.Equal("WARN", vm.CurrentLogLevelFilter);
-            Assert.Contains(nameof(vm.CurrentLogLevelFilter), notifiedProperties);
-
-            // Act - Search text
-            vm.SearchText = "Warning";
-            Assert.Contains(nameof(vm.SearchText), notifiedProperties);
-
-            // Act - Clear logs
-            vm.ClearLogsCommand.Execute(null);
-            Assert.Empty(vm.EventLogs);
         }
 
         [Fact]
@@ -98,96 +57,21 @@ namespace RevitAgent.Tests
         }
 
         [Fact]
-        public async Task DashboardViewModel_ToggleServer_StartsAndStopsTheGateway()
+        public async Task DashboardViewModel_ToggleServer_OpensAndClosesTheGateway()
         {
             using var rig = new Host.HostRig();
             var vm = rig.Dashboard;
 
             Assert.False(vm.IsServerRunning);
-            Assert.True(vm.ServerToggleText.Contains("Khởi động") || vm.ServerToggleText.Contains("Start"));
-
             await vm.ToggleServerCommand.ExecuteAsync(null);
             Assert.True(vm.IsServerRunning);
-            Assert.True(vm.ServerToggleText.Contains("Dừng") || vm.ServerToggleText.Contains("Stop"));
-
             await vm.ToggleServerCommand.ExecuteAsync(null);
             Assert.False(vm.IsServerRunning);
-            Assert.True(vm.ServerToggleText.Contains("Khởi động") || vm.ServerToggleText.Contains("Start"));
-        }
-
-        [Fact]
-        public async Task MainViewModel_TickAndToolbarForwarding_NotifiesPropertyChanges()
-        {
-            using var rig = new Host.HostRig();
-            rig.Instances.Add(Host.HostRig.Instance(10));
-            var mainVm = rig.NewMain();
-
-            var changedProps = new List<string>();
-            mainVm.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName != null) changedProps.Add(e.PropertyName);
-            };
-
-            mainVm.OnTick();
-
-            Assert.NotEqual("--:--:--", mainVm.Clock);
-            Assert.Contains(nameof(mainVm.Clock), changedProps);
-            Assert.NotNull(mainVm.DesktopStatusText);
-
-            // No Revit selected: UAC badge is on standby
-            Assert.True(mainVm.IsUacParityMatched);
-
-            await rig.Dashboard.RefreshAsync();
-            rig.Dashboard.SelectedRevitInstance = rig.Dashboard.RevitInstances[0];
-            mainVm.OnTick();
-            Assert.NotNull(mainVm.UacStatusText);
-
-            // Toolbar forwarding: copy the Claude Code command
-            mainVm.CopyClaudeCodeCommand.Execute(null);
-            Assert.Single(rig.Clipboard);
-        }
-
-        [Fact]
-        public void MainViewModel_ClearLogsToolbarCommand_ClearsTheAuditList()
-        {
-            using var rig = new Host.HostRig();
-            var mainVm = rig.NewMain();
-
-            rig.Log.ClearLogs();
-            rig.Log.AddLog("INFO", "Test", "Msg");
-            Assert.Single(mainVm.AuditLogs.EventLogs);
-            mainVm.ClearLogsCommand.Execute(null);
-            Assert.Empty(mainVm.AuditLogs.EventLogs);
-        }
-
-        [Fact]
-        public void ToolbarForwardingCommands_ExistAndRemovedV1CommandsAreGone()
-        {
-            var main = typeof(MainViewModel);
-            foreach (var name in new[] { "LaunchRevitCommand", "CaptureScreenshotCommand", "ListDialogsCommand", "InstallBridgeCommand", "CopyClaudeCodeCommand", "OpenRunsFolderCommand", "ToggleServerCommand", "ClearLogsCommand" })
-            {
-                Assert.NotNull(main.GetProperty(name));
-            }
-
-            foreach (var name in new[] { "DismissDialogCommand", "EmergencyEscapeCommand", "CheckPreflightCommand", "OpenSandboxCommand" })
-            {
-                Assert.Null(main.GetProperty(name));
-                Assert.Null(typeof(DashboardViewModel).GetProperty(name));
-            }
         }
 
         [Fact]
         public void ValueConverters_EvaluateCorrectly()
         {
-            // BoolToBrushConverter
-            var boolBrushConv = new BoolToBrushConverter
-            {
-                TrueBrush = Brushes.Green,
-                FalseBrush = Brushes.Red
-            };
-            Assert.Equal(Brushes.Green, boolBrushConv.Convert(true, typeof(Brush), null, System.Globalization.CultureInfo.InvariantCulture));
-            Assert.Equal(Brushes.Red, boolBrushConv.Convert(false, typeof(Brush), null, System.Globalization.CultureInfo.InvariantCulture));
-
             // BoolToVisibilityConverter
             var boolVisConv = new BoolToVisibilityConverter();
             Assert.Equal(System.Windows.Visibility.Visible, boolVisConv.Convert(true, typeof(System.Windows.Visibility), null, System.Globalization.CultureInfo.InvariantCulture));
@@ -203,14 +87,14 @@ namespace RevitAgent.Tests
             Assert.Equal(System.Windows.Visibility.Collapsed, nullVisConv.Convert("", typeof(System.Windows.Visibility), null, System.Globalization.CultureInfo.InvariantCulture));
             Assert.Equal(System.Windows.Visibility.Visible, nullVisConv.Convert("Some text", typeof(System.Windows.Visibility), null, System.Globalization.CultureInfo.InvariantCulture));
 
-            // EqualityToBrushConverter
-            var eqConv = new EqualityToBrushConverter
-            {
-                ActiveBrush = Brushes.Blue,
-                InactiveBrush = Brushes.Gray
-            };
-            Assert.Equal(Brushes.Blue, eqConv.Convert("ALL", typeof(Brush), "ALL", System.Globalization.CultureInfo.InvariantCulture));
-            Assert.Equal(Brushes.Gray, eqConv.Convert("INFO", typeof(Brush), "ALL", System.Globalization.CultureInfo.InvariantCulture));
+            // MatchConverter: a group of radio buttons shares one property
+            var match = new MatchConverter();
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            Assert.Equal(true, match.Convert(AppPage.Log, typeof(bool), AppPage.Log, culture));
+            Assert.Equal(false, match.Convert(AppPage.Now, typeof(bool), AppPage.Log, culture));
+            Assert.Equal(System.Windows.Visibility.Visible, match.Convert(AppPage.Log, typeof(System.Windows.Visibility), AppPage.Log, culture));
+            Assert.Equal(AppPage.Log, match.ConvertBack(true, typeof(AppPage), AppPage.Log, culture));
+            Assert.Equal(System.Windows.Data.Binding.DoNothing, match.ConvertBack(false, typeof(AppPage), AppPage.Log, culture));
         }
     }
 }

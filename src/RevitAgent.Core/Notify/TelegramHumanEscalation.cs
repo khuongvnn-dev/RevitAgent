@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using System.Threading.Channels;
 using RevitAgent.Core.Audit;
 using RevitAgent.Core.Tools;
@@ -7,10 +6,12 @@ namespace RevitAgent.Core.Notify;
 
 /// <summary>
 /// Manages human escalation over Telegram:
-/// - Sends photo/text with inline option buttons.
+/// - Sends the uniform question form (<see cref="HumanQuestionForm"/>) with its buttons (<see cref="HumanQuestionKeyboard"/>), and the
+///   photo first when the text is too long for a caption. Page and confirm presses replace the buttons in the same message.
 /// - Polls updates via long polling (ONE shared poller; callbacks are routed to the question whose random id they carry),
 ///   accepting callbacks ONLY from the configured chat ID (and, for a private chat, only from that user).
 /// - Answers callback, removes buttons, sends confirmation.
+/// - Tells an owner who types an answer, once, that only the buttons count; the question stays open.
 /// - Falls back to safe option on timeout (or after repeated polling failures) and sends notification.
 /// - One human_ask question at a time (queues others). Owner approvals (<see cref="HumanQuestion.BypassQueue"/>) do not
 ///   wait behind a pending human_ask: both can be open at once.
@@ -27,6 +28,7 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
     private readonly AuditLog _auditLog;
     private readonly SemaphoreSlim _queue = new(1, 1);
     private readonly TimeSpan _backoffUnit;
+    private readonly OwnerLanguage? _language;
 
     // Shared poller state (guarded by _pollGate). Telegram allows one getUpdates consumer per bot, and an offset
     // confirms every earlier update, so two questions must never poll independently.
@@ -36,13 +38,16 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
     private Task? _poller;
     private long? _offset;
 
-    public TelegramHumanEscalation(TelegramConfigStore configStore, TelegramClient client, AuditLog auditLog, TimeSpan? pollBackoffUnit = null)
+    public TelegramHumanEscalation(TelegramConfigStore configStore, TelegramClient client, AuditLog auditLog, TimeSpan? pollBackoffUnit = null, OwnerLanguage? language = null)
     {
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _auditLog = auditLog ?? throw new ArgumentNullException(nameof(auditLog));
         _backoffUnit = pollBackoffUnit ?? TimeSpan.FromSeconds(1);
+        _language = language;
     }
+
+    public bool IsAvailable => _configStore.Load() is { Enabled: true, IsConfigured: true };
 
     public TimeSpan? DefaultTimeout
     {
@@ -103,30 +108,16 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
         var token = options.BotToken!;
         var chatId = options.ChatId;
 
-        // Build inline buttons (each option on its own row for readability)
-        var buttonRows = new List<List<InlineKeyboardButton>>();
-        for (int i = 0; i < q.Options.Count; i++)
-        {
-            var optText = q.Options[i];
-            var callbackData = $"q:{questionId}:{i}";
-            buttonRows.Add(new List<InlineKeyboardButton>
-            {
-                new InlineKeyboardButton(optText, callbackData)
-            });
-        }
-        var replyMarkup = new InlineKeyboardMarkup(buttonRows);
-
-        // Format message
-        var title = HtmlEncoder.Default.Encode(q.Title ?? "Decision requested by the agent");
-        var text = HtmlEncoder.Default.Encode(q.Text ?? string.Empty);
-        var formattedMessage = $"❓ <b>{title}</b>\n\n{text}";
+        var form = new HumanQuestionForm(_language?.Culture);
+        var keyboard = new HumanQuestionKeyboard(questionId, q, form);
+        var timeout = q.Timeout ?? TimeSpan.FromMinutes(options.AskTimeoutMinutes > 0 ? options.AskTimeoutMinutes : 30);
 
         // Register before sending so no callback of this question can arrive unrouted (polling starts after the send).
         var active = new ActiveQuestion(chatId, token);
         RegisterQuestion(questionId, active);
         try
         {
-            return await AskRegisteredAsync(options, q, askedAt, ct, questionId, token, chatId, replyMarkup, formattedMessage, active);
+            return await AskRegisteredAsync(q, askedAt, timeout, ct, questionId, token, chatId, form, keyboard, active);
         }
         finally
         {
@@ -135,44 +126,53 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
     }
 
     private async Task<HumanAnswer> AskRegisteredAsync(
-        TelegramOptions options,
         HumanQuestion q,
         DateTimeOffset askedAt,
+        TimeSpan timeout,
         CancellationToken ct,
         string questionId,
         string token,
         long chatId,
-        InlineKeyboardMarkup replyMarkup,
-        string formattedMessage,
+        HumanQuestionForm form,
+        HumanQuestionKeyboard keyboard,
         ActiveQuestion active)
     {
         int sentMessageId = 0;
         try
         {
-            if (!string.IsNullOrEmpty(q.ScreenshotPath) && File.Exists(q.ScreenshotPath))
+            var message = form.Compose(q, DateTimeOffset.UtcNow + timeout);
+            var hasPhoto = !string.IsNullOrEmpty(q.ScreenshotPath) && File.Exists(q.ScreenshotPath);
+            var inCaption = hasPhoto && message.Length <= HumanQuestionForm.MaxCaptionChars;
+            if (hasPhoto)
             {
-                var bytes = await File.ReadAllBytesAsync(q.ScreenshotPath, ct);
+                var bytes = await File.ReadAllBytesAsync(q.ScreenshotPath!, ct);
                 var sendRes = await _client.SendPhotoAsync(
                     token,
                     chatId,
                     bytes,
-                    Path.GetFileName(q.ScreenshotPath),
-                    caption: formattedMessage,
-                    replyMarkup: replyMarkup,
+                    Path.GetFileName(q.ScreenshotPath)!,
+                    caption: inCaption ? message.Html : null,
+                    replyMarkup: inCaption ? keyboard.Current() : null,
                     parseMode: "HTML",
                     ct: ct);
                 sentMessageId = sendRes.Result?.MessageId ?? 0;
             }
-            else
+
+            if (!inCaption)
             {
                 var sendRes = await _client.SendMessageAsync(
                     token,
                     chatId,
-                    formattedMessage,
-                    replyMarkup: replyMarkup,
+                    message.Html,
+                    replyMarkup: keyboard.Current(),
                     parseMode: "HTML",
                     ct: ct);
                 sentMessageId = sendRes.Result?.MessageId ?? 0;
+            }
+
+            lock (_pollGate)
+            {
+                active.MessageId = sentMessageId;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -194,17 +194,15 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
 
         EnsurePoller(token);
 
-        // Determine question timeout
-        var timeoutDuration = q.Timeout ?? TimeSpan.FromMinutes(options.AskTimeoutMinutes > 0 ? options.AskTimeoutMinutes : 30);
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(timeoutDuration);
+        timeoutCts.CancelAfter(timeout);
 
         string? failureReason = null;
         try
         {
             while (true)
             {
-                TelegramCallbackQuery cb;
+                TelegramCallbackQuery? cb;
                 try
                 {
                     cb = await active.Callbacks.Reader.ReadAsync(timeoutCts.Token);
@@ -220,9 +218,46 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
                     break;
                 }
 
-                // Check if this callback matches an option of our question (the poller routed it by question id)
-                var parts = (cb.Data ?? string.Empty).Split(':');
-                if (parts.Length == 3 && int.TryParse(parts[2], out var idx) && idx >= 0 && idx < q.Options.Count)
+                if (cb is null)
+                {
+                    try
+                    {
+                        await _client.SendMessageAsync(token, chatId, form.UseTheButtons, replyMarkup: null, parseMode: null, timeoutCts.Token);
+                    }
+                    catch { }
+
+                    continue;
+                }
+
+                // The poller routed this callback by question id: q:{id}:{action}.
+                var press = keyboard.Press((cb.Data ?? string.Empty).Split(':').Last());
+                if (press.Chosen is not { } idx)
+                {
+                    // Another page, "is that right?", or nothing: always answer, or the pressed button keeps spinning.
+                    try
+                    {
+                        await _client.AnswerCallbackQueryAsync(cb.Id, press.Notice, botToken: token, ct: timeoutCts.Token);
+                    }
+                    catch { }
+
+                    if (press.Show is { } next && sentMessageId != 0)
+                    {
+                        try
+                        {
+                            await _client.EditMessageReplyMarkupAsync(token, chatId, sentMessageId, next, timeoutCts.Token);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            // The old buttons stay and still work. Pressing the same page twice also lands here ("not modified").
+                            _auditLog.Diagnostic($"Telegram refused new buttons for question '{questionId}': {TelegramClient.Redact(ex.Message, token)}");
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Timed out or cancelled: the next read ends the question.
+                        }
+                    }
+                }
+                else
                 {
                     var choice = q.Options[idx];
                     var answeredBy = cb.From?.Username ?? cb.From?.FirstName ?? cb.From?.Id.ToString() ?? "owner";
@@ -230,7 +265,7 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
                     // 1. Answer callback query
                     try
                     {
-                        await _client.AnswerCallbackQueryAsync(cb.Id, $"Selected: {choice}", botToken: token, ct: CancellationToken.None);
+                        await _client.AnswerCallbackQueryAsync(cb.Id, form.SelectedNotice(choice), botToken: token, ct: CancellationToken.None);
                     }
                     catch { }
 
@@ -247,7 +282,7 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
                     // 3. Send confirmation message
                     try
                     {
-                        await _client.SendMessageAsync(token, chatId, $"Selected: {choice}", replyMarkup: null, parseMode: null, CancellationToken.None);
+                        await _client.SendMessageAsync(token, chatId, form.Selected(choice), replyMarkup: null, parseMode: null, CancellationToken.None);
                     }
                     catch { }
 
@@ -271,7 +306,7 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
                 try
                 {
                     await _client.EditMessageReplyMarkupAsync(token, chatId, sentMessageId, replyMarkup: null, CancellationToken.None);
-                    await _client.SendMessageAsync(token, chatId, q.CancelNote?.Invoke() ?? "The question was cancelled.", replyMarkup: null, parseMode: null, CancellationToken.None);
+                    await _client.SendMessageAsync(token, chatId, q.CancelNote?.Invoke() ?? form.Cancelled, replyMarkup: null, parseMode: null, CancellationToken.None);
                 }
                 catch { }
             }
@@ -293,10 +328,7 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
         // 2. Send timeout notification
         try
         {
-            var note = failureReason is null
-                ? $"Timed out - safe option chosen: {q.SafeOption}"
-                : $"Could not read your answer - safe option chosen: {q.SafeOption}";
-            await _client.SendMessageAsync(token, chatId, note, replyMarkup: null, parseMode: null, CancellationToken.None);
+            await _client.SendMessageAsync(token, chatId, form.NotAnswered(q.SafeOption, unreadable: failureReason is not null), replyMarkup: null, parseMode: null, CancellationToken.None);
         }
         catch { }
 
@@ -326,7 +358,14 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
 
         public string Token { get; }
 
-        public Channel<TelegramCallbackQuery> Callbacks { get; } = Channel.CreateUnbounded<TelegramCallbackQuery>();
+        /// <summary>The message with the buttons; 0 until it was sent.</summary>
+        public int MessageId { get; set; }
+
+        /// <summary>The owner was told that a typed reply does not count.</summary>
+        public bool Hinted { get; set; }
+
+        /// <summary>The presses of its buttons; null: the owner typed a reply instead.</summary>
+        public Channel<TelegramCallbackQuery?> Callbacks { get; } = Channel.CreateUnbounded<TelegramCallbackQuery?>();
     }
 
     private void RegisterQuestion(string questionId, ActiveQuestion question)
@@ -502,7 +541,29 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
             if (expected != 0 && msg.Chat?.Id != expected)
             {
                 _auditLog.Diagnostic($"Unauthorized message rejected from chat {msg.Chat?.Id} (expected {expected})");
+                return;
             }
+
+            FindTypedReply(msg)?.Callbacks.Writer.TryWrite(null);
+        }
+    }
+
+    /// <summary>The open question that a typed message tries to answer, or null (also when the owner already got the hint).</summary>
+    private ActiveQuestion? FindTypedReply(TelegramMessage msg)
+    {
+        if (string.IsNullOrWhiteSpace(msg.Text ?? msg.Caption))
+        {
+            return null; // a service message, a sticker
+        }
+
+        lock (_pollGate)
+        {
+            // Message ids grow within a chat: a smaller one waited in Telegram since before the question. In a group people also talk
+            // to each other, so there only a reply to the question itself counts.
+            var open = _active.Values.Where(q => !q.Hinted && q.MessageId != 0 && q.ChatId == msg.Chat?.Id &&
+                (q.ChatId > 0 ? msg.MessageId > q.MessageId : msg.ReplyToMessage?.MessageId == q.MessageId)).ToList();
+            open.ForEach(q => q.Hinted = true); // one hint for all of them
+            return open.MaxBy(q => q.MessageId);
         }
     }
 
@@ -517,6 +578,7 @@ public sealed class TelegramHumanEscalation : IHumanEscalation
             Args: AuditLog.SummarizeArgs(GatewayJson.ToElement(new
             {
                 title = q.Title,
+                from = q.From,
                 options = q.Options,
                 safe_option = q.SafeOption,
                 timed_out = answer.TimedOut,

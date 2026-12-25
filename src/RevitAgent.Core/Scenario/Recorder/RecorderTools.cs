@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using RevitAgent.Contracts.Protocol;
+using RevitAgent.Core.Policy;
 using RevitAgent.Core.Tools;
 
 namespace RevitAgent.Core.Scenario.Recorder;
@@ -114,7 +115,9 @@ public sealed class RecorderExportTool : GatewayTool
 
         var root = Path.GetFullPath(_paths.Root).TrimEnd('\\', '/');
         var dir = call.GetString("out_dir") is { Length: > 0 } od ? Path.GetFullPath(od) : Path.Combine(root, "scenarios", name);
-        if (!dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        // ui\ and scenario.yaml too: they are written and, on overwrite, deleted.
+        if (!dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || new[] { dir, Path.Combine(dir, "ui"), Path.Combine(dir, ScenarioDefinition.FileName) }.Any(p => !RealPath.IsInside(p, root)))
         {
             throw GatewayException.Denied($"out_dir must be inside the gateway home folder ({root}).");
         }

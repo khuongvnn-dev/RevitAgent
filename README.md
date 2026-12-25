@@ -9,12 +9,13 @@ Antigravity, can then observe Revit, act on it like a user, read the model to ve
 ## Key features
 
 - **Agent-agnostic:** plain MCP over stdio; the safety rules live in the gateway, not in the client.
-- **Works with any Revit and any add-in:** a UI Automation layer needs nothing installed in Revit; an optional Bridge add-in adds API-level reads and the ribbon of every add-in.
+- **Works with any Revit and any add-in:** a UI Automation layer needs nothing installed in Revit; an optional Bridge add-in adds API-level reads and edits and the ribbon of every add-in.
+- **Tools first, UI last:** six general tools change a model through the Revit API (set values, create, move/copy/rotate/delete, True North, save, export), all or nothing and on a sandbox copy only. The UI is for what no tool covers.
 - **Observe, act, verify:** UI snapshots and screenshots, dialog detection, model/schedule reads to check what the UI did.
 - **Safe by default:** models are only opened from a sandbox copy, never saved over; dialogs that need a human are never answered by the AI.
 - **Scenarios and macros:** a scenario is a folder with a `scenario.yaml` run by the gateway; macros are verified recipes exposed through two tools.
 - **Record and replay:** record one AI-solved run, replay it without an AI.
-- **Small tool surface for small models:** 67 tools; the default `core` profile lists 18.
+- **Small tool surface for small models:** 75 tools; the default `core` profile lists 27.
 - **Audited:** every tool call is logged; evidence of a run goes to the run store.
 
 ## How it works
@@ -24,20 +25,32 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
                          (or --headless: the gateway runs inside the Shim)
                                                     |
         UI layer (any Revit, nothing to install)    |   API layer (Bridge add-in, pipe revitagent-bridge-<pid>)
-        out-of-process UI Automation,               |   model and schedule reads, ribbon of ALL add-ins,
-        screenshots, Win32 dialog detection         |   PostCommand, sandbox document open/close
+        out-of-process UI Automation,               |   model and schedule reads and edits, ribbon of ALL add-ins,
+        screenshots, Win32 dialog detection         |   PostCommand, sandbox document open/save/export/close
 ```
 
 | Project | Role |
 |---|---|
 | `src/RevitAgent.Shim` | stdio MCP entry point for the client; relays to the Host or runs the gateway headless. |
-| `src/RevitAgent.Host` | WPF dashboard (Bridge install, running Revits, permissions, audit) and the gateway. |
+| `src/RevitAgent.Host` | WPF dashboard (what the AI does now, runs, log, settings) and the gateway. |
 | `src/RevitAgent.Core` | Gateway logic: tools, policy, UI automation, Revit process/dialog handling, sandbox, scenarios, macros. |
 | `src/RevitAgent.Bridge` | In-Revit add-in, one build per Revit year (net48 for 2022-2024, net8 for 2025-2026). |
 | `src/RevitAgent.Contracts` | Shared constants and wire code (netstandard2.0). |
 | `tools/RevitAgent.E2E` | End-to-end harness against a real Revit; evidence goes to `%REVITAGENT_HOME%\runs`. |
 
-## Quick start
+## Install
+
+Requires Windows and Revit 2022-2026.
+
+1. Download and run [RevitAgentApp-win-Setup.exe](https://github.com/khuongvnn-dev/RevitAgent/releases/latest/download/RevitAgentApp-win-Setup.exe). It needs no administrator rights. Windows may warn you because the file is not signed.
+2. In the dashboard, press *Install Bridge* for your Revit (Settings, Revit and Bridge). Open Revit again if it was running.
+3. Press *Connect an AI* and follow the instructions.
+
+- **Updates:** RevitAgent looks for a new version when it starts and once a day, and installs it when you close it. The Bridges it installed are updated with it; they work after Revit is opened again.
+- **Early access:** a switch in *About*. It gives you new features before the official version. They may still have faults.
+- **Report a problem:** makes one ZIP on your computer and sends nothing. *Full logs* and *Last run that failed* hold your file and project names, and the run also typed text and pictures of Revit. The [Issues page](https://github.com/khuongvnn-dev/RevitAgent/issues) is public: anybody can read what you write and download what you attach.
+
+## Build from source
 
 Requires Windows, the .NET 10 SDK (plus the .NET 8 SDK to build the Bridge for Revit 2025/2026) and Revit 2022-2026.
 
@@ -47,7 +60,7 @@ dotnet test tests\RevitAgent.Tests\RevitAgent.Tests.csproj     # UI/dialog tests
 src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard: install the Bridge, see Revit, connect AI
 ```
 
-1. **Install the Bridge (optional but recommended):** the *Install Bridge* button on the dashboard, or the `bridge_install` tool. Build every year with `scripts\build-bridge.ps1`. A running Revit must be restarted.
+1. **Install the Bridge (optional but recommended):** *Install Bridge* in the dashboard (Settings, Revit and Bridge), or the `bridge_install` tool. Build every year with `scripts\build-bridge.ps1`. A running Revit must be restarted.
 2. **Connect an AI client:** every client runs the Shim over stdio, for example
 
    ```powershell
@@ -55,7 +68,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    ```
 
    Setup for Claude Code, Claude Desktop, Cursor, Antigravity (agy), Codex CLI, other MCP clients and open models, and how to choose a profile per model: section 1 of [docs/agent-guide/README.md](docs/agent-guide/README.md).
-3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 18 tools, `full` lists all 67. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
+3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 27 tools, `full` lists all 75. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
 4. **Acceptance on a real Revit:** open Revit 2024, then `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
 ## Tool groups
@@ -65,14 +78,16 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `gateway_*`, `bridge_*` | gateway_get_info; bridge_status, list_installs, install, uninstall | Self-description, install the Bridge per Revit year. |
 | `revit_*` | list_installed, list_instances, launch, close, get_state, wait_ready, list_dialogs, handle_dialog | Find, start, close Revit; readiness gate; dialogs. |
 | `ui_*` | list_windows, snapshot, find, inspect, click, type, select, toggle, expand, keys, scroll, wait, expect, read_table, screenshot, run_script | Drive Revit and add-in windows. |
-| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, schedule_create, ... | Read the model through the Bridge; `schedule_create` only on a sandbox copy. |
+| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, ... | Read the model through the Bridge. |
+| `model_*`, `project_*`, `doc_*`, `schedule_*` (changes) | model_set_values, model_create_elements, model_transform_elements, project_set_position, doc_save, doc_export, schedule_create | Change, save and export a model through the Revit API; changes only on a sandbox copy, rolled back on any error. |
+| `family_*` | search, load_online | Find a fitting family: open model, `.rfa` folders, model files; Autodesk's online library only if the owner switches it on. |
 | `ribbon_list_items`, `command_post` | | See and run the ribbon button of any add-in. |
 | `sandbox_*` | create_run, copy_model, list_runs | Model copy plus SHA-256 proof the original is unchanged. |
 | `scenario_*`, `recorder_*` | validate, run, list_runs; start, stop, export | Scenarios with checks and reports; record and replay. |
 | `macro_list`, `macro_run` | built-in `create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule` | Verified multi-step recipes ([macros](docs/agent-guide/macros.md)). |
-| `human_ask` | | Ask the owner a question. |
+| `human_ask` | | Ask the owner on Telegram with buttons and wait. Scripts and agents without MCP use `RevitAgent.Shim.exe ask` ([guide](docs/agent-guide/README.md#ask-the-owner)). |
 
-The table lists the main groups only. All 67 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
+The table lists the main groups only. All 75 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
 
 ## Safety principles
 
@@ -83,13 +98,13 @@ Enforced by the gateway for every client:
    - The gateway may safe-dismiss harmless dialogs that block its own operation in a Revit it launched (see [revit-process-and-dialogs.md](docs/agent-guide/revit-process-and-dialogs.md)).
    - Optionally, a forbidden dialog in unattended runs can be escalated to the owner, who chooses the button.
    - Dialog safety recognises English and Vietnamese Revit; dialogs in other UI languages are left for a human.
-2. **Only a Revit the gateway launched is closed or killed.** Closing the user's own Revit needs the owner's approval (dashboard or Telegram) and is graceful only: one close request, Revit's own save prompt stays for the user, never killed. For the user's own Revit the AI may always read, but may act (click, type, run commands, open/close documents) only while the owner turns on **"Let AI act on my Revit"** on the dashboard. It is time-limited, held in Host memory only, revocable at any moment, and each use is audited.
+2. **Only a Revit the gateway launched is closed or killed.** Closing the user's own Revit needs the owner's approval (dashboard or Telegram) and is graceful only: one close request, Revit's own save prompt stays for the user, never killed. For the user's own Revit the AI may always read, but may act (click, type, run commands, open/close documents) only after the owner pressed **"Let AI act"** on that Revit in the dashboard. It is time-limited, held in Host memory only, revocable at any moment, and each use is audited.
    - UI input (`ui_*` actions, scripts, `revit_handle_dialog`) reaches only Revit, plus applications the owner lists in the dashboard settings, and never the RevitAgent dashboard or other gateway processes; reading any window stays allowed.
 3. **Models are opened only from the sandbox** (`%REVITAGENT_HOME%\runs`, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
-   - Residual risk: in the user's own Revit with "Let AI act on my Revit" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
+   - Residual risk: in the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
 4. **Every tool call is audited** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); a permission ceiling (Read/Interact/Write/Admin) is set on the dashboard.
 5. **No tool runs arbitrary code.**
-6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and pre-trusts the Bridge's AddInId in Revit's per-user CodeSigning registry key, so Revit does not show the unsigned add-in prompt for the Bridge. It needs owner approval, and `bridge_uninstall` removes the trust entry again.
+6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and pre-trusts the Bridge's AddInId in Revit's per-user CodeSigning registry key, so Revit does not show the unsigned add-in prompt for the Bridge. It needs owner approval, and `bridge_uninstall` removes the trust entry again. After an update, RevitAgent replaces the Bridges it installed itself with its new builds without asking again. It never adds a Bridge to a Revit that has none, and it leaves a Bridge from elsewhere alone.
 
 ## Documentation
 

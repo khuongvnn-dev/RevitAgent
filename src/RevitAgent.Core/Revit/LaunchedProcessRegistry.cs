@@ -103,6 +103,7 @@ public sealed class LaunchedProcessRegistry
     {
         lock (_gate)
         {
+            _dropped.RemoveAll(e => e.Pid == pid);
             var all = ReadAll();
             var keep = all.Where(e => e.Pid != pid).ToList();
             if (keep.Count != all.Count)
@@ -113,6 +114,22 @@ public sealed class LaunchedProcessRegistry
     }
 
     private readonly HashSet<int> _gracefulClosingPids = new();
+
+    private readonly List<LaunchedProcess> _dropped = new();
+
+    /// <summary>
+    /// Ended processes that this instance dropped from the file on a read, since the last call. Without them the watchdog misses most
+    /// ends: the dashboard reads the list more often than the watchdog polls.
+    /// </summary>
+    public IReadOnlyList<LaunchedProcess> TakeDropped()
+    {
+        lock (_gate)
+        {
+            var dropped = _dropped.ToArray();
+            _dropped.Clear();
+            return dropped;
+        }
+    }
 
     /// <summary>All registered entries without pruning gone processes (for watchdog crash detection).</summary>
     public IReadOnlyList<LaunchedProcess> ReadAllEntries()
@@ -204,6 +221,7 @@ public sealed class LaunchedProcessRegistry
         if (states.Any(s => s.State == Liveness.Gone))
         {
             Write(states.Where(s => s.State != Liveness.Gone).Select(s => s.Entry).ToList());
+            _dropped.AddRange(states.Where(s => s.State == Liveness.Gone).Select(s => s.Entry));
         }
 
         return states.Where(s => s.State == Liveness.Same).Select(s => s.Entry).ToList();

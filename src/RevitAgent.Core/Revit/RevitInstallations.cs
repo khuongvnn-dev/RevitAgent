@@ -35,6 +35,12 @@ public static class RevitInstallations
     private static readonly Regex YearKey = new(@"^(20\d\d)$", RegexOptions.Compiled);
     private static readonly Regex UninstallName = new(@"^(?:Autodesk\s+)?Revit\s+(20\d\d)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Revit.exe files the owner pointed at in the dashboard (<see cref="RevitListStore"/>), for installs the registry does
+    /// not know. Set once at start by the process that owns the gateway; an installed release found normally wins.
+    /// </summary>
+    public static Func<IReadOnlyList<string>> ExtraExecutables { get; set; } = () => Array.Empty<string>();
+
     public static IReadOnlyList<RevitInstallation> Discover()
     {
         var dirs = new Dictionary<int, string>();
@@ -93,6 +99,14 @@ public static class RevitInstallations
             if (!dirs.ContainsKey(year) && HasExe(def))
             {
                 dirs[year] = def;
+            }
+        }
+
+        foreach (var exe in ExtraExecutables())
+        {
+            if (Path.GetDirectoryName(exe) is { Length: > 0 } dir && HasExe(dir) && YearOfExecutable(exe) is int year)
+            {
+                dirs.TryAdd(year, dir);
             }
         }
 

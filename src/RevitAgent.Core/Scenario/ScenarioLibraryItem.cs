@@ -19,6 +19,9 @@ public sealed class ScenarioLibraryItem
 
     public string? LastVerdict { get; init; }
 
+    /// <summary>Somebody stopped the last run before its end.</summary>
+    public bool LastStopped { get; init; }
+
     public string? LastRunId { get; init; }
 
     public DateTimeOffset? LastRunTime { get; init; }

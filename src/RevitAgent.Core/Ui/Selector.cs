@@ -191,6 +191,25 @@ public sealed class Selector
         return string.Join(";", parts);
     }
 
+    /// <summary>With index=n, keeps only that match of <paramref name="matches"/> (none when there are fewer).</summary>
+    public void ApplyIndex<T>(List<T> matches)
+    {
+        if (!HasIndex)
+        {
+            return;
+        }
+
+        if (matches.Count <= Index)
+        {
+            matches.Clear();
+            return;
+        }
+
+        var one = matches[Index];
+        matches.Clear();
+        matches.Add(one);
+    }
+
     public override string ToString() => Raw;
 
     private static string QuoteIfNeeded(string v) =>

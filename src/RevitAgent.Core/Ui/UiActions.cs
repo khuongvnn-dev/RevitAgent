@@ -379,21 +379,40 @@ public static class UiActions
             }
         }
 
+        // A popup fills in over a moment after Expand: look again until the item shows up or the item list stops growing,
+        // and name the available items while the list is still open.
         IUIAutomationElement? hit;
+        var limit1 = TimeSpan.FromSeconds(1);
         if (item is not null)
         {
-            hit = ElementSearch.Find(op.Core, t.Element, Selector.ForName(item, false), 1, TimeSpan.FromSeconds(5), op.Token, includeOffscreen: true).Matches.FirstOrDefault()
-                ?? ElementSearch.Find(op.Core, t.Element, Selector.ForName(item, true), 1, TimeSpan.FromSeconds(5), op.Token, includeOffscreen: true).Matches.FirstOrDefault();
+            IUIAutomationElement? Find(bool contains) =>
+                ElementSearch.Find(op.Core, t.Element, Selector.ForName(item, contains), 1, TimeSpan.FromSeconds(5), op.Token, includeOffscreen: true).Matches.FirstOrDefault();
+            var seen = ReadSettled(
+                () =>
+                {
+                    var found = Find(false) ?? Find(true);
+                    return (Hit: found, Names: found is null ? ItemsOf(op, t.Element).Select(n => n.Name).ToArray() : Array.Empty<string>());
+                },
+                (a, b) => b.Hit is not null || (b.Names.Length > 0 && a.Names.Length == b.Names.Length),
+                limit1,
+                op.Sleep,
+                r => r.Hit is not null);
+            hit = seen.Hit;
             if (hit is null)
             {
                 CollapseIf(ec, expandedByUs);
-                var names = ItemsOf(op, t.Element).Take(30).Select(n => n.Name).Where(n => n.Length > 0).ToArray();
+                var names = seen.Names.Take(30).Where(n => n.Length > 0).ToArray();
                 throw GatewayException.NotFound($"No item named '{item}' inside {d}.", new { available = names });
             }
         }
         else
         {
-            var items = ItemsOf(op, t.Element);
+            var items = ReadSettled(
+                () => ItemsOf(op, t.Element),
+                (a, b) => b.Count > 0 && a.Count == b.Count,
+                limit1,
+                op.Sleep,
+                list => index!.Value < list.Count);
             if (index!.Value < 0 || index.Value >= items.Count)
             {
                 CollapseIf(ec, expandedByUs);
@@ -575,6 +594,8 @@ public static class UiActions
         var container = ScrollContainer(op, t.Element);
         if (container is not null && container.Patterns.Scroll.TryGetPattern(out var sp))
         {
+            (double H, double V) Percent() => (SafeRead(() => sp.HorizontalScrollPercent.Value, -1d), SafeRead(() => sp.VerticalScrollPercent.Value, -1d));
+            var before = Percent();
             int done = 0;
             for (; done < amount; done++)
             {
@@ -588,13 +609,15 @@ public static class UiActions
                 }
             }
 
+            // The provider may report the old position for a moment. At the end of the range it never moves: short limit.
+            var after = ReadSettled(Percent, (a, b) => a == b && b != before, TimeSpan.FromMilliseconds(done > 0 ? 500 : 0), op.Sleep);
             return new Dictionary<string, object?>
             {
                 ["action"] = "scrolled",
                 ["direction"] = dir,
                 ["steps"] = done,
-                ["horizontal_percent"] = Math.Round(SafeRead(() => sp.HorizontalScrollPercent.Value, -1d), 1),
-                ["vertical_percent"] = Math.Round(SafeRead(() => sp.VerticalScrollPercent.Value, -1d), 1),
+                ["horizontal_percent"] = Math.Round(after.H, 1),
+                ["vertical_percent"] = Math.Round(after.V, 1),
             };
         }
 
@@ -1140,6 +1163,29 @@ public static class UiActions
         return true;
     }
 
+    /// <summary>
+    /// Reads until <paramref name="settled"/>(previous, current) holds, at most <paramref name="limit"/>: for values a UI
+    /// provider updates a moment after the call that changed them. Returns the last reading.
+    /// </summary>
+    public static T ReadSettled<T>(Func<T> read, Func<T, T, bool> settled, TimeSpan limit, Action<int> sleep, Func<T, bool>? enough = null)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var last = read();
+        while (enough?.Invoke(last) != true && sw.Elapsed < limit)
+        {
+            sleep(30);
+            var now = read();
+            var done = settled(last, now);
+            last = now;
+            if (done)
+            {
+                break;
+            }
+        }
+
+        return last;
+    }
+
     public static T SafeRead<T>(Func<T> read, T fallback)
     {
         try
@@ -1281,6 +1327,17 @@ public static class UiActions
         return names;
     }
 
+    /// <summary>
+    /// The name WPF gives a DataGrid cell without text: its row object and column ("Item: Acme.Row, Column Display Index: 2").
+    /// It is not what the user sees, so such a cell reads as empty (or as its content, e.g. a check box).
+    /// </summary>
+    public static bool IsDefaultCellName(string name)
+    {
+        const string Column = ", Column Display Index: ";
+        var at = name.LastIndexOf(Column, StringComparison.Ordinal);
+        return at > 0 && name.StartsWith("Item: ", StringComparison.Ordinal) && name[(at + Column.Length)..] is { Length: > 0 } digits && digits.All(char.IsDigit);
+    }
+
     private static string CellText(UiOp op, IUIAutomationElement e, int depth)
     {
         try
@@ -1291,7 +1348,7 @@ public static class UiActions
                 return n.Value!;
             }
 
-            if (n.Name.Length > 0)
+            if (n.Name.Length > 0 && !IsDefaultCellName(n.Name))
             {
                 return n.Name;
             }

@@ -82,8 +82,17 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\BridgeWire.cs" Link="Shared\BridgeWire.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\BridgePipeNames.cs" Link="Shared\BridgePipeNames.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\CommandSafety.cs" Link="Shared\CommandSafety.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\EditVocabulary.cs" Link="Shared\EditVocabulary.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\OwnDialogs.cs" Link="Shared\OwnDialogs.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ExportFiles.cs" Link="Shared\ExportFiles.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\NewElements.cs" Link="Shared\NewElements.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\PlacementCheck.cs" Link="Shared\PlacementCheck.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScheduleHeader.cs" Link="Shared\ScheduleHeader.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\SolidPart.cs" Link="Shared\SolidPart.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SandboxSaveGuard.cs" Link="Shared\SandboxSaveGuard.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ToolInput.cs" Link="Shared\ToolInput.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\WallOutline.cs" Link="Shared\WallOutline.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\WindowClasses.cs" Link="Shared\WindowClasses.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireJson.cs" Link="Shared\WireJson.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireFraming.cs" Link="Shared\WireFraming.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\BridgeServerCore.cs" Link="Shared\BridgeServerCore.cs" />

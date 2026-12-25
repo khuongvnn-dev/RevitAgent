@@ -11,8 +11,6 @@ namespace RevitAgent.Core.Mcp;
 /// </summary>
 public sealed class GatewayPipeListener : IAsyncDisposable
 {
-    public const string DefaultPipeName = "revitagent-mcp";
-
     private readonly McpGatewayServer _server;
     private readonly AuditLog _audit;
     private readonly List<Task> _sessions = new();
@@ -49,7 +47,7 @@ public sealed class GatewayPipeListener : IAsyncDisposable
             return;
         }
 
-        PipeName = string.IsNullOrWhiteSpace(pipeName) ? DefaultPipeName : pipeName;
+        PipeName = string.IsNullOrWhiteSpace(pipeName) ? HostInstance.PipeName : pipeName;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         var name = PipeName;
@@ -129,8 +127,9 @@ public sealed class GatewayPipeListener : IAsyncDisposable
                 try
                 {
                     // The relay Shim's profile line is consumed here, before the MCP server handles anything (no race with tools/list).
-                    var (input, announced) = await ShimPreamble.ReadAsync(connected, ct).ConfigureAwait(false);
-                    await _server.RunSessionAsync(input, connected, id, ct, announced).ConfigureAwait(false);
+                    var clientGone = new CancellationTokenSource(); // not disposed: a last read may still cancel it, and it holds no timer
+                    var (input, announced) = await ShimPreamble.ReadAsync(connected, ct, clientGone.Cancel).ConfigureAwait(false);
+                    await _server.RunSessionAsync(input, connected, id, ct, announced, clientGone.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {

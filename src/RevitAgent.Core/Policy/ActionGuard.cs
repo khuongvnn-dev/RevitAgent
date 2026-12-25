@@ -44,7 +44,7 @@ public sealed class SystemWindowProcessResolver : IWindowProcessResolver
 /// </summary>
 public sealed class ActionGuard
 {
-    public const string DashboardSwitch = "Let AI act on my Revit";
+    public const string DashboardSwitch = "Let AI act";
 
     private readonly IActionGrantProvider _grants;
     private readonly IRevitProcessProbe _probe;
@@ -99,7 +99,7 @@ public sealed class ActionGuard
         {
             throw GatewayException.Denied(
                 $"Tool '{toolName}' would act on Revit pid {pid}, which the user started (not launched by the gateway). " +
-                $"Ask the user to enable \"{DashboardSwitch}\" for it on the RevitAgent dashboard (time-limited), then retry. " +
+                $"Ask the user to press \"{DashboardSwitch}\" on that Revit in the RevitAgent dashboard (time-limited), then retry. " +
                 "Read-only tools (revit_list_instances, ui_snapshot, model_query_elements, ...) still work without it. " +
                 "Or launch your own Revit with revit_launch (only if the user asked).",
                 new { pid, needs = "action_grant" });

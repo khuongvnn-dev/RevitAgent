@@ -5,14 +5,13 @@ namespace RevitAgent.Host.Services
     using System.Threading;
     using System.Threading.Tasks;
     using RevitAgent.Core;
-    using RevitAgent.Core.Audit;
     using RevitAgent.Core.Mcp;
 
     /// <summary>
     /// Dashboard-facing wrapper around the gateway's MCP pipe listener (RevitAgent.Core).
     /// AI clients connect through RevitAgent.Shim (stdio relay) to <c>\\.\pipe\revitagent-mcp</c>;
-    /// every tool call is executed by the Core <see cref="RevitAgent.Core.Tools.ToolRegistry"/> and
-    /// mirrored into the dashboard log.
+    /// every tool call is executed by the Core <see cref="RevitAgent.Core.Tools.ToolRegistry"/>. Connections and status
+    /// lines go to the dashboard log; the log page reads the calls themselves from the audit log.
     /// </summary>
     public sealed class HostIpcService : IHostIpcService
     {
@@ -22,7 +21,7 @@ namespace RevitAgent.Host.Services
         private readonly HashSet<int> _bridgePids = new();
         private readonly object _gate = new();
 
-        public HostIpcService(GatewayPipeListener listener, GatewayEvents events, AuditLog audit, IAuditLogService logService)
+        public HostIpcService(GatewayPipeListener listener, GatewayEvents events, IAuditLogService logService)
         {
             _listener = listener ?? throw new ArgumentNullException(nameof(listener));
             _events = events ?? throw new ArgumentNullException(nameof(events));
@@ -32,15 +31,11 @@ namespace RevitAgent.Host.Services
             _events.ClientDisconnected += id => _logService.AddLog("MCP", "Client Disconnected", $"AI client disconnected ({id}).");
             _events.Status += (category, message) => _logService.AddLog(category, category, message);
             _events.BridgeStateChanged += OnBridgeStateChanged;
-            audit.Recorded += e => _logService.AddLog(
-                e.Ok ? "TOOL" : "ERROR",
-                e.Tool,
-                e.Ok ? $"OK {e.DurationMs} ms · {e.Args}" : $"{e.ErrorCode} {e.DurationMs} ms · {e.Args}");
         }
 
         public bool IsRunning => _listener.IsRunning;
 
-        public string ActivePipeName => _listener.PipeName ?? GatewayPipeListener.DefaultPipeName;
+        public string ActivePipeName => _listener.PipeName ?? HostInstance.PipeName;
 
         public bool IsBridgeConnected
         {
@@ -64,7 +59,7 @@ namespace RevitAgent.Host.Services
                 return Task.CompletedTask;
             }
 
-            _listener.Start(string.IsNullOrWhiteSpace(pipeName) ? GatewayPipeListener.DefaultPipeName : pipeName);
+            _listener.Start(string.IsNullOrWhiteSpace(pipeName) ? HostInstance.PipeName : pipeName);
             ServerStateChanged?.Invoke(true);
             _logService.AddLog("IPC", "Gateway Started", $"MCP gateway listening on \\\\.\\pipe\\{ActivePipeName}");
             return Task.CompletedTask;
@@ -77,12 +72,14 @@ namespace RevitAgent.Host.Services
                 return;
             }
 
-            await _listener.StopAsync().ConfigureAwait(false);
+            // Back on the caller's thread: the listeners of this event change lists that belong to the window.
+            await _listener.StopAsync().ConfigureAwait(true);
             ServerStateChanged?.Invoke(false);
             _logService.AddLog("IPC", "Gateway Stopped", "MCP gateway stopped.");
         }
 
-        public async ValueTask DisposeAsync() => await StopServerAsync().ConfigureAwait(false);
+        /// <summary>At exit the window is gone, so nobody is told.</summary>
+        public async ValueTask DisposeAsync() => await _listener.StopAsync().ConfigureAwait(false);
 
         private void OnBridgeStateChanged(int pid, bool connected)
         {

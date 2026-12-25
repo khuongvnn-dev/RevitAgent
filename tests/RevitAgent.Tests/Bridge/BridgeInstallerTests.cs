@@ -41,9 +41,10 @@ public class BridgeInstallerTests
 
         public string InstallRoot => Path.Combine(Root, "bridge");
 
-        public BridgeInstallEnvironment Environment() => new()
+        /// <param name="dataFolder">Another one is another RevitAgent for the same Revit.</param>
+        public BridgeInstallEnvironment Environment(string dataFolder = "") => new()
         {
-            InstallRoot = Path.Combine(Root, "bridge"),
+            InstallRoot = Path.Combine(Root, dataFolder, "bridge"),
             UserAddinsDir = y => Path.Combine(Addins, y.ToString()),
             Trust = Trust,
             Installations = () => new[] { Revit(2022), Revit(2024) },
@@ -330,6 +331,96 @@ public class BridgeInstallerTests
         policy.MaxPermission = ToolPermission.Write;
         var denied = await registry.InvokeAsync("bridge_install", null, "t", CancellationToken.None);
         Assert.Equal(GatewayErrorCodes.PermissionDenied, denied.ErrorCode);
+    }
+
+    private static string LoadedDll(Sandbox s, int year) =>
+        XDocument.Load(s.Manifest(year)).Root!.Element("AddIn")!.Element("Assembly")!.Value;
+
+    [Fact]
+    public void States_TellWhichRevitHasABridge_AndWhetherItIsTheBuildOfThisProgram()
+    {
+        var s = new Sandbox();
+        Assert.Equal([new BridgeState(2022, null, true), new BridgeState(2024, null, true)], s.Installer.States());
+
+        s.Installer.Install(new[] { 2024 });
+        Assert.True(s.Installer.States()[1] is { Installed: true, UpToDate: true });
+
+        s.WritePayload(2024, "build-24-v2");
+        Assert.True(s.Installer.States()[1] is { Installed: true, UpToDate: false });
+        Assert.False(s.Installer.States()[0].Installed);
+
+        Directory.Delete(s.Payload, recursive: true); // nothing to compare with
+        Assert.True(s.Installer.States()[1].UpToDate);
+    }
+
+    [Fact]
+    public void RenewFrom_ReplacesTheBridgesThatCameFromThere_AndInstallsNoneWhereThereIsNone()
+    {
+        var s = new Sandbox();
+        s.Installer.Install(new[] { 2024 });
+        Assert.Empty(s.Installer.RenewFrom(s.Payload)); // the same build
+
+        s.WritePayload(2022, "build-22-v2");
+        s.WritePayload(2024, "build-24-v2");
+
+        Assert.Equal([new BridgeRenewal(2024, null)], s.Installer.RenewFrom(s.Payload));
+        Assert.Equal("build-24-v2", File.ReadAllText(LoadedDll(s, 2024)));
+        Assert.False(File.Exists(s.Manifest(2022)));
+        Assert.Empty(s.Installer.RenewFrom(s.Payload));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("trial")] // another RevitAgent, with its own data folder, took over after ours had been installed
+    public void RenewFrom_LeavesABridgeFromElsewhereAlone(string dataFolder)
+    {
+        var s = new Sandbox();
+        s.Installer.Install(new[] { 2024 });
+        var ownBuild = Path.Combine(s.Root, "source", "bin");
+        Directory.CreateDirectory(Path.Combine(ownBuild, "R24"));
+        File.WriteAllText(Path.Combine(ownBuild, "R24", BridgeWire.AssemblyFileName), "my own build");
+        new BridgeInstaller(s.Environment(dataFolder)).Install(new[] { 2024 }, ownBuild);
+
+        Assert.Empty(s.Installer.RenewFrom(s.Payload));
+        Assert.Equal("my own build", File.ReadAllText(LoadedDll(s, 2024)));
+
+        File.Delete(Path.Combine(s.Environment(dataFolder).InstallRoot, "R24", "install.json")); // nobody knows where it came from
+        Assert.Empty(s.Installer.RenewFrom(s.Payload));
+    }
+
+    [Fact]
+    public void RenewFrom_WhileRevitHoldsTheOldOne_PutsTheNewOneBeside()
+    {
+        var s = new Sandbox();
+        s.Installer.Install(new[] { 2024 });
+        var old = LoadedDll(s, 2024);
+        s.WritePayload(2024, "build-24-v2");
+        using (new FileStream(old, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Null(Assert.Single(s.Installer.RenewFrom(s.Payload)).Problem);
+            Assert.Equal("build-24-v2", File.ReadAllText(LoadedDll(s, 2024)));
+            Assert.True(File.Exists(old));
+        }
+    }
+
+    [Fact]
+    public void RenewFrom_NamesTheYearThatFailed_AndGoesOnWithTheNext()
+    {
+        var s = new Sandbox();
+        s.Installer.Install(null);
+        s.WritePayload(2022, "build-22-v2");
+        s.WritePayload(2024, "build-24-v2");
+        IReadOnlyList<BridgeRenewal> renewed;
+        using (new FileStream(s.Manifest(2022), FileMode.Open, FileAccess.Read, FileShare.Read)) // a virus scanner
+        {
+            renewed = s.Installer.RenewFrom(s.Payload);
+        }
+
+        Assert.Equal([2022, 2024], renewed.Select(r => r.Year));
+        Assert.NotEmpty(renewed[0].Problem!);
+        Assert.Null(renewed[1].Problem);
+        Assert.Equal("build-22-v1", File.ReadAllText(LoadedDll(s, 2022))); // the old one still works
+        Assert.Equal([new BridgeRenewal(2022, null)], s.Installer.RenewFrom(s.Payload)); // the next start does it
     }
 
     [Fact]

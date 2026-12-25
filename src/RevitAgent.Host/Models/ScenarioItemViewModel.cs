@@ -1,56 +1,33 @@
-using System;
-using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RevitAgent.Core.Scenario;
 
 namespace RevitAgent.Host.Models;
 
+/// <summary>A scenario of the library, as a line to tick.</summary>
 public partial class ScenarioItemViewModel : ObservableObject
 {
+    public ScenarioItemViewModel(ScenarioLibraryItem item, string lastResult)
+    {
+        Item = item;
+        LastResult = lastResult;
+    }
+
     public ScenarioLibraryItem Item { get; }
 
+    /// <summary>Ticked in "Run scenarios".</summary>
     [ObservableProperty]
     private bool _isSelected;
 
-    public ScenarioItemViewModel(ScenarioLibraryItem item)
-    {
-        Item = item;
-    }
+    /// <summary>Ticked in "Overnight schedule".</summary>
+    [ObservableProperty]
+    private bool _isScheduled;
 
-    public string Name => Item.Name;
-
-    public string ScenarioName => Item.ScenarioName;
+    public string Name => string.IsNullOrWhiteSpace(Item.ScenarioName) ? Item.Name : Item.ScenarioName;
 
     public string Directory => Item.Directory;
 
-    public int? RevitVersion => Item.RevitVersion;
+    public string LastResult { get; }
 
-    public string? Description => Item.Description;
-
-    public string LastVerdict => Item.LastVerdict ?? "--";
-
-    public string? LastRunId => Item.LastRunId;
-
-    public DateTimeOffset? LastRunTime => Item.LastRunTime;
-
-    public string FormattedLastRun => LastRunTime.HasValue
-        ? LastRunTime.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
-        : "--";
-
-    public Brush VerdictBrush
-    {
-        get
-        {
-            var v = (Item.LastVerdict ?? string.Empty).ToUpperInvariant();
-            return v switch
-            {
-                "PASS" => new SolidColorBrush(Color.FromRgb(16, 185, 129)),       // Emerald Green #10B981
-                "FAIL" => new SolidColorBrush(Color.FromRgb(239, 68, 68)),        // Red #EF4444
-                "SUSPECT" => new SolidColorBrush(Color.FromRgb(245, 158, 11)),    // Amber #F59E0B
-                "ERROR" => new SolidColorBrush(Color.FromRgb(239, 68, 68)),      // Red #EF4444
-                "SKIPPED" => new SolidColorBrush(Color.FromRgb(156, 163, 175)),  // Gray #9CA3AF
-                _ => new SolidColorBrush(Color.FromRgb(107, 114, 128)),           // Gray #6B7280
-            };
-        }
-    }
+    /// <summary>The name of the row for a screen reader.</summary>
+    public override string ToString() => Name;
 }

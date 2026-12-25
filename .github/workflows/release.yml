@@ -1,72 +1,145 @@
 name: Release
 
-# push to main  -> build, test and publish a pre-release (dev channel). Installed users are NOT updated to it.
-# push tag v*   -> build, test and publish a stable release. Installed users receive it through the in-app updater.
+# push to uat   -> early-access release <Version>-uat.<run>, published at once.
+# push to main  -> official release <Version>, published after the owner approves it on GitHub.
+# <Version> is the one in Directory.Build.props. How to release: docs/contributing/releasing.md
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches: [main, uat]
+
+# main: the newest push wins, also over a release that still waits for its approval.
+# uat: one after the other, because stopping halfway would leave the early-access release without its list.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: ${{ github.ref_name == 'main' }}
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  release:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work out the version
+        id: version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          released=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ "$GITHUB_REF_NAME" = uat ]; then
+            if [ -n "$released" ]; then
+              echo "::error file=Directory.Build.props::$version is already released. Raise <Version> to the next one."
+              exit 1
+            fi
+            version="$version-uat.$GITHUB_RUN_NUMBER"
+          elif [ -n "$released" ]; then
+            echo "::notice::$version is already released: nothing to publish. Raise <Version> in Directory.Build.props for the next release."
+            exit 0
+          elif ! gh api "repos/$GH_REPO/environments/release" --jq '.protection_rules[].type' | grep -qx required_reviewers; then
+            # GitHub makes a missing environment by itself, without any rule: the release would go out unapproved.
+            echo "::error::The environment 'release' has no required reviewer. Set it up first: docs/contributing/releasing.md"
+            exit 1
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+  package:
+    needs: version
+    if: needs.version.outputs.version != ''
     runs-on: windows-latest
     env:
       REVITAGENT_SKIP_UI_TESTS: 1
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
             10.0.x
             8.0.x
-
       - name: Build solution
         run: dotnet build RevitAgent.slnx -c Release
-
       - name: Test
         run: dotnet test tests/RevitAgent.Tests -c Release --no-build
-
       - name: Install Velopack CLI
+        shell: pwsh
         run: |
           # Same version as the Velopack package in src/RevitAgent.Host/RevitAgent.Host.csproj.
           dotnet tool install -g vpk --version 1.2.161
           echo "$HOME/.dotnet/tools" >> $env:GITHUB_PATH
-        shell: pwsh
-
-      - name: Work out the version
-        id: version
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $version = $env:GITHUB_REF_NAME.TrimStart("v")
-            $tag = $env:GITHUB_REF_NAME
-            $prerelease = "false"
-          } else {
-            $version = "2.0.0-dev.$env:GITHUB_RUN_NUMBER"
-            $tag = "dev-$env:GITHUB_RUN_NUMBER"
-            $prerelease = "true"
-          }
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "tag=$tag" >> $env:GITHUB_OUTPUT
-          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
-
       - name: Package (Host, Shim, Bridge for Revit 2022-2026)
-        shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -Version "${{ steps.version.outputs.version }}"
+        run: powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -Version "$VERSION"
+      - name: Start the packaged program once
+        run: powershell -ExecutionPolicy Bypass -File scripts/try-package.ps1 -Package releases/RevitAgentApp-win-Portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          retention-days: 30 # as long as GitHub waits for the approval
+          compression-level: 0
+          path: |
+            releases/RevitAgentApp-${{ needs.version.outputs.version }}-full.nupkg
+            releases/releases.win.json
+            releases/RevitAgentApp-win-Setup.exe
 
-      - name: Publish GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  publish:
+    needs: [version, package]
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'release' || 'early-access' }}
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Write the notes
         run: |
-          $flags = @()
-          if ("${{ steps.version.outputs.prerelease }}" -eq "true") { $flags += "--prerelease" }
-          $assets = Get-ChildItem releases -File | ForEach-Object FullName
-          gh release create "${{ steps.version.outputs.tag }}" @assets `
-            --title "RevitAgent ${{ steps.version.outputs.version }}" `
-            --notes "Built from ${{ github.sha }}." `
-            --target ${{ github.sha }} @flags
+          last=$(gh release view --json tagName --jq .tagName 2> /dev/null || true)
+          {
+            echo "Download and run **RevitAgentApp-win-Setup.exe**. An installed RevitAgent updates itself."
+            if [ "$GITHUB_REF_NAME" = uat ]; then
+              echo
+              echo "This is an early-access version and may still have faults. An installed RevitAgent takes it when **Early access** is switched on in its About box. Built from $GITHUB_SHA."
+            fi
+            if [ -n "$last" ]; then
+              printf '\nChanges since %s:\n\n```\n' "$last"
+              gh api "repos/$GH_REPO/compare/$last...$GITHUB_SHA" --jq '.commits[] | select(.parents | length < 2) | "- " + (.commit.message | split("\n")[0])'
+              printf '```\n'
+            fi
+          } | tee notes.md
+      - name: Publish the official release
+        if: github.ref_name == 'main'
+        run: gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "RevitAgent $VERSION" --notes-file notes.md --latest
+      - name: Publish the early-access release
+        if: github.ref_name == 'uat'
+        run: |
+          # One release whose files are replaced, because installed programs look at a fixed address.
+          put() { # gh deletes the old file before it uploads the new one, so one refusal must not be the end
+            for _ in 1 2 3 4 5; do
+              gh release upload early-access "$1" --clobber && return
+              sleep 10
+            done
+            return 1
+          }
+          gh release view early-access > /dev/null 2>&1 || gh release create early-access --prerelease --title "Early access" --notes-file notes.md
+          put release/*.nupkg
+          put release/releases.win.json # from here on programs find the new version
+          put release/RevitAgentApp-win-Setup.exe
+          gh release edit early-access --title "Early access $VERSION" --notes-file notes.md
+          gh api --silent --method PATCH "repos/$GH_REPO/git/refs/tags/early-access" -f sha="$GITHUB_SHA" -F force=true ||
+            echo "::warning::The tag early-access still points to an older commit."
+          # Somebody may still be downloading the version before this one. Older ones can go.
+          gh release view early-access --json assets --jq '[.assets[] | select(.name | endswith(".nupkg"))] | sort_by(.createdAt) | .[:-2][].name' |
+            while read -r old; do gh release delete-asset early-access "$old" --yes; done

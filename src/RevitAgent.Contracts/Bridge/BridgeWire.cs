@@ -39,7 +39,8 @@ namespace RevitAgent.Contracts.Bridge
 
     /// <summary>
     /// Tool names understood by the Bridge. The Host-side gateway tools with the same names forward to it
-    /// (see RevitAgent.Core.Bridge.BridgeToolCatalog). <see cref="Ping"/> is internal (bridge_status uses it).
+    /// (see RevitAgent.Core.Bridge.BridgeToolCatalog). <see cref="Ping"/> (bridge_status uses it) and <see cref="FamilyRead"/>
+    /// (the family tools use it) are internal.
     /// </summary>
     public static class BridgeToolNames
     {
@@ -48,11 +49,17 @@ namespace RevitAgent.Contracts.Bridge
         public const string DocListOpen = "doc_list_open";
         public const string DocOpen = "doc_open";
         public const string DocClose = "doc_close";
+        public const string DocSave = "doc_save";
+        public const string DocExport = "doc_export";
         public const string ModelListCategories = "model_list_categories";
         public const string ModelQueryElements = "model_query_elements";
         public const string ModelGetElement = "model_get_element";
         public const string ModelListViews = "model_list_views";
         public const string ModelGetWarnings = "model_get_warnings";
+        public const string ModelSetValues = "model_set_values";
+        public const string ModelCreateElements = "model_create_elements";
+        public const string ModelTransformElements = "model_transform_elements";
+        public const string ProjectSetPosition = "project_set_position";
         public const string ScheduleListSchedulableCategories = "schedule_list_schedulable_categories";
         public const string ScheduleRead = "schedule_read";
         public const string ScheduleCreate = "schedule_create";
@@ -64,12 +71,14 @@ namespace RevitAgent.Contracts.Bridge
         public const string SelectionGet = "selection_get";
         public const string SelectionSet = "selection_set";
         public const string DialogListEvents = "dialog_list_events";
+        public const string FamilyRead = "family_read";
 
-        /// <summary>Every forwarded tool (excludes <see cref="Ping"/>).</summary>
+        /// <summary>Every forwarded tool (excludes <see cref="Ping"/> and <see cref="FamilyRead"/>).</summary>
         public static readonly string[] Forwarded =
         {
-            DocInfo, DocListOpen, DocOpen, DocClose,
+            DocInfo, DocListOpen, DocOpen, DocClose, DocSave, DocExport,
             ModelListCategories, ModelQueryElements, ModelGetElement, ModelListViews, ModelGetWarnings,
+            ModelSetValues, ModelCreateElements, ModelTransformElements, ProjectSetPosition,
             ScheduleListSchedulableCategories, ScheduleRead, ScheduleCreate,
             RibbonListItems, CommandListPostable, CommandPost,
             ViewActivate, ViewExportImage, SelectionGet, SelectionSet, DialogListEvents,

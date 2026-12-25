@@ -117,14 +117,17 @@ public class BridgeClientQueueTests
 
         public FakeBridge(string pipeName, Func<string, int> delayMs, CancellationToken stop)
         {
+            NamedPipeServerStream Listen() => new(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            var next = Listen(); // before the first call looks for the pipe
             Task.Run(async () =>
             {
                 try
                 {
                     while (!stop.IsCancellationRequested)
                     {
-                        var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                        var server = next;
                         await server.WaitForConnectionAsync(stop);
+                        next = Listen();
                         _ = Task.Run(() => ServeAsync(server, delayMs, stop));
                     }
                 }
@@ -173,12 +176,13 @@ public class BridgeClientQueueTests
                     var frame = new byte[4 + body.Length];
                     BinaryPrimitives.WriteUInt32LittleEndian(frame, (uint)body.Length);
                     body.CopyTo(frame, 4);
-                    await server.WriteAsync(frame, stop);
-                    await server.FlushAsync(stop);
                     lock (this)
                     {
-                        Handled++;
+                        Handled++; // before the answer: the test looks as soon as it has that
                     }
+
+                    await server.WriteAsync(frame, stop);
+                    await server.FlushAsync(stop);
 
                     await server.ReadExactlyAsync(new byte[1], stop);
                 }

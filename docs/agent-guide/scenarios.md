@@ -89,8 +89,11 @@ A step may not call `scenario_*` or `recorder_*` tools, Admin-permission tools (
 | `{model}` | Path of the opened model copy (needs `model`) |
 | `{task_dir}` | The scenario folder |
 | `{dataset}` | The `dataset` argument of `scenario_run` |
+| `{step:<step name>.<path>}` | A value from the result of an earlier step (`data\<step name>.json`): dots for properties, `[n]` for list items |
 
 Every string in `args` is expanded. Unknown variables are left as written (validate warns). A known variable with no value (for example `{dataset}` without a `dataset` argument) fails the step with `INPUT`. Input paths: `input\X` means `<task_dir>\input\X`; `{dataset}\X` means `<task_dir>\input\X` if that file exists (override), else `<dataset>\X`.
+
+Use `{step:...}` for ids that Revit gives during the run, for example `view_id: '{step:make.view_id}'` or `ids: ['{step:walls.elements[0].id}']` (quote it in YAML). A value that is only the placeholder keeps its JSON type (a number stays a number); inside a longer string it becomes text. If the step did not succeed or has no such value, the tool is not called and the run stops with `INPUT`. `scenario_validate` rejects a broken reference and a step that does not exist or does not come first.
 
 ## 3. Resilience
 
@@ -112,10 +115,10 @@ What a run does, in order:
 1. **Validate**, then **create the run folder** through `sandbox_create_run` (inside the sandbox, `<home>\runs\...`; home defaults to `%LOCALAPPDATA%\RevitAgent`, override with `REVITAGENT_HOME`). The scenario is frozen into `scenario\` of the run folder.
 2. **Attach or launch Revit**: `launch: true` runs `revit_launch {year}` + `revit_wait_ready`; `pid` is checked against `revit_list_instances`.
 3. **Model copy**: sha256 of the original, `sandbox_copy_model` into the run folder, `doc_open` of the copy, then `doc_info` must report a path inside the run folder or the run stops (ENV).
-4. **Each step**: a readiness check (`revit_get_state`) first: busy or loading is waited for up to 90 s; a modal dialog, an unresponsive or exited Revit stops the run (ENV).
+4. **Each step**: a readiness check (`revit_get_state`) first: busy or loading is waited for up to 90 s; a modal dialog, an unresponsive or exited Revit stops the run (ENV). One exception: the window that a `command_post` step opened is left to the `ui` step right after it (never a forbidden dialog).
    - `tool` step: the result is saved as `data\<name>.json`. A failing tool FAILs the step and its error goes to `data\<name>.error.json`; `MODAL_BLOCKED` stops the whole run.
    - `ui` step: `ui_run_script {script_path, pid, out_dir: data\ui\NN-<name>}`. A script whose verdict is `blocked` (a forbidden dialog or a safety refusal stopped it) makes the step **BLOCKED**; it writes no `data\<name>.json` (the result is `<name>.blocked.json`); the run continues and every check reading `<name>.json` is NOT_MEASURABLE. A script that succeeds but leaves a **new window** open FAILs unless `leave_open: true`. `doc_info` is re-checked after a ui step.
-5. **Cleanup, always**, even after errors: `doc_close` without saving, close Revit **only if this run launched it**, keep the model copy, and verify the original model's sha256 is unchanged (a change is ERROR).
+5. **Cleanup, always**, even after errors: close Revit **only if this run launched it** (the copy closes with it, changes discarded); in a Revit given by `pid` only the copy is closed (`doc_close`, never saves). Keep the model copy, and verify the original model's sha256 is unchanged (a change is ERROR).
 6. **Evaluate the checks and write the reports.**
 
 ### Files in the run folder
@@ -212,7 +215,7 @@ No Revit needed, under 1 second. Errors block `scenario_run`.
 - Warnings: unknown keys, `name` different from the folder name, duplicate step names (a later data file overwrites an earlier one), unknown variables, ui step without `name`, model that is not .rvt/.rfa.
 - Model: the file must exist (`model-missing`); `{model}` without a `model` is an error.
 - Tool steps: tool not registered in this gateway, forbidden tool (`scenario_*`, `recorder_*`, Admin, `doc_close save: true`), unknown or missing required arguments (except `pid`), `purpose: setup` without `why`.
-- ui steps (`UiScriptLint`): script exists and is valid JSON with a non-empty `steps` array; every `do` is a known command; no `launch` / `run`; `close` and Alt+F4 need a `window`; no typing into password/token/secret fields; no acting inside a window titled like a security, unsigned add-in, license or recovery dialog (error) or delete/overwrite/replace (warning); `dialogs` rules never auto-answer those dialogs; Ctrl+S / Ctrl+O warn; the top-level `window` should stay empty. Script format: [ui-automation.md](ui-automation.md).
+- ui steps (`UiScriptLint`): script exists and is valid JSON with a non-empty `steps` array; every `do` is a known command; no `launch` / `run` / `close` (a window is closed through its own button); Alt+F4 needs a `window`; no typing into password/token/secret fields; no acting inside a window titled like a security, unsigned add-in, license or recovery dialog (error) or delete/overwrite/replace (warning); `dialogs` rules never auto-answer those dialogs; Ctrl+S / Ctrl+O warn; the top-level `window` should stay empty. Script format: [ui-automation.md](ui-automation.md).
 - Checks: no checks (warning), duplicate ids (error), expression syntax (error, with the reason), invalid `severity` (error), missing `title` (warning), `step_ok(x)` naming a step that does not exist, and a read of `x.json` that no step writes (warnings).
 
 ## 6. Recorder: explore, record, freeze, replay without AI
@@ -227,18 +230,20 @@ recorder_export {name: "room-schedule-ui"}
 ```
 
 - `recorder_start {name?, restart?}` records the **successful** calls of the current MCP session. Already recording: `CONFLICT` unless `restart: true`.
-- Recorded: action and write tools (UI click/type/select..., Revit commands, model writes) and verification reads (`ui_expect`, `ui_wait`, `ui_read_table`, `model_query_elements`, `schedule_read`, `doc_info`). Not recorded: failed calls, `recorder_*`, `scenario_*`, `gateway_*`. At most 5000 calls per session, kept in memory until the gateway restarts.
+- Recorded: action and write tools (UI click/type/select..., Revit commands, model writes) and verification reads (`ui_expect`, `ui_wait`, `ui_read_table`, `model_query_elements`, `schedule_read`, `doc_info`). Not recorded: failed calls, `recorder_*`, `scenario_*`, `gateway_*`, and `macro_run` itself (its steps are recorded, so a replay needs no macro). At most 5000 calls per session, kept in memory until the gateway restarts.
 - `recorder_stop` stops and returns the call counts per tool.
 - `recorder_export {name, out_dir?, overwrite?, session_id?}`: `name` is lower-case letters, digits, `-`, `_`. Default target `<home>\scenarios\<name>\`; `out_dir` must be inside the home folder. An existing folder is `CONFLICT` unless `overwrite: true`.
 
 The draft it writes:
 
 - **Steps.** Consecutive `ui_click / ui_type / ui_select / ui_toggle / ui_keys / ui_wait / ui_expect / ui_expand / ui_scroll` calls become one `ui` step with a generated script `ui\NN-ui.json`. A recorded `ui_run_script` copies that script. Everything else becomes a `tool` step (`pid` removed, the model copy path becomes `{model}`, paths in the run folder become `{run_dir}\...`).
+- **Created ids.** When a later call passes an id that an earlier call created (`schedule_create`, `model_create_elements`, a `model_transform_elements` copy, an id that `model_set_values` replaced), the step gets `{step:...}` instead of the number, also inside a list that was sent as JSON text. The newest step that returned the id counts. An id that a result already showed before stays a number.
+- **More than one copy.** After `sandbox_copy_model`, or `doc_open` of another file, the ids of the first copy no longer count. A replay runs all steps on one copy, so a TODO names the step where the recording went on with another one: remove the earlier steps that belong to the copy that was given up. Another TODO names each created id that is still a number in a later step.
 - **Selectors.** Selectors and `id=` are used as recorded. If only a `ref` was used the exporter tries to derive a selector from the result; otherwise it writes `TODO-ref:<ref>` (the step fails loudly) and lists it in `todos`. Replace it with `id=<AutomationId>` (`ui_inspect`).
 - **Not exported** because `scenario_run` does it: `revit_launch`, `revit_close`, `revit_wait_ready`, `sandbox_create_run`, `sandbox_copy_model`, `doc_open`, `doc_close`, `bridge_install` / `bridge_uninstall`, `revit_handle_dialog` (listed in `not_exported`). The original model and `revit_version` are derived from the recorded `sandbox_copy_model` / `revit_launch`; otherwise they are left as TODO.
 - **Checks `C01`, `C02`, ...** come from the verification reads, with **the recorded value as the expectation** (a person must confirm it): a ui step becomes `step_ok(<step>)`; a list result (`model_query_elements`, ...) becomes `count(<file> -> <array>) == n` plus per-label counts when there are at most 10 items; `schedule_read` becomes `value(<file> -> body.data_rows) == n` (data rows, not the column headings); `doc_info` becomes `value(<file> -> title) == "..."`; a result too large or without a list becomes `step_ok(<step>)` with a TODO. Each check's `note` says how it was recorded.
 
-After exporting: open `scenario.yaml`, resolve the TODOs, point `model` at the original file, run `scenario_validate` and `scenario_run`, and fix until it passes.
+After exporting: open `scenario.yaml`, resolve the TODOs (the answer lists every one in `todos`), point `model` at the original file, run `scenario_validate` and `scenario_run`, and fix until it passes.
 
 ## 7. Differences worth knowing
 

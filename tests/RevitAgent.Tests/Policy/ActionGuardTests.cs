@@ -104,7 +104,7 @@ public sealed class ActionGuardTests
         Assert.True(r.IsError);
         Assert.Equal(GatewayErrorCodes.PermissionDenied, r.ErrorCode);
         var text = ((TextContent)r.Content[0]).Text;
-        Assert.Contains("Let AI act on my Revit", text);
+        Assert.Contains("Let AI act", text);
         Assert.Contains("Read-only tools", text);
     }
 

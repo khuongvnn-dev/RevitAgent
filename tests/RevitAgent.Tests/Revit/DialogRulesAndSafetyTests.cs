@@ -199,6 +199,72 @@ public class DialogRulesAndSafetyTests
     }
 
     [Fact]
+    public void Rule_ForDialogsWithoutATitle_MatchesOnlyThose_ByTheirText()
+    {
+        var set = DialogRuleSet.Parse("""
+            [
+              { "id": "untitled", "process": "Revit", "titleContains": "", "bodyPattern": "^Export finished\\b", "press": "name=OK" },
+              { "id": "titled", "titleContains": "Info", "press": "name=Close" }
+            ]
+            """, "test.json");
+        Assert.Empty(set.Errors);
+
+        Assert.Equal("untitled", set.Match("Revit", string.Empty, new[] { "Export finished: 19 sheets." })?.Id);
+        Assert.Equal("untitled", set.Match("Revit", " ", new[] { "Export finished: 19 sheets." })?.Id);
+        Assert.Null(set.Match("Revit", string.Empty, new[] { "Export failed." }));
+        Assert.Null(set.Match("Revit", string.Empty, Array.Empty<string>()));
+        Assert.Null(set.Match("Other", string.Empty, new[] { "Export finished: 19 sheets." }));
+
+        // It never widens to a dialog that has a title, and a rule with a title never matches a dialog without one.
+        Assert.Null(set.Match("Revit", "Export", new[] { "Export finished: 19 sheets." }));
+        Assert.Equal("titled", set.Match("Revit", "Info", new[] { "Export finished: 19 sheets." })?.Id);
+    }
+
+    [Fact]
+    public void Rule_ForDialogsWithoutATitle_NeedsAText_ThatIsNotForbidden()
+    {
+        var set = DialogRuleSet.Parse("""
+            [
+              { "id": "any", "titleContains": "", "press": "name=OK" },
+              { "id": "blank", "titleContains": " ", "bodyPattern": " ", "press": "name=OK" },
+              { "id": "forgotten", "bodyPattern": "Export finished", "press": "name=OK" },
+              { "id": "delete", "titleContains": "", "bodyPattern": "will be deleted", "press": "name=OK" },
+              { "id": "save", "titleContains": "", "bodyPattern": "Save changes to", "press": "name=No" }
+            ]
+            """, "test.json");
+        Assert.Empty(set.Rules);
+        Assert.Equal(5, set.Errors.Count);
+        Assert.Equal(3, set.Errors.Count(e => e.Contains("has no 'titleContains'") && e.Contains("bodyPattern")));
+        Assert.Contains(set.Errors, e => e.Contains("'delete'") && e.Contains("forbidden"));
+        Assert.Contains(set.Errors, e => e.Contains("'save'") && e.Contains("save-changes prompt"));
+    }
+
+    [Theory]
+    [InlineData("Your license has expired.", "Close", "license")]
+    [InlineData("Elements will be deleted.", "OK", "delete")]
+    [InlineData("3 elements are joined.", "Delete", "delete")]
+    public void ClassifyDialog_WithoutATitle_IsForbiddenByItsTextAndButtons(string text, string button, string category)
+    {
+        var details = new DialogDetails { Texts = new[] { text }, Buttons = new[] { new DialogButton { Text = button }, new DialogButton { Text = "Cancel" } } };
+        Assert.Equal(category, DialogSafety.ClassifyDialog(string.Empty, details).ForbiddenTerm);
+    }
+
+    [Fact]
+    public void ClassifyDialog_WithoutATitle_KnowsSavePromptsAndHarmlessBoxes()
+    {
+        var save = new DialogDetails
+        {
+            Texts = new[] { "Do you want to save changes to Project1.rvt?" },
+            Buttons = new[] { new DialogButton { Text = "Yes" }, new DialogButton { Text = "No" } },
+        };
+        Assert.True(DialogSafety.ClassifyDialog(string.Empty, save).DiscardExceptionAllowed);
+
+        var harmless = new DialogDetails { Texts = new[] { "Export finished: 19 sheets." }, Buttons = new[] { new DialogButton { Text = "Close" } } };
+        Assert.False(DialogSafety.ClassifyDialog(string.Empty, harmless).IsForbidden);
+        Assert.Equal("Close", SafeDismissPolicy.Pick(string.Empty, harmless, owned: true, blocksGatewayOperation: true)?.Text);
+    }
+
+    [Fact]
     public void ButtonMatcher_ResolvesIdsLabelsAndSelectors()
     {
         var d = new DialogDetails
