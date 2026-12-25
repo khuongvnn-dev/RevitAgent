@@ -26,8 +26,16 @@ public sealed class EncryptedConfigManager
     {
         ConfigFilePath = !string.IsNullOrWhiteSpace(customFilePath)
             ? customFilePath
-            : Path.Combine(new AgentPaths().Root, "appsettings.enc");
+            : FileIn(new AgentPaths());
     }
+
+    /// <summary>The configuration of the gateway home <paramref name="paths"/>.</summary>
+    public EncryptedConfigManager(AgentPaths paths)
+        : this(FileIn(paths))
+    {
+    }
+
+    private static string FileIn(AgentPaths paths) => Path.Combine(paths.Root, "appsettings.enc");
 
     /// <summary>
     /// Encrypts and writes the configuration to disk.

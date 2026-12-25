@@ -16,12 +16,13 @@ namespace RevitAgent.Tests
         {
             // Arrange: isolated gateway home so nothing touches the user's real %LOCALAPPDATA%\RevitAgent
             var services = new ServiceCollection();
-            App.ConfigureAppServices(services, new RevitAgent.Core.AgentPaths(TestGateway.NewTempDir("revitagent_di_")));
+            var home = TestGateway.NewTempDir("revitagent_di_");
+            App.ConfigureAppServices(services, new RevitAgent.Core.AgentPaths(home));
 
             await using var provider = services.BuildServiceProvider();
 
             // Act & Assert - Services
-            Assert.NotNull(provider.GetRequiredService<IEncryptedConfigService>());
+            Assert.StartsWith(home, provider.GetRequiredService<IEncryptedConfigService>().ConfigFilePath); // was the real home until 2026-12-25
             Assert.NotNull(provider.GetRequiredService<IAuditLogService>());
             Assert.NotNull(provider.GetRequiredService<IHostIpcService>());
             Assert.NotNull(provider.GetRequiredService<IThemeService>());

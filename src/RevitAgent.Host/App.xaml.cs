@@ -147,7 +147,7 @@ namespace RevitAgent.Host
             services.AddRevitAgentGateway(paths);
 
             // Core Infrastructure & Application Services
-            services.AddSingleton<IEncryptedConfigService, EncryptedConfigService>();
+            services.AddSingleton<IEncryptedConfigService>(sp => new EncryptedConfigService(new EncryptedConfigManager(sp.GetRequiredService<AgentPaths>())));
             services.AddSingleton<IAuditLogService, AuditLogService>();
             services.AddSingleton<IHostIpcService, HostIpcService>();
             services.AddSingleton<INotificationService, NotificationService>();
