@@ -119,7 +119,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             result = JsonSerializer.SerializeToElement(obj);
         }
 
-        return ToolResult.Json(result);
+        var answer = ToolResult.Json(result);
+        return _definition.Picture?.Invoke(result) is { } png ? answer.AddImage(png) : answer;
 
         void GiveBack(WindowInfo dialog)
         {
