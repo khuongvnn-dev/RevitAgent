@@ -24,8 +24,6 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static readonly Dictionary<ElementId, int> NoItems = new Dictionary<ElementId, int>();
         private static readonly CreateTools.Made[] NothingMade = new CreateTools.Made[0];
-        private static readonly BuiltInParameter[] Widths = { BuiltInParameter.FAMILY_WIDTH_PARAM, BuiltInParameter.GENERIC_WIDTH, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH };
-        private static readonly BuiltInParameter[] Heights = { BuiltInParameter.FAMILY_HEIGHT_PARAM, BuiltInParameter.GENERIC_HEIGHT, BuiltInParameter.DOOR_HEIGHT, BuiltInParameter.WINDOW_HEIGHT };
 
         private readonly CheckRun _run;
         private readonly DesignReader _reader;
@@ -462,6 +460,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (DesignThings.CurtainOf(f)?.Location is LocationCurve { Curve: { } line })
             {
                 var (asked, got) = (c.Place.Points![0], DesignThings.PlaceOf(f));
+                OpeningSizer.Compare(c, f);
                 check.Point("place along the wall", Flat(line.Project(CreateModelKinds.At(asked, line.GetEndPoint(0).Z))?.XYZPoint ?? asked), got == null ? null : Flat(got));
                 if (c.HasHeight && !c.SetMovesIt)
                 {
@@ -605,6 +604,14 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var text = WireValues.AsString(item.Raw["type"]);
+            if (item.Kind == "family_instance" && item.Raw["sizes"] != null)
+            {
+                // The size decides which type of the family it is, also one made for it, and is compared itself.
+                var family = item.Type?.FamilyName ?? text;
+                check.Text("family", family, DesignNames.Answers(text, type.FamilyName, type.Name, Ids.Of(type.Id)) ? family : type.FamilyName);
+                return;
+            }
+
             if (item.Type?.Id == type.Id || DesignNames.Answers(text, type.FamilyName, type.Name, Ids.Of(type.Id)))
             {
                 check.Text("type", text, text);
@@ -626,13 +633,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
-            Size("width", SizeOf(item.Type, Widths), SizeOf(type, Widths));
-            Size("height", SizeOf(item.Type, Heights), SizeOf(type, Heights));
+            Size("width", OpeningSizer.SizeOf(item.Type, isWidth: true), OpeningSizer.SizeOf(type, isWidth: true));
+            Size("height", OpeningSizer.SizeOf(item.Type, isWidth: false), OpeningSizer.SizeOf(type, isWidth: false));
             Size("thickness", (item.Type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth(), (type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth());
         }
-
-        private static double? SizeOf(ElementType type, BuiltInParameter[] names) =>
-            type is FamilySymbol ? names.Select(n => type.get_Parameter(n)).FirstOrDefault(p => p is { StorageType: StorageType.Double, HasValue: true })?.AsDouble() : null;
 
         private List<string?> SetNames(DesignItem item, Element e) =>
             item.Raw["set"] is WireObject set ? set.Keys.Select(k => (ParameterOf(e, k)?.Definition as InternalDefinition)?.BuiltInParameter.ToString()).ToList() : new List<string?>();

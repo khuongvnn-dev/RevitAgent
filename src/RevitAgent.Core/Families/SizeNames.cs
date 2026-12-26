@@ -17,8 +17,8 @@ public static class SizeNames
     private static readonly Regex BuiltinSize = new("^(?:DOOR|WINDOW|FURNITURE|CASEWORK|GENERIC|FAMILY|CURTAIN_WALL_PANELS|STRUCTURAL_SECTION_COMMON)_(WIDTH|HEIGHT|DEPTH|THICKNESS|LENGTH)(?:_PARAM)?$");
 
     private static readonly Dictionary<string, string> Concepts = Words(
-        ("width", "Width, Breite, Largeur, Larghezza, Anchura, Ancho, Largura, Szerokość, Šířka, Ширина, 幅, 폭, 너비, 宽度, 寬度, 宽, 寬, Chiều rộng, Rộng, b, w"),
-        ("height", "Height, Höhe, Hauteur, Altezza, Altura, Wysokość, Výška, Высота, 高さ, 높이, 高度, Chiều cao, Cao, h"),
+        ("width", SizeWords.Width),
+        ("height", SizeWords.Height),
         ("length", "Length, Länge, Longueur, Lunghezza, Longitud, Comprimento, Długość, Délka, Длина, 長さ, 길이, 长度, 長度, Chiều dài, Dài, l"),
         ("depth", "Depth, Tiefe, Profondeur, Profondità, Profundidad, Profundidade, Głębokość, Hloubka, Глубина, 奥行き, 奥行, 깊이, 深度, Chiều sâu, Sâu"),
         ("thickness", "Thickness, Dicke, Stärke, Épaisseur, Epaisseur, Spessore, Grosor, Espesor, Espessura, Grubość, Tloušťka, Толщина, 厚さ, 厚み, 두께, 厚度, Chiều dày, Dày"),
@@ -73,9 +73,9 @@ public static class SizeNames
     private static Dictionary<string, string> Words(params (string Concept, string Names)[] concepts) =>
         concepts.SelectMany(c => Split(c.Names).Select(n => (Name: n, c.Concept))).ToDictionary(x => x.Name, x => x.Concept);
 
-    private static IEnumerable<string> Split(string names) => names.Split(',').Select(Plain).Distinct();
+    private static IEnumerable<string> Split(string names) => SizeWords.Split(names);
 
-    private static string Plain(string name) => Regex.Replace(name.Normalize(NormalizationForm.FormKC), @"[\s_\-]+", string.Empty).ToLowerInvariant();
+    private static string Plain(string name) => SizeWords.Plain(name);
 }
 
 /// <summary>Reads a size out of a text: as a family file writes it, or as somebody gives it.</summary>

@@ -237,7 +237,8 @@ namespace RevitAgent.Bridge.Tools
         private static IEnumerable<Element> MakeInstance(CreateItem item)
         {
             var doc = item.Doc;
-            var symbol = (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+            var sizer = OpeningSizer.For(item);
+            var symbol = sizer?.Type ?? (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
             var host = HostOf(item);
             if (!symbol.IsActive)
             {
@@ -283,6 +284,7 @@ namespace RevitAgent.Bridge.Tools
                 item.Notes.Add("element not used: this family stands without a host.");
             }
 
+            sizer?.Settle(instance);
             return new[] { instance };
         }
 

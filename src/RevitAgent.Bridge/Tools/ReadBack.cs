@@ -364,6 +364,7 @@ namespace RevitAgent.Bridge.Tools
 
             var (check, points, at) = (c.Check(f), c.Place.Points!, CreateModelKinds.Ends(f));
             var kind = f.Symbol.Family.FamilyPlacementType;
+            OpeningSizer.Compare(c, f);
             if (kind == FamilyPlacementType.OneLevelBasedHosted && (f.Host as Wall)?.Location is LocationCurve { Curve: { } axis })
             {
                 // The family stands on or beside the axis, so only its place along the wall is as asked.

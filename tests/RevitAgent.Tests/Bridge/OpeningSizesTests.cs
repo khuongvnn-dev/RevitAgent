@@ -1,0 +1,121 @@
+using RevitAgent.Contracts.Bridge;
+
+namespace RevitAgent.Tests.Bridge;
+
+/// <summary>Which type a door or window of an asked size gets: one that has it, a copy, or an error; never one that is only near.</summary>
+public class OpeningSizesTests
+{
+    private const double Mm = 1 / 304.8;
+
+    private static readonly SizedType[] Single = [Type(1, "700 x 2000", 700, 2000), Type(2, "800 x 2000", 800, 2000), Type(3, "900 x 2100", 900, 2100)];
+
+    [Theory]
+    [InlineData("[[650,2000]]", true)]
+    [InlineData("[650,2000]", true)]
+    [InlineData("""[["650","2000"]]""", true)]
+    [InlineData("[[650]]", false)]
+    [InlineData("[650]", false)]
+    [InlineData("[[650,2000],[700,2000]]", false)]
+    [InlineData("[[650,0]]", false)]
+    [InlineData("[[-650,2000]]", false)]
+    [InlineData("[[650,null]]", false)]
+    [InlineData("""[["wide",2000]]""", false)]
+    [InlineData("[[true,2000]]", false)]
+    [InlineData("650", false)]
+    [InlineData("[]", false)]
+    public void ASizeIsAWidthAndAHeight(string json, bool right) => Assert.Equal(right ? null : OpeningSizes.Shape, OpeningSizes.Problem(json));
+
+    [Fact]
+    public void ATypeThatHasTheSizeIsTaken_WhicheverWasNamed()
+    {
+        Assert.Equal(2, OpeningSizes.OfFamily(Single, 1, 800 * Mm, 2000 * Mm).Exact?.Id);
+        Assert.Equal(3, OpeningSizes.OfFamily(Single, null, 900.3 * Mm, 2100 * Mm).Exact?.Id);
+        SizedType[] twice = [.. Single, Type(4, "800 x 2000 glazed", 800, 2000)];
+        Assert.Equal(4, OpeningSizes.OfFamily(twice, 4, 800 * Mm, 2000 * Mm).Exact?.Id); // both have it: the named one
+        Assert.Equal(2, OpeningSizes.OfFamily(twice, 1, 800 * Mm, 2000 * Mm).Exact?.Id);
+    }
+
+    [Theory]
+    [InlineData(3L, 650, 2000, 3L)] // the named one, though another is nearer
+    [InlineData(null, 650, 2000, 1L)]
+    [InlineData(null, 840, 2000, 2L)]
+    [InlineData(null, 700.8, 2000, 1L)] // near is not the same
+    public void WhenNoneHasTheSize_TheNamedTypeIsCopied_ElseTheNearest(long? named, double width, double height, long source)
+    {
+        var choice = OpeningSizes.OfFamily(Single, named, width * Mm, height * Mm);
+        Assert.Null(choice.Exact);
+        Assert.Equal(source, choice.CopyOf?.Id);
+    }
+
+    [Fact]
+    public void WhatTheTypeDoesNotDecide_DoesNotKeepItFromBeingTaken()
+    {
+        SizedType[] free = [Type(1, "Standard", null, null)];
+        Assert.Equal(1, OpeningSizes.OfFamily(free, 1, 1200 * Mm, 900 * Mm).Exact?.Id);
+        SizedType[] fixedWidth = [Type(1, "A", 800, null), Type(2, "B", 1200, null)];
+        Assert.Equal(2, OpeningSizes.OfFamily(fixedWidth, 1, 1200 * Mm, 900 * Mm).Exact?.Id);
+        Assert.NotNull(OpeningSizes.OfFamily([], null, 1, 1).Refusal);
+    }
+
+    [Fact]
+    public void WithACategoryAlone_OnlyAnExactTypeIsTaken_AndTheErrorSaysWhichFamiliesCanBeSized()
+    {
+        SizedType[] doors = [.. Single, Type(7, "D1", 900, 2100, "Double"), Type(8, "Any", null, null, "Free")];
+        string Number(double feet) => Math.Round(feet / Mm).ToString();
+        Assert.Equal("Double", OpeningSizes.OfCategory(doors, "OST_Doors", 900 * Mm, 2100 * Mm, Number).Exact?.Family);
+
+        var none = OpeningSizes.OfCategory(doors, "OST_Doors", 650 * Mm, 2000 * Mm, Number);
+        Assert.Null(none.Exact ?? none.CopyOf);
+        Assert.Equal(
+            "no type of category 'OST_Doors' is 650 x 2000. Pass one of these families as 'type', and the size is made: Double (900 x 2100); Free (free x free); Single (700 x 2000, 800 x 2000, 900 x 2100)",
+            none.Refusal);
+        Assert.Contains("family_search", OpeningSizes.OfCategory([], "OST_Doors", 1, 1, Number).Refusal);
+    }
+
+    [Theory]
+    [InlineData("700 x 2000", 700, 2000, "650 x 2100")]
+    [InlineData("0700 x 2000mm", 700, 2000, "0650 x 2100mm")]
+    [InlineData("70 x 200 cm", 700, 2000, "65 x 210 cm")]
+    [InlineData("0,70 x 2,00 m", 700, 2000, "0,65 x 2,10 m")]
+    [InlineData("T2 H2000 B700", 700, 2000, "T2 H2100 B650")]
+    [InlineData("28\" x 80\"", 711.2, 2032, "25.591\" x 82.677\"")]
+    [InlineData("700", 700, 2000, "650 x 2100")] // would hide the height
+    [InlineData("Standard", 700, 2000, "650 x 2100")]
+    [InlineData("D-01 EI30", 700, 2000, "650 x 2100")]
+    [InlineData("2000 x 2000", 2000, 2000, "650 x 2100")]
+    public void ANewTypeIsNamedLikeTheOneItComesFrom(string source, double width, double height, string expected) =>
+        Assert.Equal(expected, OpeningSizes.NameFor(Type(1, source, width, height), 650 * Mm, 2100 * Mm, "mm", [source]));
+
+    [Fact]
+    public void ANameWithOtherValues_IsNotUsedAgain_AndTheUnitIsTold()
+    {
+        Assert.Equal("650 x 2100 (3)", OpeningSizes.NameFor(Single[0], 650 * Mm, 2100 * Mm, "mm", ["700 x 2000", "650 X 2100", "650 x 2100 (2)"]));
+        Assert.Equal("0.65 x 2.1 m", OpeningSizes.NameFor(Type(1, "Standard", 700, 2000), 650 * Mm, 2100 * Mm, "m", []));
+    }
+
+    [Theory]
+    [InlineData(-50, SizeEffect.Follows, 800, 750, 700, 650)] // the frame and the leaf
+    [InlineData(-50, SizeEffect.Follows, 1000, 1000, 700, 650)] // a trim that stays
+    [InlineData(-50, SizeEffect.Ignores, 800, 800, 700, 700)]
+    [InlineData(-50, SizeEffect.Ignores, 800, 830)] // the wrong way
+    [InlineData(500, SizeEffect.Less, 800, 1000, 700, 900)]
+    [InlineData(100, SizeEffect.More, 1600, 1800)]
+    [InlineData(-50, SizeEffect.Follows, 800, 749)]
+    public void TheBodyHasToFollowTheSize(double asked, SizeEffect expected, params int[] beforeAndAfter)
+    {
+        var bodies = beforeAndAfter.Chunk(2).Select(b => (b[0] * Mm, b[1] * Mm)).ToList();
+        Assert.Equal(expected, OpeningSizes.Effect(asked * Mm, bodies, out _));
+    }
+
+    [Theory]
+    [InlineData("Width", true, false)]
+    [InlineData("Breite", true, false)]
+    [InlineData("HÖHE", false, true)]
+    [InlineData("幅", true, false)]
+    [InlineData("高さ", false, true)]
+    [InlineData("Rough Width", false, false)]
+    [InlineData(null, false, false)]
+    public void WidthAndHeightAreKnownInEveryLanguageOfRevit(string? name, bool width, bool height) => Assert.Equal((width, height), (SizeWords.IsWidth(name), SizeWords.IsHeight(name)));
+
+    private static SizedType Type(long id, string name, double? width, double? height, string family = "Single") => new(id, family, name, width * Mm, height * Mm);
+}

@@ -37,7 +37,7 @@ public class ModelCheckToolTests
     [InlineData("""{"checks":["design"],"items":[{"kind":"wall","points":[[0,0],[8000,0]]}]}""", "units must say the unit of points")]
     [InlineData("""{"checks":["design"],"units":"mm","items":[{"kind":"wall","points":[[0,0],[8000,0]]},{"kind":"door","points":[[0,0]]},{"kind":"family_instance","points":[[0,0]],"size":5}]}""", "items[1].kind must be one of wall")]
     [InlineData("""{"checks":["design"],"units":"mm","items":[{"kind":"family_instance","points":[[0,0]],"size":5}]}""", "items[0] (family_instance) has unknown size")]
-    [InlineData("""{"checks":["design"],"units":"mm","items":[{"kind":"family_instance","points":[[0,0]]},{"kind":"family_instance","points":[[9,0]]}]}""", "items[0-1] (family_instance) need type or category (OST_Doors, OST_Windows...)")]
+    [InlineData("""{"checks":["design"],"units":"mm","items":[{"kind":"family_instance","points":[[0,0]]},{"kind":"family_instance","points":[[9,0]]}]}""", "items[0-1] (family_instance) need type (or category: OST_Doors, OST_Windows...)")]
     [InlineData("""{"checks":["clash"],"clearance":50}""", "units is required with clearance")]
     [InlineData("""{"checks":["clash"],"units":"yard"}""", "units must be one of mm, cm, m, in, ft")]
     [InlineData("""{"checks":["joints"],"against":["OST_Walls"]}""", "'against' is only used by the checks clash and penetrations")]
@@ -81,7 +81,7 @@ public class ModelCheckToolTests
         JsonObject Args() => JsonNode.Parse(items)!.AsObject();
         Assert.Equal(2, EditToolSupport.PrepareItems(Args(), design: true)["items"]!.AsArray().Count);
         var ex = Assert.Throws<GatewayException>(() => EditToolSupport.PrepareItems(Args(), design: false));
-        Assert.Contains("items[0] (family_instance) needs type; items[1] (inline_part) needs type", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("items[0] (family_instance) needs type (or category and sizes: OST_Doors, OST_Windows...); items[1] (inline_part) needs type", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>The same list, wrong in the same way, gets the same words from both tools: an agent corrects it once.</summary>

@@ -133,7 +133,7 @@ public static class EditToolSupport
             ["sizes"] = new JsonObject
             {
                 ["type"] = "array",
-                ["description"] = "[diameter] or [width, height], per segment; for an opening [[diameter]] is round, also in a wall.",
+                ["description"] = "[diameter] or [width, height], per segment; for an opening [[diameter]] is round, also in a wall. Door, window: always pass [[width, height]]; a missing type is made.",
                 ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } },
             },
             ["any_size"] = new JsonObject { ["type"] = "boolean" }, // the error about a wrong size explains it
@@ -161,7 +161,7 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["path"] = Text("Full path of an .rfa file, or of an .rvt file with name = the family in it."),
-            ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, with level, view."),
+            ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, with level, view. Door, window: instead of type."),
             ["material"] = Text("Solid: name or id."),
             ["rotation"] = Number("Degrees, counter-clockwise from above; inline_part: around the run."),
             ["parts"] = new JsonObject
@@ -274,10 +274,15 @@ public static class EditToolSupport
             }
 
             UnknownKeys(item, allowed, what, problems);
-            var missing = required.Where(r => item[r] is null && (r != "element" || item["element_items"] is null) && !(r == "type" && design && (kind != "family_instance" || item["category"] is not null))).ToArray();
+            var missing = required.Where(r => item[r] is null && (r != "element" || item["element_items"] is null) && !(r == "type" && NeedsNoType(kind, item, design))).ToArray();
             if (missing.Length > 0)
             {
-                problems.Add($"{what} needs {string.Join(", ", missing.Select(m => m == "type" && design ? "type or category (OST_Doors, OST_Windows...)" : m))}");
+                problems.Add($"{what} needs {string.Join(", ", missing.Select(m => m == "type" && kind == "family_instance" ? $"type (or category{(design ? string.Empty : " and sizes")}: OST_Doors, OST_Windows...)" : m))}");
+            }
+
+            if (kind == "family_instance" && item["sizes"] is { } size && OpeningSizes.Problem((Parsed(size) ?? size).ToJsonString()) is { } noSize)
+            {
+                problems.Add($"{what}: {noSize}");
             }
 
             if (kind == "family" && string.IsNullOrWhiteSpace((item["name"] as JsonValue)?.ToString()) && item["path"] is { } from && Families.FamilyFolders.IsModel(from.ToString().Trim()))
@@ -369,6 +374,10 @@ public static class EditToolSupport
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);
         return Checked(args, problems, ItemsExample);
     }
+
+    /// <summary>A design can say a category instead of a family; for a door to make that is enough when the size decides which type it is.</summary>
+    private static bool NeedsNoType(string kind, JsonObject item, bool design) =>
+        kind == "family_instance" ? item["category"] is not null && (design || item["sizes"] is not null) : design;
 
     /// <summary>An element id, also as text or alone in a list, or a point of two or three numbers.</summary>
     private static bool IsPlace(JsonNode node) => node switch
