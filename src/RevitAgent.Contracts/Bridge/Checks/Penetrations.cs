@@ -7,13 +7,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// <summary>One way of a run through a host: where its axis goes in and out, and the hole it goes through, if there is one.</summary>
     public sealed class Crossing
     {
-        internal Crossing(FaceHit enter, FaceHit exit, bool hole)
+        internal Crossing(FaceHit enter, FaceHit exit, bool hole, Surround? cut = null)
         {
             (Enter, Exit, From, To) = (enter.Point, exit.Point, enter.At, exit.At);
             var straightest = Math.Max(Math.Abs(enter.Cosine), Math.Abs(exit.Cosine)); // a slanting run can go in through the side of a hole
             Angle = Math.Acos(Math.Min(1, straightest)) * 180 / Math.PI;
             Thickness = (exit.At - enter.At) * straightest;
             Holes = hole ? new[] { enter.Hole!, exit.Hole! } : new IReadOnlyList<P3>[0];
+            Cut = cut;
         }
 
         /// <summary>Where the axis goes into the host, and where it comes out.</summary>
@@ -36,6 +37,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The edges of the hole on both faces; empty when the run goes through the material.</summary>
         public IReadOnlyList<IReadOnlyList<P3>> Holes { get; }
+
+        /// <summary>
+        /// The hole as the middle of the host shows it, when its edge is open on the faces (<see cref="Holes"/> is empty then): a hole in the web of a
+        /// steel beam that cuts into the flange, or one where two solids of the beam meet. Null for every other crossing.
+        /// </summary>
+        public Surround? Cut { get; }
 
         /// <summary>The run reaches both faces. If not, it ends inside the host.</summary>
         public bool IsThrough(RunBody run) => From >= -Penetrations.Touch && To <= run.Length + Penetrations.Touch;
@@ -116,9 +123,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// Where <paramref name="run"/> goes through or into a host. <paramref name="unclear"/>: the run goes into the host and never comes out of it, or the
         /// other way round, so some face could not be read.
         /// </summary>
-        public static List<Crossing> Find(RunBody run, IEnumerable<HostFace> faces, out bool unclear)
+        /// <param name="shape">The surface of the host, asked for only when the run may go through a hole that is open at the edge of a face; null: such holes are not looked for.</param>
+        public static List<Crossing> Find(RunBody run, IEnumerable<HostFace> faces, out bool unclear, Func<TriMesh>? shape = null)
         {
-            var hits = faces.SelectMany(f => f.Hits(run.From, run.Along)).OrderBy(h => h.At).ToList();
+            var met = faces.SelectMany(f => f.Meetings(run.From, run.Along)).OrderBy(h => h.At).ToList();
+            var hits = met.Where(h => !h.Beside).ToList();
             var inMaterial = Ways(hits.Where(h => h.Hole == null).ToList(), out var lost);
             var inHoles = Ways(hits.Where(h => h.Hole != null).ToList(), out _);
             unclear = lost.Any(h => h.At > Touch && h.At < run.Length - Touch);
@@ -126,6 +135,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 .Concat(inHoles
                     .Where(h => !inMaterial.Any(w => w.Enter.At < h.Exit.At - Touch && w.Exit.At > h.Enter.At + Touch)) // it cuts the side of the hole
                     .Select(h => new Crossing(h.Enter, h.Exit, hole: true)))
+                .Concat(shape == null ? Enumerable.Empty<Crossing>() : OpenHoles(run, met, inMaterial.Concat(inHoles).ToList(), shape))
                 .Where(c => c.To > Touch && c.From < run.Length - Touch)
                 .OrderBy(c => c.From)
                 .ToList();
@@ -155,7 +165,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The free distance around the run in the hole of the host; null without a hole.</summary>
         public static Surround? HoleAround(RunBody run, Crossing crossing) =>
-            crossing.Holes.Select(h => Surround.OfLoop(h, run)).OrderBy(s => s.Clearance(run) ?? double.MaxValue).FirstOrDefault();
+            crossing.Cut ?? crossing.Holes.Select(h => Surround.OfLoop(h, run)).OrderBy(s => s.Clearance(run) ?? double.MaxValue).FirstOrDefault();
 
         /// <summary>Whether <paramref name="body"/> is a sleeve of this crossing: it encloses the run inside the host, or lies on its axis there. Null when it is neither.</summary>
         public static SleeveFit? Fit(RunBody run, Crossing crossing, TriMesh body)
@@ -205,6 +215,39 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             var (x, y) = (a.Clearance ?? 0, b.Clearance ?? 0);
             return x >= 0 != y >= 0 ? x >= 0 : x >= 0 ? x < y : x > y;
+        }
+
+        /// <summary>
+        /// The ways through holes whose edge is open on the faces, so that no face has a loop around the run. The planes of the faces give the place,
+        /// the host cut in the middle between them says whether it stands on every side of the run.
+        /// </summary>
+        private static IEnumerable<Crossing> OpenHoles(RunBody run, List<FaceHit> met, List<(FaceHit Enter, FaceHit Exit)> known, Func<TriMesh> shape)
+        {
+            FaceHit? open = null;
+            foreach (var hit in met)
+            {
+                if (hit.Cosine < 0)
+                {
+                    open = hit;
+                    continue;
+                }
+
+                if (!(open is { } enter))
+                {
+                    continue;
+                }
+
+                open = null;
+                var free = (enter.Beside || hit.Beside) && (enter.Beside || enter.Hole != null) && (hit.Beside || hit.Hole != null);
+                if (free && hit.At - enter.At > Touch && hit.At > Touch && enter.At < run.Length - Touch && !known.Any(w => w.Enter.At < hit.At - Touch && w.Exit.At > enter.At + Touch))
+                {
+                    var cut = Surround.OfMesh(shape(), run, run.From + (run.Along * ((enter.At + hit.At) / 2)));
+                    if (cut.Encloses)
+                    {
+                        yield return new Crossing(enter, hit, hole: false, cut);
+                    }
+                }
+            }
         }
 
         /// <summary>Pairs every way in with the next way out. Solids that lie face to face count as one host.</summary>
