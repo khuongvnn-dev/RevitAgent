@@ -253,16 +253,19 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
      { "kind": "sleeve", "type": "Pipe Sleeve: Standard", "category": "OST_PipeCurves", "level": "Level 1", "hosts": ["OST_Walls", "OST_StructuralFraming"],
-       "rule": { "clearance": 25, "sizes": [100, 150, 200, 250, 300] } },
+       "rule": { "clearance": 25, "sizes": [100, 150, 200, 250, 300], "lengths": [300, 600] } },
      { "kind": "hanger", "type": "Clevis Hanger: Standard", "category": "OST_PipeCurves", "level": "Level 1",
        "rule": { "spacing": [[25, 2000], [80, 3000], [300, 4000]], "from_end": 300, "from_fitting": 150 } }
    ] } }
    ```
-   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run with its insulation; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The length is the way through the host, plus `extend` at each end. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
+   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The size of the run is always its outside **with insulation**, also in the table; when the insulation makes the sleeve larger, `notes` of the row say so.
+   - Sleeve length: the way through the host plus `extend` at each end. That is only the web, 12 to 19 mm, in a steel beam. `lengths` as a list takes the next longer stock length, as one number a fixed length; the sleeve stays centred on the host. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
    - Hanger spacing: one number or `[[size up to, spacing], ...]` by nominal size. `reach` is how far up to look for a slab or beam (`hosts`; default floors, beams and roofs).
    - Hosts count in loaded links too. A place that has a sleeve or a door gets none.
+   - A sleeve family that lies level cannot go into a floor. `notes` count these places: report the number, or repeat the item with a type that is placed on a work plane.
    - The tool tries the parameters of the family on a probe and says in `notes` which it used. It names all it found when it cannot tell: then pass `"params": { "diameter": "D", "length": "L" }` (hanger: `rod`, `diameter`, `width`).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
+   - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
