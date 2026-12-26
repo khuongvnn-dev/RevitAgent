@@ -88,7 +88,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static void System(ReadBack.Case c, MEPCurve run)
+        internal static void System(ReadBack.Case c, MEPCurve run)
         {
             var parameter = run.get_Parameter(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM) ?? run.get_Parameter(BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM);
             if (parameter == null || !c.Item.Has("system"))
@@ -102,7 +102,7 @@ namespace RevitAgent.Bridge.Tools
             c.Check(run).Text("system", asked, names.FirstOrDefault(n => Contracts.Bridge.Comparison.Same(n, asked)) ?? type?.Name);
         }
 
-        private static MepPiece Piece(MEPCurve run)
+        internal static MepPiece Piece(MEPCurve run)
         {
             var (start, end) = (Axis(run).GetEndPoint(0), Axis(run).GetEndPoint(1));
             return new MepPiece(Ids.Of(run.Id), V(start), V(end), EndAt(run, start).IsConnected, EndAt(run, end).IsConnected, Nominal(run));

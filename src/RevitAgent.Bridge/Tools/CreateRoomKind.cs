@@ -97,7 +97,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static Level LevelOf(CreateItem item)
+        internal static Level LevelOf(CreateItem item)
         {
             // 'elevation' is the base of the room here, not the height of the point.
             var point = item.Points(1, 1, CreateModelKinds.NoZ)[0];

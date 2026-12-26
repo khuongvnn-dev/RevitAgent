@@ -29,15 +29,9 @@ namespace RevitAgent.Bridge.Tools
         {
             var doc = item.Doc;
             var type = TypeOf<RoofType>(item, ElementTypeGroup.RoofType);
-            var (level, points) = Place(item, 3);
-            NeedSameZ(points, "The wall plate under a roof is level");
-            var outline = Ring(points, "points");
-            var edges = SlopeEdges(item, outline.Count);
-            var rise = edges.Count == 0 ? 0 : Math.Tan(Slope(item) * Math.PI / 180);
-            var overhang = item.Length("overhang") ?? 0;
+            var (level, edges, rise, overhang) = ReadRoof(item);
             var footprint = new CurveArray();
-            item.Place.Loops = new[] { Grow(outline, overhang) }.Concat(Holes(item)).ToList();
-            foreach (var ring in item.Place.Loops)
+            foreach (var ring in item.Place.Loops!)
             {
                 AddEdges(footprint, ring, level.ProjectElevation);
             }
@@ -53,10 +47,8 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            // The slope starts at the eave, so the eave goes down by what the roof rises across the overhang.
             var drop = overhang * rise;
-            (item.Place.Z, item.Place.Count, item.Place.Degrees) = (outline[0].Z - drop, edges.Count, Math.Atan(rise) * 180 / Math.PI);
-            if (!TrySet(roof, BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM, outline[0].Z - drop - level.ProjectElevation))
+            if (!TrySet(roof, BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM, item.Place.Z!.Value - level.ProjectElevation))
             {
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit does not let the height of this roof be changed.");
             }
@@ -69,6 +61,22 @@ namespace RevitAgent.Bridge.Tools
             }
 
             return new[] { roof };
+        }
+
+        /// <summary>What an item says about its roof: outline with overhang, eave and slope are in its Place then. Nothing is made.</summary>
+        internal static (Level Level, HashSet<int> Edges, double Rise, double Overhang) ReadRoof(CreateItem item)
+        {
+            var (level, points) = Place(item, 3);
+            NeedSameZ(points, "The wall plate under a roof is level");
+            var outline = Ring(points, "points");
+            var edges = SlopeEdges(item, outline.Count);
+            var rise = edges.Count == 0 ? 0 : Math.Tan(Slope(item) * Math.PI / 180);
+            var overhang = item.Length("overhang") ?? 0;
+            item.Place.Loops = new[] { Grow(outline, overhang) }.Concat(Holes(item)).ToList();
+
+            // The slope starts at the eave, so the eave goes down by what the roof rises across the overhang.
+            (item.Place.Z, item.Place.Count, item.Place.Degrees) = (outline[0].Z - (overhang * rise), edges.Count, Math.Atan(rise) * 180 / Math.PI);
+            return (level, edges, rise, overhang);
         }
 
         private static FootPrintRoof Footprint(Document doc, CurveArray footprint, Level level, RoofType type, out ModelCurveArray lines)
@@ -207,7 +215,7 @@ namespace RevitAgent.Bridge.Tools
         // ---- stair ----
 
         /// <summary>Checks and sizes the stair inside the transaction of the call, where the levels of earlier items exist; <see cref="BuildStair"/> makes it later.</summary>
-        private static IEnumerable<Element> PlanStair(CreateItem item)
+        internal static IEnumerable<Element> PlanStair(CreateItem item)
         {
             var type = TypeOf<StairsType>(item, ElementTypeGroup.StairsType);
             var (level, points) = Foot(item);

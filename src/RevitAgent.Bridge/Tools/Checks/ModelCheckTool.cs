@@ -21,6 +21,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             { CheckVocabulary.Penetrations, PenetrationCheck.Run },
             { CheckVocabulary.HostsLevels, HostLevelCheck.Run },
             { CheckVocabulary.Rules, RuleCheck.Run },
+            { CheckVocabulary.Design, DesignCheck.Run },
             { CheckVocabulary.Lod, LodCheck.Run },
         };
 

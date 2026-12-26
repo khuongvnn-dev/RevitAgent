@@ -33,22 +33,9 @@ namespace RevitAgent.Bridge.Tools
         {
             var doc = item.Doc;
             var units = Units(item);
-            var (level, given) = CreateModelKinds.Place(item, 2);
-            var sizes = item.Has("sizes") ? MepRoute.Sizes(item.Key("sizes"), given.Count - 1, item.Unit!.ToFeet(1)) : null;
-            if (sizes != null && SetsSize(item))
-            {
-                throw ToolArgs.Invalid("Pass the size in 'sizes' or in 'set', not in both.");
-            }
-
-            var points = Sloped(item, given.Select(V).ToList(), units);
-            var corners = MepRoute.Corners(points, sizes);
-            if (corners.Count < points.Count)
-            {
-                item.Notes.Add((points.Count - corners.Count) + " point(s) lie on a straight run; one segment goes through them.");
-            }
-
-            item.Place.Route = new MepAsked(corners.Select(i => points[i]).ToList(), sizes == null ? null : corners.Skip(1).Select(i => sizes[i - 1]).ToList(), MepRoute.Percent(item.Key("slope")) ?? 0);
-            var at = corners.Select(i => P(points[i])).ToList();
+            var (level, route) = Read(item);
+            var sizes = route.Sizes;
+            var at = route.Corners.Select(P).ToList();
             var curves = new List<MEPCurve>();
             for (var i = 1; i < at.Count; i++)
             {
@@ -59,13 +46,13 @@ namespace RevitAgent.Bridge.Tools
             item.ApplySet(curves);
             for (var i = 0; sizes != null && i < curves.Count; i++)
             {
-                SetSize(curves[i], sizes[corners[i + 1] - 1]);
+                SetSize(curves[i], sizes[i]);
             }
 
             doc.Regenerate();
             for (var i = 0; sizes != null && i < curves.Count; i++)
             {
-                var asked = sizes[corners[i + 1] - 1];
+                var asked = sizes[i];
                 if (!Nominal(curves[i]).Fits(asked))
                 {
                     throw ToolArgs.Invalid("Revit made segment " + i + " " + Nominal(curves[i]).Text(units) + " instead of " + asked.Text(units) + ".");
@@ -99,6 +86,27 @@ namespace RevitAgent.Bridge.Tools
                 + (open > 0 ? " Joints left open: " + open + "." : string.Empty));
             Connect(item, joiner, ids, new[] { at[0], at[at.Count - 1] });
             return ids.Concat(joiner.Runs).Concat(joiner.Fittings).Distinct().Select(id => doc.GetElement(id)).ToList();
+        }
+
+        /// <summary>The route that an item asks for, with one size for each segment; also in its Place. Nothing is drawn.</summary>
+        internal static (Level Level, MepAsked Route) Read(CreateItem item)
+        {
+            var (level, given) = CreateModelKinds.Place(item, 2);
+            var sizes = item.Has("sizes") ? MepRoute.Sizes(item.Key("sizes"), given.Count - 1, item.Unit!.ToFeet(1)) : null;
+            if (sizes != null && SetsSize(item))
+            {
+                throw ToolArgs.Invalid("Pass the size in 'sizes' or in 'set', not in both.");
+            }
+
+            var points = Sloped(item, given.Select(V).ToList(), Units(item));
+            var corners = MepRoute.Corners(points, sizes);
+            if (corners.Count < points.Count)
+            {
+                item.Notes.Add((points.Count - corners.Count) + " point(s) lie on a straight run; one segment goes through them.");
+            }
+
+            var route = item.Place.Route = new MepAsked(corners.Select(i => points[i]).ToList(), sizes == null ? null : corners.Skip(1).Select(i => sizes[i - 1]).ToList(), MepRoute.Percent(item.Key("slope")) ?? 0);
+            return (level, route);
         }
 
         private static List<Vec> Sloped(CreateItem item, List<Vec> points, MepUnits units)
@@ -227,7 +235,7 @@ namespace RevitAgent.Bridge.Tools
         private static bool SetsSize(CreateItem item) => SizeParameters.Any(p => CreateModelKinds.Sets(item, p));
 
         /// <summary>Refuses a size that was asked for and is in no catalogue, unless any_size is true.</summary>
-        private static void CheckSizes(CreateItem item, List<MEPCurve> curves, List<MepProfile>? sizes)
+        private static void CheckSizes(CreateItem item, List<MEPCurve> curves, IReadOnlyList<MepProfile>? sizes)
         {
             var any = item.Flag(MepSizes.OptOut);
             if (any || (sizes == null && !SetsSize(item)))

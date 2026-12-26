@@ -52,7 +52,7 @@ namespace RevitAgent.Bridge.Tools
             var p = ParameterWriter.Lookup(e, _key.Trim());
             if (_number is { } asked && p?.StorageType == StorageType.Double)
             {
-                CompareNumber(check, p, asked);
+                CompareNumber(check, _doc, _key, p, asked);
                 return;
             }
 
@@ -63,15 +63,16 @@ namespace RevitAgent.Bridge.Tools
             check.Text(_key, same || Comparison.Same(text, now) ? now : string.IsNullOrEmpty(_shown) ? text : _shown, now);
         }
 
-        private void CompareNumber(Comparison check, Parameter p, double asked)
+        /// <summary>Compares a number in Revit's internal unit with the one the parameter has, told in the unit of the project.</summary>
+        internal static void CompareNumber(Comparison check, Document doc, string key, Parameter p, double asked)
         {
             var now = p.AsDouble();
-            var unit = ParameterReader.DisplayUnit(p, _doc);
+            var unit = ParameterReader.DisplayUnit(p, doc);
             double Shown(double v) => unit == null ? v : UnitUtils.ConvertFromInternalUnits(v, unit);
-            var tolerance = ParameterWriter.IsLength(p) ? Math.Abs(Shown(Comparison.LengthTolerance) - Shown(0))
-                : p.Definition.GetDataType() == SpecTypeId.Angle ? Math.Abs(Shown(Comparison.AngleTolerance * Math.PI / 180) - Shown(0))
+            var tolerance = ParameterWriter.IsLength(p) ? Math.Abs(Shown(check.Lengths) - Shown(0))
+                : p.Definition.GetDataType() == SpecTypeId.Angle ? Math.Abs(Shown(check.Angles * Math.PI / 180) - Shown(0))
                 : Math.Max(1e-6, Math.Abs(Shown(asked)) * Comparison.PartTolerance);
-            check.Quantity(_key, Shown(asked), Shown(now), tolerance, unit == null || unit == UnitTypeId.General ? null : LabelUtils.GetLabelForUnit(unit).ToLower(CultureInfo.CurrentCulture));
+            check.Quantity(key, Shown(asked), Shown(now), tolerance, unit == null || unit == UnitTypeId.General ? null : LabelUtils.GetLabelForUnit(unit).ToLower(CultureInfo.CurrentCulture));
         }
 
         private static double? NumberOf(ParameterWriter writer, Parameter p, object? value)

@@ -1,0 +1,644 @@
+namespace RevitAgent.Bridge.Tools.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.IO;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using RevitAgent.Bridge.Tools;
+    using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Mep;
+    using RevitAgent.Contracts.Bridge.Wire;
+    using RevitAgent.Contracts.Protocol;
+    using Room = Autodesk.Revit.DB.Architecture.Room;
+
+    /// <summary>
+    /// Compares one item of a design with the elements that answer for it. What the read-back of model_create_elements knows about a kind is used
+    /// from there; here is what differs for a model that somebody else made: pieces, joined ends, values that nobody has written.
+    /// </summary>
+    internal sealed class DesignCompare
+    {
+        private const int MaxHops = 4;
+        private const int MaxCorners = 3;
+
+        private static readonly Dictionary<ElementId, int> NoItems = new Dictionary<ElementId, int>();
+        private static readonly CreateTools.Made[] NothingMade = new CreateTools.Made[0];
+        private static readonly BuiltInParameter[] Widths = { BuiltInParameter.FAMILY_WIDTH_PARAM, BuiltInParameter.GENERIC_WIDTH, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH };
+        private static readonly BuiltInParameter[] Heights = { BuiltInParameter.FAMILY_HEIGHT_PARAM, BuiltInParameter.GENERIC_HEIGHT, BuiltInParameter.DOOR_HEIGHT, BuiltInParameter.WINDOW_HEIGHT };
+
+        private readonly CheckRun _run;
+        private readonly DesignReader _reader;
+        private readonly DesignMatch _match;
+        private readonly Dictionary<ElementId, ViewPlan?> _plans = new Dictionary<ElementId, ViewPlan?>();
+
+        public DesignCompare(CheckRun run, DesignReader reader, DesignMatch match) => (_run, _reader, _match) = (run, reader, match);
+
+        private Document Doc => _run.Doc;
+
+        private Comparison New() => DesignKinds.Compare(_reader.Unit?.Name);
+
+        /// <summary>What became of each part of the item.</summary>
+        public List<DesignVerdict> Judge(DesignItem item)
+        {
+            if (item.Lacks != null)
+            {
+                return new List<DesignVerdict> { new DesignVerdict(DesignReport.Missing) { Because = item.Lacks } };
+            }
+
+            return item.Kind == "insulation" ? Insulation(item)
+                : item.Parts.Count == 0 ? new List<DesignVerdict> { Resource(item) }
+                : item.Parts.Select(p => Judge(item, p)).ToList();
+        }
+
+        private DesignVerdict Judge(DesignItem item, DesignPart part)
+        {
+            var things = _match.Of(part);
+            if (things.Count == 0)
+            {
+                return new DesignVerdict(DesignReport.Missing, part.Segment)
+                {
+                    Because = _match.TakenBy(part) is { } taken ? "element " + taken.Thing.Id + " at this place answers for items[" + taken.For.Item + "]"
+                        : item.Raw["type"] != null && item.Type == null && !part.Solid ? "the model has no type '" + WireValues.AsString(item.Raw["type"]) + "'"
+                        : null,
+                };
+            }
+
+            var ids = things.Select(t => t.Id).ToList();
+            var elements = ids.Select(i => Doc.GetElement(Ids.Make(i))).ToList();
+            var inPlace = !things[0].Solid && !elements.All(e => IsBuiltAs(item.Kind, e));
+            if (_match.IsWrongKind(part) || inPlace)
+            {
+                var word = DesignKinds.Word(things[0].Category);
+                var wrong = new DesignVerdict(DesignReport.WrongKind, part.Segment)
+                {
+                    Design = part.Solid ? "plain solid" : part.Categories.Count == 0 ? item.Kind.Replace('_', ' ') : DesignKinds.Word(part.Categories.First()),
+                    Model = things[0].Solid ? "plain solid (" + word + ")" : inPlace && !_match.IsWrongKind(part) ? "in-place family (" + word + ")" : word,
+                };
+                wrong.Ids.AddRange(ids);
+                return wrong;
+            }
+
+            var check = New();
+            var asked = _reader.Again(item, Doc.GetElement(elements[0].GetTypeId()) as ElementType);
+            var c = new ReadBack.Case(Doc, new CreateTools.Made(item.Index, item.Kind, elements.Select(e => e.Id).ToList(), asked), NoItems, NothingMade)
+            {
+                Design = check,
+                HasHeight = item.HasHeight,
+                SetNames = SetNames(item, elements[0]),
+            };
+            foreach (var e in elements)
+            {
+                Type(check, item, e);
+            }
+
+            var known = check.Count;
+            Place(c, item, part, elements);
+            if (check.Count == known)
+            {
+                item.NotSeen.Add("found at its place, but Revit does not say its outline, height or slope (an extrusion roof, a stair of another kind), so they are not compared");
+            }
+
+            if (item.Raw["level"] != null && item.Prepared["level"] == null)
+            {
+                check.Text("level", WireValues.AsString(item.Raw["level"]), LevelReader.LevelOf(elements[0])?.Name);
+            }
+
+            var whole = elements.Where(e => !IsStub(e)).ToList();
+            foreach (var e in whole.Count > 0 ? whole : elements)
+            {
+                Values(check, item, e);
+            }
+
+            return DesignVerdict.Of(check, part.Segment, ids);
+        }
+
+        /// <summary>False for a family that was modelled in place, or a solid, under the category of a system family.</summary>
+        private static bool IsBuiltAs(string kind, Element e)
+        {
+            switch (kind)
+            {
+                case "wall": return e is Wall { Location: LocationCurve };
+                case "pipe":
+                case "duct":
+                case "cable_tray":
+                case "conduit": return MepElements.IsRun(e);
+                case "floor": return e is Floor;
+                case "ceiling": return e is Ceiling;
+                case "roof": return e is RoofBase;
+                case CreateRoofStairKinds.Stair: return e is Autodesk.Revit.DB.Architecture.Stairs;
+                case "family_instance":
+                case "inline_part": return e is FamilyInstance;
+                default: return true;
+            }
+        }
+
+        private void Place(ReadBack.Case c, DesignItem item, DesignPart part, List<Element> elements)
+        {
+            switch (item.Kind)
+            {
+                case "wall":
+                    Walls(c, item, part, elements.Cast<Wall>().ToList());
+                    break;
+                case "pipe":
+                case "duct":
+                case "cable_tray":
+                case "conduit":
+                    Run(c, item, part, elements.Cast<MEPCurve>().ToList());
+                    break;
+                case "grid":
+                    DesignLine.Compare(c.Design!, part.From, part.To, elements.Cast<Grid>().Select(g => new DesignPiece(ModelSource.Of(g.Curve.GetEndPoint(0)), ModelSource.Of(g.Curve.GetEndPoint(1)))));
+                    ReadBack.Named(c);
+                    break;
+                case "floor":
+                case "ceiling":
+                    Slab(c, (HostObject)elements[0]);
+                    break;
+                case "solid":
+                    ReadBack.Compare(c);
+                    ReadBack.Named(c);
+                    break;
+                case CreateRoomKind.Room:
+                case CreateRoomKind.Space:
+                    ARoom(c, (SpatialElement)elements[0]);
+                    break;
+                case "inline_part":
+                    InlinePart(c, (FamilyInstance)elements[0]);
+                    break;
+                case "family_instance":
+                    Family(c, item, elements[0]);
+                    break;
+                default:
+                    ReadBack.Compare(c);
+                    break;
+            }
+        }
+
+        // ---- walls and slabs ----
+
+        private void Walls(ReadBack.Case c, DesignItem item, DesignPart part, List<Wall> walls)
+        {
+            var (check, place, line) = (c.Design!, c.Place, c.Place.Wall!);
+            var face = place.Loops?[0];
+            var (from, to) = face != null ? DesignReader.EndsOf(face) : (line.Centers(place.Points!)[part.Segment], line.Centers(place.Points!)[part.Segment + 1]);
+            var pieces = walls.Select(w =>
+            {
+                var axis = (LocationCurve)w.Location;
+                return new DesignPiece(ModelSource.Of(axis.Curve.GetEndPoint(0)), ModelSource.Of(axis.Curve.GetEndPoint(1)), Give(w, axis, 0), Give(w, axis, 1));
+            }).ToList();
+            DesignLine.Compare(check, ModelSource.Of(from), ModelSource.Of(to), pieces);
+            if (face != null)
+            {
+                Gable(c, walls[0], face, pieces.Max(p => Math.Max(p.GiveFrom, p.GiveTo)));
+                if (c.Item.Has("flip"))
+                {
+                    item.NotSeen.Add("'flip' of a wall that is given by the corners of its face is not compared");
+                }
+            }
+
+            foreach (var wall in walls)
+            {
+                var foot = ReadBack.Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET);
+                if (face == null && c.HasHeight && !c.SetNames.Any(n => n != null && n.StartsWith("WALL_BASE", StringComparison.Ordinal)))
+                {
+                    check.Length("base (z)", from.Z, foot);
+                }
+
+                if (line.Top is { } top)
+                {
+                    var end = Doc.GetElement(wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE)?.AsElementId() ?? ElementId.InvalidElementId) as Level;
+                    check.Text("top_level", top.Name, end?.Name ?? "unconnected");
+                    check.Length("top (z)", top.ProjectElevation + line.TopOffset, end != null ? end.ProjectElevation + (ReadBack.Number(wall, BuiltInParameter.WALL_TOP_OFFSET) ?? 0) : foot + ReadBack.Number(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM));
+                }
+
+                if (face == null && (c.Item.Has("location_line") || c.Item.Has("flip")))
+                {
+                    ReadBack.OuterFace(c, check, wall, place.Points![part.Segment], place.Points[part.Segment + 1]);
+                }
+
+                ReadBack.LevelOf(c, check, wall);
+            }
+        }
+
+        /// <summary>How far Revit may have moved this end along the wall to close the corner with what it joined there.</summary>
+        private static double Give(Wall wall, LocationCurve axis, int end)
+        {
+            var others = axis.get_ElementsAtJoin(end).Cast<Element>().OfType<Wall>().Where(w => w.Id != wall.Id).ToList();
+            return others.Count == 0 ? 0 : (others.Max(w => w.Width) + wall.Width) / 2;
+        }
+
+        private static void Gable(ReadBack.Case c, Wall wall, List<XYZ> corners, double give)
+        {
+            var check = c.Design!;
+            if (!(wall.get_BoundingBox(null) is { } box) || c.SetMovesIt)
+            {
+                return;
+            }
+
+            var same = check.Length("lowest z", corners.Min(p => p.Z), box.Min.Z) & check.Length("highest z", corners.Max(p => p.Z), box.Max.Z);
+            if (!same || check.Differs.Count > 0 || !(wall.Location is LocationCurve { Curve: Line axis }))
+            {
+                return; // its corners are all off then
+            }
+
+            var points = HostObjectUtils.GetSideFaces(wall, ShellLayerType.Exterior).Select(wall.GetGeometryObjectFromReference).OfType<Face>()
+                .SelectMany(f => f.GetEdgesAsCurveLoops()).SelectMany(l => l).Select(e => e.GetEndPoint(0)).ToList();
+            double Along(XYZ p) => (p - axis.Origin).DotProduct(axis.Direction);
+            foreach (var corner in corners.Where(_ => points.Count > 0))
+            {
+                var near = points.OrderBy(p => Math.Max(Math.Abs(Along(p) - Along(corner)) - give, 0) + Math.Abs(p.Z - corner.Z)).First();
+                if (Math.Abs(Along(near) - Along(corner)) > give + check.Places || Math.Abs(near.Z - corner.Z) > check.Places)
+                {
+                    var onLine = near + (corner - near) - axis.Direction.Multiply(Along(corner) - Along(near));
+                    check.Point("corner", Full(corner), Full(new XYZ(onLine.X, onLine.Y, near.Z)));
+                }
+            }
+        }
+
+        private static void Slab(ReadBack.Case c, HostObject slab)
+        {
+            var sketch = c.Doc.GetElement(slab is Floor floor ? floor.SketchId : ((Ceiling)slab).SketchId) as Sketch;
+            var drawn = sketch?.Profile.Cast<CurveArray>().Select(l => l.Cast<Curve>().SelectMany(s => s is Line ? new[] { s.GetEndPoint(0) } : s.Tessellate().Skip(1).ToArray()).Select(Flat).ToList())
+                .Where(l => l.Count > 2).OrderByDescending(l => Math.Abs(PlanGeometry.SignedArea(l))).ToList();
+            if (drawn == null || drawn.Count == 0)
+            {
+                ReadBack.Compare(c); // by its faces
+                return;
+            }
+
+            var check = c.Design!;
+            var loops = c.Place.Loops!.Select(l => (IReadOnlyList<double[]>)l.Select(Flat).ToList()).ToList();
+            var known = check.Differs.Count;
+            ReadBack.CompareExtents(check, loops[0], PlanGeometry.Extents(drawn[0]));
+            check.Area("area", PlanGeometry.Area(loops), PlanGeometry.Area(drawn.Select(l => (IReadOnlyList<double[]>)l).ToList()), PlanGeometry.Perimeter(loops));
+            if (check.Differs.Count == known)
+            {
+                var corners = drawn.SelectMany(l => l).ToList();
+                foreach (var (corner, near) in loops.SelectMany(l => l).Select(p => (p, corners.OrderBy(q => Apart(p, q)).First())).Where(p => Apart(p.p, p.Item2) > check.Places).Take(MaxCorners))
+                {
+                    check.Point("corner", corner, near);
+                }
+            }
+
+            if (c.Place.Z is { } z && !c.SetMovesIt)
+            {
+                var ceiling = c.Kind == "ceiling";
+                var box = slab.get_BoundingBox(null);
+                check.Length(
+                    ceiling ? "underside (z)" : "top (z)",
+                    z,
+                    ReadBack.Above(slab, slab.LevelId, ceiling ? BuiltInParameter.CEILING_HEIGHTABOVELEVEL_PARAM : BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM) ?? (ceiling ? box?.Min.Z : box?.Max.Z));
+            }
+
+            ReadBack.LevelOf(c, check, slab);
+        }
+
+        // ---- runs ----
+
+        private void Run(ReadBack.Case c, DesignItem item, DesignPart part, List<MEPCurve> runs)
+        {
+            var (check, route) = (c.Design!, c.Place.Route!);
+            var pieces = runs.Select(MepReadBack.Piece).ToList();
+            var heights = !c.SetMovesIt;
+            MepCompare.Segment(route, part.Segment, pieces, MepJoiner.Tolerance(c.Item), heights, MepElements.Units(c.Item), _ => check);
+
+            P3 At(Vec v) => new P3(v.X, v.Y, heights ? v.Z : 0);
+            var (from, to) = (At(route.Corners[part.Segment]), At(route.Corners[part.Segment + 1]));
+            if ((to - from).Length > DesignMatcher.Millimeter)
+            {
+                var parts = runs.SelectMany(MepElements.JoinedTo).Distinct().Select(Doc.GetElement).OfType<FamilyInstance>().Select(f => f.get_BoundingBox(null)).Where(b => b != null).Select(b => b.Min.DistanceTo(b.Max));
+                var fitting = parts.Concat(new[] { (2.5 * pieces.Max(p => Math.Max(p.Size.Width, p.Size.Height))) + (100 * DesignMatcher.Millimeter) }).Max();
+                DesignLine.Uncovered(check, from, to, pieces.Select(p => (At(p.Start), At(p.End), p.StartJoined, p.EndJoined)), fitting);
+            }
+
+            foreach (var run in runs)
+            {
+                MepReadBack.System(c, run);
+                ReadBack.LevelOf(c, check, run);
+            }
+
+            if (part.Segment == 0)
+            {
+                Connections(c, item.Parts.Where(p => !_match.IsWrongKind(p)).SelectMany(_match.Of).Select(t => t.Id));
+            }
+        }
+
+        /// <summary>The item names what it is joined to: that must be within reach through fittings.</summary>
+        private void Connections(ReadBack.Case c, IEnumerable<long> own)
+        {
+            var named = c.Item.Has("element") ? new ToolArgs(new WireObject { { "element", c.Item.Key("element") } }).IdList("element").Select(id => ("element " + id, new List<long> { id })) : Enumerable.Empty<(string, List<long>)>();
+            var items = c.Item.Has("element_items") ? c.Item.IdList("element_items").Select(i => ("items[" + i + "]", _reader.Answers.TryGetValue(i, out var ids) ? ids : new List<long>())) : Enumerable.Empty<(string, List<long>)>();
+            var asked = named.Concat(items).ToList();
+            if (asked.Count == 0)
+            {
+                return;
+            }
+
+            var seen = new HashSet<ElementId>(own.Select(Ids.Make));
+            var edge = seen.ToList();
+            for (var hop = 0; hop < MaxHops && edge.Count > 0; hop++)
+            {
+                edge = edge.SelectMany(id => MepElements.JoinedTo(Doc.GetElement(id))).Where(seen.Add).Where(id => MepElements.IsFitting(Doc.GetElement(id))).ToList(); // another run or a machine is an end
+            }
+
+            foreach (var (name, ids) in asked)
+            {
+                c.Design!.Text("connection with " + name, "connected", ids.Any(i => seen.Contains(Ids.Make(i))) ? "connected" : "not connected");
+            }
+        }
+
+        private void InlinePart(ReadBack.Case c, FamilyInstance part)
+        {
+            var ends = MepElements.Ends(part);
+            var line = ends.Count == 0 ? null : MepInline.Pair(CreateMepKinds.PartEnds(part, ends[0].Domain));
+            var middle = line == null ? (part.Location as LocationPoint)?.Point : MepElements.P((line.Value.First.At + line.Value.Second.At) * 0.5);
+            c.Design!.Point("point", Full(c.Place.Points![0]), middle == null ? null : Full(middle), c.MovedAlong(XYZ.BasisZ));
+            if (c.Item.Has("element") || c.Item.Has("element_items"))
+            {
+                Connections(c, new[] { Ids.Of(part.Id) });
+            }
+        }
+
+        private List<DesignVerdict> Insulation(DesignItem item)
+        {
+            var asked = item.Asked;
+            var runs = asked.IdList("element");
+            var (check, found, bare) = (New(), new List<long>(), 0);
+            foreach (var id in runs)
+            {
+                var around = InsulationLiningBase.GetInsulationIds(Doc, Ids.Make(id)).Select(Doc.GetElement).OfType<InsulationLiningBase>().ToList();
+                bare += around.Count == 0 ? 1 : 0;
+                foreach (var insulation in around)
+                {
+                    found.Add(Ids.Of(insulation.Id));
+                    if (asked.Length("thickness") is { } thickness)
+                    {
+                        check.Length("thickness", thickness, insulation.Thickness);
+                    }
+
+                    if (item.Raw["type"] != null)
+                    {
+                        Type(check, item, insulation);
+                    }
+                }
+            }
+
+            if (found.Count == 0)
+            {
+                return new List<DesignVerdict> { new DesignVerdict(DesignReport.Missing) { Because = runs.Count == 0 ? "what it goes around is not in the model" : "nothing around " + string.Join(", ", runs.Take(5)) } };
+            }
+
+            check.Quantity("runs with insulation", runs.Count, runs.Count - bare, 0, null);
+            return new List<DesignVerdict> { DesignVerdict.Of(check, 0, found) };
+        }
+
+        // ---- families and rooms ----
+
+        private void Family(ReadBack.Case c, DesignItem item, Element e)
+        {
+            var check = c.Design!;
+            if (!(e is FamilyInstance f))
+            {
+                return;
+            }
+
+            if ((c.Item.Has("opens_to") || c.Item.Has("hinge_at")) && (Doc.GetElement(f.LevelId) as Level ?? c.Place.Level) is { } level)
+            {
+                var leaf = DoorLeaf.Look(c.Item, f, level, f.Host as Wall, PlanOf(level));
+                c.Item.Door = leaf.CanCompare ? leaf : null;
+                if (leaf.NotSeen is { } why)
+                {
+                    item.NotSeen.Add(why);
+                }
+            }
+
+            ReadBack.Compare(c);
+            if (f.Symbol.Family.FamilyPlacementType == FamilyPlacementType.OneLevelBasedHosted && f.Host is Wall { Location: LocationCurve { Curve: Line axis } } wall)
+            {
+                var off = c.Place.Points![0] - axis.Origin;
+                var beside = Math.Abs((off.X * axis.Direction.Y) - (off.Y * axis.Direction.X));
+                if (beside > (wall.WallType.Kind == WallKind.Basic ? wall.Width : 1) + check.Places)
+                {
+                    check.Length("distance from its wall", 0, beside); // it stands in the next wall
+                }
+            }
+        }
+
+        /// <summary>The first plan of a level, to see how its doors open; none is made for this.</summary>
+        private ViewPlan? PlanOf(Level level)
+        {
+            if (!_plans.TryGetValue(level.Id, out var plan))
+            {
+                _plans[level.Id] = plan = new FilteredElementCollector(Doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel?.Id == level.Id);
+            }
+
+            return plan;
+        }
+
+        private static void ARoom(ReadBack.Case c, SpatialElement space)
+        {
+            ReadBack.Compare(c);
+            var check = c.Design!;
+            if (c.Item.Has("top_level"))
+            {
+                var top = space is Room room ? room.UpperLimit : (space as Autodesk.Revit.DB.Mechanical.Space)?.UpperLimit;
+                check.Text("top_level", Find.Level(c.Doc, c.Item.Key("top_level")).Name, top?.Name);
+            }
+
+            var asked = Flat(c.Place.Points![0]);
+            if (DesignThings.Outline(space) is { } outline && !PlanGeometry.Contains(outline, asked) && space.Location is LocationPoint at)
+            {
+                check.Point("point", asked, Flat(at.Point));
+                check.Because("the asked point lies outside this room");
+            }
+        }
+
+        // ---- types and values ----
+
+        /// <summary>A material, a type or a family: it has no place, only its name.</summary>
+        private DesignVerdict Resource(DesignItem item)
+        {
+            var name = WireValues.AsString(item.Raw["name"]) ?? (item.Kind == "family" ? Path.GetFileNameWithoutExtension(WireValues.AsString(item.Raw["path"]) ?? string.Empty) : string.Empty);
+            var e = Named(item, name);
+            if (e == null)
+            {
+                return new DesignVerdict(DesignReport.Missing) { Because = "the model has no " + item.Kind.Replace('_', ' ') + " '" + name + "'" };
+            }
+
+            var check = New();
+            check.Text("name", name, name);
+            if (item.Raw["layers"] != null && e is HostObjAttributes layered)
+            {
+                Layers(check, item, layered);
+            }
+
+            if (e is Material material)
+            {
+                ReadBack.Compare(new ReadBack.Case(Doc, new CreateTools.Made(item.Index, item.Kind, new List<ElementId> { e.Id }, item.Asked), NoItems, NothingMade) { Design = check });
+                if (WireValues.AsDouble(item.Raw["transparency"]) is { } transparency)
+                {
+                    check.Quantity("transparency", transparency, material.Transparency, 0, "%");
+                }
+            }
+
+            Values(check, item, e);
+            return DesignVerdict.Of(check, 0, new[] { Ids.Of(e.Id) });
+        }
+
+        private Element? Named(DesignItem item, string name)
+        {
+            IEnumerable<Element> all;
+            switch (item.Kind)
+            {
+                case "material":
+                    all = new FilteredElementCollector(Doc).OfClass(typeof(Material));
+                    break;
+                case "family":
+                    all = new FilteredElementCollector(Doc).OfClass(typeof(Family));
+                    break;
+                case "family_type":
+                    all = Find.Types(Doc, typeClass: typeof(FamilySymbol)).OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
+                    break;
+                case "layered_type":
+                    all = CreateResourceKinds.LayeredClasses.SelectMany(t => Find.Types(Doc, typeClass: t)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);
+                    break;
+                case "mep_type":
+                    all = new FilteredElementCollector(Doc).OfClass(typeof(MEPCurveType));
+                    break;
+                default:
+                    throw new BridgeToolException(GatewayErrorCodes.ValidationFailed, "the check design does not know this kind yet: look with model_query_elements");
+            }
+
+            return all.FirstOrDefault(e => e is ElementType type ? DesignNames.Answers(name, type.FamilyName, type.Name, Ids.Of(type.Id)) && !DesignNames.Same(name, type.FamilyName) || DesignNames.Same(name, type.Name) : DesignNames.Same(name, Describe.SafeName(e)));
+        }
+
+        private void Layers(Comparison check, DesignItem item, HostObjAttributes type)
+        {
+            var asked = (item.Raw["layers"] as List<object?> ?? new List<object?> { item.Raw["layers"] }).OfType<WireObject>().ToList();
+            var layers = type.GetCompoundStructure()?.GetLayers();
+            if (!check.Quantity("layers", asked.Count, layers?.Count, 0, null))
+            {
+                return;
+            }
+
+            for (var i = 0; i < asked.Count; i++)
+            {
+                if (WireValues.AsDouble(asked[i]["thickness"]) is { } thickness && _reader.Unit is { } unit)
+                {
+                    check.Length("layers[" + i + "] thickness", unit.ToFeet(thickness), layers![i].Width);
+                }
+
+                if (asked[i]["material"] is { } material)
+                {
+                    var got = Doc.GetElement(layers![i].MaterialId);
+                    var text = WireValues.AsString(material);
+                    check.Text("layers[" + i + "] material", text, got != null && text == WireValues.AsString(Ids.Of(got.Id)) ? text : got?.Name);
+                }
+            }
+        }
+
+        /// <summary>The type by its name. When it is another one that the model has too, also how the sizes of the two differ.</summary>
+        private void Type(Comparison check, DesignItem item, Element e)
+        {
+            if (item.Raw["type"] == null || item.Kind is "solid" || !(Doc.GetElement(e.GetTypeId()) is ElementType type))
+            {
+                return;
+            }
+
+            var text = WireValues.AsString(item.Raw["type"]);
+            if (item.Type?.Id == type.Id || DesignNames.Answers(text, type.FamilyName, type.Name, Ids.Of(type.Id)))
+            {
+                check.Text("type", text, text);
+                return;
+            }
+
+            check.Text("type", item.Type == null ? text : Find.TypeName(item.Type), Find.TypeName(type));
+            if (item.Type == null)
+            {
+                check.Because(item.Kind == "insulation" ? null : "the model has no type of this name");
+                return;
+            }
+
+            void Size(string what, double? asked, double? got)
+            {
+                if (asked != null && got != null)
+                {
+                    check.Length(what, asked.Value, got);
+                }
+            }
+
+            Size("width", SizeOf(item.Type, Widths), SizeOf(type, Widths));
+            Size("height", SizeOf(item.Type, Heights), SizeOf(type, Heights));
+            Size("thickness", (item.Type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth(), (type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth());
+        }
+
+        private static double? SizeOf(ElementType type, BuiltInParameter[] names) =>
+            type is FamilySymbol ? names.Select(n => type.get_Parameter(n)).FirstOrDefault(p => p is { StorageType: StorageType.Double, HasValue: true })?.AsDouble() : null;
+
+        private List<string?> SetNames(DesignItem item, Element e) =>
+            item.Raw["set"] is WireObject set ? set.Keys.Select(k => (ParameterOf(e, k)?.Definition as InternalDefinition)?.BuiltInParameter.ToString()).ToList() : new List<string?>();
+
+        /// <summary>A parameter of the element, else of its type: the width of a door is a value of its type.</summary>
+        private Parameter? ParameterOf(Element e, string key) =>
+            ParameterWriter.Lookup(e, key.Trim()) ?? (Doc.GetElement(e.GetTypeId()) is { } type ? ParameterWriter.Lookup(type, key.Trim()) : null);
+
+        private void Values(Comparison check, DesignItem item, Element e)
+        {
+            if (!(item.Raw["set"] is WireObject set))
+            {
+                return;
+            }
+
+            var writer = new ParameterWriter(Doc, _reader.Unit is { } unit ? unit.ToFeet : (Func<double, double>?)null); // reads what the caller means; writes nothing here
+            foreach (var entry in set)
+            {
+                var (key, value, text) = (entry.Key, entry.Value, WireValues.AsString(entry.Value));
+                var p = ParameterOf(e, key);
+                if (p == null)
+                {
+                    var shown = ParameterWriter.Read(Doc, e, key); // name, type, pinned
+                    check.Text(key, text, shown);
+                    if (shown == null)
+                    {
+                        check.Because("neither the element nor its type has a parameter of this name");
+                    }
+
+                    continue;
+                }
+
+                if (p.StorageType == StorageType.Double && NumberOf(writer, p, value) is { } number)
+                {
+                    AskedValue.CompareNumber(check, Doc, key, p, number);
+                    continue;
+                }
+
+                var now = ParameterReader.Display(p);
+                var named = p.StorageType == StorageType.ElementId ? Doc.GetElement(p.AsElementId()) : null;
+                var same = DesignNames.SameValue(value, ParameterReader.IsYesNo(p), now, ParameterReader.RawValue(p), named == null ? null : Describe.SafeName(named), named is ElementType type ? Find.TypeName(type) : null);
+                check.Text(key, same ? now : text, now);
+            }
+        }
+
+        private static double? NumberOf(ParameterWriter writer, Parameter p, object? value)
+        {
+            try
+            {
+                return value == null ? null : writer.Number(p, value);
+            }
+            catch (BridgeToolException)
+            {
+                return null; // no number: compared as text
+            }
+        }
+
+        /// <summary>A short piece at an elbow, which has the size of the other run there.</summary>
+        private static bool IsStub(Element e) =>
+            e is MEPCurve run && MepElements.IsRun(run) && MepElements.Nominal(run) is var size && MepElements.Axis(run).Length < (3 * Math.Max(size.Width, size.Height)) + (100 * DesignMatcher.Millimeter);
+
+        private static double Apart(double[] a, double[] b) => Math.Sqrt(((a[0] - b[0]) * (a[0] - b[0])) + ((a[1] - b[1]) * (a[1] - b[1])));
+
+        private static double[] Flat(XYZ p) => new[] { p.X, p.Y };
+
+        private static double[] Full(XYZ p) => new[] { p.X, p.Y, p.Z == CreateModelKinds.NoZ ? double.NaN : p.Z };
+    }
+}

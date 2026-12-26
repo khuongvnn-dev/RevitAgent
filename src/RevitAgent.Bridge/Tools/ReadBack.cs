@@ -85,6 +85,9 @@ namespace RevitAgent.Bridge.Tools
             return checks;
         }
 
+        /// <summary>Compares elements that are in the model already with an item that asks for them, by the rules of its kind.</summary>
+        public static void Compare(Case c) => Kinds[c.Kind](c);
+
         /// <summary>
         /// Runs a comparison after the commit. The model is changed by then, so whatever goes wrong here becomes a note and never an error:
         /// an error would tell the caller that nothing was changed.
@@ -163,7 +166,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The outer side of the wall, and how far its face lies from the line of the caller: this shows whether location_line did what it says.</summary>
-        private static void OuterFace(Case c, Comparison check, Wall wall, XYZ from, XYZ to)
+        internal static void OuterFace(Case c, Comparison check, Wall wall, XYZ from, XYZ to)
         {
             var line = c.Place.Wall!;
             var left = XYZ.BasisZ.CrossProduct(to - from).Normalize();
@@ -273,18 +276,42 @@ namespace RevitAgent.Bridge.Tools
         {
             if (!(c.Elements.FirstOrDefault() is FootPrintRoof roof))
             {
-                return;
+                return; // the check of a design says that nothing was compared
             }
 
             var check = c.Check(roof);
-            CompareBox(check, roof, c.Place.Loops![0].Select(Flat).ToList());
+            var outline = c.Place.Loops![0].Select(Flat).ToList();
+            if (c.Design == null)
+            {
+                CompareBox(check, roof, outline);
+            }
+            else
+            {
+                // An eave that is cut square to the slope reaches farther than its sketch: whichever of both is as asked counts.
+                var drawn = roof.GetProfiles().Cast<ModelCurveArray>().SelectMany(l => l.Cast<ModelCurve>()).SelectMany(l => l.GeometryCurve.Tessellate()).Select(Flat).ToList();
+                var trial = new Comparison(null) { Places = check.Places };
+                CompareExtents(trial, outline, drawn.Count == 0 ? null : PlanGeometry.Extents(drawn));
+                if (trial.Differs.Count == 0)
+                {
+                    CompareExtents(check, outline, PlanGeometry.Extents(drawn));
+                }
+                else
+                {
+                    CompareBox(check, roof, outline);
+                }
+            }
+
             if (c.Place.Z is { } z && !c.SetMovesIt)
             {
                 check.Length("eave (z)", z, Above(roof, roof.LevelId, BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM));
                 var slopes = roof.GetProfiles().Cast<ModelCurveArray>().SelectMany(l => l.Cast<ModelCurve>()).Where(l => roof.get_DefinesSlope(l))
                     .Select(l => Math.Atan(roof.get_SlopeAngle(l)) * 180 / Math.PI).ToList(); // Revit keeps rise over run
-                check.Quantity("sloping edges", c.Place.Count!.Value, slopes.Count, 0, null);
-                if (slopes.Count > 0)
+                if (c.Names("slope_edges"))
+                {
+                    check.Quantity("sloping edges", c.Place.Count!.Value, slopes.Count, 0, null);
+                }
+
+                if (slopes.Count > 0 && c.Names("slope"))
                 {
                     check.Angle("slope", c.Place.Degrees, slopes.OrderByDescending(s => Math.Abs(s - c.Place.Degrees)).First());
                 }
@@ -301,7 +328,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var (check, place) = (c.Check(stairs), c.Place);
-            check.Quantity("risers", place.Count!.Value, stairs.ActualRisersNumber, 0, null);
+            if (c.Names("risers"))
+            {
+                check.Quantity("risers", place.Count!.Value, stairs.ActualRisersNumber, 0, null);
+            }
+
             if (!c.SetMovesIt)
             {
                 check.Length("height", place.Height!.Value, stairs.ActualRisersNumber * stairs.ActualRiserHeight);
@@ -309,7 +340,11 @@ namespace RevitAgent.Bridge.Tools
 
             if (c.Doc.GetElement(stairs.GetStairsRuns().First()) is StairsRun run)
             {
-                check.Length("width", place.Width!.Value, run.ActualRunWidth);
+                if (c.Names("width"))
+                {
+                    check.Length("width", place.Width!.Value, run.ActualRunWidth);
+                }
+
                 var path = run.GetStairsPath().ToList();
                 check.Point("start", Flat(place.Points![0]), Flat(path[0].GetEndPoint(0)));
                 check.Point("end", Flat(place.Points[1]), Flat(path[path.Count - 1].GetEndPoint(1)));
@@ -339,7 +374,10 @@ namespace RevitAgent.Bridge.Tools
                     check.Length("sill (z)", points[0].Z, Above(f, f.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM));
                 }
 
-                InsideItsWall(c, check, f);
+                if (c.Design == null)
+                {
+                    InsideItsWall(c, check, f); // the check hosts_levels asks this of every door
+                }
             }
             else if (kind == FamilyPlacementType.OneLevelBasedHosted)
             {
@@ -352,7 +390,10 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var foot = Above(f, f.get_Parameter(BuiltInParameter.FAMILY_BASE_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
                     check.Length("base (z)", points[0].Z, foot);
-                    check.Length("height", c.Place.Height!.Value, Above(f, f.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM) - foot);
+                    if (c.Design == null) // an item has no word for this height, it is a default
+                    {
+                        check.Length("height", c.Place.Height!.Value, Above(f, f.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM) - foot);
+                    }
                 }
             }
             else
@@ -367,9 +408,10 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            if (c.Item.Has("element") && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased)
+            if (c.Item.Has("element") && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased && c.Item.IdList("element") is { Count: > 0 } hosts)
             {
-                check.Text("host", WireValues.AsString(c.Item.IdList("element")[0]), f.Host == null ? null : WireValues.AsString(Ids.Of(f.Host.Id)));
+                var host = f.Host == null ? default(long?) : Ids.Of(f.Host.Id);
+                check.Text("host", WireValues.AsString(host != null && hosts.Contains(host.Value) ? host.Value : hosts[0]), host == null ? null : WireValues.AsString(host.Value));
             }
 
             LevelOf(c, check, f);
@@ -532,7 +574,7 @@ namespace RevitAgent.Bridge.Tools
             CompareExtents(check, outline, box == null ? ((double[], double[])?)null : (Flat(box.Min), Flat(box.Max)));
         }
 
-        private static void CompareExtents(Comparison check, IReadOnlyList<double[]> outline, (double[] Low, double[] High)? got)
+        internal static void CompareExtents(Comparison check, IReadOnlyList<double[]> outline, (double[] Low, double[] High)? got)
         {
             var (low, high) = PlanGeometry.Extents(outline);
             check.Point("smallest x, y", low, got?.Low);
@@ -551,10 +593,10 @@ namespace RevitAgent.Bridge.Tools
         private static string? NameOf(Case c, ElementId? id) => id == null ? null : c.Doc.GetElement(id)?.Name;
 
         /// <summary>The height from the internal origin of an offset above a level; null when the element lacks one of them.</summary>
-        private static double? Above(Element e, ElementId? level, BuiltInParameter offset) =>
+        internal static double? Above(Element e, ElementId? level, BuiltInParameter offset) =>
             level != null && e.Document.GetElement(level) is Level l && Number(e, offset) is { } value ? l.ProjectElevation + value : (double?)null;
 
-        private static double? Number(Element e, BuiltInParameter name) => e.get_Parameter(name)?.AsDouble();
+        internal static double? Number(Element e, BuiltInParameter name) => e.get_Parameter(name)?.AsDouble();
 
         private static double[] Flat(XYZ p) => new[] { p.X, p.Y };
 
@@ -588,16 +630,38 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>In the order the handler returned them; null for one that Revit removed.</summary>
             public List<Element> Elements { get; }
 
+            /// <summary>
+            /// Set by the check of a design, for elements that this call did not make: the one comparison of the whole item, with the tolerances of
+            /// a design. What the item does not name is not compared then.
+            /// </summary>
+            public Comparison? Design { get; set; }
+
+            /// <summary>With <see cref="Design"/>: the API names of the parameters in 'set', which nobody has written here.</summary>
+            public IReadOnlyList<string?> SetNames { get; set; } = new string?[0];
+
+            /// <summary>With <see cref="Design"/>: false when the item says nothing about the height.</summary>
+            public bool HasHeight { get; set; } = true;
+
+            /// <summary>True for what has to be compared though the item may only have got a default for it.</summary>
+            public bool Names(string property) => Design == null || Item.Has(property);
+
             /// <summary>A value in 'set' decides the height, so the one of the points no longer counts.</summary>
-            public bool SetMovesIt => Item.Values.Any(v => Comparison.MovesUpOrDown(v.Value.BuiltIn));
+            public bool SetMovesIt => !HasHeight || BuiltIns.Any(Comparison.MovesUpOrDown);
+
+            private IEnumerable<string?> BuiltIns => Design == null ? Item.Values.Select(v => v.Value.BuiltIn) : SetNames;
 
             /// <summary>The ways in which the values in 'set' moved an element that stands on a face with this normal; none without such a value.</summary>
-            public List<double[]> MovedAlong(XYZ normal) => Comparison.WaysOf(Item.Values.Select(v => v.Value.BuiltIn), Full(normal));
+            public List<double[]> MovedAlong(XYZ normal) => Comparison.WaysOf(BuiltIns, Full(normal));
 
             public IEnumerable<(long, Comparison)> Checks => _checks.Select(p => (Ids.Of(p.Key), p.Value));
 
             public Comparison Check(Element e)
             {
+                if (Design != null)
+                {
+                    return Design;
+                }
+
                 if (!_checks.TryGetValue(e.Id, out var check))
                 {
                     _checks[e.Id] = check = new Comparison(Item.Unit?.Name);
