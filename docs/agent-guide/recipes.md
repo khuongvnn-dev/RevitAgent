@@ -349,7 +349,7 @@ Format details and checks: [scenarios.md](scenarios.md).
 
 ## (g) Quantities and open connectors with one call
 
-> **Not yet verified on a live Revit** (2026-12-27): compare one total with a schedule before you rely on it.
+> The pipe calls of steps 1, 3 and 4 were checked on Revit 2024 (2026-12-27) against sums made from the raw values. Step 2 (walls) and step 5 are **not yet verified on a live Revit**.
 
 **Goal**: exact sums over a whole category without paging and without your own arithmetic. What the keys mean: [tool-catalog.md, Numbers, filters and totals](tool-catalog.md#numbers-filters-and-totals).
 
@@ -373,6 +373,11 @@ Format details and checks: [scenarios.md](scenarios.md).
    { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "filters": [ { "name": "@ConnectorManager.UnusedConnectors.Size", "op": "gt", "value": 0 } ], "fields": ["@ConnectorManager.Connectors"], "limit": 200 } }
    ```
    Each connector: `connected`, `shape`, `diameter_mm` (round) or `width_mm` and `height_mm`, `origin` with `mm`.
+5. **Every run with its two ends**, for your own arithmetic. `format: "table"` gives 1,000 of them in one answer:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "fields": ["@Location.Curve", "RBS_PIPE_DIAMETER_PARAM", "RBS_PIPING_SYSTEM_TYPE_PARAM"], "format": "table", "limit": 1000 } }
+   ```
+   A row: `[1001, "Steel", [[0,0,2700],[5000,0,2700]], 100, "Hydronic Supply"]`. While `truncated` is true, call again with `offset` = `offset` + `returned`. For connectors take `@ConnectorManager.Connectors` (fittings: `@MEPModel.ConnectorManager.Connectors`).
 
 **Verify**: `with_value + without_value + not_a_number` is the number of elements. If `without_value` is not 0, find those elements before you report the sum. Read `notes`.
 
