@@ -188,8 +188,9 @@ namespace RevitAgent.Bridge.Tools
             var (width, height, round) = size.Value;
             var turn = item.Number("rotation") ?? 0;
             var given = item.Points(1, 1, CreateModelKinds.NoZ)[0];
-            var anyHeight = host is Floor or RoofBase or Ceiling && given.Z == CreateModelKinds.NoZ;
-            var at = ModelSource.Of(anyHeight ? new XYZ(given.X, given.Y, 0) : CreateModelKinds.Place(item, 1, 1).Points[0]);
+            var hasZ = given.Z != CreateModelKinds.NoZ;
+            var anyHeight = host is Floor or RoofBase or Ceiling; // it is known, so the point only has to lie over it
+            var at = ModelSource.Of(hasZ ? given : anyHeight ? CreateModelKinds.At(given, 0) : CreateModelKinds.Place(item, 1, 1).Points[0]);
             host ??= HostAt(item, cutter, at, turn);
             if (HoleCutter.Refuses(host) is { } why)
             {
@@ -365,7 +366,8 @@ namespace RevitAgent.Bridge.Tools
                 {
                     check.Length(hole.Round ? "diameter" : "width", hole.Width, seen.Width);
                     check.Length("height", hole.Height, seen.Height);
-                    check.Point("middle", Numbers(hole.Center), Numbers(seen.Middle));
+                    var off = seen.Middle - hole.Center;
+                    check.Point("middle", Numbers(hole.Center), Numbers(seen.Middle - (hole.Frame.Cut * off.Dot(hole.Frame.Cut)))); // how deep in the host does not count
                 }
                 else if (seen.State == HoleState.Solid)
                 {

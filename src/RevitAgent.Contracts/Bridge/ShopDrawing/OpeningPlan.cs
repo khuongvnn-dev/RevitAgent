@@ -287,6 +287,12 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             var both = new Hole(a.Host, f, a.Center + (f.U * ((u.From + u.To) / 2)) + (f.V * ((v.From + v.To) / 2)), false, Whole(u.To - u.From), Whole(v.To - v.From));
             both.Crossings.AddRange(a.Crossings.Concat(b.Crossings));
             both.Notes.AddRange(a.Notes.Concat(b.Notes).Distinct());
+            const string TooLarge = "rule.sizes has none for an opening of several runs this large: it is as large as needed";
+            if (rule.HasSizes && (rule.Larger(u.To - u.From) == null || rule.Larger(v.To - v.From) == null) && !both.Notes.Contains(TooLarge))
+            {
+                both.Notes.Add(TooLarge);
+            }
+
             return both;
         }
 

@@ -96,7 +96,7 @@ namespace RevitAgent.Bridge.Tools
         {
             // 'elevation' is the base of the room here, not the height of the point.
             var point = item.Points(1, 1, CreateModelKinds.NoZ)[0];
-            return item.Has("level") ? Find.Level(item.Doc, item.Key("level"))
+            return item.Has("level") ? Find.Level(item.Doc, item.Key("level")) // the z of the point does not count then
                 : point.Z == CreateModelKinds.NoZ && item.Has("elevation") ? throw ToolArgs.Invalid("pass 'level' together with 'elevation'.")
                 : CreateModelKinds.Place(item, 1, 1).Level;
         }
@@ -114,6 +114,11 @@ namespace RevitAgent.Bridge.Tools
             var uv = new UV(at.X, at.Y);
             SpatialElement? room = kind == Room ? doc.Create.NewRoom(level, uv) : doc.Create.NewSpace(level, phase, uv);
             doc.Regenerate();
+            if (room is { Area: <= 0 } && room.GetBoundarySegments(new SpatialElementBoundaryOptions())?.Count > 0)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Conflict, "the region at this point has a " + kind + " already (perhaps one with another base height), and a second one would have no area. Look for it with model_query_elements.");
+            }
+
             if (room == null || room.Area <= 0)
             {
                 throw new BridgeToolException(

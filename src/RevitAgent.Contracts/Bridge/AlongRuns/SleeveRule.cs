@@ -107,6 +107,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return problems.Count == before ? rule : null;
         }
 
+        /// <summary>The rule names sizes; otherwise an opening is exactly as large as it has to be.</summary>
+        internal bool HasSizes => _step != null || _sizes != null || _table != null;
+
         /// <summary>The next size of the rule from <paramref name="size"/> up, for something that holds several runs; null when the rule has none.</summary>
         internal double? Larger(double size) =>
             _step is { } step ? Math.Ceiling((size - UpToTable.Same) / step) * step : _sizes?.Where(s => s >= size - UpToTable.Same).Select(s => (double?)s).FirstOrDefault();

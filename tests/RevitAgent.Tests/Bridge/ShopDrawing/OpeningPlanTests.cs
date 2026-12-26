@@ -181,6 +181,12 @@ public class OpeningPlanTests
         Assert.Equal("450 x 200 mm", Size(merged[0])); // 430 needed
         Assert.Equal((115.0, 0.0), (Math.Round(merged[0].Center.Y / Mm, 6), Math.Round(merged[0].Center.Z / Mm, 6)));
 
+        const string sizes = """{"clearance":50,"sizes":[200,300]}""";
+        Hole Sized(double y, long id) => Around(Pipe(100, P(-1000, y, 0), P(1000, y, 0)), Wall(), WallFrame, sizes, id: id);
+        var large = Assert.Single(OpeningPlan.Merged([Sized(0, 1), Sized(180, 2)], 0, Rule(sizes)));
+        Assert.Equal("380 x 200 mm", Size(large));
+        Assert.Contains("rule.sizes has none", Assert.Single(large.Notes));
+
         Assert.Equal(3, OpeningPlan.Merged([At(0, 0, 1), At(230, 0, 2), At(1000, 0, 3)], 0, Rule("""{"clearance":50}""")).Count); // 30 mm apart is enough when no gap is asked
         Assert.Single(OpeningPlan.Merged([At(0, 0, 1), At(150, 0, 2)], 0, Rule("""{"clearance":50}"""))); // they overlap
     }
