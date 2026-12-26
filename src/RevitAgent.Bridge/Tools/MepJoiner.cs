@@ -26,6 +26,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What a fitting takes of its runs, by everything it depends on; a call often has many joints of one kind. Cleared when a type changes.</summary>
         public Dictionary<string, double[]> Takes { get; } = new Dictionary<string, double[]>(StringComparer.Ordinal);
 
+        /// <summary>By the same keys why Revit made none even on long runs.</summary>
+        public Dictionary<string, string> Refused { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
         /// <summary>The fittings that stand first in the types for the joints of this call.</summary>
         public MepFront Front { get; } = new MepFront();
 
@@ -99,6 +102,7 @@ namespace RevitAgent.Bridge.Tools
         private readonly Document _doc;
         private readonly MepUnits _units;
         private string _lengths = string.Empty; // of the runs of the joint in hand, for the message about a native error
+        private bool _refused; // the last attempt failed on long copies of the runs already: not for want of room
 
         public MepJoiner(CreateItem item)
         {
@@ -144,19 +148,52 @@ namespace RevitAgent.Bridge.Tools
             var word = MepRouting.Find(joint.Fitting);
             var wanted = word != null && word.Word == WantedFor;
             var failed = new List<(string Name, string Reason)>();
+            var bent = new List<(FamilySymbol? Part, int Failed)>(); // refused for the angle: a small one between the tee and a run is the last resort
+            void Took(FamilySymbol? part)
+            {
+                if (failed.Count > 0 && part != null && !wanted)
+                {
+                    _item.Notes.Add("took '" + Find.TypeName(part) + "' for the " + joint.Text(_units) + ": '" + failed[0].Name + "', which type '" + type!.Name + "' has before it, did not fit: " + MepRouting.Tried(failed) + ".");
+                }
+            }
+
             foreach (var part in Candidates(joint, type, word, wanted))
             {
-                if ((Prefer(joint, types, word, part) ?? Try(joint, part)) is not { } reason)
+                _refused = false;
+                var reason = Prefer(joint, types, word, part) ?? Try(joint, () => Apply(joint, part));
+                if (reason != null && _refused && MepSkew.Applies(joint))
                 {
-                    if (failed.Count > 0 && !wanted)
-                    {
-                        _item.Notes.Add("took '" + Find.TypeName(part!) + "' for the " + joint.Text(_units) + ": '" + failed[0].Name + "', which type '" + type!.Name + "' has before it, did not fit: " + MepRouting.Tried(failed) + ".");
-                    }
+                    var skewed = Try(joint, () => ApplySkew(joint, part, kinks: false));
+                    reason = skewed == null ? null : reason.TrimEnd('.') + "; " + skewed;
+                    bent.Add((part, failed.Count));
+                }
 
+                if (reason == null)
+                {
+                    Took(part);
                     return null;
                 }
 
                 failed.Add((part == null ? FirstName(joint, type, word) : Find.TypeName(part), reason));
+            }
+
+            foreach (var (part, place) in bent)
+            {
+                if ((Prefer(joint, types, word, part) ?? Try(joint, () => ApplySkew(joint, part, kinks: true))) is not { } reason)
+                {
+                    Took(part);
+                    return null;
+                }
+
+                if (!failed[place].Reason.EndsWith(reason, StringComparison.Ordinal))
+                {
+                    failed[place] = (failed[place].Name, failed[place].Reason + "; with a small angle: " + reason);
+                }
+            }
+
+            if (bent.Count > 0)
+            {
+                _item.Context.Runtime.Log?.Info("not made: " + joint.Text(_units) + ": " + string.Join(" | ", failed.Select(f => "'" + f.Name + "': " + f.Reason)));
             }
 
             _item.Pieces.Front.GiveBack(types); // the answer lists their own fittings, in their own order
@@ -214,7 +251,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private string? Try(MepJoint joint, FamilySymbol? part)
+        private string? Try(MepJoint joint, Func<Made> make)
         {
             string reason;
             var cuts = _item.Pieces.Count;
@@ -222,7 +259,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 try
                 {
-                    var made = Apply(joint, part);
+                    var made = make();
                     attempt.Commit();
                     Fittings.AddRange(made.Fittings);
                     Runs.AddRange(made.Runs);
@@ -256,13 +293,15 @@ namespace RevitAgent.Bridge.Tools
             return reason;
         }
 
-        private Made Apply(MepJoint joint, FamilySymbol? part)
+        /// <summary>
+        /// The elements whose ends meet, in the order that Revit wants, each with its end: the run that goes through is broken, and a connector
+        /// at a distance gets a run. With <paramref name="bring"/> all ends are brought to the meeting point, else they stay where they are.
+        /// </summary>
+        private List<(ElementId Id, XYZ At)> Members(MepJoint joint, bool bring, Made made, out MEPCurve? main)
         {
             var at = P(joint.At);
-            var made = new Made();
-            var members = new List<(ElementId Id, XYZ At)>(); // whose ends meet, in the order that Revit wants
-            var flow = FlowOf(joint); // Revit forgets it when a run is cut
-            MEPCurve? main = null;
+            var members = new List<(ElementId Id, XYZ At)>();
+            main = null;
             foreach (var id in joint.Through)
             {
                 main = RunAt(id, at);
@@ -282,9 +321,9 @@ namespace RevitAgent.Bridge.Tools
                 if (end.IsRun)
                 {
                     var run = RunOf(end);
-                    if (joint.Apart > 0)
+                    if (joint.Apart > 0 || !bring)
                     {
-                        members.Add((run.Id, P(end.At)));
+                        members.Add((run.Id, EndAt(run, P(end.At)).Origin));
                         continue;
                     }
 
@@ -308,6 +347,45 @@ namespace RevitAgent.Bridge.Tools
 
             _doc.Regenerate();
             _lengths = string.Join(", ", members.Select(m => _doc.GetElement(m.Id)).Where(IsRun).Select(e => "run " + Ids.Of(e.Id) + " is " + _units.Num(Axis((MEPCurve)e).Length) + " long up to there"));
+            return members;
+        }
+
+        /// <summary>A tee whose runs do not meet square, when Revit refuses it for that: see <see cref="MepSkewTee"/>.</summary>
+        private Made ApplySkew(MepJoint joint, FamilySymbol? part, bool kinks)
+        {
+            var made = new Made();
+            var flow = FlowOf(joint);
+            var members = Members(joint, bring: false, made, out _);
+            var runs = members.Select(m => (Run: _doc.GetElement(m.Id) as MEPCurve, End: m.At)).Where(r => IsRun(r.Run) && Nominal(r.Run!).Shape == MepProfile.RoundShape).Select(r => (r.Run!, r.End)).ToList();
+            if (runs.Count != 3)
+            {
+                throw new NotJoined("only a tee of three round runs can be made at another angle");
+            }
+
+            int? Side()
+            {
+                var at = joint.At;
+                var first = V(Axis(runs[0].Item1).Evaluate(0.5, true)) - at;
+                return MepFit.Side(at, first, Toward(joint, at, first), () => Downstream(members), flow);
+            }
+
+            var tee = new MepSkewTee(_doc, _units, _item.Context.Runtime.Log);
+            made.Fittings.Add(tee.Make(runs, P(joint.At), part, ProbeOf(joint, runs.Select(r => r.Item1)), Side, kinks));
+            made.Notes.AddRange(tee.Notes);
+            made.Bend = tee.Bend;
+            foreach (var end in joint.Ends.Where(e => e.IsRun))
+            {
+                TellMoved(end, made.Notes);
+            }
+
+            return made;
+        }
+
+        private Made Apply(MepJoint joint, FamilySymbol? part)
+        {
+            var made = new Made();
+            var flow = FlowOf(joint); // Revit forgets it when a run is cut
+            var members = Members(joint, bring: true, made, out var main);
             var side = default(int?);
             var takes = Takes(joint, part, members, main);
             if (takes != null)
@@ -401,8 +479,13 @@ namespace RevitAgent.Bridge.Tools
                 return known;
             }
 
-            var largest = Sizes(joint).Concat(runs.Select(r => Nominal(r).Width)).Max();
-            var length = Math.Max(10 * largest, ProbeLength);
+            if (_item.Pieces.Refused.TryGetValue(key, out var no))
+            {
+                _refused = true;
+                throw new NotJoined(no);
+            }
+
+            var length = ProbeOf(joint, runs);
             var cuts = _item.Pieces.Count;
             string reason;
             using (var probe = ModelEdit.Attempt(_doc))
@@ -410,7 +493,7 @@ namespace RevitAgent.Bridge.Tools
                 double[]? takes = null;
                 try
                 {
-                    var copies = members.Select((m, i) => (Id: LongCopy(runs[i], m.At, length), m.At)).ToList();
+                    var copies = members.Select((m, i) => (Id: LongCopy(runs[i], m.At, m.At, Axis(runs[i]).Evaluate(0.5, true) - m.At, length), m.At)).ToList();
                     _doc.Regenerate();
                     Fit(joint, copies, main, new Made());
                     _doc.Regenerate();
@@ -435,8 +518,20 @@ namespace RevitAgent.Bridge.Tools
             }
 
             // Not on long runs, so hardly on short ones; and there a try is a risk.
-            return runs.Any(r => Axis(r).Length < 3 * largest) ? throw new NotJoined(reason) : null;
+            _refused = true;
+            if (!MepSkew.Applies(joint) && runs.All(r => Axis(r).Length >= 3 * Largest(joint, runs)))
+            {
+                return null;
+            }
+
+            _item.Pieces.Refused[key] = reason;
+            throw new NotJoined(reason);
         }
+
+        private double Largest(MepJoint joint, IEnumerable<MEPCurve> runs) => Sizes(joint).Concat(runs.Select(r => Nominal(r).Width)).Max();
+
+        /// <summary>How long the copies of the runs are on which a fitting is measured.</summary>
+        private double ProbeOf(MepJoint joint, IEnumerable<MEPCurve> runs) => Math.Max(10 * Largest(joint, runs), ProbeLength);
 
         /// <summary>Everything that the measures of a fitting depend on: the types of the runs, their sizes, how they lie, and the fitting when one is given.</summary>
         private string Key(MepJoint joint, FamilySymbol? part, List<(ElementId Id, XYZ At)> members, MEPCurve? main)
@@ -452,14 +547,13 @@ namespace RevitAgent.Bridge.Tools
                 + (main != null && joint.Fitting == MepFitting.Takeoff ? "|" + Of(main, members[0].At) : string.Empty);
         }
 
-        /// <summary>A copy of a run, not connected to anything, that has the same end but goes far enough back for every fitting.</summary>
-        private ElementId LongCopy(MEPCurve run, XYZ end, double length)
+        /// <summary>A copy of a run, not connected to anything, whose <paramref name="end"/> is at a point and that goes from there far enough for every fitting.</summary>
+        public static ElementId LongCopy(MEPCurve run, XYZ end, XYZ at, XYZ away, double length)
         {
-            var axis = Axis(run);
-            var atStart = axis.GetEndPoint(0).DistanceTo(end) < axis.GetEndPoint(1).DistanceTo(end);
-            var far = end + axis.Direction.Multiply(atStart ? length : -length);
-            var copy = ElementTransformUtils.CopyElement(_doc, run.Id, XYZ.Zero).Select(id => _doc.GetElement(id)).First(IsRun);
-            ((LocationCurve)copy.Location).Curve = atStart ? Line.CreateBound(end, far) : Line.CreateBound(far, end);
+            var (doc, axis) = (run.Document, Axis(run));
+            var far = at + away.Normalize().Multiply(length);
+            var copy = ElementTransformUtils.CopyElement(doc, run.Id, XYZ.Zero).Select(id => doc.GetElement(id)).First(IsRun);
+            ((LocationCurve)copy.Location).Curve = axis.GetEndPoint(0).DistanceTo(end) < axis.GetEndPoint(1).DistanceTo(end) ? Line.CreateBound(at, far) : Line.CreateBound(far, at);
             return copy.Id;
         }
 
