@@ -530,6 +530,7 @@ namespace RevitAgent.Bridge.Tools
 
             doc.Regenerate(); // later items of the same call use this type
             item.Pieces.Takes.Clear();
+            item.Pieces.Refused.Clear();
             var parts = MepRouting.Words.Where(w => MepCatalog.UsesRouting(type) ? w.PartTypes.Count > 0 || type is PipeType : MepCatalog.ParameterFor(type, w) != null).Select(w => (w.Word, Names: MepCatalog.InType(type, w).Select(MepCatalog.Name).ToList())).ToList();
             item.Notes.Add("routing: " + string.Join(", ", parts.Where(p => p.Names.Count > 0).Select(p => p.Word + " '" + string.Join("' then '", p.Names) + "'"))
                 + (parts.Any(p => p.Names.Count == 0) ? "; without: " + string.Join(", ", parts.Where(p => p.Names.Count == 0).Select(p => p.Word)) : string.Empty) + ".");
