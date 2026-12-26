@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Mep;
+    using RevitAgent.Contracts.Bridge.ShopDrawing;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -189,7 +190,8 @@ namespace RevitAgent.Bridge.Tools
     /// <summary>
     /// model_create_elements: creates building elements, MEP curves, levels, grids, family instances, drawings, materials and types in
     /// one transaction. Each kind is one handler in one of the Create...Kinds classes. Stairs and round holes in walls are checked in their
-    /// turn but made after all other items, in a transaction group around the whole call, which is still all or nothing and one undo step.
+    /// turn but made after all other items, in a transaction group around the whole call, which is still all or nothing and one undo step. In
+    /// such a group new walls and separation lines are committed before the rooms that follow them (<see cref="RoomSteps"/>).
     /// </summary>
     internal static class CreateTools
     {
@@ -215,18 +217,31 @@ namespace RevitAgent.Bridge.Tools
             var created = new List<Made>();
             var neighbours = Neighbours.OfItems(doc, items, unit);
             var bare = new BareNumbers(takesUnits: true);
-            void Change() => CreateAll(ctx, doc, unit, items, created, bare);
+            var (starts, pieces) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces());
+            void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces);
+            void Then(ModelEdit.FailureCollector failures)
+            {
+                for (var n = 1; n < starts.Count; n++)
+                {
+                    var step = n;
+                    ModelEdit.InTransaction(doc, Tool, () => Step(step), failures);
+                }
+
+                CreateLater(created, failures);
+            }
+
             WireObject ReadBack() => Result(doc, created, neighbours, unit);
-            var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => items.Any(NeedsGroup)
-                ? ModelEdit.RunGroup(doc, Tool, Change, failures => CreateLater(created, failures), ReadBack)
-                : ModelEdit.Run(doc, Tool, Change, ReadBack));
+            var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => starts.Count > 1 || items.Any(NeedsGroup)
+                ? ModelEdit.RunGroup(doc, Tool, () => Step(0), Then, ReadBack)
+                : ModelEdit.Run(doc, Tool, () => Step(0), ReadBack));
             ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
             return result;
         }
 
         /// <summary>A stair, or an opening: a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit.</summary>
-        private static bool NeedsGroup(object? item) =>
-            item is WireObject raw && WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening;
+        private static bool NeedsGroup(object? item) => KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening;
+
+        private static string? KindOf(object? item) => item is WireObject raw ? WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() : null;
 
         private static void CreateLater(List<Made> created, ModelEdit.FailureCollector failures)
         {
@@ -247,14 +262,14 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, List<Made> created, BareNumbers bare)
+        /// <summary>The items from <paramref name="from"/> up to but not including <paramref name="to"/>: all of them, or one of the <see cref="RoomSteps"/>.</summary>
+        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, int from, int to, List<Made> created, BareNumbers bare, MepPieces pieces)
         {
             var errors = new List<string>();
             var hint = string.Empty;
-            var pieces = new MepPieces();
             IEnumerable<long> MadeBy(long index) => created.FirstOrDefault(m => m.Item == index)?.Ids.Select(Ids.Of)
                 ?? throw ToolArgs.Invalid("'element_items' has " + index + ": it takes the index of an earlier item of this call that was made (0 is the first).");
-            for (var i = 0; i < items.Count; i++)
+            for (var i = from; i < to; i++)
             {
                 var kind = "?";
                 try
@@ -318,7 +333,7 @@ namespace RevitAgent.Bridge.Tools
             if (errors.Count == 0)
             {
                 pieces.Finish();
-                errors.AddRange(DoorLeaf.Settle(doc, created).Take(MaxErrors));
+                errors.AddRange(DoorLeaf.Settle(doc, created.Where(m => m.Item >= from).ToList()).Take(MaxErrors));
             }
 
             if (errors.Count == 0 && created.Any(m => m.Check != null))
@@ -330,6 +345,7 @@ namespace RevitAgent.Bridge.Tools
 
             if (errors.Count > 0)
             {
+                hint += to < items.Count ? " The items from items[" + to + "] on were not tried: rooms come after the walls and lines before them." : string.Empty;
                 throw new BridgeToolException(
                     GatewayErrorCodes.ValidationFailed,
                     "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", errors) + hint);

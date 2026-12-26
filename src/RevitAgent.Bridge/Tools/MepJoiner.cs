@@ -46,6 +46,8 @@ namespace RevitAgent.Bridge.Tools
                     notes.Add(note);
                 }
             }
+
+            NoReason.Clear(); // a call with rooms after new walls ends twice
         }
 
         public void Add(ElementId run, ElementId piece) => _cuts.Add(new KeyValuePair<long, long>(Ids.Of(run), Ids.Of(piece)));

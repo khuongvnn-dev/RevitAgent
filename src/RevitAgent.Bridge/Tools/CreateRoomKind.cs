@@ -43,7 +43,7 @@ namespace RevitAgent.Bridge.Tools
             var phase = doc.Phases.Cast<Phase>().LastOrDefault() ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "The model has no phase, so it takes no " + kind + ".");
             var level = all ? Find.Level(doc, item.ReqKey("level")) : LevelOf(item);
             item.Place.Level = level;
-            doc.Regenerate(); // walls of earlier items close a region only when they are computed
+            doc.Regenerate(); // for the rooms of earlier items; walls and lines before them are committed by now (RoomSteps)
             var made = all ? InAllRegions(item, kind, level, phase) : new List<SpatialElement> { AtPoint(item, kind, level, phase) };
             foreach (var room in made)
             {
