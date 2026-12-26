@@ -93,7 +93,7 @@ namespace RevitAgent.Bridge.Tools
             var doc = item.Doc;
             var run = ids.Select(id => doc.GetElement(id)).Where(IsRun).Select(e => doc.GetElement(e.GetTypeId())).OfType<MEPCurveType>().FirstOrDefault(t => MepCatalog.FittingsOf(t) != null)
                 ?? throw ToolArgs.Invalid("'type' names the fitting for a pipe, duct, cable tray or conduit; none of these elements is one.");
-            var loaded = MepRouting.Words.Where(w => w.PartTypes.Count > 0 && w.Word != MepRouting.Cap).SelectMany(w => MepCatalog.Loaded(run, w).Select(s => (w.Word, Symbol: s))).ToList();
+            var loaded = MepCatalog.Loaded(run, MepRouting.Words.Where(w => w.PartTypes.Count > 0 && w.Word != MepRouting.Cap));
             var name = WireValues.AsString(item.Key("type"));
             var named = loaded.Where(l => string.Equals(l.Symbol.FamilyName, name, StringComparison.OrdinalIgnoreCase)).ToList();
             if (named.Count == 0)
@@ -502,6 +502,7 @@ namespace RevitAgent.Bridge.Tools
         private static IEnumerable<Element> MakeType(CreateItem item)
         {
             var doc = item.Doc;
+            item.Pieces.Front.GiveBackAll(); // or a copy would get a fitting that is first only for the moment
             var types = Find.Types(doc).OfType<MEPCurveType>().Where(t => MepCatalog.FittingsOf(t) != null).ToList();
             var source = (MEPCurveType)Find.OneType(types, item.ReqKey("type"), "pipe, duct, cable tray or conduit type");
             var name = item.ReqStr("name");

@@ -15,6 +15,7 @@ public class MepFitTests
     private static readonly Vec Up = new(0, 0, 1);
     private static readonly Vec Along = new(1, 0, 0);
     private static readonly Vec Origin = new(0, 0, 0);
+    private static readonly Func<int?> Nothing = () => null; // what the network tells
 
     // ---- to which side a tee bends ----
 
@@ -41,9 +42,9 @@ public class MepFitTests
         double[] takes = [Math.Abs(first - branch) * Mm, Math.Abs(second - branch) * Mm, 100 * Mm];
         var into = new Vec(0, 0, first - branch);
 
-        Assert.Equal(MepFit.Bends(takes), MepFit.Side(new Vec(0, 0, branch * Mm), into, null, null));
-        Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, null))); // as it is, it is right
-        Assert.True(MepFit.Turned([takes[1], takes[0], takes[2]], [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, null))); // mirrored, as Revit made half of them
+        Assert.Equal(MepFit.Bends(takes), MepFit.Side(new Vec(0, 0, branch * Mm), into, null, Nothing, null));
+        Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, Nothing, null))); // as it is, it is right
+        Assert.True(MepFit.Turned([takes[1], takes[0], takes[2]], [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, Nothing, null))); // mirrored, as Revit made half of them
     }
 
     [Fact]
@@ -51,28 +52,36 @@ public class MepFitTests
     {
         double[] takes = [37.3 * Mm, 60.7 * Mm, 60.7 * Mm]; // the branch bends to run 1, the original to run 0
         Assert.Equal(1, MepFit.Bends(takes));
-        Assert.Null(MepFit.Side(Origin, Along, null, null));
+        Assert.Null(MepFit.Side(Origin, Along, null, Nothing, null));
         Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, null)); // Revit's choice stays
 
-        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(3, 5, 0), null));
-        Assert.Equal(1, MepFit.Side(Origin, Along, new Vec(-3, 5, 0), null));
+        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(3, 5, 0), Nothing, null));
+        Assert.Equal(1, MepFit.Side(Origin, Along, new Vec(-3, 5, 0), Nothing, null));
         Assert.True(MepFit.Turned(takes, [10, 10], Rest * Mm, 0));
         Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, 1));
 
-        Assert.Equal(0, MepFit.Side(Origin, Along, null, new Vec(2, 0, 0)));
-        Assert.Equal(1, MepFit.Side(Origin, Along, null, new Vec(-2, 0, 0)));
-        Assert.Null(MepFit.Side(Origin, Along, null, new Vec(0, 2, 0))); // the flow of something else
+        Assert.Equal(0, MepFit.Side(Origin, Along, null, Nothing, new Vec(2, 0, 0)));
+        Assert.Equal(1, MepFit.Side(Origin, Along, null, Nothing, new Vec(-2, 0, 0)));
+        Assert.Null(MepFit.Side(Origin, Along, null, Nothing, new Vec(0, 2, 0))); // the flow of something else
     }
 
     [Fact]
-    public void TheCallerComesFirst_ThenTheFall_ThenTheSystem()
+    public void TheCallerComesFirst_ThenTheFall_ThenTheNetwork_ThenTheSystem()
     {
         var falling = new Vec(1, 0, -0.01); // 1 percent down into run 0
-        Assert.Equal(0, MepFit.Side(Origin, falling, null, null));
-        Assert.Equal(1, MepFit.Side(Origin, -falling, null, null));
-        Assert.Equal(0, MepFit.Side(Origin, falling, null, new Vec(-1, 0, 0)));
-        Assert.Equal(1, MepFit.Side(Origin, falling, new Vec(-1, 0, 0), new Vec(1, 0, 0)));
-        Assert.Null(MepFit.Side(Origin, new Vec(1, 0, -0.001), null, null)); // 0.1 percent: not a fall that anybody drew
+        Assert.Equal(0, MepFit.Side(Origin, falling, null, Nothing, null));
+        Assert.Equal(1, MepFit.Side(Origin, -falling, null, Nothing, null));
+        Assert.Equal(0, MepFit.Side(Origin, falling, null, Nothing, new Vec(-1, 0, 0)));
+        Assert.Equal(1, MepFit.Side(Origin, falling, new Vec(-1, 0, 0), Nothing, new Vec(1, 0, 0)));
+        Assert.Null(MepFit.Side(Origin, new Vec(1, 0, -0.001), null, Nothing, null)); // 0.1 percent: not a fall that anybody drew
+    }
+
+    [Fact]
+    public void TheNetworkIsAsked_OnlyForALevelMain()
+    {
+        Assert.Equal(1, MepFit.Side(Origin, Along, null, () => 1, new Vec(1, 0, 0)));
+        Assert.Equal(0, MepFit.Side(Origin, new Vec(1, 0, -0.01), null, () => throw new InvalidOperationException(), null));
+        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(1, 0, 0), () => throw new InvalidOperationException(), null));
     }
 
     [Fact]
@@ -149,6 +158,31 @@ public class MepFitTests
         Assert.Equal(length, MepInline.Slide(end, end - length, end, far, otherFar, Rest)!.Value, 6);
         Assert.Equal(0, MepInline.Slide(end, end, end + length, far, otherFar, Rest)!.Value, 6); // the same place when it takes all from the smaller one
         Assert.Null(MepInline.Slide(end, end - (otherFar - far), end, far, otherFar, Rest)); // longer than both runs and the gap
+    }
+
+    // ---- what the notes say ----
+
+    [Fact]
+    public void TeesWhoseSideNothingDecided_AreListedOnce_WithTheRunTheyBendTo()
+    {
+        Assert.Null(MepFit.NoReason([]));
+        var note = MepFit.NoReason([(11, 5), (12, 7)])!;
+        Assert.StartsWith("side chosen without a reason for 2 tee(s): the branch of 11 bends to run 5, 12 bends to run 7. ", note);
+        Assert.Contains("again with toward: the id of the run on the other side", note);
+        Assert.Contains("(+10 more)", MepFit.NoReason(Enumerable.Range(1, 60).Select(i => ((long)i, 100L + i)).ToList()));
+    }
+
+    [Fact]
+    public void ATeeThatRevitMadeLongerThanItIs_IsTold_WithTheRunOnThatSide()
+    {
+        double[] takes = [70.7 * Mm, 47.3 * Mm, 70.7 * Mm];
+        Assert.Equal("the tee is 20.2 mm longer toward run 1 than the same one between long runs: Revit changed its length instead of the end of the run.",
+            MepFit.Stretched("tee", [1, 2, 3], [90.9 * Mm, 47.3 * Mm, 70.7 * Mm], takes, false, Units));
+        Assert.Null(MepFit.Stretched("tee", [1, 2, 3], [71.2 * Mm, 47.3 * Mm, 70.7 * Mm], takes, false, Units));
+
+        // A reducer may lie anywhere between its runs: only its whole length counts.
+        Assert.Null(MepFit.Stretched("transition", [1, 2], [20 * Mm, 22 * Mm], [42 * Mm, 0], true, Units));
+        Assert.Equal("the transition is 5 mm shorter than the same one between long runs: Revit changed its length.", MepFit.Stretched("transition", [1, 2], [37 * Mm, 0], [42 * Mm, 0], true, Units));
     }
 
     private static string Text(double mm) => Math.Round(mm, 1).ToString(System.Globalization.CultureInfo.InvariantCulture);

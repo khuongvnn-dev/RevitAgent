@@ -94,9 +94,15 @@ namespace RevitAgent.Bridge.Tools
         };
 
         /// <summary>The loaded family types that can be this part of a routing.</summary>
-        public static List<FamilySymbol> Loaded(MEPCurveType type, MepRoutingWord word) => FittingsOf(type) is { } category
-            ? Find.Types(type.Document, category, typeof(FamilySymbol)).Cast<FamilySymbol>().Where(s => word.PartTypes.Contains(MepElements.PartTypeOf(s))).OrderBy(Find.TypeName, StringComparer.OrdinalIgnoreCase).ToList()
-            : new List<FamilySymbol>();
+        public static List<FamilySymbol> Loaded(MEPCurveType type, MepRoutingWord word) => Loaded(type, new[] { word }).Select(l => l.Symbol).ToList();
+
+        /// <summary>The same for several parts, word by word; the families are read once.</summary>
+        public static List<(string Word, FamilySymbol Symbol)> Loaded(MEPCurveType type, IEnumerable<MepRoutingWord> words)
+        {
+            var symbols = FittingsOf(type) is { } category ? Find.Types(type.Document, category, typeof(FamilySymbol)).Cast<FamilySymbol>() : Enumerable.Empty<FamilySymbol>();
+            var parts = symbols.Select(s => (Symbol: s, Part: MepElements.PartTypeOf(s))).OrderBy(p => Find.TypeName(p.Symbol), StringComparer.OrdinalIgnoreCase).ToList();
+            return words.SelectMany(w => parts.Where(p => w.PartTypes.Contains(p.Part)).Select(p => (w.Word, p.Symbol))).ToList();
+        }
 
         /// <summary>The parts of this sort that a type uses, in the order in which Revit tries them.</summary>
         public static List<Element> InType(MEPCurveType type, MepRoutingWord word)

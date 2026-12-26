@@ -313,6 +313,7 @@ namespace RevitAgent.Bridge.Tools
 
             if (errors.Count == 0)
             {
+                pieces.Finish();
                 errors.AddRange(DoorLeaf.Settle(doc, created).Take(MaxErrors));
             }
 

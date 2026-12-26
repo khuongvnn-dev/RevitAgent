@@ -26,8 +26,24 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What a fitting takes of its runs, by everything it depends on; a call often has many joints of one kind. Cleared when a type changes.</summary>
         public Dictionary<string, double[]> Takes { get; } = new Dictionary<string, double[]>(StringComparer.Ordinal);
 
-        /// <summary>Whether the answer explains already what to do about a tee that may bend to the wrong side.</summary>
-        public bool ToldBend { get; set; }
+        /// <summary>The fittings that stand first in the types for the joints of this call.</summary>
+        public MepFront Front { get; } = new MepFront();
+
+        /// <summary>The tees whose branch had to bend to one side without anything that tells which, each with the run on that side and the notes of its item.</summary>
+        public List<(long Tee, long Run, List<string> Notes)> NoReason { get; } = new List<(long Tee, long Run, List<string> Notes)>();
+
+        /// <summary>The end of the call: the types get their rules back, and the items with tees of an uncertain side get one note for all of them.</summary>
+        public void Finish()
+        {
+            Front.GiveBackAll();
+            if (MepFit.NoReason(NoReason.Select(t => (t.Tee, t.Run)).ToList()) is { } note)
+            {
+                foreach (var notes in NoReason.Select(t => t.Notes).Distinct())
+                {
+                    notes.Add(note);
+                }
+            }
+        }
 
         public void Add(ElementId run, ElementId piece) => _cuts.Add(new KeyValuePair<long, long>(Ids.Of(run), Ids.Of(piece)));
 
@@ -122,13 +138,15 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public string? Make(MepJoint joint)
         {
-            var type = joint.Elements.Select(id => _doc.GetElement(Ids.Make(id))).Where(IsRun).Select(e => _doc.GetElement(e.GetTypeId())).OfType<MEPCurveType>().FirstOrDefault(t => MepCatalog.FittingsOf(t) != null);
+            var types = joint.Elements.Select(id => _doc.GetElement(Ids.Make(id))).Where(IsRun).Select(e => _doc.GetElement(e.GetTypeId())).OfType<MEPCurveType>().Where(t => MepCatalog.FittingsOf(t) != null)
+                .GroupBy(t => t.Id).Select(g => g.First()).ToList();
+            var type = types.FirstOrDefault();
             var word = MepRouting.Find(joint.Fitting);
             var wanted = word != null && word.Word == WantedFor;
             var failed = new List<(string Name, string Reason)>();
             foreach (var part in Candidates(joint, type, word, wanted))
             {
-                if (Try(joint, word, part) is not { } reason)
+                if ((Prefer(joint, types, word, part) ?? Try(joint, part)) is not { } reason)
                 {
                     if (failed.Count > 0 && !wanted)
                     {
@@ -141,6 +159,7 @@ namespace RevitAgent.Bridge.Tools
                 failed.Add((part == null ? FirstName(joint, type, word) : Find.TypeName(part), reason));
             }
 
+            _item.Pieces.Front.GiveBack(types); // the answer lists their own fittings, in their own order
             var why = MepRouting.Tried(failed);
             return (wanted ? why + ". 'type' is '" + failed[0].Name + "': take another one, or leave it out." : MepCatalog.Advice(type, joint.Fitting, joint.Angle, why))
                 + (joint.Apart > 0 ? " Or draw" + MepJoints.Bridge(joint.Ends[0], joint.Ends[1], _units) : string.Empty);
@@ -175,7 +194,27 @@ namespace RevitAgent.Bridge.Tools
         private IEnumerable<double> Sizes(MepJoint joint) =>
             joint.Ends.Select(e => e.Profile.Width).Concat(joint.Through.Select(id => _doc.GetElement(Ids.Make(id))).Where(IsRun).Select(e => Nominal((MEPCurve)e).Width));
 
-        private string? Try(MepJoint joint, MepRoutingWord? word, FamilySymbol? part)
+        /// <summary>Sees to it that Revit takes <paramref name="part"/>, or without one its own choice, for the next joint. Returns why it cannot, or null.</summary>
+        private string? Prefer(MepJoint joint, List<MEPCurveType> types, MepRoutingWord? word, FamilySymbol? part)
+        {
+            if (part == null || word == null)
+            {
+                _item.Pieces.Front.GiveBack(types);
+                return null;
+            }
+
+            try
+            {
+                _item.Pieces.Front.Put(_doc, types, word, MepRouting.Group(word, joint.Ends.Select(e => e.Profile.Shape)), part);
+                return null;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                return ModelEdit.Reason(ex);
+            }
+        }
+
+        private string? Try(MepJoint joint, FamilySymbol? part)
         {
             string reason;
             var cuts = _item.Pieces.Count;
@@ -183,13 +222,17 @@ namespace RevitAgent.Bridge.Tools
             {
                 try
                 {
-                    var made = Apply(joint, word, part);
+                    var made = Apply(joint, part);
                     attempt.Commit();
                     Fittings.AddRange(made.Fittings);
                     Runs.AddRange(made.Runs);
                     _item.Notes.AddRange(made.Notes);
                     _item.Direct.AddRange(made.Direct);
-                    TellBend(made);
+                    if (made.Bend is { } bend)
+                    {
+                        _item.Pieces.NoReason.Add((bend.Tee, bend.Run, _item.Notes));
+                    }
+
                     return null;
                 }
                 catch (Autodesk.Revit.Exceptions.ApplicationException ex)
@@ -213,7 +256,7 @@ namespace RevitAgent.Bridge.Tools
             return reason;
         }
 
-        private Made Apply(MepJoint joint, MepRoutingWord? word, FamilySymbol? part)
+        private Made Apply(MepJoint joint, FamilySymbol? part)
         {
             var at = P(joint.At);
             var made = new Made();
@@ -266,7 +309,8 @@ namespace RevitAgent.Bridge.Tools
             _doc.Regenerate();
             _lengths = string.Join(", ", members.Select(m => _doc.GetElement(m.Id)).Where(IsRun).Select(e => "run " + Ids.Of(e.Id) + " is " + _units.Num(Axis((MEPCurve)e).Length) + " long up to there"));
             var side = default(int?);
-            if (Takes(joint, word, part, members, main) is { } takes)
+            var takes = Takes(joint, part, members, main);
+            if (takes != null)
             {
                 side = Fitted(joint, members, takes, flow);
             }
@@ -275,7 +319,7 @@ namespace RevitAgent.Bridge.Tools
             var before = ids.ToDictionary(id => id, id => JoinedTo(_doc.GetElement(id)));
             var axes = ids.Select(id => _doc.GetElement(id)).Where(IsRun).ToDictionary(e => e.Id, e => Axis((MEPCurve)e));
             var sizes = axes.Keys.ToDictionary(id => id, id => Nominal((MEPCurve)_doc.GetElement(id)));
-            Fit(joint, word, part, members, main, made);
+            Fit(joint, members, main, made);
             _doc.Regenerate();
             CheckRuns(joint, axes, sizes, strict: part != null || joint.Apart > 0, made.Notes); // before anything is moved: a run that is turned round can end in a native error
             Slide(joint, ids, made.Notes);
@@ -302,13 +346,39 @@ namespace RevitAgent.Bridge.Tools
                 TellMoved(end, made.Notes);
             }
 
-            if (CanTurn(joint, members) && made.Fittings.Count > 0
-                && MepFit.Bends(members.Select(m => axes[m.Id].Length - Axis((MEPCurve)_doc.GetElement(m.Id)).Length).ToList()) is { } bends && bends != side)
+            if (takes != null && made.Fittings.Count > 0)
             {
-                made.Bend = (made.Fittings[0], members[bends].Id, side != null);
+                Compare(joint, members, axes, takes, side, made);
             }
 
             return made;
+        }
+
+        /// <summary>Compares the fitting with the measured one: to which side its branch bends, and whether Revit changed its length.</summary>
+        private void Compare(MepJoint joint, List<(ElementId Id, XYZ At)> members, Dictionary<ElementId, Line> axes, double[] takes, int? side, Made made)
+        {
+            var runs = members.Select(m => Ids.Of(m.Id)).ToList();
+            var taken = members.Select(m => axes[m.Id].Length - Axis((MEPCurve)_doc.GetElement(m.Id)).Length).ToList();
+            if (MepFit.Stretched(joint.Fitting, runs, taken, takes, joint.Fitting is MepFitting.Transition or MepFitting.Union, _units) is { } stretched)
+            {
+                made.Notes.Add(stretched);
+            }
+
+            if (!CanTurn(joint, members) || !(MepFit.Bends(taken) is { } bends) || bends == side)
+            {
+                return;
+            }
+
+            // A tee that needed a reducer for its branch has two new fittings.
+            var tee = Ids.Of(made.Fittings.FirstOrDefault(id => JoinedTo(_doc.GetElement(id)).Contains(members[bends].Id)) ?? made.Fittings[0]);
+            if (side == null)
+            {
+                made.Bend = (tee, runs[bends]);
+            }
+            else
+            {
+                made.Notes.Add("the branch of tee " + tee + " bends to run " + runs[bends] + ", not to " + runs[side.Value] + " as it should: Revit turned it round.");
+            }
         }
 
         // ---- room ----
@@ -317,7 +387,7 @@ namespace RevitAgent.Bridge.Tools
         /// What the fitting takes of each member, in feet: made once on long copies of the runs and undone. Null when that cannot be measured:
         /// a connector of equipment takes part, an elbow has two sizes (it comes with a transition), or Revit makes none on the copies.
         /// </summary>
-        private double[]? Takes(MepJoint joint, MepRoutingWord? word, FamilySymbol? part, List<(ElementId Id, XYZ At)> members, MEPCurve? main)
+        private double[]? Takes(MepJoint joint, FamilySymbol? part, List<(ElementId Id, XYZ At)> members, MEPCurve? main)
         {
             var runs = members.Select(m => _doc.GetElement(m.Id)).Where(IsRun).Cast<MEPCurve>().ToList();
             if (runs.Count < members.Count || joint.Fitting == MepFitting.Direct || (joint.Fitting == MepFitting.Elbow && !Nominal(runs[0]).Fits(Nominal(runs[1]))))
@@ -342,7 +412,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var copies = members.Select((m, i) => (Id: LongCopy(runs[i], m.At, length), m.At)).ToList();
                     _doc.Regenerate();
-                    Fit(joint, word, part, copies, main, new Made());
+                    Fit(joint, copies, main, new Made());
                     _doc.Regenerate();
                     takes = copies.Select(c => length - Axis((MEPCurve)_doc.GetElement(c.Id)).Length).ToArray();
                     reason = string.Empty;
@@ -412,7 +482,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 var run = Axis((MEPCurve)_doc.GetElement(members[0].Id));
                 var first = V(run.Evaluate(0.5, true) - members[0].At);
-                side = MepFit.Side(V(members[0].At), first, Toward(joint, V(members[0].At), first), flow);
+                side = MepFit.Side(V(members[0].At), first, Toward(joint, V(members[0].At), first), () => Downstream(members), flow);
                 if (MepFit.Turned(takes, lengths, CreateModelKinds.MinLength, side))
                 {
                     // Which end of the main gets the long side depends only on their order in the call to Revit.
@@ -494,6 +564,11 @@ namespace RevitAgent.Bridge.Tools
                 : throw ToolArgs.Invalid("'toward': element " + Ids.Of(e.Id) + " has no place; give a point.");
         }
 
+        /// <summary>The side from which the network of a drain leads down, when only one does.</summary>
+        private int? Downstream(List<(ElementId Id, XYZ At)> members) => IsGravity(_doc.GetElement(members[0].Id))
+            ? MepDownstream.Side(id => Step(_doc.GetElement(Ids.Make(id))), (Ids.Of(members[0].Id), V(members[0].At)), (Ids.Of(members[1].Id), V(members[1].At)))
+            : null;
+
         /// <summary>The flow that the branch of a tee follows, when the system has calculated it.</summary>
         private Vec? FlowOf(MepJoint joint)
         {
@@ -526,38 +601,9 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        /// <summary>Tells to which side the branch of a tee bends when that may be wrong. The first note of a call says what to do about it.</summary>
-        private void TellBend(Made made)
+        /// <summary>Lets Revit make the fitting, the first one that fits in the types of these runs.</summary>
+        private void Fit(MepJoint joint, List<(ElementId Id, XYZ At)> members, MEPCurve? main, Made made)
         {
-            if (!(made.Bend is { } bend))
-            {
-                return;
-            }
-
-            var what = "the branch of tee " + Ids.Of(bend.Tee) + " bends to run " + Ids.Of(bend.Run);
-            _item.Notes.Add(what + (bend.Wanted ? ", not to the other side as it should: Revit turned it round."
-                : _item.Pieces.ToldBend ? ": is that where the flow leaves?"
-                : ". That must be where the flow leaves, and neither a fall nor the system tells it. If it is wrong, delete the tee and join the three runs again with toward: the run on the other side, by its id."));
-            _item.Pieces.ToldBend |= !bend.Wanted;
-        }
-
-        /// <summary>Lets Revit make the fitting. A <paramref name="part"/> is put before the other fittings of the types of these runs for this moment.</summary>
-        private void Fit(MepJoint joint, MepRoutingWord? word, FamilySymbol? part, List<(ElementId Id, XYZ At)> members, MEPCurve? main, Made made)
-        {
-            var restore = new List<Action>();
-            if (part != null && word != null)
-            {
-                if (!part.IsActive)
-                {
-                    part.Activate();
-                }
-
-                var group = MepRouting.Group(word, joint.Ends.Select(e => e.Profile.Shape));
-                var types = members.Select(m => _doc.GetElement(m.Id)).Concat(new Element?[] { main }).Where(IsRun).Select(e => e!.GetTypeId()).Distinct().Select(id => (MEPCurveType)_doc.GetElement(id));
-                restore.AddRange(types.Select(t => MepCatalog.PutFirst(t, word, group, part)));
-                _doc.Regenerate();
-            }
-
             var create = _doc.Create;
             Connector End(int i) => EndAt(_doc.GetElement(members[i].Id), members[i].At);
             switch (joint.Fitting)
@@ -584,8 +630,6 @@ namespace RevitAgent.Bridge.Tools
                     End(0).ConnectTo(End(1));
                     break;
             }
-
-            restore.ForEach(own => own());
         }
 
         /// <summary>
@@ -963,8 +1007,8 @@ namespace RevitAgent.Bridge.Tools
 
             public List<(ElementId A, ElementId B)> Direct { get; } = new List<(ElementId A, ElementId B)>();
 
-            /// <summary>Set when the branch of a one-sided tee may bend to the wrong run, with the run it bends to, and whether the other side was wanted.</summary>
-            public (ElementId Tee, ElementId Run, bool Wanted)? Bend { get; set; }
+            /// <summary>Set for a tee whose branch bends to one side when nothing tells which is right, with the run on that side.</summary>
+            public (long Tee, long Run)? Bend { get; set; }
         }
 
         /// <summary>A joint that cannot be made for a reason that this class found itself.</summary>
