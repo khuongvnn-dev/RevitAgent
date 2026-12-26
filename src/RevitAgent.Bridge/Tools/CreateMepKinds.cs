@@ -109,7 +109,14 @@ namespace RevitAgent.Bridge.Tools
         {
             var ends = parts.SelectMany(p => p.Free).ToList();
             return ends.Count == 0 ? "They have no free end." : "Free ends: " + string.Join("; ", ends.Take(12).Select(e => e.Element + " at " + units.Point(e.At) + " looking along " + MepJoints.Direction(e.Out) + ", " + e.Profile.Text(units)
-                + (e.System == null ? string.Empty : ", " + e.System))) + (ends.Count > 12 ? " (+" + (ends.Count - 12) + " more)" : string.Empty) + ".";
+                + (e.System == null ? string.Empty : ", " + e.System))) + (ends.Count > 12 ? " (+" + (ends.Count - 12) + " more)" : string.Empty) + "." + NoEnds(parts);
+        }
+
+        /// <summary>The elements without a free end by name: an earlier call has often joined them, and the list of the free ends does not show that.</summary>
+        private static string NoEnds(List<MepPart> parts)
+        {
+            var closed = parts.GroupBy(p => p.Id).Where(p => p.All(e => e.Free.Count == 0)).Select(p => p.Key).ToList();
+            return closed.Count == 0 ? string.Empty : " Without a free end, so connected already: " + string.Join(", ", closed.Take(12)) + (closed.Count > 12 ? " (+" + (closed.Count - 12) + " more)" : string.Empty) + ".";
         }
 
         /// <summary>Asks again before the commit whether the new parts are still there and connected: a later item can undo an earlier one.</summary>
@@ -516,6 +523,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             doc.Regenerate(); // later items of the same call use this type
+            item.Pieces.Takes.Clear();
             var parts = MepRouting.Words.Where(w => MepCatalog.UsesRouting(type) ? w.PartTypes.Count > 0 || type is PipeType : MepCatalog.ParameterFor(type, w) != null).Select(w => (w.Word, Names: MepCatalog.InType(type, w).Select(MepCatalog.Name).ToList())).ToList();
             item.Notes.Add("routing: " + string.Join(", ", parts.Where(p => p.Names.Count > 0).Select(p => p.Word + " '" + string.Join("' then '", p.Names) + "'"))
                 + (parts.Any(p => p.Names.Count == 0) ? "; without: " + string.Join(", ", parts.Where(p => p.Names.Count == 0).Select(p => p.Word)) : string.Empty) + ".");
