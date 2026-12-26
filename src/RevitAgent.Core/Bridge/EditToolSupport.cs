@@ -121,7 +121,7 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["path"] = Text("Full path of an .rfa file, or of an .rvt file with name = the family in it."),
-            ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, also with level, view."),
+            ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, with level, view."),
             ["material"] = Text("Solid: name or id."),
             ["rotation"] = Number("Solid: degrees, counter-clockwise from above."),
             ["parts"] = new JsonObject

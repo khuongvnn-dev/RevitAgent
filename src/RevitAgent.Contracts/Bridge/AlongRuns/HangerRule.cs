@@ -12,7 +12,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     {
         public const string Example = "{\"spacing\":[[40,2000],[100,3000]],\"from_end\":300,\"from_fitting\":100}";
 
-        /// <summary>The value of <c>type</c> that draws a simple rod and ring instead of a family.</summary>
+        /// <summary>The value of <c>type</c> that draws a bar on two rods instead of a family.</summary>
         public const string StandIn = "stand-in";
 
         public static readonly string[] Meanings = { "rod", "diameter", "width" };
