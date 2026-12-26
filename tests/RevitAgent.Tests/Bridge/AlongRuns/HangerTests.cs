@@ -79,6 +79,27 @@ public class HangerTests
         Assert.Single(gaps, g => g > 2000.5); // only the wall
     }
 
+    [Theory] // the first free place is behind a wall, so the end hangs farther out than the spacing allows
+    [InlineData(6000, 2000, 0, 2500, 2500)]
+    [InlineData(6000, 2000, 3400, 6000, 2600)]
+    [InlineData(3000, 2000, 0, 2750, 2750)] // a single hanger
+    [InlineData(500, 200, 0, 0, 250)] // a spacing smaller than from_end
+    public void AnEndPieceLongerThanTheSpacing_IsTold(double length, double spacing, double from, double to, double gap)
+    {
+        var row = Row(length, spacing, blocked: (from, to));
+        Assert.Equal("from an end of the line to its next hanger is more than the spacing", row.Why);
+        Assert.False(row.IsWithin);
+        Assert.Equal(gap, row.LargestGap / Mm, 3);
+    }
+
+    [Fact]
+    public void AnEndPieceAsLongAsTheSpacing_IsRight()
+    {
+        var row = Row(6000, 2000, blocked: (0, 2000.4));
+        Assert.Null(row.Why);
+        Assert.True(row.IsWithin);
+    }
+
     [Fact]
     public void TheEndsOfTheLine_KeepTheirDistance_AlsoWhenTheyAreBlocked()
     {
@@ -102,7 +123,8 @@ public class HangerTests
             Assert.Equal(row.Places.Count, row.Places.Distinct().Count());
             if (row.Why == null)
             {
-                Assert.True(row.LargestSpacing <= (spacing + 0.51) * Mm, $"case {i}: {row.LargestSpacing / Mm} > {spacing}");
+                Assert.True(row.LargestGap <= (spacing + 0.51) * Mm, $"case {i}: {row.LargestGap / Mm} > {spacing}");
+                Assert.True(row.IsWithin);
             }
         }
     }

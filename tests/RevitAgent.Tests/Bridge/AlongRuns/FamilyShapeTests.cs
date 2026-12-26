@@ -109,6 +109,55 @@ public class FamilyShapeTests
         Assert.Equal(1, Math.Abs(found.Axis.X), 9);
     }
 
+    /// <summary>What is found for a sleeve whose parameter has the value <paramref name="value"/> when its tube is 150 inside and 164 outside.</summary>
+    private static SleeveParameters Found(double value, bool hollow = true)
+    {
+        var before = Sleeve(150, 300, -150, hollow);
+        return SleeveParameters.Find(before,
+        [
+            new ParameterTry("L", false, 300 * Mm, 350 * Mm, before, Sleeve(150, 350, -175, hollow)),
+            new ParameterTry("D", false, value * Mm, (value + 50) * Mm, before, Sleeve(200, 300, -150, hollow)),
+        ], NoNames, out _)!;
+    }
+
+    [Fact]
+    public void WhenTheParameterIsTheOutside_TheInsideIsWhatCounts_AndItIsTold()
+    {
+        var found = Found(164);
+        Assert.Equal(14, found.Wall / Mm, 6);
+        Assert.Equal("'D' is the outside of the tube, which is 14 mm narrower inside: size and clearance are judged by the inside.", found.WallNote(Unit));
+
+        // built with D = 300, and this size has a wall of 10 instead of 7
+        var built = FamilyShape.Of([.. Tube(P(0, 0, 0), X, 300, 300), .. Tube(P(0, 0, 0), X, 300, 280)], [])!;
+        Assert.Equal(300, found.SizeOf(built, 300 * Mm) / Mm, 6);
+        Assert.Equal(280, found.InsideOf(built, 300 * Mm) / Mm, 6);
+        Assert.Equal(200, found.SizeOf(FamilyShape.Of([.. Tube(P(0, 0, 0), X, 300, 200), .. Tube(P(0, 0, 0), X, 300, 186)], [])!, 214 * Mm) / Mm, 6); // not 186 + 2 walls = 200, nor 214
+    }
+
+    [Fact]
+    public void WhenTheParameterIsTheInside_NothingIsTakenOff()
+    {
+        var found = Found(150);
+        Assert.Equal((0.0, null), (found.Wall, found.WallNote(Unit)));
+        var built = Sleeve(100, 300, 0);
+        Assert.Equal((100.0, 100.0), (Math.Round(found.SizeOf(built, 100 * Mm) / Mm, 6), Math.Round(found.InsideOf(built, 100 * Mm) / Mm, 6)));
+
+        var solid = Found(150, hollow: false); // the outside alone is drawn, 14 wider
+        Assert.Equal("The body measures 14 mm more than its size parameter (the wall).", solid.WallNote(Unit));
+        Assert.Equal(100, solid.InsideOf(Sleeve(100, 300, 0, hollow: false), solid.SizeOf(Sleeve(100, 300, 0, hollow: false), 100 * Mm)) / Mm, 6);
+    }
+
+    [Fact]
+    public void AFullBody_AndABox_DoNotTellTheirWall()
+    {
+        Assert.Contains("The wall of this sleeve is not known (its body is drawn full): clearance counts to its outside", Found(164, hollow: false).WallNote(Unit));
+        var before = Box(300, 400, 200);
+        var box = SleeveParameters.Find(before,
+            [new("Length", false, 300 * Mm, 350 * Mm, before, Box(350, 400, 200)), new("Width", false, 400 * Mm, 450 * Mm, before, Box(300, 450, 200)), new("Height", false, 200 * Mm, 250 * Mm, before, Box(300, 400, 250))], NoNames, out _)!;
+        Assert.Equal(0, box.Wall);
+        Assert.Contains("The wall of this box is not known (only the outside of a box is measured)", box.WallNote(Unit));
+    }
+
     [Fact]
     public void ARadius_HalfALength_AndCapsBeyondTheParameter_AreComputed()
     {
@@ -256,6 +305,72 @@ public class FamilyShapeTests
         var duct = new RunBody(P(0, 0, 3000), P(0, 5000, 3000), false, 400 * Mm, 200 * Mm, X, 25 * Mm);
         Assert.Equal(3000 - 125, shape.HoldsRunAt(duct, P(0, 100, 3000)) / Mm, 6);
         Assert.Equal(450 + 100, HangerShape.BarFor(duct) / Mm, 6);
+    }
+
+    private static readonly CheckUnit Unit = CheckUnit.Of("mm")!;
+
+    [Theory]
+    [InlineData(60, 216.3, "its ring is 60 mm wide inside and the run needs 216.3 mm: pass a type for this size, or name the parameter of the ring in rule.params.diameter", null)]
+    [InlineData(216.3, 216.3, null, null)]
+    [InlineData(215.5, 216.3, null, null)] // less than a millimetre
+    [InlineData(230, 216.3, null, null)]
+    [InlineData(216.3, 60.5, null, "its ring is 155.8 mm wider than the run, which does not rest in it")]
+    public void ARingOfAnotherSize_IsNoHangerForTheRun(double ring, double pipe, string? misfit, string? doubt)
+    {
+        var shape = HangerShape.Of(Ring(ring, 500))!;
+        var run = new RunBody(P(0, 0, 2700), P(0, 5000, 2700), true, pipe * Mm, 0);
+        Assert.Equal((misfit, doubt), (shape.Misfit(run, Unit), shape.Doubt(run, Unit)));
+    }
+
+    [Fact]
+    public void ARing_CountsTheInsulation_AndTheCornersOfADuct()
+    {
+        var shape = HangerShape.Of(Ring(120, 500))!;
+        Assert.Contains("needs 154.3 mm", shape.Misfit(new RunBody(P(0, 0, 0), P(0, 5000, 0), true, 114.3 * Mm, 0, insulation: 20 * Mm), Unit));
+        var duct = new RunBody(P(0, 0, 0), P(0, 5000, 0), false, 120 * Mm, 90 * Mm, X);
+        Assert.Equal(150, HangerShape.RingFor(duct) / Mm, 6);
+        Assert.Contains("needs 150 mm", shape.Misfit(duct, Unit));
+    }
+
+    [Fact]
+    public void ABarThatIsTooShort_IsFound_AlsoUnderARunThatLiesAskew()
+    {
+        // the bar of 550 x 40 turned by 45 degrees: its box in x and y is only 417 wide
+        var (c, s) = (Math.Sqrt(0.5), Math.Sqrt(0.5));
+        FamilyShape Turned(double width) => FamilyShape.Of([], new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }
+            .Select(k => (U: k.Item1 * width / 2, V: k.Item2 * 20.0)).Select(k => P((k.U * c) - (k.V * s), (k.U * s) + (k.V * c), 0)).Append(P(0, 0, 400)).ToList(), [new Shelf(0, 1)], ringOnly: true)!;
+        var along = new P3(-s, c, 0);
+        RunBody Duct(double width) => new(P(0, 0, 0), along * (5000 * Mm), false, width * Mm, 200 * Mm, new P3(c, s, 0));
+        var shape = HangerShape.Of(Turned(550))!;
+        Assert.Null(shape.Misfit(Duct(450), Unit));
+        Assert.Null(shape.Doubt(Duct(450), Unit));
+        Assert.Equal("it is only 10 mm wider than the run: check that its rods clear it", shape.Doubt(Duct(540), Unit));
+        Assert.Equal("it is 550 mm wide and the run needs 600 mm: pass a wider type, or name the parameter of its width in rule.params.width", shape.Misfit(Duct(600), Unit));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, true)]
+    [InlineData(0, 45, 0, true)] // the same place along the run
+    [InlineData(0, 60, 0, false)]
+    [InlineData(40, 0, 0, false)] // the next pipe of a rack
+    [InlineData(0, 0, 40, false)]
+    [InlineData(1, 0, 1, true)]
+    public void AHangerThatIsThereAlready_IsFoundOnItsOwnRunOnly(double beside, double along, double above, bool same)
+    {
+        var run = new RunBody(P(0, 0, 0), P(0, 5000, 0), true, 21.7 * Mm, 0);
+        Assert.Equal(same, HangerShape.Of(Ring(21.7, 500))!.StandsAt(run, P(-beside, -along, -above)));
+
+        var bar = HangerShape.Of(Trapeze(200, 400))!; // its bar is at 0, so the axis of the run is half a pipe higher
+        Assert.Equal(same, bar.StandsAt(run, P(-beside, -along, (21.7 / 2) - above)));
+    }
+
+    [Fact]
+    public void WhyAPlaceGetsNoSecondHanger_NamesTheOneThere()
+    {
+        Assert.Equal("has the hanger 7 already", HangerShape.Taken(7, false, true, null));
+        Assert.Equal("has the stand-in 7 already", HangerShape.Taken(7, true, false, null));
+        Assert.Equal("has the stand-in 7 already: delete it and send this item again to put the family there", HangerShape.Taken(7, true, true, null));
+        Assert.Equal("has the hanger 7 already, but its ring is too small", HangerShape.Taken(7, false, true, "its ring is too small"));
     }
 
     [Fact]

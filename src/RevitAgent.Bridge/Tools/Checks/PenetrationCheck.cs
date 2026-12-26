@@ -71,7 +71,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>Every place where a straight run of the scope goes through or into a host. What could not be looked at is told to <paramref name="result"/>.</summary>
-        public static List<Place> Places(CheckRun run, CheckResult result)
+        /// <param name="others">Hosts to look at instead of those the caller named.</param>
+        public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null)
         {
             var (runs, bodies) = (new List<Element>(), new List<RunBody>());
             foreach (var e in run.Elements.Where(e => MepReader.IsRun(e) || e is FabricationPart))
@@ -102,7 +103,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var boxes = bodies.Select(b => b.Box).ToList();
             var all = Box.Around(boxes.SelectMany(b => new[] { b.Min, b.Max }))!.Value;
-            var categories = run.Against.Count > 0 ? run.Against : CheckVocabulary.HostCategories.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
+            var categories = others ?? (run.Against.Count > 0 ? run.Against : UsualHosts());
             var hosts = new List<(ModelSource Source, Element Host, Box Box)>();
             foreach (var source in run.Sources)
             {
@@ -171,6 +172,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             FindSleeves(run, places, result);
             return places;
         }
+
+        /// <summary>What a run goes through when nobody names other hosts: walls, floors, roofs and beams.</summary>
+        public static List<ElementId> UsualHosts() => CheckVocabulary.HostCategories.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
 
         private static void FindSleeves(CheckRun run, List<Place> places, CheckResult result)
         {

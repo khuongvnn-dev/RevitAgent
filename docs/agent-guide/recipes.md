@@ -262,7 +262,7 @@ Format details and checks: [scenarios.md](scenarios.md).
        "rule": { "spacing": [[25, 2000], [80, 3000], [300, 4000]], "from_end": 300, "from_fitting": 150 } }
    ] } }
    ```
-   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The size of the run is always its outside **with insulation**, also in the table; when the insulation makes the sleeve larger, `notes` of the row say so.
+   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The size of the run is always its outside **with insulation**, also in the table; when the insulation makes the sleeve larger, `notes` of the row say so. When the size parameter of the family is the outside of its tube, size and `clearance` are judged by the inside.
    - Sleeve length: the way through the host plus `extend` at each end. That is only the web, 12 to 19 mm, in a steel beam. `lengths` as a list takes the next longer stock length, as one number a fixed length; the sleeve stays centred on the host. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
    - Hanger spacing: one number or `[[size up to, spacing], ...]` by nominal size. `reach` is how far up to look for a slab or beam (`hosts`; default floors, beams and roofs).
    - Hosts count in loaded links too. A place that has a sleeve or a door gets none.
@@ -270,6 +270,8 @@ Format details and checks: [scenarios.md](scenarios.md).
    - The tool tries the parameters of the family on a probe and says in `notes` which it used. It names all it found when it cannot tell: then pass `"params": { "diameter": "D", "length": "L" }` (hanger: `rod`, `diameter`, `width`).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
    - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
+   - Sending a hanger item again, also after a TIMEOUT, hangs nothing twice: a place that has a hanger of this family or a stand-in says so. A hanger whose ring or bar is too small for the run is taken away again.
+   - `hosts` of a hanger is only what it hangs from. Hangers keep out of walls, floors, roofs and beams all the same.
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
    **Openings, dimensions, rooms.** Their `rows` are measured in Revit after the element is made:
    ```json

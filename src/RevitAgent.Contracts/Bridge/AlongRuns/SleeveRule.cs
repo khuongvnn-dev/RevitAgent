@@ -136,22 +136,24 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// The size of the sleeve around <paramref name="run"/>; <paramref name="why"/> when the rule has none. A round sleeve around a rectangular
         /// duct goes around its corners.
         /// </summary>
-        internal (double Width, double Height)? SizeFor(RunBody run, bool round, CheckUnit unit, out string? why)
+        /// <param name="wall">How much narrower the sleeve is inside than its size says: the size of some families is their outside.</param>
+        internal (double Width, double Height)? SizeFor(RunBody run, bool round, CheckUnit unit, out string? why, double wall = 0)
         {
             why = null;
             var (w, h) = !round || run.Round ? (run.Width, run.Height) : (Corners(run), Corners(run));
-            var size = (Width: Next(w), Height: Next(h));
+            var size = (Width: Next(w, wall), Height: Next(h, wall));
             if (size.Width == null || size.Height == null)
             {
                 var largest = _table?.Largest ?? _sizes![_sizes.Count - 1];
                 why = (_table != null
                     ? "the run is " + unit.Text(Math.Max(w, h)) + " wide outside and rule.sizes ends at " + unit.Text(largest)
-                    : "needs " + unit.Text(Math.Max(w, h) + (2 * Clearance)) + " and the largest of rule.sizes is " + unit.Text(largest))
+                    : "needs " + unit.Text(Math.Max(w, h) + (2 * Clearance) + wall) + " and the largest of rule.sizes is " + unit.Text(largest))
+                    + (_table == null && wall > 0 ? " (both walls of the sleeve, " + unit.Text(wall) + ", included)" : string.Empty)
                     + (run.Insulation > 0 ? " (insulation of " + unit.Text(run.Insulation) + " included)" : string.Empty);
                 return null;
             }
 
-            var free = Math.Min(size.Width.Value - w, size.Height.Value - h) / 2;
+            var free = (Math.Min(size.Width.Value - w, size.Height.Value - h) - wall) / 2;
             if (free < Clearance - UpToTable.Same)
             {
                 why = "rule.sizes gives " + unit.Size(round, size.Width.Value, size.Height.Value) + ", which leaves " + unit.Text(free) + " around the run; clearance asks for " + unit.Text(Clearance);
@@ -192,7 +194,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         }
 
         /// <summary>Why an insulated run gets this size: null when it would get the same one without its insulation.</summary>
-        internal string? InsulationNote(RunBody run, bool round, (double Width, double Height) size, CheckUnit unit)
+        internal string? InsulationNote(RunBody run, bool round, (double Width, double Height) size, CheckUnit unit, double wall = 0)
         {
             if (run.Insulation <= 0)
             {
@@ -200,7 +202,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
 
             var bare = new RunBody(run.From, run.To, run.Round, run.Width - (2 * run.Insulation), run.Height - (2 * run.Insulation), run.Across);
-            return SizeFor(bare, round, unit, out _) is { } without && (without.Width < size.Width - UpToTable.Same || without.Height < size.Height - UpToTable.Same)
+            return SizeFor(bare, round, unit, out _, wall) is { } without && (without.Width < size.Width - UpToTable.Same || without.Height < size.Height - UpToTable.Same)
                 ? "size " + unit.Size(round, size.Width, size.Height) + " because of the insulation: the run is " + unit.Size(run.Round, run.Width, run.Height) + " outside with it and " + unit.Size(run.Round, bare.Width, bare.Height)
                     + " without, which would get " + unit.Size(round, without.Width, without.Height)
                 : null;
@@ -208,13 +210,14 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         private static double Corners(RunBody run) => Math.Sqrt((run.Width * run.Width) + (run.Height * run.Height));
 
-        private double? Next(double outside)
+        private double? Next(double outside, double wall)
         {
             if (_table != null)
             {
                 return _table.For(outside);
             }
 
+            outside += wall;
             var needed = outside + (2 * Clearance) - UpToTable.Same;
             if (_sizes == null)
             {

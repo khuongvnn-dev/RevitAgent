@@ -57,6 +57,9 @@ namespace RevitAgent.Bridge.Tools
 
         public string TypeName => Find.TypeName(_symbol);
 
+        /// <summary>An instance of the same family; each size may have a type of its own.</summary>
+        public bool IsSame(Element e) => (e as FamilyInstance)?.Symbol.Family.Id == _symbol.Family.Id;
+
         /// <summary>
         /// Places one instance for a moment and changes its length parameters one after the other. Everything is undone, only what was
         /// measured stays.
@@ -153,14 +156,18 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>
         /// The body of an instance, for a sleeve in the coordinates of the family, for a hanger in those of the model; null when it has no solid.
         /// </summary>
-        public static FamilyShape? Measure(FamilyInstance instance, bool hanger)
+        public static FamilyShape? Measure(FamilyInstance instance, bool hanger) => Measure(instance, hanger ? Transform.Identity : instance.GetTransform().Inverse, hanger);
+
+        /// <summary>A hanger of any kind in the coordinates of the model.</summary>
+        public static HangerShape? MeasureHanger(Element e) => HangerShape.Of(Measure(e, Transform.Identity, hanger: true));
+
+        private static FamilyShape? Measure(Element e, Transform toFrame, bool hanger)
         {
-            var toFrame = hanger ? Transform.Identity : instance.GetTransform().Inverse;
             P3 Point(XYZ p) => ModelSource.Of(toFrame.OfPoint(p));
             var (round, points, shelves) = (new List<RoundFace>(), new List<P3>(), new List<Shelf>());
-            foreach (var face in HostSolids.Solids(instance).SelectMany(s => s.Faces.Cast<Face>()))
+            foreach (var face in HostSolids.Solids(e).SelectMany(s => s.Faces.Cast<Face>()))
             {
-                var edges = face.EdgeLoops.Cast<EdgeArray>().SelectMany(l => l.Cast<Edge>()).SelectMany(e => e.Tessellate()).Select(Point).ToList();
+                var edges = face.EdgeLoops.Cast<EdgeArray>().SelectMany(l => l.Cast<Edge>()).SelectMany(l => l.Tessellate()).Select(Point).ToList();
                 points.AddRange(edges);
                 if (face is CylindricalFace tube)
                 {

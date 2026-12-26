@@ -50,8 +50,11 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double SameDirection = 0.001; // sine
         private const double PartOfTheBody = 0.25; // a tube with a flange of more than twice its size is still a tube
 
-        private FamilyShape(Box box, IReadOnlyList<Shelf> shelves)
+        private readonly List<P3> _points;
+
+        private FamilyShape(List<P3> points, Box box, IReadOnlyList<Shelf> shelves)
         {
+            _points = points;
             Box = box;
             Shelves = shelves;
             Middle = box.Middle;
@@ -80,16 +83,20 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>The free or the full diameter: the smallest of the faces that are as long as the tube.</summary>
         public double Diameter { get; private set; }
 
+        /// <summary>The tube has an inside and an outside; a full cylinder does not tell which of them its diameter is.</summary>
+        public bool IsHollow { get; private set; }
+
         /// <summary>Null when there is nothing solid.</summary>
         /// <param name="ringOnly">Take the tube with the largest diameter whose axis is level, also when it is only a small part of the body: the ring of a hanger.</param>
         public static FamilyShape? Of(IReadOnlyList<RoundFace> round, IReadOnlyList<P3> points, IReadOnlyList<Shelf>? shelves = null, bool ringOnly = false)
         {
-            if (!(Box.Around(points.Concat(round.SelectMany(r => r.Edges))) is { } box))
+            var all = points.Concat(round.SelectMany(r => r.Edges)).ToList();
+            if (!(Box.Around(all) is { } box))
             {
                 return null;
             }
 
-            var shape = new FamilyShape(box, shelves ?? new Shelf[0]);
+            var shape = new FamilyShape(all, box, shelves ?? new Shelf[0]);
             var tubes = new List<List<RoundFace>>();
             foreach (var face in round.Where(r => r.Edges.Count > 0 && (!ringOnly || Math.Abs(r.Axis.Z) < 0.1)))
             {
@@ -120,6 +127,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 shape.Middle = first.Origin + (first.Axis * ((main[0].Extent.From + main[0].Extent.To) / 2));
                 shape.Diameters = sizes.Select(s => 2 * s.Radius).OrderBy(d => d).ToList();
                 shape.Diameter = 2 * main[0].Radius;
+                shape.IsHollow = main.Count > 1;
                 break;
             }
 
@@ -131,6 +139,13 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         {
             var d = Box.Max - Box.Min;
             return axis == 0 ? d.X : axis == 1 ? d.Y : d.Z;
+        }
+
+        /// <summary>The size in any direction, for a body that does not stand along x and y.</summary>
+        public double Along(P3 direction)
+        {
+            var at = _points.Select(p => p.Dot(direction)).ToList();
+            return at.Max() - at.Min();
         }
 
         private static (double From, double To, double Length) Extent(RoundFace axis, IEnumerable<P3> points)
