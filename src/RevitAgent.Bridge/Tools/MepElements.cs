@@ -46,7 +46,8 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>A straight pipe, duct, tray or conduit; a flexible one cannot be lengthened or broken.</summary>
         public static bool IsRun(Element? e) => e is MEPCurve { Location: LocationCurve { Curve: Line } } and not InsulationLiningBase;
 
-        public static Line Axis(MEPCurve run) => (Line)((LocationCurve)run.Location).Curve;
+        /// <summary>The line of a run now. A copy, because the line that Revit hands out changes together with the run.</summary>
+        public static Line Axis(MEPCurve run) => (Line)((LocationCurve)run.Location).Curve.Clone();
 
         public static XYZ Direction(MEPCurve run) => Axis(run).Direction;
 
@@ -160,6 +161,18 @@ namespace RevitAgent.Bridge.Tools
             var free = type != null ? null : Ends(e).Where(c => c.Domain == (pipes ? Domain.DomainPiping : Domain.DomainHvac) && !c.IsConnected).OrderBy(c => points.Min(p => p.DistanceTo(c.Origin))).FirstOrDefault();
             return (Ids.Of(e.Id), type, free == null ? null : SystemOf(free));
         }
+
+        /// <summary>A pipe, fitting or valve as a step of a walk through its network; null for anything else, where the network ends.</summary>
+        public static MepStep? Step(Element? e)
+        {
+            long? Next(Connector end) => !end.IsConnected ? default(long?)
+                : end.AllRefs.Cast<Connector>().Where(c => c.ConnectorType != ConnectorType.Logical && c.Owner.Id != end.Owner.Id).Select(c => (long?)Ids.Of(c.Owner.Id)).FirstOrDefault();
+            return e is MEPCurve || IsFitting(e) ? new MepStep(Ids.Of(e!.Id), e is MEPCurve, Ends(e).Select(c => (V(c.Origin), Next(c))).ToList()) : null;
+        }
+
+        /// <summary>Whether a pipe belongs to a system that empties itself by its fall.</summary>
+        public static bool IsGravity(Element run) =>
+            SystemTypeOf(run, pipes: true) is { } id && run.Document.GetElement(Ids.Make(id)) is MEPSystemType type && MepDownstream.IsGravity(type.SystemClassification.ToString(), type.Name);
 
         private static long? SystemTypeOf(Element e, bool pipes) =>
             e.get_Parameter(pipes ? BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM : BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM)?.AsElementId() is { } id && id != ElementId.InvalidElementId ? Ids.Of(id) : default(long?);
