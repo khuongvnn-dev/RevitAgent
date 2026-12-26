@@ -1,0 +1,51 @@
+namespace RevitAgent.Bridge.Tools
+{
+    using System.Collections.Generic;
+    using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Mep;
+
+    /// <summary>
+    /// What a handler of model_create_elements understood from an item, kept for <see cref="ReadBack"/>. Lengths and points are feet from
+    /// the internal origin. What a handler leaves empty is not compared.
+    /// </summary>
+    internal sealed class AskedPlace
+    {
+        public Level? Level { get; set; }
+
+        /// <summary>The points with their real z; a family on a face has them on that face.</summary>
+        public List<XYZ>? Points { get; set; }
+
+        /// <summary>The outline and its holes, as they were drawn: for a roof with its overhang.</summary>
+        public List<List<XYZ>>? Loops { get; set; }
+
+        /// <summary>The height of the top of a floor, the underside of a ceiling or the eave of a roof.</summary>
+        public double? Z { get; set; }
+
+        /// <summary>The height of a wall, a column or a stair.</summary>
+        public double? Height { get; set; }
+
+        /// <summary>The width of a stair or the thickness of a layered type.</summary>
+        public double? Width { get; set; }
+
+        /// <summary>The number of risers, of sloping roof edges or of layers.</summary>
+        public int? Count { get; set; }
+
+        /// <summary>Degrees: the slope of a roof or the turn of a solid.</summary>
+        public double Degrees { get; set; }
+
+        /// <summary>Null for a wall made from the corners of its face.</summary>
+        public WallPlacement? Wall { get; set; }
+
+        public List<SolidPart>? Parts { get; set; }
+
+        /// <summary>A pipe, duct, tray or conduit route as it was drawn; <see cref="Points"/> has the points without the slope.</summary>
+        public MepAsked? Route { get; set; }
+
+        /// <summary>What a pipe or duct type was given for each part of its routing, by name.</summary>
+        public List<(MepRoutingWord Word, List<string> Names)> Routing { get; } = new List<(MepRoutingWord Word, List<string> Names)>();
+
+        /// <summary>How many ends of each new element were connected when its item was done; set by the dispatcher.</summary>
+        public Dictionary<ElementId, int> Connected { get; set; } = new Dictionary<ElementId, int>();
+    }
+}

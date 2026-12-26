@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -30,7 +31,17 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            return ModelEdit.Run(doc, Tool, () => WriteAll(doc, targets, unknown), () => Result(doc, targets));
+            var others = Neighbours.Of(doc, targets.Select(t => t.Element).ToList());
+            return ModelEdit.Run(doc, Tool, () => WriteAll(doc, targets, unknown), () =>
+            {
+                var result = Result(doc, targets);
+                ReadBack.Try(result, () =>
+                {
+                    ReadBackReport.Attach(result, targets.Where(t => t.Element.IsValidObject).Select(t => (t.Id, t.Compare())).ToList());
+                    ReadBackReport.AddOthers(result, others.Changes(null));
+                });
+                return result;
+            });
         }
 
         /// <summary>The elements of all changes, each once, with every value it gets; ids that do not exist go to <paramref name="unknown"/>.</summary>
@@ -54,7 +65,9 @@ namespace RevitAgent.Bridge.Tools
                     throw ToolArgs.Invalid(where + " has no 'ids' (element ids). " + Example);
                 }
 
-                if (!(change.Raw["set"] is WireObject set) || set.Count == 0)
+                var source = SourceStore.Asked(change.Raw["source"]);
+                var set = change.Raw["set"] as WireObject ?? new WireObject();
+                if (set.Count == 0 && source == null)
                 {
                     throw ToolArgs.Invalid(where + " has no 'set' (an object {name: value}). " + Example);
                 }
@@ -73,6 +86,7 @@ namespace RevitAgent.Bridge.Tools
                         targets.Add(target);
                     }
 
+                    target.Source = source ?? target.Source;
                     foreach (var value in set)
                     {
                         target.Values[value.Key] = value.Value;
@@ -106,6 +120,11 @@ namespace RevitAgent.Bridge.Tools
             {
                 throw Refusal(doc, refused, unknown);
             }
+
+            foreach (var target in targets)
+            {
+                SourceStore.Write(new[] { target.Element }, target.Source);
+            }
         }
 
         private static List<(Target Target, string Key, BridgeToolException Error)> Write(ParameterWriter writer, IEnumerable<(Target Target, string Key)> jobs)
@@ -116,6 +135,10 @@ namespace RevitAgent.Bridge.Tools
                 try
                 {
                     target.Element = writer.Write(target.Element, key, target.Values[key]);
+                    if (AskedValue.Of(writer, target.Element, key, target.Values[key]) is { } asked)
+                    {
+                        target.Asked.Add(asked);
+                    }
                 }
                 catch (BridgeToolException ex)
                 {
@@ -166,6 +189,11 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 var item = new WireObject { { "id", target.Id }, { "name", Describe.SafeName(element) }, { "values", values } };
+                if (target.Source != null)
+                {
+                    item["source"] = SourceStore.Read(element);
+                }
+
                 if (Ids.Of(element.Id) != target.Id)
                 {
                     item["replaced_id"] = Ids.Of(element.Id);
@@ -200,6 +228,18 @@ namespace RevitAgent.Bridge.Tools
 
             /// <summary>The element that has the values: another one than the caller named when Revit replaced it for a new type.</summary>
             public Element Element { get; set; }
+
+            /// <summary>Where the caller says the new values come from.</summary>
+            public string? Source { get; set; }
+
+            public List<AskedValue> Asked { get; } = new List<AskedValue>();
+
+            public Comparison Compare()
+            {
+                var check = new Comparison(null);
+                Asked.ForEach(a => a.Compare(check, Element));
+                return check;
+            }
 
             public WireObject Values { get; } = new WireObject();
 

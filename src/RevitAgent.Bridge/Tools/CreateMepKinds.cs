@@ -120,6 +120,7 @@ namespace RevitAgent.Bridge.Tools
             var start = axis.GetEndPoint(0);
             var way = axis.Direction;
             var at = start + way.Multiply(along);
+            item.Place.Points = new List<XYZ> { at };
             if (beside > tolerance + 1e-6)
             {
                 throw ToolArgs.Invalid("points[0] is " + units.Num(beside) + " beside run " + Ids.Of(run.Id) + "; the nearest point on it is " + units.Point(V(at)) + ". Pass a point on the run, or a larger 'tolerance'.");
@@ -261,7 +262,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static List<MepEnd> PartEnds(FamilyInstance part, Domain domain) =>
+        internal static List<MepEnd> PartEnds(FamilyInstance part, Domain domain) =>
             Ends(part).Where(c => c.Domain == domain).OrderBy(c => c.Id).Select(c => new MepEnd(Ids.Of(part.Id), V(c.Origin), V(c.CoordinateSystem.BasisZ), Profile(c), false)).ToList();
 
         private static void TurnTo(Document doc, FamilyInstance part, Vec from, Vec to)
@@ -475,7 +476,9 @@ namespace RevitAgent.Bridge.Tools
             foreach (var entry in routing)
             {
                 var word = MepRouting.Find(entry.Key)!;
-                Route(type, word, (entry.Value as List<object?> ?? new List<object?> { entry.Value }).Select(key => Part(type, word, key)).ToList());
+                var chosen = (entry.Value as List<object?> ?? new List<object?> { entry.Value }).Select(key => Part(type, word, key)).ToList();
+                Route(type, word, chosen);
+                item.Place.Routing.Add((word, chosen.Select(MepCatalog.Name).ToList()));
             }
 
             if (MepJoiner.Junction(item) is { } junction)

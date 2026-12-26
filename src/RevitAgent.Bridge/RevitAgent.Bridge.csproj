@@ -99,6 +99,12 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScriptCommands.cs" Link="Shared\ScriptCommands.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ToolInput.cs" Link="Shared\ToolInput.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WallOutline.cs" Link="Shared\WallOutline.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Comparison.cs" Link="Shared\Comparison.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\DoorSwing.cs" Link="Shared\DoorSwing.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ElementSource.cs" Link="Shared\ElementSource.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\PlanGeometry.cs" Link="Shared\PlanGeometry.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ReadBackReport.cs" Link="Shared\ReadBackReport.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\SolidMeasure.cs" Link="Shared\SolidMeasure.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WindowClasses.cs" Link="Shared\WindowClasses.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Mep\*.cs" Link="Shared\Mep\%(Filename)%(Extension)" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireJson.cs" Link="Shared\WireJson.cs" />

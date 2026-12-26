@@ -1,0 +1,620 @@
+namespace RevitAgent.Bridge.Tools
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Architecture;
+    using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Wire;
+
+    /// <summary>
+    /// Reads the new elements of model_create_elements after the commit, when Revit has joined, cleaned up and moved whatever it wanted, and
+    /// compares them with what the items asked for. Only reads; <see cref="Comparison"/> decides what differs.
+    /// </summary>
+    internal static class ReadBack
+    {
+        private const double Unknown = double.NaN;
+
+        private static readonly Dictionary<string, Action<Case>> Kinds = new Dictionary<string, Action<Case>>
+        {
+            { "wall", Walls },
+            { "pipe", MepReadBack.Route },
+            { "duct", MepReadBack.Route },
+            { "cable_tray", MepReadBack.Route },
+            { "conduit", MepReadBack.Route },
+            { "level", ALevel },
+            { "grid", AGrid },
+            { "family_instance", Instance },
+            { "floor", Slab },
+            { "ceiling", Slab },
+            { "ground", Ground },
+            { "roof", Roof },
+            { CreateRoofStairKinds.Stair, Stair },
+            { "solid", ASolid },
+            { "material", AMaterial },
+            { "layered_type", LayeredType },
+            { "family_type", Named },
+            { "view", Named },
+            { "sheet", Sheet },
+            { "viewport", OnSheet },
+            { "tag", Tags },
+            { "text", AText },
+            { "inline_part", MepReadBack.InlinePart },
+            { "insulation", MepReadBack.Insulation },
+            { "mep_type", MepReadBack.Type },
+        };
+
+        /// <summary>One comparison per element of every item. Reading never fails the call: the elements are made by now.</summary>
+        public static List<(long Id, Comparison Check)> Created(Document doc, IReadOnlyList<CreateTools.Made> made)
+        {
+            var itemOf = made.SelectMany(m => m.Ids.Select(id => (Id: id, m.Item))).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().Item);
+            var checks = new List<(long, Comparison)>();
+            foreach (var m in made)
+            {
+                var one = new Case(doc, m, itemOf, made);
+                try
+                {
+                    if (Kinds.TryGetValue(m.Kind, out var read))
+                    {
+                        read(one);
+                    }
+
+                    MepReadBack.StayConnected(one);
+                    foreach (var (id, value) in m.Asked.Values)
+                    {
+                        if (one.Holder(id, value) is { } e)
+                        {
+                            value.Compare(one.Check(e), e);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    m.Notes.Add("made, but not compared with what was asked: " + ModelEdit.Reason(ex));
+                }
+
+                checks.AddRange(one.Checks);
+            }
+
+            return checks;
+        }
+
+        /// <summary>
+        /// Runs a comparison after the commit. The model is changed by then, so whatever goes wrong here becomes a note and never an error:
+        /// an error would tell the caller that nothing was changed.
+        /// </summary>
+        public static void Try(WireObject result, Action compare)
+        {
+            try
+            {
+                compare();
+            }
+            catch (Exception ex)
+            {
+                var notes = (result["notes"] as System.Collections.IEnumerable ?? new List<object?>()).Cast<object?>().ToList();
+                notes.Add("The change is made, but it could not be compared with what was asked: " + ModelEdit.Reason(ex));
+                result["notes"] = notes;
+            }
+        }
+
+        // ---- walls ----
+
+        private static void Walls(Case c)
+        {
+            var place = c.Place;
+            var line = place.Wall!;
+            var points = place.Points!;
+            if (place.Loops != null)
+            {
+                Gable(c, place.Loops[0]);
+                return;
+            }
+
+            // Revit is asked for the middle of the wall and should keep that line. Should it keep the line of the caller instead, the ends are
+            // compared with that one: which side of it the wall stands on is seen at its outer face.
+            var middle = line.Centers(points);
+            var first = ((c.Elements.FirstOrDefault() as Wall)?.Location as LocationCurve)?.Curve.GetEndPoint(0);
+            var asked = first != null && first.DistanceTo(points[0]) < first.DistanceTo(middle[0]) ? points : middle;
+            for (var i = 0; i + 1 < points.Count && i < c.Elements.Count; i++)
+            {
+                if (!(c.Elements[i] is Wall wall) || !(wall.Location is LocationCurve axis))
+                {
+                    continue;
+                }
+
+                var check = c.Check(wall);
+                var (start, end) = (axis.Curve.GetEndPoint(0), axis.Curve.GetEndPoint(1));
+                var same = check.Point("start", Flat(asked[i]), Flat(start));
+                if (!same)
+                {
+                    check.Because(c.JoinedAt(wall, axis, 0));
+                }
+
+                if (!check.Point("end", Flat(asked[i + 1]), Flat(end)))
+                {
+                    same = false;
+                    check.Because(c.JoinedAt(wall, axis, 1));
+                }
+
+                if (!same)
+                {
+                    check.Length("length", asked[i].DistanceTo(asked[i + 1]), axis.Curve.Length);
+                }
+
+                if (!c.SetMovesIt)
+                {
+                    check.Length("base (z)", points[0].Z, Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET));
+                    check.Length("height", place.Height!.Value, Number(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM));
+                    if (line.Top != null)
+                    {
+                        check.Text("top_level", line.Top.Name, NameOf(c, wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE)?.AsElementId()));
+                    }
+                }
+
+                OuterFace(c, check, wall, points[i], points[i + 1]);
+                LevelOf(c, check, wall);
+            }
+        }
+
+        /// <summary>The outer side of the wall, and how far its face lies from the line of the caller: this shows whether location_line did what it says.</summary>
+        private static void OuterFace(Case c, Comparison check, Wall wall, XYZ from, XYZ to)
+        {
+            var line = c.Place.Wall!;
+            var left = XYZ.BasisZ.CrossProduct(to - from).Normalize();
+            var outside = line.Flip ? left.Negate() : left;
+            if (!check.Side("outer side", Flat(outside), Flat(wall.Orientation)) || wall.WallType.Kind != WallKind.Basic)
+            {
+                return;
+            }
+
+            var face = HostObjectUtils.GetSideFaces(wall, ShellLayerType.Exterior).Select(wall.GetGeometryObjectFromReference).OfType<PlanarFace>()
+                .Where(f => Math.Abs(f.FaceNormal.DotProduct(outside)) > 0.999).ToList();
+            if (face.Count > 0)
+            {
+                check.Length("outer face from the points", line.Depth, (face[0].Origin - from).DotProduct(outside));
+            }
+        }
+
+        /// <summary>A wall made from the corners of its face.</summary>
+        private static void Gable(Case c, List<XYZ> corners)
+        {
+            if (!(c.Elements.FirstOrDefault() is Wall wall))
+            {
+                return;
+            }
+
+            var check = c.Check(wall);
+            if (wall.get_BoundingBox(null) is { } box && !c.SetMovesIt)
+            {
+                check.Length("lowest z", corners.Min(p => p.Z), box.Min.Z);
+                check.Length("highest z", corners.Max(p => p.Z), box.Max.Z);
+            }
+
+            if (wall.Location is LocationCurve axis)
+            {
+                var along = axis.Curve.GetEndPoint(1) - axis.Curve.GetEndPoint(0);
+                var sorted = corners.OrderBy(p => p.DotProduct(along)).ToList();
+                check.Point("start", Flat(sorted[0]), Flat(axis.Curve.GetEndPoint(0)));
+                check.Point("end", Flat(sorted[sorted.Count - 1]), Flat(axis.Curve.GetEndPoint(1)));
+            }
+
+            LevelOf(c, check, wall);
+        }
+
+        // ---- slabs, roofs and stairs ----
+
+        private static void Slab(Case c)
+        {
+            if (!(c.Elements.FirstOrDefault() is HostObject slab))
+            {
+                return;
+            }
+
+            var check = c.Check(slab);
+            var loops = c.Place.Loops!.Select(l => (IReadOnlyList<double[]>)l.Select(Flat).ToList()).ToList();
+            var faces = Faces(slab, bottom: c.Kind == "ceiling");
+            if (faces.Count == 0)
+            {
+                CompareBox(check, slab, loops[0]);
+            }
+            else
+            {
+                var corners = faces.SelectMany(f => f.GetEdgesAsCurveLoops()).SelectMany(l => l).Select(e => Flat(e.GetEndPoint(0))).ToList();
+                CompareExtents(check, loops[0], PlanGeometry.Extents(corners));
+                if (!check.Area("area", PlanGeometry.Area(loops), faces.Sum(f => f.Area), PlanGeometry.Perimeter(loops)))
+                {
+                    check.Because(c.JoinedWith(slab));
+                }
+            }
+
+            if (c.Place.Z is { } z && !c.SetMovesIt)
+            {
+                check.Length(c.Kind == "ceiling" ? "underside (z)" : "top (z)", z, faces.Count > 0 ? faces[0].Origin.Z : HeightByBox(slab, c.Kind == "ceiling"));
+            }
+
+            LevelOf(c, check, slab);
+        }
+
+        private static double? HeightByBox(Element e, bool bottom) => e.get_BoundingBox(null) is { } box ? (bottom ? box.Min.Z : box.Max.Z) : (double?)null;
+
+        /// <summary>The level faces on the upper or lower side; empty when Revit has none, as for a ceiling without thickness.</summary>
+        private static List<PlanarFace> Faces(HostObject slab, bool bottom)
+        {
+            try
+            {
+                return (bottom ? HostObjectUtils.GetBottomFaces(slab) : HostObjectUtils.GetTopFaces(slab)).Select(slab.GetGeometryObjectFromReference).OfType<PlanarFace>().ToList();
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                return new List<PlanarFace>();
+            }
+        }
+
+        private static void Ground(Case c)
+        {
+            if (c.Elements.FirstOrDefault() is { } ground)
+            {
+                var outline = c.Place.Loops![0];
+                CompareBox(c.Check(ground), ground, outline.Select(Flat).ToList());
+                if (!c.SetMovesIt)
+                {
+                    c.Check(ground).Length("highest z", outline.Max(p => p.Z), HeightByBox(ground, bottom: false));
+                }
+            }
+        }
+
+        private static void Roof(Case c)
+        {
+            if (!(c.Elements.FirstOrDefault() is FootPrintRoof roof))
+            {
+                return;
+            }
+
+            var check = c.Check(roof);
+            CompareBox(check, roof, c.Place.Loops![0].Select(Flat).ToList());
+            if (c.Place.Z is { } z && !c.SetMovesIt)
+            {
+                check.Length("eave (z)", z, Above(roof, roof.LevelId, BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM));
+                var slopes = roof.GetProfiles().Cast<ModelCurveArray>().SelectMany(l => l.Cast<ModelCurve>()).Where(l => roof.get_DefinesSlope(l))
+                    .Select(l => Math.Atan(roof.get_SlopeAngle(l)) * 180 / Math.PI).ToList(); // Revit keeps rise over run
+                check.Quantity("sloping edges", c.Place.Count!.Value, slopes.Count, 0, null);
+                if (slopes.Count > 0)
+                {
+                    check.Angle("slope", c.Place.Degrees, slopes.OrderByDescending(s => Math.Abs(s - c.Place.Degrees)).First());
+                }
+            }
+
+            LevelOf(c, check, roof);
+        }
+
+        private static void Stair(Case c)
+        {
+            if (!(c.Elements.FirstOrDefault() is Stairs stairs))
+            {
+                return;
+            }
+
+            var (check, place) = (c.Check(stairs), c.Place);
+            check.Quantity("risers", place.Count!.Value, stairs.ActualRisersNumber, 0, null);
+            if (!c.SetMovesIt)
+            {
+                check.Length("height", place.Height!.Value, stairs.ActualRisersNumber * stairs.ActualRiserHeight);
+            }
+
+            if (c.Doc.GetElement(stairs.GetStairsRuns().First()) is StairsRun run)
+            {
+                check.Length("width", place.Width!.Value, run.ActualRunWidth);
+                var path = run.GetStairsPath().ToList();
+                check.Point("start", Flat(place.Points![0]), Flat(path[0].GetEndPoint(0)));
+                check.Point("end", Flat(place.Points[1]), Flat(path[path.Count - 1].GetEndPoint(1)));
+            }
+        }
+
+        // ---- families and solids ----
+
+        private static void Instance(Case c)
+        {
+            if (!(c.Elements.FirstOrDefault() is FamilyInstance f))
+            {
+                return;
+            }
+
+            var (check, points, at) = (c.Check(f), c.Place.Points!, CreateModelKinds.Ends(f));
+            var kind = f.Symbol.Family.FamilyPlacementType;
+            if (kind == FamilyPlacementType.OneLevelBasedHosted && (f.Host as Wall)?.Location is LocationCurve { Curve: { } axis })
+            {
+                // The family stands on or beside the axis, so only its place along the wall is as asked.
+                XYZ OnAxis(XYZ p) => axis is Line line
+                    ? line.Origin + line.Direction.Multiply((p - line.Origin).DotProduct(line.Direction))
+                    : axis.Project(CreateModelKinds.At(p, axis.GetEndPoint(0).Z)).XYZPoint;
+                check.Point("place along the wall", Flat(OnAxis(points[0])), at.Count == 0 ? null : Flat(OnAxis(at[0])));
+                if (!c.SetMovesIt && f.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) != null)
+                {
+                    check.Length("sill (z)", points[0].Z, Above(f, f.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM));
+                }
+            }
+            else if (kind == FamilyPlacementType.OneLevelBasedHosted)
+            {
+                check.Point("point", Flat(points[0]), at.Count == 0 ? null : Flat(at[0])); // a floor or ceiling decides the height
+            }
+            else if (kind == FamilyPlacementType.TwoLevelsBased)
+            {
+                check.Point("point", Flat(points[0]), at.Count == 0 ? null : Flat(at[0]));
+                if (!c.SetMovesIt)
+                {
+                    var foot = Above(f, f.get_Parameter(BuiltInParameter.FAMILY_BASE_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
+                    check.Length("base (z)", points[0].Z, foot);
+                    check.Length("height", c.Place.Height!.Value, Above(f, f.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM) - foot);
+                }
+            }
+            else if (!c.SetMovesIt)
+            {
+                for (var i = 0; i < points.Count; i++)
+                {
+                    var near = at.OrderBy(p => p.DistanceTo(points[i])).FirstOrDefault();
+                    check.Point(points.Count == 1 ? "point" : i == 0 ? "start" : "end", Full(points[i]), near == null ? null : Full(near));
+                }
+            }
+
+            if (c.Item.Has("element") && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased)
+            {
+                check.Text("host", WireValues.AsString(c.Item.IdList("element")[0]), f.Host == null ? null : WireValues.AsString(Ids.Of(f.Host.Id)));
+            }
+
+            LevelOf(c, check, f);
+            c.Item.Door?.Compare(check);
+        }
+
+        private static void ASolid(Case c)
+        {
+            if (!(c.Elements.FirstOrDefault() is { } solid) || c.Place.Parts is not { } parts)
+            {
+                return;
+            }
+
+            var check = c.Check(solid);
+            if (SolidMeasure.Volume(parts) is { } volume)
+            {
+                check.Volume("volume", volume, Volume(solid.get_Geometry(new Options())), SolidMeasure.Tolerance(parts));
+            }
+
+            if (SolidMeasure.Extents(parts, Full(c.Place.Points![0]), c.Place.Degrees) is { } asked && solid.get_BoundingBox(null) is { } box)
+            {
+                check.Point("lowest corner", asked.Low, Full(box.Min));
+                check.Point("highest corner", asked.High, Full(box.Max));
+            }
+        }
+
+        private static double Volume(GeometryElement? geometry) =>
+            (geometry ?? Enumerable.Empty<GeometryObject>()).Sum(g => g is Solid s ? s.Volume : g is GeometryInstance nested ? Volume(nested.GetInstanceGeometry()) : 0);
+
+        // ---- datums and resources ----
+
+        private static void ALevel(Case c)
+        {
+            if (c.Elements.FirstOrDefault() is Level level)
+            {
+                if (!c.SetMovesIt)
+                {
+                    c.Check(level).Length("elevation", c.Item.Length("elevation")!.Value, level.ProjectElevation);
+                }
+
+                Named(c);
+            }
+        }
+
+        private static void AGrid(Case c)
+        {
+            if (c.Elements.FirstOrDefault() is Grid grid)
+            {
+                var ends = c.Item.Points(2, 2);
+                c.Check(grid).Point("start", Flat(ends[0]), Flat(grid.Curve.GetEndPoint(0)));
+                c.Check(grid).Point("end", Flat(ends[1]), Flat(grid.Curve.GetEndPoint(1)));
+                Named(c);
+            }
+        }
+
+        internal static void Named(Case c)
+        {
+            if (c.Elements.FirstOrDefault() is { } e && c.Item.Str("name") is { } name)
+            {
+                c.Check(e).Text("name", name, Describe.SafeName(e));
+            }
+        }
+
+        private static void AMaterial(Case c)
+        {
+            Named(c);
+            if (c.Elements.FirstOrDefault() is Material material && c.Item.Key("color") is List<object?> color)
+            {
+                c.Check(material).Text("color", string.Join(", ", color.Select(WireValues.AsString)), material.Color.Red + ", " + material.Color.Green + ", " + material.Color.Blue);
+            }
+        }
+
+        private static void LayeredType(Case c)
+        {
+            Named(c);
+            if (c.Elements.FirstOrDefault() is HostObjAttributes type)
+            {
+                var layers = type.GetCompoundStructure();
+                c.Check(type).Length("thickness", c.Place.Width!.Value, layers?.GetWidth());
+                c.Check(type).Quantity("layers", c.Place.Count!.Value, layers?.LayerCount, 0, null);
+            }
+        }
+
+        // ---- drawings ----
+
+        private static void Sheet(Case c)
+        {
+            Named(c);
+            if (c.Elements.FirstOrDefault() is ViewSheet sheet && c.Item.Str("number") is { } number)
+            {
+                c.Check(sheet).Text("number", number, sheet.SheetNumber);
+            }
+        }
+
+        private static void OnSheet(Case c)
+        {
+            if (c.Elements.FirstOrDefault() is { } e && c.Item.Has("points"))
+            {
+                var at = e is Viewport port ? port.GetBoxCenter() : (e as ScheduleSheetInstance)?.Point;
+                c.Check(e).Point("point", Flat(c.Item.Points(1, 1)[0]), at == null ? null : Flat(at));
+            }
+        }
+
+        private static void Tags(Case c)
+        {
+            if (!c.Item.Has("points"))
+            {
+                return;
+            }
+
+            var heads = c.Item.Points(c.Elements.Count, c.Elements.Count);
+            for (var i = 0; i < heads.Count; i++)
+            {
+                if (c.Elements[i] is { } tag)
+                {
+                    InItsView(c, tag, heads[i], (tag as IndependentTag)?.TagHeadPosition ?? (tag as SpatialElementTag)?.TagHeadPosition);
+                }
+            }
+        }
+
+        private static void AText(Case c)
+        {
+            if (c.Elements.FirstOrDefault() is TextNote note)
+            {
+                c.Check(note).Text("text", c.Item.Str("text"), note.Text);
+                InItsView(c, note, c.Item.Points(1, 1)[0], note.Coord);
+            }
+        }
+
+        /// <summary>Compares two places in a view; how deep they lie in it has no meaning.</summary>
+        private static void InItsView(Case c, Element e, XYZ asked, XYZ? got)
+        {
+            var normal = (c.Doc.GetElement(e.OwnerViewId) as View)?.ViewDirection ?? XYZ.BasisZ;
+            var flat = Math.Abs(normal.Z) > 0.999;
+            var seen = got == null ? null : got + normal.Multiply((asked - got).DotProduct(normal));
+            c.Check(e).Point("point", flat ? Flat(asked) : Full(asked), seen == null ? null : flat ? Flat(seen) : Full(seen));
+        }
+
+        // ---- shared ----
+
+        private static void CompareBox(Comparison check, Element e, IReadOnlyList<double[]> outline)
+        {
+            var box = e.get_BoundingBox(null);
+            CompareExtents(check, outline, box == null ? ((double[], double[])?)null : (Flat(box.Min), Flat(box.Max)));
+        }
+
+        private static void CompareExtents(Comparison check, IReadOnlyList<double[]> outline, (double[] Low, double[] High)? got)
+        {
+            var (low, high) = PlanGeometry.Extents(outline);
+            check.Point("smallest x, y", low, got?.Low);
+            check.Point("largest x, y", high, got?.High);
+        }
+
+        /// <summary>Only for a level the caller named: a chosen one is in the notes.</summary>
+        internal static void LevelOf(Case c, Comparison check, Element e)
+        {
+            if (c.Item.Has("level") && c.Place.Level is { } asked && ((e as MEPCurve)?.ReferenceLevel ?? c.Doc.GetElement(e.LevelId) as Level) is { } level)
+            {
+                check.Text("level", asked.Name, level.Name);
+            }
+        }
+
+        private static string? NameOf(Case c, ElementId? id) => id == null ? null : c.Doc.GetElement(id)?.Name;
+
+        /// <summary>The height from the internal origin of an offset above a level; null when the element lacks one of them.</summary>
+        private static double? Above(Element e, ElementId? level, BuiltInParameter offset) =>
+            level != null && e.Document.GetElement(level) is Level l && Number(e, offset) is { } value ? l.ProjectElevation + value : (double?)null;
+
+        private static double? Number(Element e, BuiltInParameter name) => e.get_Parameter(name)?.AsDouble();
+
+        private static double[] Flat(XYZ p) => new[] { p.X, p.Y };
+
+        private static double[] Full(XYZ p) => new[] { p.X, p.Y, p.Z == CreateModelKinds.NoZ ? Unknown : p.Z };
+
+        /// <summary>One item with the elements Revit made of it.</summary>
+        internal sealed class Case
+        {
+            private readonly Dictionary<ElementId, int> _itemOf;
+            private readonly IReadOnlyList<CreateTools.Made> _all;
+            private readonly Dictionary<ElementId, Comparison> _checks = new Dictionary<ElementId, Comparison>();
+
+            public Case(Document doc, CreateTools.Made made, Dictionary<ElementId, int> itemOf, IReadOnlyList<CreateTools.Made> all)
+            {
+                Doc = doc;
+                Item = made.Asked;
+                Kind = made.Kind;
+                Elements = made.Ids.Select(id => doc.GetElement(id)).ToList();
+                _itemOf = itemOf;
+                _all = all;
+            }
+
+            public Document Doc { get; }
+
+            public CreateItem Item { get; }
+
+            public string Kind { get; }
+
+            public AskedPlace Place => Item.Place;
+
+            /// <summary>In the order the handler returned them; null for one that Revit removed.</summary>
+            public List<Element> Elements { get; }
+
+            /// <summary>A value in 'set' decides the height, so the one of the points no longer counts.</summary>
+            public bool SetMovesIt => Item.Values.Any(v => Comparison.MovesUpOrDown(v.Value.BuiltIn));
+
+            public IEnumerable<(long, Comparison)> Checks => _checks.Select(p => (Ids.Of(p.Key), p.Value));
+
+            public Comparison Check(Element e)
+            {
+                if (!_checks.TryGetValue(e.Id, out var check))
+                {
+                    _checks[e.Id] = check = new Comparison(Item.Unit?.Name);
+                }
+
+                return check;
+            }
+
+            /// <summary>
+            /// The element that has a value of 'set' now. Of a run that a joint cut in pieces it is a piece that still has the value: the one at
+            /// an elbow of two sizes gets the other size.
+            /// </summary>
+            public Element? Holder(ElementId id, AskedValue value)
+            {
+                bool Has(Element e)
+                {
+                    var trial = new Comparison(null);
+                    value.Compare(trial, e);
+                    return trial.Differs.Count == 0;
+                }
+
+                var pieces = Item.Pieces.With(new[] { Ids.Of(id) }).Select(i => Doc.GetElement(Ids.Make(i))).Where(e => e != null).ToList();
+                return pieces.Count < 2 ? pieces.FirstOrDefault() : pieces.FirstOrDefault(Has) ?? pieces[0];
+            }
+
+            /// <summary>How far an end of these runs may have been moved: the largest tolerance of this item and of the items that joined one of them.</summary>
+            public double ToleranceOf(IEnumerable<Element> runs)
+            {
+                var ids = new HashSet<ElementId>(runs.Select(r => r.Id));
+                return _all.Where(m => m.Asked.Around.Any(ids.Contains)).Select(m => MepJoiner.Tolerance(m.Asked)).Concat(new[] { MepJoiner.Tolerance(Item) }).Max();
+            }
+
+            /// <summary>Which walls Revit joined to this end: a join makes a wall longer or shorter.</summary>
+            public string? JoinedAt(Wall wall, LocationCurve axis, int end)
+            {
+                var others = axis.get_ElementsAtJoin(end).Cast<Element>().Where(e => e != null && e.Id != wall.Id).Select(e => e.Id).Distinct().ToList();
+                return others.Count == 0 ? null : "Revit joined this end to " + Names(others);
+            }
+
+            public string? JoinedWith(Element e)
+            {
+                var others = JoinGeometryUtils.GetJoinedElements(Doc, e).ToList();
+                return others.Count == 0 ? null : "its geometry is joined with " + Names(others);
+            }
+
+            private string Names(List<ElementId> ids) => string.Join(", ", ids.Take(5).Select(id => Ids.Of(id) + (_itemOf.TryGetValue(id, out var item) ? " (items[" + item + "])" : string.Empty)));
+        }
+    }
+}

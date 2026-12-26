@@ -47,6 +47,12 @@ namespace RevitAgent.Bridge.Tools
                 return _paths.Read(e, name);
             }
 
+            if (name.Trim() == ElementSource.Key)
+            {
+                var source = SourceStore.Read(e);
+                return new WireObject { { "value", source }, { "display", source }, { "storage", "string" } };
+            }
+
             var p = Locate(e, name, out var ofType);
             if (p != null)
             {
@@ -74,6 +80,12 @@ namespace RevitAgent.Bridge.Tools
             if (_paths != null && MemberPath.IsMemberPath(name))
             {
                 return Member(e, name, _paths);
+            }
+
+            if (name == ElementSource.Key)
+            {
+                var source = SourceStore.Read(e);
+                return QueryValue.OfText(source, source != null);
             }
 
             var p = Locate(e, name, out _);

@@ -47,6 +47,7 @@ namespace RevitAgent.Bridge.Tools
                 item.Notes.Add((points.Count - corners.Count) + " point(s) lie on a straight run; one segment goes through them.");
             }
 
+            item.Place.Route = new MepAsked(corners.Select(i => points[i]).ToList(), sizes == null ? null : corners.Skip(1).Select(i => sizes[i - 1]).ToList(), MepRoute.Percent(item.Key("slope")) ?? 0);
             var at = corners.Select(i => P(points[i])).ToList();
             var curves = new List<MEPCurve>();
             for (var i = 1; i < at.Count; i++)

@@ -148,7 +148,7 @@ public static class BridgeToolCatalog
                 .Raw("filters", new JsonObject
                 {
                     ["type"] = "array",
-                    ["description"] = "All must match.",
+                    ["description"] = "All must match. Name @source: origin of sizes; exists false: elements without.",
                     ["items"] = new JsonObject
                     {
                         ["type"] = "object",
@@ -219,7 +219,7 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelCreateElements,
             ToolPermission.Write,
-            "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns the new ids and notes on defaults it chose. " +
+            "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns the new ids, notes on defaults it chose and what 'differs' there. " +
             "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP segments get elbows and transitions); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
             "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
             "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers; family (loads one found by family_search): path; " +

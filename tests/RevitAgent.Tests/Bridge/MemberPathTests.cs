@@ -17,6 +17,7 @@ namespace RevitAgent.Tests.Bridge
         [Theory]
         [InlineData("@x", true)]
         [InlineData("  @GetBoxCenter", true)]
+        [InlineData(ElementSource.Key, false)] // the source of sizes, which no member has
         [InlineData("Name", false)]
         [InlineData("Sheet Number", false)]
         [InlineData("", false)]

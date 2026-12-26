@@ -94,12 +94,13 @@ namespace RevitAgent.Bridge.Tools
             var args = ctx.Args;
             var categoryKey = args.Str("category");
             var className = args.Str("class");
-            if (categoryKey == null && className == null)
+            var request = QueryRequest.Read(args.Raw);
+            var anyKind = categoryKey == null && className == null;
+            if (anyKind && !request.Filters.Any(f => f.Name == ElementSource.Key))
             {
                 throw ToolArgs.Invalid("Pass 'category' (e.g. OST_Levels or a display name like 'Walls') and/or 'class' (e.g. Wall, FamilyInstance). Category names are OST_* values such as OST_Walls.");
             }
 
-            var request = QueryRequest.Read(args.Raw);
             var offset = args.Offset();
             var includeTypes = args.Bool("include_types", false);
             var fields = args.List("fields").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList();
@@ -146,7 +147,7 @@ namespace RevitAgent.Bridge.Tools
             var items = new List<object?>();
             foreach (var e in collector)
             {
-                if (postFilterType != null && !postFilterType.IsInstanceOfType(e))
+                if ((postFilterType != null && !postFilterType.IsInstanceOfType(e)) || (anyKind && !SourceStore.NeedsOne(e)))
                 {
                     continue;
                 }
@@ -298,6 +299,7 @@ namespace RevitAgent.Bridge.Tools
             {
             }
 
+            o["source"] = SourceStore.Read(e);
             o["parameters"] = Parameters(e, doc);
             if (args.Bool("include_type_parameters", false) && typeElement != null)
             {

@@ -75,7 +75,7 @@ namespace RevitAgent.Contracts.Bridge
         public bool ListMembers { get; }
 
         /// <summary>A <c>fields</c> entry is a member path when it starts with '@'; everything else is a parameter name.</summary>
-        public static bool IsMemberPath(string? field) => field != null && field.TrimStart().StartsWith("@", StringComparison.Ordinal);
+        public static bool IsMemberPath(string? field) => field != null && field.TrimStart().StartsWith("@", StringComparison.Ordinal) && field.Trim() != ElementSource.Key;
 
         /// <summary>Parses a field such as <c>@ViewId.CropBox</c>; null with an actionable <paramref name="error"/> when malformed.</summary>
         public static MemberPath? TryParse(string text, out string? error)

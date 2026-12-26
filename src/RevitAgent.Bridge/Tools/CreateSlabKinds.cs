@@ -146,6 +146,7 @@ namespace RevitAgent.Bridge.Tools
             PlanOutline.Check(loops, item.Unit!);
             var (level, points) = CreateModelKinds.Place(item, 3);
             loops[0] = PlanOutline.Open(points);
+            item.Place.Loops = loops;
             return (level, loops);
         }
 
@@ -180,6 +181,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static void SetOffset(CreateItem item, Element slab, BuiltInParameter name, double offset)
         {
+            item.Place.Z = item.Place.Level!.ProjectElevation + offset;
             if (!CreateModelKinds.TrySet(slab, name, offset))
             {
                 item.Notes.Add("Revit did not let the height above the level be set to " + CreateModelKinds.Num(item, offset) + "; check the height of this " + item.ReqStr("kind") + ".");

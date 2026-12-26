@@ -39,6 +39,14 @@ namespace RevitAgent.Bridge.Tools
 
             return all;
         }
+
+        /// <summary>The elements without the pieces of a run that was there before them: such a piece has the sizes of that run and keeps its source.</summary>
+        public List<Element> Own(IReadOnlyCollection<Element> elements)
+        {
+            var ids = new HashSet<long>(elements.Select(e => Ids.Of(e.Id)));
+            long First(long id) => _cuts.Where(c => c.Value == id).Select(c => (long?)First(c.Key)).FirstOrDefault() ?? id;
+            return elements.Where(e => ids.Contains(First(Ids.Of(e.Id)))).ToList();
+        }
     }
 
     /// <summary>
@@ -337,6 +345,7 @@ namespace RevitAgent.Bridge.Tools
 
             _doc.Regenerate();
             _item.Pieces.Add(run.Id, rest);
+            SourceStore.Write(new[] { _doc.GetElement(rest) }, SourceStore.Read(run));
             return rest;
         }
 

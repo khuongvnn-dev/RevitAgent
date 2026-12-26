@@ -214,7 +214,7 @@ namespace RevitAgent.Bridge.Tools
         /// The parameter by BuiltInParameter or display name, else by a name that differs in case only. Several parameters can share a
         /// name and LookupParameter returns any of them: the writable one wins.
         /// </summary>
-        private static Parameter? Lookup(Element e, string key)
+        internal static Parameter? Lookup(Element e, string key)
         {
             var found = ParameterReader.Lookup(e, key) ?? ParameterReader.Lookup(e, key.ToUpperInvariant());
             if (found != null && !found.IsReadOnly)
@@ -493,7 +493,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Internal units from a number in the project's display unit or a text with a unit ("2.8 m", 9' 2").</summary>
-        private double Number(Parameter p, object? value)
+        internal double Number(Parameter p, object? value)
         {
             if (_toFeet != null && IsLength(p) && double.TryParse(WireValues.AsString(value), NumberStyles.Float, CultureInfo.InvariantCulture, out var length))
             {
@@ -533,7 +533,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>True for every kind of length: of a building, a pipe size, a bar diameter.</summary>
-        private static bool IsLength(Parameter p)
+        internal static bool IsLength(Parameter p)
         {
             var spec = p.Definition.GetDataType();
             return UnitUtils.IsMeasurableSpec(spec) && UnitUtils.IsValidUnit(spec, UnitTypeId.Millimeters);

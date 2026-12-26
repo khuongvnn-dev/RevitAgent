@@ -69,6 +69,25 @@ public class QueryFilterTests
         Assert.True(Filter("exists", null).Matches(Mm(0)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData("false")]
+    public void Exists_WithFalse_FindsWhatHasNoValue(object without)
+    {
+        var filter = Filter("exists", without);
+        Assert.True(filter.Matches(QueryValue.Nothing));
+        Assert.True(filter.Matches(null));
+        Assert.False(filter.Matches(Mm(0)));
+        Assert.True(Filter("exists", true).Matches(Mm(0)));
+        Assert.Contains("none of the 1 elements", Noted(Filter("exists", without))); // a misspelled name matches everything: say so
+    }
+
+    private static string? Noted(QueryFilter filter)
+    {
+        filter.Matches(null);
+        return filter.Note();
+    }
+
     [Fact]
     public void AMissingParameter_OnlyDiffers_AndIsReported()
     {

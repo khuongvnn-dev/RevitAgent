@@ -86,6 +86,7 @@ namespace RevitAgent.Contracts.Bridge
         private readonly string? _unit;
         private readonly string? _unclear;
         private readonly bool? _yes;
+        private readonly bool _without; // exists with the value false: elements that have no value
         private int _tried;
         private int _missing;
         private int _notNumbers;
@@ -107,6 +108,7 @@ namespace RevitAgent.Contracts.Bridge
             }
 
             _yes ??= YesNo(_text);
+            _without = op == "exists" && _yes == false;
             if (units != null)
             {
                 if (!UnitNames.IsWord(units))
@@ -192,13 +194,13 @@ namespace RevitAgent.Contracts.Bridge
             if (actual == null)
             {
                 _missing++;
-                return Op == "not_equals";
+                return Op == "not_equals" || _without;
             }
 
             switch (Op)
             {
                 case "exists":
-                    return actual.Exists;
+                    return actual.Exists != _without;
                 case "equals":
                     return Same(actual);
                 case "not_equals":

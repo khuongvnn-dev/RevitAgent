@@ -118,6 +118,8 @@ public class EditToolsTests
         { "model_set_values", """{"changes":[{"ids":["Wall"],"set":{"Comments":"A"}}]}""", "changes[0].ids" },
         { "model_set_values", """{"changes":[{"ids":[1],"set":{}}]}""", "changes[0].set" },
         { "model_set_values", """{"changes":[{"ids":[1],"set":{"A":1}},{"ids":[2],"parameters":{"A":1}}]}""", "changes[1] has unknown parameters; allowed: ids, set" },
+        { "model_set_values", """{"changes":[{"ids":[1],"source":" "}]}""", "changes[0]: source must be a text" },
+        { "model_set_values", """{"changes":[{"ids":[1],"set":"x","source":"row 4"}]}""", "changes[0].set must be an object" },
         { "model_create_elements", """{"items":[]}""", "'items' must be a list" },
         { "model_create_elements", """{"items":[{"points":[[0,0]]}]}""", "items[0].kind must be one of wall, pipe" },
         { "model_create_elements", """{"items":[{"kind":"carpet"}]}""", "(got 'carpet')" },
@@ -128,6 +130,9 @@ public class EditToolsTests
         { "model_create_elements", """{"items":[{"kind":"pipe","points":[[0,0,0],[1,0,0]]}]}""", "units must say" },
         { "model_create_elements", """{"items":[{"kind":"level","elevation":3}]}""", "units must say" },
         { "model_create_elements", """{"units":"yard","items":[{"kind":"sheet"}]}""", "mm, cm, m, in, ft" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"wall","points":[[0,0],[1,0]],"location_line":"outside"}]}""", "items[0] (wall).location_line must be one of center, core_center, exterior, interior, core_exterior, core_interior" },
+        { "model_create_elements", """{"items":[{"kind":"sheet","source":["row 4"]}]}""", "items[0] (sheet): source must be a text" },
+        { "model_create_elements", """{"items":[{"kind":"sheet","opens_to":[0,1]}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"level","units":"m","elevation":3}]}""", "use one unit for all items" },
         { "model_create_elements", """{"items":[{"kind":"view","view_type":"axonometric"}]}""", "view_type must be one of floor_plan" },
         { "model_create_elements", """{"items":[{"kind":"sheet","set":"x"}]}""", "set must be an object" },
@@ -256,6 +261,36 @@ public class EditToolsTests
         Assert.Equal(77, items[2].GetProperty("element")[0].GetInt32());
         Assert.Equal(2, items[3].GetProperty("element_items")[1].GetInt32());
         Assert.Equal(1, items[4].GetProperty("element_items").GetInt32());
+    }
+
+    [Fact]
+    public async Task Create_ForwardsHowAWallLiesAndADoorOpens()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"wall","points":[[0,0],[5000,0]],"location_line":"Core-Exterior","top_level":"Level 2","top_offset":-250,"flip":true,"source":"plan A-101"},
+              {"kind":"family_instance","type":"Door","points":[[1000,0]],"opens_to":"[1000,900]","hinge_at":[600,0]}
+            ]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal("core_exterior", items[0].GetProperty("location_line").GetString());
+        Assert.Equal(-250, items[0].GetProperty("top_offset").GetDouble());
+        Assert.True(items[0].GetProperty("flip").GetBoolean());
+        Assert.Equal("plan A-101", items[0].GetProperty("source").GetString());
+        Assert.Equal(900, items[1].GetProperty("opens_to")[1].GetDouble());
+        Assert.Equal(600, items[1].GetProperty("hinge_at")[0].GetDouble());
+    }
+
+    [Fact]
+    public async Task SetValues_TakesASourceWithOrWithoutValues()
+    {
+        var (r, forwarded) = await Forward("model_set_values", """{"changes":[{"ids":[12],"source":"client, 26 Dec"},{"ids":[13],"set":{"Width":900},"source":"door schedule row 4"}]}""");
+        Assert.False(r.IsError, Text(r));
+        var changes = forwarded.GetProperty("changes");
+        Assert.Equal("client, 26 Dec", changes[0].GetProperty("source").GetString());
+        Assert.False(changes[0].TryGetProperty("set", out _));
+        Assert.Equal("door schedule row 4", changes[1].GetProperty("source").GetString());
     }
 
     [Fact]

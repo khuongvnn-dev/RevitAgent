@@ -171,7 +171,7 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "viewport", "sheet": "M-101", "view": "Pipes L1" }
    ] } }
    ```
-   Read `notes` in the result: they name every default the tool chose (type, system, height) and every joint it could not make.
+   Read `notes` in the result: they name every default the tool chose (type, system, height) and every joint it could not make. Then `read_back`: the tool measures the finished elements. "37 of 37 as asked" is done; otherwise the rows with `differs` say what Revit made of them (`asked`, `got`, `because`), and `also_changed` which other elements nearby changed with them. Correct those before you go on.
 
    **A connected pipe or duct system.** `element_items` names earlier items of the same call by index, from 0:
    ```json
@@ -207,7 +207,10 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "ground", "level": "Level 1", "elevation": -300, "points": [[-5000,-5000],[13000,-5000],[13000,11000],[-5000,11000]] }
    ] } }
    ```
-   - The first layer of a wall type is on the left of the direction of `points`: draw outside walls clockwise.
+   - The first layer of a wall type is on the left of the direction of `points`: draw outside walls clockwise, or pass `"flip": true`.
+   - `points` of a wall are its middle line. For dimensions to a face or to the core pass `location_line` (`exterior`, `interior`, `core_exterior`...): the corners of a route are cut to fit. `top_level` with `top_offset` ends it at a level; a bearing wall: `"set": { "WALL_STRUCTURAL_SIGNIFICANT": true }`.
+   - A door as the plan shows it: `{ "kind": "family_instance", "type": "Single-Flush: 900 x 2100", "level": "Level 1", "points": [[2000,0]], "opens_to": [2000,900], "hinge_at": [1550,0], "source": "door schedule row 4" }`. `opens_to` is any point in the room the leaf swings into, `hinge_at` one at the jamb with the hinge. Without them the row in `elements` says how it opens (`opens_toward`, `hinge_at`).
+   - `source` on every item with sizes from a drawing or a person. `{ "tool": "model_query_elements", "args": { "pid": 12345, "filters": [{ "name": "@source", "op": "exists", "value": false }] } }` lists what has none.
    - Three or more `points` with different z make one wall with these corners of its face, in one vertical plane; its first layer is on the left of its base. A gable for the roof above: `{ "kind": "wall", "type": "Clay wall 150", "level": "Upper floor", "points": [[0,0,2800],[0,6000,2800],[0,3000,4532]] }`.
    - A stair uses the tread depth and the riser limit of its type; `notes` give the real length of the run. Stairs are made after all other items.
    - `{ "kind": "family", "path": "C:\\Families\\Chair.rfa" }` loads a family; `notes` list its types for `family_instance`. With `"path": "C:\\Samples\\House.rvt", "name": "Chair"` the family is taken out of a model file. `family_search` gives both forms (see "Find a family" below).
@@ -263,7 +266,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    { "tool": "doc_save", "args": { "pid": 12345 } }
    { "tool": "doc_export", "args": { "pid": 12345, "format": "pdf", "views": ["M-101"], "name": "pipes" } }
    ```
-7. **Verify**: the results already hold before/after values read back from the model; look at `warnings`, and at the drawing with `ui_screenshot` when the look matters.
+7. **Verify**: the results already hold values read back from the model and `read_back` compares them with the call; look at `warnings`, and at the drawing with `ui_screenshot` when the look matters.
 
 **Traps**: `units` is required for coordinates (there is no default). Coordinates count from the internal origin, as `model_get_element` returns them (feet). A view template can lock a view's scale, detail level or visual style: the error names it. Revit does not change a member of a group that is placed more than once: the error lists those ids, so send the call again without them. No tool manages links or changes Visibility/Graphics: use a Revit command (`run-revit-command`) or the UI.
 
