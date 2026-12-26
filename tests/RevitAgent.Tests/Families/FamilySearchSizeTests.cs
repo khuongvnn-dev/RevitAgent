@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core;
+using RevitAgent.Core.Families;
 
 namespace RevitAgent.Tests.Families;
 
@@ -35,6 +36,39 @@ public class FamilySearchSizeTests
         Assert.Equal("[12]", requests.Last().Args.GetProperty("ids").GetRawText());
         Assert.True(requests.Last().Args.GetProperty("values").GetBoolean());
     }
+
+    [Theory]
+    [InlineData(null, "[\"700 x 2000\",\"800 x 2010\"]")]
+    [InlineData(false, null)]
+    public async Task ManyDoors_ShowWidthAndHeightOfTheirTypes_AndNothingElse(bool? values, string? expected)
+    {
+        string Family(int id, bool sized) => $$"""{"id":{{id}},"name":"Door {{id}}","category":"ドア","builtin":"OST_Doors","part":"Normal","types":["A","B"],"type_count":2""" +
+            (sized ? ""","parameters":[{"name":"枠幅","kind":"length","values":[40,40]},{"name":"幅","kind":"length","builtin":"DOOR_WIDTH","values":[700,800]},{"name":"高さ","kind":"length","builtin":"GENERIC_HEIGHT","values":[2000,2010]}],"tables":[],"instances":0""" : string.Empty) + "}";
+        string All(JsonElement args) => $$"""{"title":"m","with_values":true,"families":[{{string.Join(",", Enumerable.Range(1, 7).Select(i => Family(i, args.TryGetProperty("values", out var v) && v.GetBoolean())))}}]}""";
+        await using var sp = FamilyToolTests.Build(out _, new FamilyToolTests.Places([], []), values is null ? 2 : 1, (_, args) => All(args), new(), out var bridge);
+
+        var arguments = new Dictionary<string, object> { ["category"] = "Doors" };
+        if (values is { } asked)
+        {
+            arguments["values"] = asked;
+        }
+
+        var result = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", arguments));
+        await bridge;
+        Assert.All(result.GetProperty("families").EnumerateArray(), hit =>
+        {
+            Assert.False(hit.TryGetProperty("sizes", out _));
+            Assert.Equal(expected, hit.TryGetProperty("width_x_height_mm", out var sizes) ? sizes.GetRawText() : null);
+        });
+    }
+
+    [Theory]
+    [InlineData("Türen", null, true)]
+    [InlineData("창", null, true)]
+    [InlineData("ドア", "OST_Doors", true)]
+    [InlineData("Furniture", "OST_Furniture", false)]
+    [InlineData(null, null, false)]
+    public void ADoorOrWindowIsKnownInEveryLanguage(string? category, string? builtin, bool expected) => Assert.Equal(expected, OpeningTypes.Is(new FamilyEntry("x", category, builtin, [], 0)));
 
     [Fact]
     public async Task ValuesFalse_AsksForNoSizes()

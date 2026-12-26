@@ -215,6 +215,11 @@ public sealed class FamilySearchTool : GatewayTool
         {
             shown = await WithDetailsAsync(pid, shown, open.TellsValues, notes, cancellationToken).ConfigureAwait(false);
         }
+        else if (values is null && shown.Exists(h => OpeningTypes.Is(h.Family)))
+        {
+            var read = new Queue<Hit>(await WithDetailsAsync(pid, shown.Where(h => OpeningTypes.Is(h.Family)).ToList(), open.TellsValues, notes, cancellationToken).ConfigureAwait(false));
+            shown = shown.Select(h => OpeningTypes.Is(h.Family) ? read.Dequeue() : h).ToList();
+        }
 
         var result = new Dictionary<string, object?>
         {
@@ -377,6 +382,10 @@ public sealed class FamilySearchTool : GatewayTool
         {
             row["types"] = hit.Family.Types.Take(MaxTypes).ToList();
             row["type_count"] = hit.Family.TypeCount;
+            if (!withSizes && OpeningTypes.Is(hit.Family) && OpeningTypes.Sizes(hit.Family, unit, MaxTypes) is { } sizes)
+            {
+                row["width_x_height_" + unit.Word] = sizes; // in the order of types
+            }
         }
 
         if (hit.Fit is { } fit)
@@ -449,7 +458,7 @@ public sealed class FamilySearchTool : GatewayTool
 
     /// <summary>The steps left, in their order: load a hit, read the other model files, Autodesk's library, simple shapes last.</summary>
     internal static string Next(bool loadable, int notRead, bool online) =>
-        (loadable ? "Load a hit that is not in the model: model_create_elements item {kind: family, path, name}; place it with kind family_instance, other sizes with kind family_type. " : string.Empty) +
+        (loadable ? "Load a hit that is not in the model: model_create_elements item {kind: family, path, name}; place it with kind family_instance (sizes [[width, height]] makes a missing type of a door or window), other sizes with kind family_type. " : string.Empty) +
         "If nothing fits: " +
         (notRead > 0 ? $"call again with read_models=true ({notRead} model files were not read yet, or only their names); " : string.Empty) +
         (online ? "then family_load_online; " : "Autodesk's online library is switched off (the owner can switch it on in Settings); ") +
