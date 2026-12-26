@@ -17,7 +17,7 @@ namespace RevitAgent.Tests;
 public class ToolProfileTests
 {
     /// <summary>Core tools/list without macro_list / macro_run + server instructions, in characters.</summary>
-    private const int CoreBudgetChars = 38_780;
+    private const int CoreBudgetChars = 39_280;
 
     /// <summary>The same with the macro tools (≈ 8k tokens; model_get_element and the six editing tools added to core on 2026-12-23, ADR-005;
     /// +300 on 2026-12-24 for title, from, columns and confirm of human_ask;
@@ -32,8 +32,9 @@ public class ToolProfileTests
     /// +700 on 2026-12-27 for the kinds sleeve and hanger of model_create_elements;
     /// +500 on 2026-12-27 for view_export_image, with which an agent looks closely at what it made;
     /// +700 on 2026-12-27 for the kinds opening, dimension, room and space of model_create_elements;
-    /// +80 on 2026-12-27 for format table of model_query_elements).</summary>
-    private const int CoreWithMacrosBudgetChars = 40_280;
+    /// +80 on 2026-12-27 for format table of model_query_elements;
+    /// +500 on 2026-12-27 for two rules in the instructions: build from data, and check what you made before you say done).</summary>
+    private const int CoreWithMacrosBudgetChars = 40_780;
 
     /// <summary>Legacy revision with the initialize handshake; null = the SDK default (2026-07-28: server/discover + per-request _meta).</summary>
     private const string LegacyProtocol = "2025-06-18";
@@ -67,7 +68,7 @@ public class ToolProfileTests
 
         Assert.True(total <= CoreBudgetChars, $"core tools/list (without macro_*) + instructions = {total} chars > {CoreBudgetChars}:\n{table}");
         Assert.True(totalWithMacros <= CoreWithMacrosBudgetChars, $"core tools/list + instructions = {totalWithMacros} chars > {CoreWithMacrosBudgetChars}:\n{table}");
-        Assert.True(AgentInstructions.Text.Length <= 2_000, $"instructions are {AgentInstructions.Text.Length} chars (target ≤ 2,000)");
+        Assert.True(AgentInstructions.Text.Length <= 2_500, $"instructions are {AgentInstructions.Text.Length} chars (target ≤ 2,500)");
     }
 
     [Fact]

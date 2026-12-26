@@ -435,3 +435,32 @@ Format details and checks: [scenarios.md](scenarios.md).
 **Read the answer**: `at` tells where each element is in the picture, `mm_per_pixel` what a distance is. An id under `not_visible` is **not checked**: follow its reason (another `from`, a larger `margin`) before you say that it is right.
 
 **Traps**: few elements per picture; twenty doors of a floor are too small again. `plan` shows a duct only when no door or wall is asked for with it: use `top`. An existing view with its own filters and templates is exported with `view_id`, not with `ids`.
+
+---
+
+## (j) Build at LOD 300 and 350, and prove it
+
+**Goal**: elements that carry the right type, size, place and joints, and a report that says how many of them do. The grades are those of `model_check` ([table](tool-catalog.md)): 300 = the right family or type, material and size at the right place; 350 = also joined to its neighbours. LOD 400 is workshop detail (welds, threads, reinforcement marks); no tool here makes it.
+
+**What usually keeps an element at 200**, and the way out:
+
+| Seen in `lod` | Do this |
+|---|---|
+| `own_family`, `category`: a solid stands in for a family | `family_search` with `part` ("tee", "door") and `needs` ({"Width": 900}): it reads the values of families on disk without loading them. Then kind `family` with its `path`, and `family_instance`. Nothing fits: `family_load_online`, if the owner allows it. |
+| `real_type`: generic or placeholder type | Look for a real one in the model (`include_types`), else make it: `layered_type` for walls and floors, `family_type` for a new size of a family, `mep_type` for pipes and ducts with their fittings. |
+| `layers`, `material` | `material`, then `layered_type` with thicknesses from the section drawing. |
+| `size_in_table` | Take a size that the segment has; the refusal names the nearest ones. |
+| `connected`, `joints` (350) | `fitting` with the ids of the runs that meet, `cap` for real ends, `inline_part` for valves. |
+| `reaches_top` (350) | `top_level` on the wall, or attach it to the roof with `model_transform_elements`. |
+
+**Order of work**
+
+1. **Collect the data first.** Levels, grids, types and schedules of the model (`model_query_elements`, `format`: "table"), sizes from the drawing. What is nowhere written is a question for the user, not a guess. If you must assume, say so in `source`: `"source": "assumed, no schedule"`.
+2. **Build in groups that belong together** and read `read_back` after every call: "37 of 37 as asked", or rows with `differs`. Correct those before you go on.
+3. **Join**: fittings, caps, valves; then `sleeve`, `hanger` and `opening` along the runs.
+4. **Check what you made**, with all ids of the job:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "clash", "hosts_levels", "lod"], "ids": [1001, 1002] } }
+   ```
+5. **Look at it** where numbers do not help: recipe (i).
+6. **Report** the numbers: how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).
