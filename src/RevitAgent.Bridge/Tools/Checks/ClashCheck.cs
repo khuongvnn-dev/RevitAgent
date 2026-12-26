@@ -69,6 +69,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var standing = new List<(string Sleeve, string Host, bool? Uncut)>();
             var found = new List<((string A, string B) Keys, ClashPlace Place)>();
             var tested = 0;
+            var hosted = new HashSet<string>(StringComparer.Ordinal); // of the scope, by what they touch
             for (var i = 0; i < first.Count && !result.Stopped; i++)
             {
                 var a = first[i];
@@ -110,6 +111,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Notes.Add(note);
             }
 
+            if (result.Complete)
+            {
+                var (nothing, why) = ClashPairs.Judge(first.Count, hosted.Count, pairs.Sum(p => p.Count), tested);
+                result.InScope = nothing ? 0 : result.InScope;
+                if (why != null)
+                {
+                    result.Notes.Add(why);
+                }
+            }
+
             var (blocked, shared) = (groups.Count(g => g.Worst.FreeZone == FreeZones.Blocked), groups.Count(g => g.Worst.FreeZone == FreeZones.Overlap));
             if (blocked + shared > 0)
             {
@@ -126,6 +137,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 if (IsOwn(a, b) || IsOwn(b, a) || Belong(run, a, b))
                 {
+                    if (a.Source == b.Source)
+                    {
+                        var (x, y) = (Top(a.Element), Top(b.Element));
+                        hosted.UnionWith(new[] { (a.Key, IsHost(y, x)), (b.Key, IsHost(x, y)) }.Where(k => k.Item2 && inFirst.Contains(k.Key)).Select(k => k.Key));
+                    }
+
                     return;
                 }
 
