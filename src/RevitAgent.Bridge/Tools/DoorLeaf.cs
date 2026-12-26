@@ -13,6 +13,8 @@ namespace RevitAgent.Bridge.Tools
     /// </summary>
     internal sealed class DoorLeaf
     {
+        private const int MaxOthers = 6; // instances of the same type to look at
+
         private const double OnTheLine = CreateModelKinds.Millimeter; // a point nearer to the wall line or to the middle of the door says nothing
 
         private readonly CreateItem _item;
@@ -22,6 +24,7 @@ namespace RevitAgent.Bridge.Tools
         private readonly double[]? _opensTo;
         private readonly double[]? _hingeAt;
         private DoorSwing? _swing;
+        private bool _onlyLooked; // nothing is made for it, so a swing can be there that no plan shows
 
         public DoorLeaf(CreateItem item, FamilyInstance door, Level level, Wall? wall)
         {
@@ -82,11 +85,32 @@ namespace RevitAgent.Bridge.Tools
             return problems;
         }
 
-        /// <summary>Reads how a door that is in the model opens, without changing anything: in a plan that exists, else among everything the family contains.</summary>
-        public static DoorLeaf Look(CreateItem item, FamilyInstance door, Level level, Wall? wall, ViewPlan? plan)
+        /// <summary>
+        /// Reads how a door that is in the model opens, without changing anything: in the plans of its level, else as another instance of its type
+        /// is drawn in one, else among everything the family contains.
+        /// </summary>
+        /// <param name="plans">The plans of a level.</param>
+        /// <param name="known">The swings found so far, by type.</param>
+        public static DoorLeaf Look(CreateItem item, FamilyInstance door, Level level, Wall? wall, Func<ElementId, IReadOnlyList<ViewPlan>> plans, Dictionary<ElementId, DoorSwing> known)
         {
-            var leaf = new DoorLeaf(item, door, level, wall);
-            if (door.Location is LocationPoint && !(plan != null && leaf.ReadIn(new Options { View = plan })))
+            var leaf = new DoorLeaf(item, door, level, wall) { _onlyLooked = true };
+            if (!(door.Location is LocationPoint) || leaf.ReadIn(plans(level.Id)))
+            {
+                return leaf;
+            }
+
+            if (!known.TryGetValue(door.Symbol.Id, out var swing))
+            {
+                known[door.Symbol.Id] = swing = new FilteredElementCollector(door.Document).WherePasses(new FamilyInstanceFilter(door.Document, door.Symbol.Id)).Cast<FamilyInstance>()
+                    .Where(d => d.Id != door.Id && d.Location is LocationPoint).GroupBy(d => d.LevelId).Where(g => plans(g.Key).Count > 0).SelectMany(g => g.Take(2)).Take(MaxOthers)
+                    .Select(d => new DoorLeaf(item, d, level, d.Host as Wall)).FirstOrDefault(l => l.ReadIn(plans(l._door.LevelId)))?._swing ?? Nothing;
+            }
+
+            if (swing.Leaves > 0)
+            {
+                leaf._swing = swing.For(leaf.At, Flat(door.FacingOrientation), Flat(door.HandOrientation));
+            }
+            else
             {
                 leaf.ReadIn(new Options { IncludeNonVisibleObjects = true });
             }
@@ -100,10 +124,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Why something that the item asks about the opening side cannot be seen in the model; null when all of it can.</summary>
         public string? NotSeen =>
             _swing == null ? "Revit gives this family no point, so opens_to and hinge_at cannot be compared"
-            : Problem() is { } problem ? problem
-            : _hingeAt != null && _swing.Hinge == 0 ? "hinge_at cannot be compared: " + (_swing.Leaves == 0 ? "the family draws no swing in plan" : "the family has hinges at both ends")
-            : _opensTo != null && _swing.Leaves > 0 && _swing.Side == 0 ? "opens_to cannot be compared: the family opens to both sides"
-            : null;
+            : Problem() ?? _swing.NotSeen(_opensTo != null, _hingeAt != null, _level.Name);
 
         /// <summary>Adds to the row of the door in the answer how it stands and opens.</summary>
         public void Describe(WireObject row)
@@ -129,7 +150,7 @@ namespace RevitAgent.Bridge.Tools
                 return;
             }
 
-            if (_opensTo != null && Wanted(_opensTo, _door.FacingOrientation) is var side && (swing.Leaves == 0 || swing.Side != 0))
+            if (_opensTo != null && Wanted(_opensTo, _door.FacingOrientation) is var side && (swing.Leaves == 0 ? !_onlyLooked : swing.Side != 0))
             {
                 check.Side("opens_to", Toward(side), Toward(swing.Leaves == 0 ? 1 : swing.Side));
             }
@@ -256,9 +277,13 @@ namespace RevitAgent.Bridge.Tools
 
             foreach (var leaf in leaves.Where(l => l._swing == null))
             {
-                leaf._swing = DoorSwing.Read(new double[2], new double[] { 0, 1 }, new double[] { 1, 0 }, 0, Enumerable.Empty<DoorSwing.Arc>());
+                leaf._swing = Nothing;
             }
         }
+
+        private static DoorSwing Nothing => DoorSwing.Read(new double[2], new double[] { 0, 1 }, new double[] { 1, 0 }, 0, Enumerable.Empty<DoorSwing.Arc>());
+
+        private bool ReadIn(IEnumerable<ViewPlan> plans) => plans.Any(p => ReadIn(new Options { View = p }));
 
         /// <summary>True when a swing was found.</summary>
         private bool ReadIn(Options options)

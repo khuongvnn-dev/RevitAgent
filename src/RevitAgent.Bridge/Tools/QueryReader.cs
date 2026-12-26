@@ -32,6 +32,7 @@ namespace RevitAgent.Bridge.Tools
         private readonly Dictionary<string, Quantity?> _quantities = new Dictionary<string, Quantity?>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _namesakes = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly Dictionary<string, (int Count, string Message)> _unread = new Dictionary<string, (int Count, string Message)>(StringComparer.Ordinal);
+        private string? _familyName; // in the language of Revit
         private int _alternatives;
         private int _demolished;
         private int _stacked;
@@ -54,6 +55,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var p = Locate(e, name, out var ofType);
+            if (FamilyOf(e, name, p) is { } family)
+            {
+                return new WireObject { { "value", family }, { "display", family }, { "storage", "string" }, { "from", "type" } };
+            }
+
             if (p != null)
             {
                 var o = ParameterReader.Field(p, _doc);
@@ -89,7 +95,8 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var p = Locate(e, name, out _);
-            return p != null ? Value(p) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e)) : null;
+            return FamilyOf(e, name, p) is { } family ? QueryValue.OfText(family)
+                : p != null ? Value(p) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e)) : null;
         }
 
         /// <summary>The value under one name of <c>group_by</c>.</summary>
@@ -218,6 +225,14 @@ namespace RevitAgent.Bridge.Tools
 
             return q;
         }
+
+        /// <summary>
+        /// The family of the type, when <paramref name="name"/> means the family name and the parameter is not there or empty: a door that is a
+        /// panel of a curtain wall can have an empty one of its own. Null for every other name.
+        /// </summary>
+        private string? FamilyOf(Element e, string name, Parameter? found) =>
+            ParameterNames.IsFamilyName(name, _familyName ??= LabelUtils.GetLabelFor(BuiltInParameter.ALL_MODEL_FAMILY_NAME)) && string.IsNullOrEmpty(found?.AsString())
+                && (e as ElementType ?? TypeOf(e))?.FamilyName is { Length: > 0 } family ? family : null;
 
         private Parameter? Locate(Element e, string name, out bool ofType)
         {

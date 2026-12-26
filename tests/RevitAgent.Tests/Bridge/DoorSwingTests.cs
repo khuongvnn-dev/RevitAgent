@@ -63,6 +63,44 @@ public class DoorSwingTests
         Assert.Equal((-1, -1), (swing.Side, swing.Hinge));
     }
 
+    /// <summary>A window as measured in a model, in mm: 600 wide in a wall along x, facing -y with its hand to +x, drawn with the hinge at -x and open to +y.</summary>
+    [Fact]
+    public void ACasementThatOpensAgainstItsFacing_IsReadFromTheDrawing()
+    {
+        const double Mm = 1 / 304.8;
+        double[] hinge = [6525 * Mm, 15545 * Mm];
+        var arc = new DoorSwing.Arc(hinge, 600 * Mm, 90, [hinge[0] + (600 * Mm), hinge[1]], [hinge[0] + (424 * Mm), hinge[1] + (424 * Mm)], [hinge[0], hinge[1] + (600 * Mm)]);
+        var swing = DoorSwing.Read([6825 * Mm, 15470 * Mm], [0, -1], [1, 0], 150 * Mm, [arc]);
+
+        Assert.Equal((-1, -1, 1), (swing.Side, swing.Hinge, swing.Leaves));
+        Assert.Null(swing.NotSeen(true, true, "Level 1"));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(-1, 1)]
+    [InlineData(1, -1)]
+    [InlineData(-1, -1)]
+    public void AnotherInstanceOfTheType_HasTheSameSwing_AlsoTurnedAndFlipped(int facing, int hand)
+    {
+        var known = Read(Leaf(Width / 2, -1)); // hinge at its hand, open against its facing
+        var other = known.For([100, 50], [facing, 0], [0, hand]);
+
+        Assert.Equal((-1, 1, 1), (other.Side, other.Hinge, other.Leaves));
+        Assert.Equal([100 - (facing * Wall / 2), 50 + (hand * Width / 2)], other.HingePoint!);
+        Assert.Null(Read(Leaf(-Width, 1), Leaf(Width, 1)).For([100, 50], [facing, 0], [0, hand]).HingePoint);
+    }
+
+    [Fact]
+    public void WhatIsNotDrawn_IsNotCompared()
+    {
+        Assert.StartsWith("opens_to and hinge_at cannot be compared: no plan of level 'L1' shows a swing", Read().NotSeen(true, true, "L1"));
+        Assert.StartsWith("hinge_at cannot be compared: no plan of level 'L1' shows a swing", Read().NotSeen(false, true, "L1"));
+        Assert.Null(Read().NotSeen(false, false, "L1"));
+        Assert.Equal("hinge_at cannot be compared: the family has hinges at both ends", Read(Leaf(-Width, 1), Leaf(Width, 1)).NotSeen(true, true, "L1"));
+        Assert.Equal("opens_to cannot be compared: the family opens to both sides", Read(Leaf(Width / 2, 1), Leaf(Width / 2, -1)).NotSeen(true, true, "L1"));
+    }
+
     [Theory]
     [InlineData(1, 1, false, false)]
     [InlineData(-1, 1, true, false)]

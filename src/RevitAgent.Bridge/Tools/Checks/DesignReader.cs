@@ -227,7 +227,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             item.HasHeight = item.Kind == "solid" || raw["elevation"] != null || raw["level"] != null || HasZ(raw["points"]);
             if (raw["type"] is { } type && TypeClass(item.Kind) is { } typeClass)
             {
-                item.Type = TypeOf(type, typeClass) ?? (raw["sizes"] != null && typeClass == typeof(FamilySymbol) ? OpeningSizer.TypesOf(Doc, WireValues.AsString(type)).FirstOrDefault() : null);
+                item.Type = TypeOf(type, typeClass) ?? (raw["sizes"] != null && typeClass == typeof(FamilySymbol) ? OpeningSizer.TypesOf(Doc, WireValues.AsString(type)).FirstOrDefault() : null)
+                    ?? (item.Kind == "family_type" ? SystemTypeOf(type) : null);
                 if (item.Type == null && item.Kind == CreateRoofStairKinds.Stair)
                 {
                     raw["type"] = null; // its own parser looks for the type
@@ -326,6 +327,18 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
+        private ElementType? SystemTypeOf(object key)
+        {
+            try
+            {
+                return CreateResourceKinds.SystemType(Doc, key);
+            }
+            catch (BridgeToolException)
+            {
+                return null; // what it was copied from is only a help to find it
+            }
+        }
+
         /// <summary>The type by its name, the first one when several have it; null when the model has none.</summary>
         private ElementType? TypeOf(object key, Type typeClass)
         {
@@ -408,7 +421,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     break;
                 case "floor":
                 case "ceiling":
-                    place.Z = CreateSlabKinds.SameZ(item, CreateSlabKinds.ReadLoops(item).Loops);
+                    place.Z = CreateSlabKinds.SameZ(item, CreateSlabKinds.ReadLoops(item, notches: true).Loops);
                     break;
                 case "ground":
                     CreateSlabKinds.ReadLoops(item);

@@ -162,7 +162,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static void AddNotes(WireObject result, IReadOnlyCollection<string> notes)
+        internal static void AddNotes(WireObject result, IReadOnlyCollection<string> notes)
         {
             if (notes.Count > 0)
             {

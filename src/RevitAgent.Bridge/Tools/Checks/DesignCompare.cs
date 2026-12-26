@@ -21,6 +21,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     {
         private const int MaxHops = 4;
         private const int MaxCorners = 3;
+        private const int MaxPlans = 6;
 
         private static readonly Dictionary<ElementId, int> NoItems = new Dictionary<ElementId, int>();
         private static readonly CreateTools.Made[] NothingMade = new CreateTools.Made[0];
@@ -28,7 +29,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly CheckRun _run;
         private readonly DesignReader _reader;
         private readonly DesignMatch _match;
-        private readonly Dictionary<ElementId, ViewPlan?> _plans = new Dictionary<ElementId, ViewPlan?>();
+        private readonly Dictionary<ElementId, IReadOnlyList<ViewPlan>> _plans = new Dictionary<ElementId, IReadOnlyList<ViewPlan>>();
+        private readonly Dictionary<ElementId, DoorSwing> _swings = new Dictionary<ElementId, DoorSwing>();
 
         public DesignCompare(CheckRun run, DesignReader reader, DesignMatch match) => (_run, _reader, _match) = (run, reader, match);
 
@@ -454,7 +456,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if ((c.Item.Has("opens_to") || c.Item.Has("hinge_at")) && (Doc.GetElement(f.LevelId) as Level ?? c.Place.Level) is { } level)
             {
-                var leaf = DoorLeaf.Look(c.Item, f, level, f.Host as Wall, PlanOf(level));
+                var leaf = DoorLeaf.Look(c.Item, f, level, f.Host as Wall, PlansOf, _swings);
                 c.Item.Door = leaf.CanCompare ? leaf : null;
                 if (leaf.NotSeen is { } why)
                 {
@@ -487,15 +489,19 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
-        /// <summary>The first plan of a level, to see how its doors open; none is made for this.</summary>
-        private ViewPlan? PlanOf(Level level)
+        /// <summary>
+        /// The plans of a level, to see how its doors open; none is made for this. One can hide what another shows (a category, the cut height,
+        /// the crop), so there are several, floor plans first.
+        /// </summary>
+        private IReadOnlyList<ViewPlan> PlansOf(ElementId level)
         {
-            if (!_plans.TryGetValue(level.Id, out var plan))
+            if (!_plans.TryGetValue(level, out var plans))
             {
-                _plans[level.Id] = plan = new FilteredElementCollector(Doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel?.Id == level.Id);
+                _plans[level] = plans = new FilteredElementCollector(Doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(v => !v.IsTemplate && v.GenLevel?.Id == level)
+                    .OrderBy(v => v.ViewType == ViewType.FloorPlan ? 0 : 1).ThenBy(v => Ids.Of(v.Id)).Take(MaxPlans).ToList();
             }
 
-            return plan;
+            return plans;
         }
 
         private static void ARoom(ReadBack.Case c, SpatialElement space)
@@ -560,7 +566,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                     all = new FilteredElementCollector(Doc).OfClass(typeof(Family));
                     break;
                 case "family_type":
-                    all = Find.Types(Doc, typeClass: typeof(FamilySymbol)).Concat(Find.Types(Doc, typeClass: typeof(Autodesk.Revit.DB.Architecture.RailingType))).OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
+                    all = Find.Types(Doc).Where(t => item.Type == null ? t is FamilySymbol or Autodesk.Revit.DB.Architecture.RailingType : t.GetType() == item.Type.GetType())
+                        .OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
                     break;
                 case "layered_type":
                     all = CreateResourceKinds.LayeredClasses.SelectMany(t => Find.Types(Doc, typeClass: t)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);

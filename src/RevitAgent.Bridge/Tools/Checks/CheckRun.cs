@@ -243,7 +243,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var result = new List<Element>();
-            int options = 0, demolished = 0;
+            int options = 0, demolished = 0, kept = 0;
+            var railings = new RailingParts(Doc);
             foreach (var e in elements)
             {
                 if (e is ElementType || e.ViewSpecific || e is RevitLinkInstance || !(e.Category is { CategoryType: CategoryType.Model }))
@@ -264,6 +265,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 {
                     demolished++;
                 }
+                else if (railings.IsKept(e))
+                {
+                    kept++;
+                }
                 else
                 {
                     result.Add(e);
@@ -278,6 +283,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (demolished > 0)
             {
                 _leftOut["demolished"] = demolished;
+            }
+
+            if (kept > 0)
+            {
+                _leftOut["kept_by_revit_for_railing_types"] = kept;
             }
 
             return result.OrderBy(e => Ids.Of(e.Id)).ToList(); // the same order in every call

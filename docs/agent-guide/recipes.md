@@ -154,7 +154,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "fields": ["Diameter"], "limit": 100 } }
    ```
-2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit (`"1300 mm"`, the safe way); `notes`, or the error, tells in which unit a plain number was read. Choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match:
+2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit (`"1300 mm"`, the safe way); `notes`, or the error, tells in which unit a plain number was read. Choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match. `notes` also say when a new length made a part of a door, window or other family vanish, such as a frame of 0 mm:
    ```json
    { "tool": "model_set_values", "args": { "pid": 12345, "changes": [
      { "ids": [1001, 1002], "set": { "Comments": "checked", "Diameter": "100 mm" } },
@@ -221,7 +221,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    - A stair uses the tread depth and the riser limit of its type; `notes` give the real length of the run. Stairs are made after all other items.
    - `{ "kind": "family", "path": "C:\\Families\\Chair.rfa" }` loads a family; `notes` list its types for `family_instance`. With `"path": "C:\\Samples\\House.rvt", "name": "Chair"` the family is taken out of a model file. `family_search` gives both forms (see "Find a family" below).
    - Before Revit 2024 the ground is a topography surface: no type, no thickness, no holes.
-   - `{ "kind": "family_type", "type": "Single-Flush: 700 x 2000", "name": "900 x 2100", "set": { "Width": 900, "Height": 2100 } }` copies a type of a loaded family. Here the lengths in `set` are in `units`. A type that has this name and these values already is used as it is; with other values the item is refused.
+   - `{ "kind": "family_type", "type": "Single-Flush: 700 x 2000", "name": "900 x 2100", "set": { "Width": 900, "Height": 2100 } }` copies a type of a loaded family, or of a system family such as a curtain wall, a railing or a top rail (`"type": "Curtain Wall: Storefront"`). Here the lengths in `set` are in `units`. A type that has this name and these values already is used as it is; with other values the item is refused.
 
    **Find a family** before you draw an object yourself, when the task names none:
    ```json

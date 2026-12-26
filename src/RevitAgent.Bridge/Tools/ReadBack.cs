@@ -7,6 +7,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB.Architecture;
     using RevitAgent.Bridge.Tools.Checks;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
@@ -170,6 +171,11 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The outer side of the wall, and how far its face lies from the line of the caller: this shows whether location_line did what it says.</summary>
         internal static void OuterFace(Case c, Comparison check, Wall wall, XYZ from, XYZ to)
         {
+            if (wall.WallType.Kind == WallKind.Curtain && !c.Item.Has("flip"))
+            {
+                return; // nobody asked for a side, and Revit turns one that it embeds in another wall
+            }
+
             var line = c.Place.Wall!;
             var left = XYZ.BasisZ.CrossProduct(to - from).Normalize();
             var outside = line.Flip ? left.Negate() : left;
@@ -430,10 +436,11 @@ namespace RevitAgent.Bridge.Tools
                 return;
             }
 
-            foreach (var (what, by) in HostLevelCheck.OutsideWall(ModelSource.Own(c.Doc), f, wall, out _))
+            var outside = HostLevelCheck.OutsideWall(ModelSource.Own(c.Doc), f, wall, out _);
+            foreach (var (what, by) in outside)
             {
                 check.Length(what, 0, by);
-                check.Because("it is larger than wall " + Ids.Of(wall.Id) + " has room for: make the wall higher or longer (set its top level or height), or take another type or place");
+                check.Because(Placing.HowToGetInside(what, CheckUnit.Of(c.Item.Unit!.Name)!.Text(by), Ids.Of(wall.Id), outside.Select(o => o.What)));
             }
         }
 

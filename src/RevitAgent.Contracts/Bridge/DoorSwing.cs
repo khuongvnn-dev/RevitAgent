@@ -15,8 +15,12 @@ namespace RevitAgent.Contracts.Bridge
         private const double BesideWall = 0.5; // feet a hinge may stand in front of the wall
         private const double InTheMiddle = 0.1; // of the leaf: a hinge nearer to the middle than this has no side
 
-        private DoorSwing(int side, int hinge, double[]? hingePoint, int leaves)
+        private readonly double _across; // of the hinge from the middle of the wall, to where the family faces
+        private readonly double _along; // and to where its hand points
+
+        private DoorSwing(int side, int hinge, double[]? hingePoint, int leaves, double across = 0, double along = 0)
         {
+            (_across, _along) = (across, along);
             Side = side;
             Hinge = hinge;
             HingePoint = hingePoint;
@@ -64,7 +68,41 @@ namespace RevitAgent.Contracts.Bridge
                 return known;
             });
             var ends = hinges.Select(h => PlanGeometry.Along(h, at, hand)).Select(d => Math.Abs(d) < InTheMiddle * largest ? 0 : Math.Sign(d)).Distinct().ToList();
-            return new DoorSwing(front == back ? 0 : front ? 1 : -1, ends.Count == 1 ? ends[0] : 0, hinges.Count == 1 ? hinges[0] : null, hinges.Count);
+            var only = hinges.Count == 1 ? hinges[0] : null;
+            return new DoorSwing(
+                front == back ? 0 : front ? 1 : -1,
+                ends.Count == 1 ? ends[0] : 0,
+                only,
+                hinges.Count,
+                only == null ? 0 : PlanGeometry.Along(only, at, facing),
+                only == null ? 0 : PlanGeometry.Along(only, at, hand));
+        }
+
+        /// <summary>
+        /// The same swing at another instance of the same type. The family draws it once, so its side and hinge are the same to the facing and
+        /// the hand of every instance, turned or flipped; only the point of the hinge is another one.
+        /// </summary>
+        public DoorSwing For(double[] at, double[] facing, double[] hand) => new DoorSwing(
+            Side,
+            Hinge,
+            HingePoint == null ? null : new[] { at[0] + (facing[0] * _across) + (hand[0] * _along), at[1] + (facing[1] * _across) + (hand[1] * _along) },
+            Leaves,
+            _across,
+            _along);
+
+        /// <summary>
+        /// Why a door that is in the model cannot be compared with the asked sides; null when it can. Where nothing is drawn, the side that the
+        /// family faces is no answer: there are families that open to the other one.
+        /// </summary>
+        /// <param name="level">Its name; the swing shows only in a plan.</param>
+        public string? NotSeen(bool opensTo, bool hingeAt, string level)
+        {
+            var asked = string.Join(" and ", new[] { opensTo ? "opens_to" : null, hingeAt ? "hinge_at" : null }.Where(a => a != null));
+            return asked.Length == 0 ? null
+                : Leaves == 0 ? asked + " cannot be compared: no plan of level '" + level + "' shows a swing of this family. Make one (kind view, view_type floor_plan) and check again, or look at it"
+                : hingeAt && Hinge == 0 ? "hinge_at cannot be compared: the family has hinges at both ends"
+                : opensTo && Side == 0 ? "opens_to cannot be compared: the family opens to both sides"
+                : null;
         }
 
         /// <summary>

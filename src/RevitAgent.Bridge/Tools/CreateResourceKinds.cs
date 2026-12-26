@@ -313,8 +313,8 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// A copy of a type under a new name in the same family; railing types are copied, too. The dispatcher then writes <c>set</c> to it. A type that has the name and
-        /// the values already is used as it is, so that a repeated call does no harm.
+        /// A copy of a type under a new name in the same family; types of system families (curtain walls, railings, top rails) are copied, too. The
+        /// dispatcher then writes <c>set</c> to it. A type that has the name and the values already is used as it is, so that a repeated call does no harm.
         /// </summary>
         private static IEnumerable<Element> MakeFamilyType(CreateItem item)
         {
@@ -322,7 +322,8 @@ namespace RevitAgent.Bridge.Tools
             var source = TypeToCopy(item);
             var name = item.ReqStr("name");
             item.SetNeedsUnits = true;
-            var others = source is FamilySymbol symbol ? symbol.Family.GetFamilySymbolIds().Select(id => (ElementType)doc.GetElement(id)) : Find.Types(doc, typeClass: source.GetType());
+            var others = source is FamilySymbol symbol ? symbol.Family.GetFamilySymbolIds().Select(id => (ElementType)doc.GetElement(id)) 
+                : Find.Types(doc).Where(t => t.GetType() == source.GetType() && t.FamilyName == source.FamilyName && t.Category?.Id == source.Category?.Id);
             var type = others.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             if (type == null)
             {
@@ -345,15 +346,20 @@ namespace RevitAgent.Bridge.Tools
 
         private static ElementType TypeToCopy(CreateItem item)
         {
+            var key = item.ReqKey("type");
             try
             {
-                return Find.Type(item.Doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+                return Find.Type(item.Doc, key, "family type", typeClass: typeof(FamilySymbol));
             }
-            catch (BridgeToolException ex) when (ex.Code == GatewayErrorCodes.NotFound && CreateRailingKind.TypeNamed(item.Doc, item.Key("type")) != null)
+            catch (BridgeToolException ex) when (ex.Code == GatewayErrorCodes.NotFound)
             {
-                return CreateRailingKind.TypeNamed(item.Doc, item.Key("type"))!;
+                return SystemType(item.Doc, key);
             }
         }
+
+        /// <summary>A type that belongs to no loadable family: of a curtain wall, a railing, a top rail, a stair. Railings come first, their names are often those of others.</summary>
+        internal static ElementType SystemType(Document doc, object? key) =>
+            CreateRailingKind.TypeNamed(doc, key) ?? Find.OneType(Find.Types(doc).Where(t => !(t is FamilySymbol) && t.CanBeCopied && !string.IsNullOrEmpty(t.Name)), key, "type");
 
         /// <summary>The item's <c>name</c>, which must be given and free.</summary>
         private static string NewName(CreateItem item, Type type) =>
