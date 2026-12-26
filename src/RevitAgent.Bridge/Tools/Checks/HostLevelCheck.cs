@@ -18,7 +18,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             void Found(Element e, Finding f)
             {
                 counts[f.Problem] = counts.TryGetValue(f.Problem, out var n) ? n + 1 : 1;
-                result.Add(f.Rank, () =>
+                result.Add(f.Rank, f.Problem + " " + Ids.Of(e.Id), () =>
                 {
                     var o = MepCheck.With(run.Describe(e), ("problem", f.Problem));
                     if (f.Of != null)

@@ -24,6 +24,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             { CheckVocabulary.Lod, LodCheck.Run },
         };
 
+        private static readonly CheckMemory Memory = new CheckMemory();
+        private static readonly System.Diagnostics.Stopwatch SinceStart = System.Diagnostics.Stopwatch.StartNew();
+
         public static object? Run(ToolContext ctx)
         {
             var asked = ctx.Args.List("checks").Select(WireValues.AsString).ToList();
@@ -34,13 +37,19 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var run = new CheckRun(ctx);
-            var (offset, limit) = (ctx.Args.Offset(), ctx.Args.Limit("limit", CheckVocabulary.DefaultLimit, CheckVocabulary.MaxLimit));
+            var (offset, limit) = (ctx.Args.Offset(), ctx.Args.Long("limit") == 0 ? 0 : ctx.Args.Limit("limit", CheckVocabulary.DefaultLimit, CheckVocabulary.MaxLimit)); // 0: only the counts
             var names = CheckVocabulary.All.Where(c => asked.Any(a => CheckVocabulary.Check(a) == c)).ToList();
             var results = new List<CheckResult>();
             foreach (var name in names)
             {
                 run.Clock.Next(names.Count - results.Count);
-                results.Add(RunOne(name, run));
+                var result = RunOne(name, run);
+                if (!result.Stopped)
+                {
+                    result.Change = Memory.Compare(name + "|" + run.Question, result.Keys, offset > 0, SinceStart.Elapsed.TotalSeconds);
+                }
+
+                results.Add(result);
             }
 
             return new WireObject

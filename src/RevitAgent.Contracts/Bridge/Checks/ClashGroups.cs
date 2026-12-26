@@ -35,16 +35,29 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>The insulation is hit, the run itself is not.</summary>
         public bool OnlyInsulation { get; }
 
-        public bool IsClash => Gap <= 0;
+        /// <summary>null, or what happens in the space that has to stay free: <see cref="FreeZones.Blocked"/> or <see cref="FreeZones.Overlap"/>.</summary>
+        public string? FreeZone { get; set; }
+
+        public bool IsClash => Gap <= 0 && FreeZone == null;
+
+        /// <summary>0 for a clash; then a free zone with something in it, what is too close, and free zones that share space.</summary>
+        internal int Class => IsClash ? 0 : FreeZone == FreeZones.Blocked ? 1 : FreeZone == null ? 2 : 3;
+
+        /// <summary>The length, depth and height of the body that both fill; null when there is none.</summary>
+        public P3? Common { get; set; }
     }
 
     /// <summary>All places between the same two runs: one finding, not one for every piece and fitting.</summary>
     public sealed class ClashGroup
     {
-        internal ClashGroup(List<ClashPlace> places)
+        internal ClashGroup(string key, List<ClashPlace> places)
         {
-            Places = places.OrderBy(p => p.IsClash ? 0 : 1).ThenByDescending(p => p.Volume ?? 0).ThenBy(p => p.Gap).ToList();
+            Key = key;
+            Places = places.OrderBy(p => p.Class).ThenByDescending(p => p.Volume ?? 0).ThenBy(p => p.Gap).ThenBy(p => p.A).ThenBy(p => p.B).ToList();
         }
+
+        /// <summary>The two sides, in the same order in every call.</summary>
+        public string Key { get; }
 
         /// <summary>The worst first.</summary>
         public List<ClashPlace> Places { get; }
@@ -55,14 +68,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public bool IsClash => Worst.IsClash;
 
-        /// <summary>Clashes before what is only too close, then the biggest, then the closest.</summary>
-        public double Rank => IsClash ? -Volume : 1 + Worst.Gap;
+        /// <summary>Clashes first, the biggest before the others; what is only too close by its gap.</summary>
+        public double Rank => (Worst.Class * 1e9) + (Worst.Class == 2 ? Worst.Gap : -Volume);
 
         /// <param name="keys">What the two sides belong to: the run of a pipe, or the element itself. The order of the two does not matter.</param>
         public static List<ClashGroup> Of(IEnumerable<((string A, string B) Keys, ClashPlace Place)> all) =>
-            all.GroupBy(p => string.CompareOrdinal(p.Keys.A, p.Keys.B) <= 0 ? p.Keys : (p.Keys.B, p.Keys.A))
-                .Select(g => new ClashGroup(g.Select(p => p.Place).ToList()))
-                .OrderBy(g => g.Rank).ToList();
+            all.GroupBy(p => string.CompareOrdinal(p.Keys.A, p.Keys.B) <= 0 ? (p.Keys.A, p.Keys.B) : (A: p.Keys.B, B: p.Keys.A))
+                .Select(g => new ClashGroup(g.Key.A + "+" + g.Key.B, g.Select(p => p.Place).ToList()))
+                .OrderBy(g => g.Rank).ThenBy(g => g.Key, System.StringComparer.Ordinal).ToList();
     }
 
     /// <summary>The numbers of the clash check.</summary>

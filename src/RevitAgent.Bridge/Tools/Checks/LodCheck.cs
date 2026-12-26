@@ -13,6 +13,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     internal static class LodCheck
     {
         private const int MaxIds = 20;
+        private const int MaxTypes = 5;
 
         public static CheckResult Run(CheckRun run)
         {
@@ -40,13 +41,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 result.Checked++;
-                var key = string.Join("|", Ids.OrNull(e.Category?.Id), Ids.Of(e.GetTypeId()), grade.Level, string.Join(",", grade.Missing.Concat(grade.Unknown).Select(r => r.Id)), string.Join(",", requirements));
+                // One finding per family, not one for each of its types: what is missing is a matter of the family.
+                var key = string.Join("|", Ids.OrNull(e.Category?.Id), (e as FamilyInstance)?.Symbol?.Family?.Id is { } family ? Ids.Of(family) : Ids.Of(e.GetTypeId()), grade.Level, string.Join(",", grade.Missing.Concat(grade.Unknown).Select(r => r.Id)), string.Join(",", requirements));
                 if (!groups.TryGetValue(key, out var group))
                 {
                     groups[key] = group = new Group(e, grade, requirements);
                 }
 
                 group.Ids.Add(Ids.Of(e.Id));
+                group.Types.Add(e.Document.GetElement(e.GetTypeId())?.Name ?? string.Empty);
             }
 
             var numbers = new[] { 200, 300, 350 }.Select(l => (Level: l, Count: groups.Values.Where(g => g.Grade.Level == l).Sum(g => g.Ids.Count))).ToList();
@@ -73,9 +76,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return o;
             }).ToList();
 
-            foreach (var group in groups.Values)
+            // Only what misses something is a finding. That nothing measures 350 for a family is said once for all of them.
+            foreach (var entry in groups.Where(g => g.Value.Grade.Missing.Count + g.Value.Grade.Unknown.Count > 0))
             {
-                result.Add((group.Grade.Level * 1e6) - group.Ids.Count, () => ToWire(run, group), group.Grade.Level < 300);
+                var group = entry.Value;
+                result.Add((group.Grade.Level * 1e6) - group.Ids.Count, entry.Key + "|" + group.Ids.Count, () => ToWire(run, group), group.Grade.Level < 300);
+            }
+
+            var highest = groups.Values.Where(g => g.Grade.NoHigherRule).ToList();
+            if (highest.Count > 0)
+            {
+                result.Summary["no_rule_for_350"] = new WireObject
+                {
+                    { "elements", highest.Sum(g => g.Ids.Count) },
+                    { "families", highest.GroupBy(g => g.Family).OrderByDescending(g => g.Sum(x => x.Ids.Count)).ThenBy(g => g.Key, System.StringComparer.Ordinal).Take(MaxIds).Select(g => g.Key + ": " + g.Sum(x => x.Ids.Count)).ToList() },
+                };
             }
 
             result.Notes.Add(LodRules.Basis);
@@ -127,7 +142,12 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static WireObject ToWire(CheckRun run, Group group)
         {
-            var o = new WireObject { { "lod", group.Grade.Level }, { "category", group.First.Category?.Name }, { "type", CheckRun.TypeName(group.First) }, { "elements", group.Ids.Count } };
+            var o = new WireObject { { "lod", group.Grade.Level }, { "category", group.First.Category?.Name }, { "family", group.Family }, { "types", group.Types.Take(MaxTypes).ToList() }, { "elements", group.Ids.Count } };
+            if (group.Types.Count > MaxTypes)
+            {
+                o["more_types"] = group.Types.Count - MaxTypes;
+            }
+
             if (group.Grade.Missing.Count > 0)
             {
                 o["missing"] = group.Grade.Missing.Select(r => new WireObject { { "rule", r.Id }, { "for", r.Level }, { "text", r.Missing + (r.Id == "requirements" ? ": " + string.Join(", ", group.Requirements) : string.Empty) } }).ToList();
@@ -136,11 +156,6 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (group.Grade.Unknown.Count > 0)
             {
                 o["not_measured"] = group.Grade.Unknown.Select(r => r.Id).ToList();
-            }
-
-            if (group.Grade.NoHigherRule)
-            {
-                o["note"] = "no rule for 350 applies to it, so 350 is not claimed";
             }
 
             o["ids"] = group.Ids.Take(MaxIds).ToList();
@@ -158,6 +173,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             public List<string> Requirements { get; }
 
             public List<long> Ids { get; } = new List<long>();
+
+            public SortedSet<string> Types { get; } = new SortedSet<string>(System.StringComparer.Ordinal);
+
+            public string Family => (First as FamilyInstance)?.Symbol?.FamilyName ?? (First.Document.GetElement(First.GetTypeId()) as ElementType)?.FamilyName ?? First.Name;
         }
     }
 }
