@@ -48,7 +48,30 @@ public class RoomGapsTests
         Assert.Equal("no wall and no room separation line stands around the point on this level", Explain(0, 0));
         Assert.Equal("the point lies inside wall 1: take a point in the free space beside it", Explain(2500, 50, South, East, North, West));
         Assert.StartsWith("the walls around it look closed in the plan", Explain(2500, 2000, South, East, North, West));
-        Assert.Contains("past the ends of wall 1", Explain(2500, 1000, South));
+    }
+
+    [Fact]
+    public void APointBesideAllWalls_IsToldAsThat_AndNotAsAGapOfNothing()
+    {
+        Assert.Equal("the point lies outside the outline of all walls of this level, 900 mm from the nearest one (wall 1)", Explain(2500, 1000, South));
+        foreach (var (x, y, away) in new[] { (214_100, 2000, 209_000), (5300, 2000, 200), (-3000, -4000, 4900), (2500, 4_000_100, 3_996_000) }) // so far away that no ray meets a wall
+        {
+            Assert.StartsWith("the point lies outside the outline of all walls of this level, " + away + " mm from the nearest one (wall ", Explain(x, y, South, East, North, West));
+        }
+
+        // Walls of a link that do not bound rooms: told when they stand around the point, not when they only stand somewhere.
+        RoomEdge[] around = [Wall(11, 90_000, 0, 95_000, 0, false), Wall(12, 95_000, 0, 95_000, 4000, false), Wall(13, 95_000, 4000, 90_000, 4000, false), Wall(14, 90_000, 4000, 90_000, 0, false)];
+        Assert.EndsWith("(wall 2). wall 12, wall 13, wall 14 stand there, but Room Bounding is off", Explain(92_500, 2000, [South, East, North, West, .. around]));
+        Assert.EndsWith("(wall 2)", Explain(80_000, 2000, [South, East, North, West, .. around]));
+    }
+
+    [Fact]
+    public void WallsThatTouchBehindThePoint_AreNoGap_TheirOtherEndsAre()
+    {
+        // Only two walls, joined in a corner; one looks out between their free ends.
+        Assert.Equal("open between wall 1 and wall 4: 6262.6 mm at [2550, 2050]", Explain(1000, 1000, South, West));
+        Assert.DoesNotContain(" 0 mm", Explain(1500, 1500, South, West));
+        Assert.StartsWith("the walls around it look closed", Explain(2500, 2000, South, East, Wall(3, 5000, 4000, 100.7, 4000), West)); // 0.7 mm
     }
 
     /// <summary>The best of three runs: on a busy machine a single one can take longer.</summary>

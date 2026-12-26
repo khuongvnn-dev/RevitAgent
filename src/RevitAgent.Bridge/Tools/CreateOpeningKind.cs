@@ -332,33 +332,34 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            doc.Regenerate();
-            var cut = 0;
-            foreach (var (source, slab) in slabs)
+            // Revit cuts the slabs of a shaft when the transaction ends: before that their faces are still whole.
+            item.Later = _ =>
             {
-                var row = new WireObject { { "host", Ids.Of(slab.Id) }, { "category", slab.Category?.Name } };
-                var box = source.BoxOf(slab);
-                if (source.Link != null)
+                var cut = 0;
+                foreach (var (source, slab) in slabs)
                 {
-                    row["link"] = source.Doc.Title;
-                    row["why_not"] = "a shaft cuts only what is in this model";
-                }
-                else if (!probe.Meets(HostSolids.Faces(source, slab)))
-                {
-                    cut++;
-                    row["cut"] = true;
-                }
-                else
-                {
-                    row["why_not"] = box != null && box.Value.Min.Z < from ? "it lies below the shaft, which starts at z " + unit.Text(from) + ": pass a negative elevation to cut it"
-                        : box != null && box.Value.Max.Z > to ? "it lies above the shaft, which ends at z " + unit.Text(to) + ": pass top_offset to cut it"
-                        : "Revit left it solid";
+                    var row = new WireObject { { "host", Ids.Of(slab.Id) }, { "category", slab.Category?.Name } };
+                    if (source.Link != null)
+                    {
+                        row["link"] = source.Doc.Title;
+                        row["why_not"] = "a shaft cuts only what is in this model";
+                    }
+                    else if (probe.WhyNotCut(HostSolids.Faces(source, slab), from, to, unit) is { } why)
+                    {
+                        row["why_not"] = why;
+                    }
+                    else
+                    {
+                        cut++;
+                        row["cut"] = true;
+                    }
+
+                    item.Rows.Add(row);
                 }
 
-                item.Rows.Add(row);
-            }
-
-            item.Notes.Add("the shaft cuts " + cut + " of " + slabs.Count + " floor(s), roof(s) and ceiling(s) at its place; walls and beams in it stay.");
+                item.Notes.Add("the shaft cuts " + cut + " of " + slabs.Count + " floor(s), roof(s) and ceiling(s) at its place; walls and beams in it stay.");
+                return new List<ElementId>();
+            };
             return new Element[] { shaft };
         }
 

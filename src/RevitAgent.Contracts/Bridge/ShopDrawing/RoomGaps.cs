@@ -96,7 +96,8 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
     {
         private const int Rays = 720;
         private const int MaxTold = 3;
-        private const double Hairline = 0.5 / 304.8; // Revit closes smaller ones itself
+        private const double Hairline = 1 / 304.8; // nobody can close a smaller one, and it keeps no room open
+        private const double Step = 2 * Math.PI / Rays;
         private const double Small = 1000 / 304.8;
 
         internal static string Explain(P3 at, IReadOnlyList<RoomEdge> all, CheckUnit unit)
@@ -112,12 +113,16 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             var behind = hits.Any(h => h == null) ? Look(p, all.Where(b => !b.Bounding), out _) : hits;
             var ignored = behind.Where((b, i) => b != null && hits[i] == null).Select(b => b!).Distinct().ToList();
 
-            if (hits.All(h => h == null))
+            if (Free(hits) >= Rays / 2) // nothing in half a turn: the point lies beside all walls and not in front of a gap
             {
-                return "no wall and no room separation line stands around the point on this level" + Not(ignored);
+                var nearest = bounding.Select(b => (Edge: b, Away: Lines.ToPiece(p, b.From, b.To).Distance - (b.Width / 2))).OrderBy(b => b.Away).FirstOrDefault();
+                var others = nearest.Edge == null || behind.Count(b => b != null) >= Rays / 2; // walls that do not count stand around it, not just somewhere
+                return (nearest.Edge == null
+                    ? "no wall and no room separation line stands around the point on this level"
+                    : "the point lies outside the outline of all walls of this level, " + unit.Text(nearest.Away) + " from the nearest one (" + nearest.Edge.Name + ")") + (others ? Not(ignored) : string.Empty);
             }
 
-            var gaps = hits.Any(h => h == null) ? Open(hits, unit) : Narrow(p, bounding.Where(b => Lines.ToPiece(p, b.From, b.To).Distance < (2 * farthest) + Small).ToList(), unit);
+            var gaps = hits.Any(h => h == null) ? Open(p, hits, unit) : Narrow(p, bounding.Where(b => Lines.ToPiece(p, b.From, b.To).Distance < (2 * farthest) + Small).ToList(), unit);
             return gaps.Count == 0
                 ? "the walls around it look closed in the plan: check that they reach the height at which this level computes rooms" + Not(ignored)
                 : "open " + string.Join("; ", gaps.Take(MaxTold)) + (gaps.Count > MaxTold ? "; and " + (gaps.Count - MaxTold) + " more" : string.Empty) + Not(ignored);
@@ -126,8 +131,21 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         private static string Not(List<RoomEdge> ignored) =>
             ignored.Count == 0 ? string.Empty : ". " + string.Join(", ", ignored.Take(MaxTold).Select(b => b.Name)) + " stand" + (ignored.Count == 1 ? "s" : string.Empty) + " there, but Room Bounding is off";
 
+        /// <summary>The most directions in a row in which nothing stands.</summary>
+        private static int Free(IReadOnlyList<RoomEdge?> hits)
+        {
+            var (most, now) = (0, 0);
+            for (var i = 0; i < 2 * hits.Count; i++) // twice, for a row that goes over the start
+            {
+                now = hits[i % hits.Count] == null ? now + 1 : 0;
+                most = Math.Max(most, now);
+            }
+
+            return Math.Min(most, hits.Count);
+        }
+
         /// <summary>The openings one can look out of, the widest first.</summary>
-        private static List<string> Open(RoomEdge?[] hits, CheckUnit unit)
+        private static List<string> Open(P3 p, RoomEdge?[] hits, CheckUnit unit)
         {
             var found = new List<(double Width, string Text)>();
             for (var i = 0; i < hits.Length; i++)
@@ -145,18 +163,29 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
                 }
 
                 var after = hits[next % hits.Length]!;
-                if (after == before)
+                var (width, middle) = before.GapTo(after);
+                var ray = (int)Math.Floor(Math.Atan2(middle.Y - p.Y, middle.X - p.X) / Step);
+                if (width < Hairline || (((ray - i + 1) % Rays) + Rays) % Rays > next - i + 1)
                 {
-                    found.Add((double.MaxValue, "past the ends of " + before.Name));
+                    // They are nearest where one does not look out, in the corner behind the point for example: take the ends one looks past.
+                    var (a, b) = (End(p, before, i - 1, 1), End(p, after, next, -1));
+                    (width, middle) = (a.DistanceTo(b), (a + b) * 0.5);
+                }
+
+                if (width < Hairline)
+                {
                     continue;
                 }
 
-                var (width, middle) = before.GapTo(after);
                 found.Add((width, "between " + before.Name + " and " + after.Name + ": " + unit.Text(width) + " at " + At(middle, unit)));
             }
 
             return found.OrderByDescending(f => f.Width).Select(f => f.Text).Distinct().ToList();
         }
+
+        /// <summary>The corner of an edge that is seen farthest to one side of a ray that meets it.</summary>
+        private static P3 End(P3 p, RoomEdge edge, int ray, int side) =>
+            edge.Outline.OrderByDescending(c => side * Math.IEEERemainder(Math.Atan2(c.Y - p.Y, c.X - p.X) - ((ray + 0.5) * Step), 2 * Math.PI)).First();
 
         /// <summary>Gaps that cannot be seen from the point: ends of walls that nearly meet another one, the nearest to the point first.</summary>
         private static List<string> Narrow(P3 p, List<RoomEdge> near, CheckUnit unit)
@@ -216,7 +245,6 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         /// <summary>What one sees first from <paramref name="p"/> in each direction; null where nothing stands.</summary>
         private static RoomEdge?[] Look(P3 p, IEnumerable<RoomEdge> edges, out double farthest)
         {
-            const double Step = 2 * Math.PI / Rays;
             var hits = new (RoomEdge? Edge, double Far)[Rays];
             foreach (var edge in edges)
             {

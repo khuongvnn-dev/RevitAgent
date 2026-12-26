@@ -220,7 +220,7 @@ namespace RevitAgent.Bridge.Tools
             return result;
         }
 
-        /// <summary>A stair, or an opening that may be a round one in a wall: they have a step in an edit mode of their own.</summary>
+        /// <summary>A stair, or an opening: a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit.</summary>
         private static bool NeedsGroup(object? item) =>
             item is WireObject raw && WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening;
 
