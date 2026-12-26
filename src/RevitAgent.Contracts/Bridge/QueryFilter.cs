@@ -358,4 +358,13 @@ namespace RevitAgent.Contracts.Bridge
 
         private BridgeToolException Bad(string what) => QueryRequest.Invalid("Filter '" + Op + "' on '" + Name + "' " + what);
     }
+
+    /// <summary>Names of parameters that are answered also where Revit has no such parameter.</summary>
+    internal static class ParameterNames
+    {
+        private static readonly string[] Family = { "Family Name", "ALL_MODEL_FAMILY_NAME", "SYMBOL_FAMILY_NAME_PARAM" };
+
+        /// <param name="label">What Revit calls it in its language.</param>
+        public static bool IsFamilyName(string name, string label) => Family.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase) || string.Equals(name.Trim(), label, StringComparison.OrdinalIgnoreCase);
+    }
 }

@@ -8,6 +8,15 @@ namespace RevitAgent.Tests.Bridge;
 public class QueryFilterTests
 {
     [Theory]
+    [InlineData("Family Name", true)]
+    [InlineData("family name ", true)]
+    [InlineData("SYMBOL_FAMILY_NAME_PARAM", true)]
+    [InlineData("Familienname", true)] // as Revit writes it here
+    [InlineData("Family", false)] // another parameter, which has a value
+    [InlineData("Type Name", false)]
+    public void TheFamilyName_HasSeveralNames(string name, bool expected) => Assert.Equal(expected, ParameterNames.IsFamilyName(name, "Familienname"));
+
+    [Theory]
     [InlineData("equals", 300L, null, true)]
     [InlineData("equals", "300", null, true)]
     [InlineData("equals", "300 mm", null, true)]
