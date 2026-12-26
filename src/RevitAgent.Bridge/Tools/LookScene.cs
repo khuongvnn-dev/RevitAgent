@@ -187,17 +187,7 @@ namespace RevitAgent.Bridge.Tools
             var plan = ViewPlan.Create(_doc, TypeOf(ViewFamily.FloorPlan, ElementTypeGroup.ViewTypeFloorPlan), level.Id);
             _view = plan;
             Style();
-            var range = plan.GetViewRange();
-            foreach (var (plane, z) in new[]
-            {
-                (PlanViewPlane.TopClipPlane, _cut.Top), (PlanViewPlane.CutPlane, _cut.Cut), (PlanViewPlane.BottomClipPlane, _cut.Bottom), (PlanViewPlane.ViewDepthPlane, _cut.Bottom),
-            })
-            {
-                range.SetLevelId(plane, level.Id);
-                range.SetOffset(plane, z - level.ProjectElevation);
-            }
-
-            plan.SetViewRange(range);
+            TemporaryView.SetRange(plan, level, _cut.Top, _cut.Cut, _cut.Bottom);
             _doc.Regenerate();
 
             // In plan a door reaches as far as its leaf swings, which its body in the model does not tell.
@@ -276,25 +266,14 @@ namespace RevitAgent.Bridge.Tools
             _view.CropBoxVisible = true;
         }
 
-        private ElementId TypeOf(ViewFamily family, ElementTypeGroup group)
-        {
-            var types = Find.Types(_doc, null, typeof(ViewFamilyType)).Cast<ViewFamilyType>().Where(t => t.ViewFamily == family).ToList();
-            var usual = _doc.GetDefaultElementTypeId(group);
-            return (types.FirstOrDefault(t => t.Id == usual) ?? types.FirstOrDefault())?.Id
-                ?? throw ToolArgs.Invalid("'" + _doc.Title + "' has no view type " + family + ", so this view cannot be made here (a family file has none). Try another from, or export an existing view (view_id or name).");
-        }
+        private ElementId TypeOf(ViewFamily family, ElementTypeGroup group) => TemporaryView.TypeOf(_doc, family, group)
+            ?? throw ToolArgs.Invalid("'" + _doc.Title + "' has no view type " + family + ", so this view cannot be made here (a family file has none). Try another from, or export an existing view (view_id or name).");
 
         // ---- how it looks ----
 
         private void Style()
         {
-            if (_view.ViewTemplateId != ElementId.InvalidElementId)
-            {
-                _view.ViewTemplateId = ElementId.InvalidElementId;
-            }
-
-            Try(() => _view.Discipline = ViewDiscipline.Coordination); // the others hide or grey what is not theirs
-            _view.DetailLevel = _detail;
+            TemporaryView.Plain(_view, _detail);
             _view.DisplayStyle = (DisplayStyle)Enum.Parse(typeof(DisplayStyle), _style);
             Try(() => _view.AreAnnotationCategoriesHidden = !_annotations);
             Try(() => _view.AreAnalyticalModelCategoriesHidden = true);
@@ -357,17 +336,7 @@ namespace RevitAgent.Bridge.Tools
 
         private HashSet<ElementId> Shown() => new HashSet<ElementId>(new FilteredElementCollector(_doc, _view.Id).WhereElementIsNotElementType().ToElementIds());
 
-        /// <summary>A setting that some views or elements do not have: the picture is worth having without it.</summary>
-        private static void Try(Action set)
-        {
-            try
-            {
-                set();
-            }
-            catch (RevitException)
-            {
-            }
-        }
+        private static void Try(Action set) => TemporaryView.Try(set);
 
         // ---- what is in it ----
 

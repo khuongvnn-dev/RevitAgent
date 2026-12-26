@@ -9,9 +9,8 @@ namespace RevitAgent.Bridge.Tools
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// view_export_image with <c>ids</c> or <c>points</c>: a close look at elements in a view made for the purpose. The view exists only
-    /// inside a transaction that is always rolled back, so the model, its undo list and its state "modified" stay as they were; the answer
-    /// tells whether that is so. Sandbox copies only: an original gets no transaction at all.
+    /// view_export_image with <c>ids</c> or <c>points</c>: a close look at elements in a view made for the purpose (<see cref="TemporaryView"/>);
+    /// the answer tells whether the model stayed as it was.
     /// </summary>
     internal static class LookTool
     {
@@ -26,8 +25,7 @@ namespace RevitAgent.Bridge.Tools
         {
             // The gateway has checked the document and named it by its full path, which Document() matches exactly. In a Revit that the
             // gateway launched the sandbox is known here too, so it is checked once more before anything is started.
-            var file = string.IsNullOrEmpty(doc.PathName) ? DocumentOrigins.Of(doc) : doc.PathName;
-            if (SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.ChangeRefusal(file) is { } refusal)
+            if (TemporaryView.Refusal(doc) is { } refusal)
             {
                 throw new BridgeToolException(GatewayErrorCodes.SandboxViolation, Tool + " with ids or points makes a temporary view and works on sandbox copies only. '" + doc.Title + "': " + refusal + ". " + LookWords.WayOut);
             }
@@ -40,13 +38,13 @@ namespace RevitAgent.Bridge.Tools
             ModelEdit.TargetDocument(ctx, Tool);
             var clock = Stopwatch.StartNew();
             var scene = new LookScene(ctx.Args, doc, target, pixels);
-            var before = StateOf(doc);
+            var before = TemporaryView.StateOf(doc);
             var answer = Take(doc, scene);
-            var after = StateOf(doc);
-            answer["model_unchanged"] = before.Equals(after);
-            if (!before.Equals(after))
+            var change = TemporaryView.Change(before, TemporaryView.StateOf(doc));
+            answer["model_unchanged"] = change == null;
+            if (change != null)
             {
-                scene.Notes.Add("the temporary view was undone, but Revit reports a change: modified " + before.Modified + " -> " + after.Modified + ", views " + before.Views + " -> " + after.Views);
+                scene.Notes.Add(change);
             }
 
             if (scene.Notes.Count > 0)
@@ -79,24 +77,11 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static WireObject Uncommitted(Document doc, LookScene scene)
+        private static WireObject Uncommitted(Document doc, LookScene scene) => TemporaryView.Undone(doc, Tool, () =>
         {
-            using (new OwnDialogs())
-            using (var t = new Transaction(doc, "RevitAgent: " + Tool))
-            {
-                t.Start();
-                t.SetFailureHandlingOptions(t.GetFailureHandlingOptions().SetClearAfterRollback(true));
-                try
-                {
-                    scene.Make();
-                    return scene.Export();
-                }
-                finally
-                {
-                    t.RollBack();
-                }
-            }
-        }
+            scene.Make();
+            return scene.Export();
+        });
 
         private static WireObject Committed(Document doc, LookScene scene)
         {
@@ -114,7 +99,5 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
         }
-
-        private static (bool Modified, int Views) StateOf(Document doc) => (doc.IsModified, new FilteredElementCollector(doc).OfClass(typeof(View)).GetElementCount());
     }
 }

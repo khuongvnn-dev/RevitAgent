@@ -20,6 +20,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Design = "design";
         public const string Lod = "lod";
 
+        /// <summary>
+        /// Argument that the gateway adds for the Bridge, never the caller: the document is a sandbox copy, so a temporary view may be made in it to
+        /// see what no view of the project shows.
+        /// </summary>
+        public const string OnCopy = "on_copy";
+
         public const int DefaultLimit = 20;
         public const int MaxLimit = 500;
 
