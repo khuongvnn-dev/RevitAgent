@@ -9,6 +9,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB.Plumbing;
     using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -33,7 +34,6 @@ namespace RevitAgent.Bridge.Tools
         internal const double Millimeter = 1 / 304.8;
         private const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
         private const double DefaultHeight = 3000 * Millimeter;
-        private const double MinStorey = 500 * Millimeter;
         private const double GridMargin = 10; // feet above the highest and below the lowest level
         internal const double NoZ = -1e9; // marks a point that was given without z
         private const double Parallel = 1 - 1e-6; // cosine of the angle up to which two directions count as the same
@@ -54,7 +54,7 @@ namespace RevitAgent.Bridge.Tools
             NeedSameZ(points, "The base of a wall is level, and the outline of its face needs 3 points");
             var z = points[0].Z;
             var heightIsSet = Sets(item, BuiltInParameter.WALL_USER_HEIGHT_PARAM); // read-only on a wall that ends at a level
-            var (top, height) = placement.HeightFrom(z, () => LevelAbove(doc, z), heightIsSet, DefaultHeight);
+            var (top, height) = placement.HeightFrom(z, () => LevelAbove(item, level, z), heightIsSet, DefaultHeight);
             item.Place.Height = height;
             var middle = placement.Centers(points);
             var walls = new List<Wall>();
@@ -271,7 +271,7 @@ namespace RevitAgent.Bridge.Tools
             var (level, points) = Place(item, 1, 1);
             var z = points[0].Z;
             var offset = z - level.ProjectElevation;
-            var top = LevelAbove(item.Doc, z);
+            var top = LevelAbove(item, level, z);
             var instance = Placed(item, item.Doc.Create.NewFamilyInstance(At(points[0], offset), symbol, level, StructuralOf(symbol)), points[0]);
             TrySet(instance, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, (top ?? level).Id);
             TrySet(instance, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, top == null ? offset + DefaultHeight : 0);
@@ -457,7 +457,7 @@ namespace RevitAgent.Bridge.Tools
                 points[0]);
         }
 
-        private static XYZ InPlaneOf(View view, XYZ p)
+        internal static XYZ InPlaneOf(View view, XYZ p)
         {
             var normal = view.ViewDirection;
             if (Math.Abs(normal.Z) > Parallel)
@@ -536,8 +536,19 @@ namespace RevitAgent.Bridge.Tools
         internal static List<Level> Levels(Document doc) =>
             new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
 
-        /// <summary>The next storey above <paramref name="z"/>. Levels closer than 500 mm are slab or finish levels of the same storey.</summary>
-        internal static Level? LevelAbove(Document doc, double z) => Levels(doc).FirstOrDefault(l => l.ProjectElevation > z + MinStorey);
+        /// <summary>The next storey above something that stands at <paramref name="z"/> on a level; the levels passed over are told.</summary>
+        internal static Level? LevelAbove(CreateItem item, Level own, double z)
+        {
+            var levels = Levels(item.Doc);
+            var next = Placing.NextStorey(levels.Select(l => l.ProjectElevation).ToList(), own.ProjectElevation, z, out var skipped);
+            if (skipped.Count > 0)
+            {
+                item.Notes.Add("no top given: passed over " + string.Join(", ", skipped.Select(i => "'" + levels[i].Name + "' (" + Num(item, levels[i].ProjectElevation - own.ProjectElevation) + " above '" + own.Name + "')"))
+                    + ", less than " + Num(item, Placing.SameStorey) + " is no storey. To end there pass its name as top_level.");
+            }
+
+            return next < 0 ? null : levels[next];
+        }
 
         /// <summary>The type named by <c>type</c>, else the project's default type of this kind, else the first that <paramref name="fits"/>.</summary>
         internal static T TypeOf<T>(CreateItem item, ElementTypeGroup group, Func<T, bool>? fits = null)

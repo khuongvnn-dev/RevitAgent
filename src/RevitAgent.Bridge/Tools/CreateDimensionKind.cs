@@ -32,7 +32,7 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid(CreateViewKinds.Label(view) + " takes no dimension of model elements: use a plan, section or elevation.");
             }
 
-            var through = InPlane(view, view is ViewPlan ? item.Points(1, 1)[0] : CreateModelKinds.Place(item, 1, 1).Points[0]);
+            var through = CreateModelKinds.InPlaneOf(view, view is ViewPlan ? item.Points(1, 1)[0] : CreateModelKinds.Place(item, 1, 1).Points[0]);
             var type = item.Has("type") ? (DimensionType)CreateViewKinds.Choose(item, "dimension type", LinearTypes(doc), null) : null;
             doc.Regenerate(); // elements and views of earlier items have no geometry yet
             var finder = new DimensionReferences(doc, view);
@@ -162,8 +162,5 @@ namespace RevitAgent.Bridge.Tools
         }
 
         private static IEnumerable<ElementType> LinearTypes(Document doc) =>
-            new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear && !string.IsNullOrEmpty(t.Name));
-
-        private static XYZ InPlane(View view, XYZ p) => p - view.ViewDirection.Multiply((p - view.Origin).DotProduct(view.ViewDirection));
-    }
+            new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear && !string.IsNullOrEmpty(t.Name));    }
 }

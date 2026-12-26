@@ -193,7 +193,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
             CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers,
-            CreateSleeveKind.Handlers, CreateHangerKind.Handlers, CreateOpeningKind.Handlers, CreateDimensionKind.Handlers);
+            CreateSleeveKind.Handlers, CreateHangerKind.Handlers, CreateOpeningKind.Handlers, CreateDimensionKind.Handlers, CreateRoomKind.Handlers);
 
         public static object? Create(ToolContext ctx)
         {

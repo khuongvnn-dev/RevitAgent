@@ -165,7 +165,7 @@ namespace RevitAgent.Bridge.Tools
                     var both = new ReferenceArray();
                     both.Append(a);
                     both.Append(b);
-                    var from = face.Origin - _view.ViewDirection.Multiply((face.Origin - _view.Origin).DotProduct(_view.ViewDirection));
+                    var from = CreateModelKinds.InPlaneOf(_view, face.Origin);
                     var dimension = _doc.Create.NewDimension(_view, Line.CreateBound(from - face.FaceNormal.Multiply(3), from + face.FaceNormal), both);
                     _doc.Regenerate();
                     return dimension?.Value;

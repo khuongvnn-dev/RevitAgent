@@ -17,7 +17,7 @@ namespace RevitAgent.Contracts.Bridge
             "view", "sheet", "viewport", "tag", "text",
             "floor", "ceiling", "ground", "roof", "stair", "material", "layered_type", "family", "family_type", "solid",
             "fitting", "inline_part", "insulation", "cap", "mep_type",
-            "sleeve", "hanger",
+            "sleeve", "hanger", "opening", "dimension", "room", "space",
         };
 
         /// <summary>Values of <c>junction</c>: what a branch gets where it meets the middle of a run.</summary>

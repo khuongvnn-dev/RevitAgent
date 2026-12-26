@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Architecture;
+    using RevitAgent.Bridge.Tools.Checks;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
 
@@ -45,6 +46,8 @@ namespace RevitAgent.Bridge.Tools
             { "mep_type", MepReadBack.Type },
             { CreateOpeningKind.Opening, CreateOpeningKind.Compare },
             { CreateDimensionKind.Dimension, CreateDimensionKind.Compare },
+            { CreateRoomKind.Room, CreateRoomKind.Compare },
+            { CreateRoomKind.Space, CreateRoomKind.Compare },
         };
 
         /// <summary>One comparison per element of every item. Reading never fails the call: the elements are made by now.</summary>
@@ -335,6 +338,8 @@ namespace RevitAgent.Bridge.Tools
                 {
                     check.Length("sill (z)", points[0].Z, Above(f, f.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM));
                 }
+
+                InsideItsWall(c, check, f);
             }
             else if (kind == FamilyPlacementType.OneLevelBasedHosted)
             {
@@ -366,6 +371,22 @@ namespace RevitAgent.Bridge.Tools
 
             LevelOf(c, check, f);
             c.Item.Door?.Compare(check);
+        }
+
+        /// <summary>Revit puts a door into a wall that is too low or too short for it without a word.</summary>
+        private static void InsideItsWall(Case c, Comparison check, FamilyInstance f)
+        {
+            var wall = (Wall)f.Host;
+            if (!HostLevelCheck.IsInsert(f) || wall.WallType.Kind == WallKind.Curtain)
+            {
+                return;
+            }
+
+            foreach (var (what, by) in HostLevelCheck.OutsideWall(ModelSource.Own(c.Doc), f, wall, out _))
+            {
+                check.Length(what, 0, by);
+                check.Because("it is larger than wall " + Ids.Of(wall.Id) + " has room for: make the wall higher or longer (set its top level or height), or take another type or place");
+            }
         }
 
         private static void ASolid(Case c)

@@ -153,6 +153,17 @@ public class EditToolsTests
         { "model_create_elements", """{"items":[{"kind":"sleeve","type":"S","element":[1],"rule":{"clearance":25,"sizes":[100]}}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","element":[1],"rule":{"clearance":25,"diameters":[100]}}]}""", "rule has unknown diameters; allowed: clearance, sizes" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"hanger","type":"stand-in","category":"OST_DuctCurves","rule":{"from_end":300}}]}""", "rule.spacing must be the largest distance" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7]},{"kind":"opening","points":[[0,0,0],[1,0,0],[1,1,0]]}]}""", "items[0] (opening): needs 1 point (the middle) and sizes" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","points":[[0,0],[900,0],[900,900]]}]}""", "needs element (the floor, roof or ceiling)" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","points":[[0,0]],"sizes":[[900,600]],"top_level":"L3"}]}""", "it needs level, where it starts" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","for":[7]}]}""", "for needs rule: {" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","for":[7],"sizes":[[300]],"rule":{"clearance":50,"shape":"oval"}}]}""", "leave out points and sizes; items[0] (opening): rule.shape must be one of rect, round" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[300]],"rule":{"clearance":50}}]}""", "rule goes with for" },
+        { "model_create_elements", """{"items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[300]]}]}""", "units must say" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","refs":[1,2]}]}""", "items[0] (dimension) needs view, points" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","view":"L1","refs":["1:outside",2],"points":[[0,0],[9,9]]}]}""", "the face must be one of exterior, interior, core_exterior, core_interior, core_center, center, left, right, front, back, top, bottom; items[0] (dimension): takes 1 point" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"room"},{"kind":"space","all":true}]}""", "items[0] (room): needs 1 point inside closed walls, or all: true with level; items[1] (space): with all needs level" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"room","all":true,"level":"L1","number":"101"}]}""", "with all takes no points and no number" },
         { "model_transform_elements", """{"action":"scale","ids":[1]}""", "'action' must be one of move, copy, rotate, delete" },
         { "model_transform_elements", """{"action":"delete","ids":[]}""", "ids must list" },
         { "model_transform_elements", """{"action":"move","ids":[1]}""", "move needs vector" },
@@ -359,6 +370,27 @@ public class EditToolsTests
             Assert.Equal("スリーブ径", items[0].GetProperty("rule").GetProperty("params").GetProperty("diameter").GetString());
             Assert.Equal(2000, items[1].GetProperty("rule").GetProperty("spacing").GetInt32());
         }
+    }
+
+    [Fact]
+    public async Task Create_ForwardsTheKindsOfAShopDrawing_AlsoWhenListsComeAsText()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"opening","for":"[11,12]","rule":"{\"clearance\":50,\"step\":50}"},
+              {"kind":"opening","element":7,"points":[4000,0,1200],"sizes":[[400,200]]},
+              {"kind":"opening","level":"L1","top_level":"L3","points":[[0,0],[900,0],[900,900]]},
+              {"kind":"Dimension","view":"L1","refs":"[\"1:exterior\",2]","points":[[0,-1500]]},
+              {"kind":"room","points":[[1000,1000]],"level":"L1","name":"Office","number":"101","top_offset":2700},
+              {"kind":"space","all":true,"level":"L1"}
+            ]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal(12, items[0].GetProperty("for")[1].GetInt32());
+        Assert.Equal(50, items[0].GetProperty("rule").GetProperty("step").GetInt32());
+        Assert.Equal("dimension", items[3].GetProperty("kind").GetString());
+        Assert.Equal("1:exterior", items[3].GetProperty("refs")[0].GetString());
     }
 
     [Fact]
