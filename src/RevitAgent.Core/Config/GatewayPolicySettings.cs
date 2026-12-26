@@ -1,4 +1,4 @@
-namespace RevitAgent.Host.Config;
+namespace RevitAgent.Core.Config;
 
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.Tools;
@@ -23,7 +23,8 @@ public static class GatewayPolicySettings
             return ToolPermission.Admin;
         }
 
-        return Enum.TryParse<ToolPermission>(text.Trim(), ignoreCase: true, out var p) && Enum.IsDefined(p) ? p : ToolPermission.Read;
+        // One of the four names only: Enum.TryParse also takes numbers and lists ("Interact, Write" = 1 | 2 = Admin).
+        return PermissionNames.FirstOrDefault(n => string.Equals(n, text.Trim(), StringComparison.OrdinalIgnoreCase)) is { } name ? Enum.Parse<ToolPermission>(name) : ToolPermission.Read;
     }
 
     public static void Apply(AppConfig config, GatewayPolicy policy)

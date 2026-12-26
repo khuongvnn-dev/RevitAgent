@@ -12,6 +12,9 @@ public static class UiEnvironment
 {
     public const string LockedMessage = "Windows session is locked; UI automation needs an unlocked interactive desktop.";
 
+    public const string DisconnectedMessage = "The Windows session has no screen: the Remote Desktop window was closed (nobody locked it). " +
+        "UI automation needs the screen: the user connects again, or runs scripts\\disconnect-keep-console.bat (tscon) instead of closing Remote Desktop.";
+
     private static readonly object Gate = new();
     private static DateTime _checkedAt = DateTime.MinValue;
     private static string? _lastReason;
@@ -36,7 +39,9 @@ public static class UiEnvironment
         var desk = NativeMethods.OpenInputDesktop(0, false, NativeMethods.DesktopSwitchDesktop);
         if (desk == IntPtr.Zero)
         {
-            reason = LockedMessage + " (the input desktop cannot be opened: locked screen, UAC prompt or a non-interactive session).";
+            reason = Machine.MachineReadiness.IsSessionDisconnected()
+                ? DisconnectedMessage
+                : LockedMessage + " (the input desktop cannot be opened: locked screen, UAC prompt or a non-interactive session).";
         }
         else
         {

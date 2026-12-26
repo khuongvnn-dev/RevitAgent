@@ -70,11 +70,12 @@ public sealed class ToolRegistry
     public async Task<ToolResult> InvokeAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
+        var level = _policy.Level; // when the call began: level Auto may end while it runs
         if (!_tools.TryGetValue(call.Name, out var tool))
         {
             var unknown = ToolResult.Error(GatewayException.NotFound(
                 $"Unknown tool '{call.Name}'. Call tools/list (or gateway_get_info) to see available tools."));
-            Audit(call, null, unknown, sw.Elapsed);
+            Audit(call, null, unknown, sw.Elapsed, level);
             return unknown;
         }
 
@@ -153,7 +154,7 @@ public sealed class ToolRegistry
         }
 
         sw.Stop();
-        Audit(call, tool, result, sw.Elapsed, grantUsed);
+        Audit(call, tool, result, sw.Elapsed, level, grantUsed);
         Notify(o => o.OnCompleted(call, tool, result, sw.Elapsed));
         return result;
     }
@@ -178,7 +179,7 @@ public sealed class ToolRegistry
             t => _audit.Diagnostic($"Tool {call.Name} (call {call.CallId}) finished after its call had ended: {t.Status}", t.Exception),
             TaskScheduler.Default);
 
-    private void Audit(ToolCall call, IGatewayTool? tool, ToolResult result, TimeSpan elapsed, bool grantUsed = false) =>
+    private void Audit(ToolCall call, IGatewayTool? tool, ToolResult result, TimeSpan elapsed, SafetyLevel level, bool grantUsed = false) =>
         _audit.Record(new AuditEntry(
             DateTimeOffset.Now,
             call.CallId,
@@ -190,7 +191,8 @@ public sealed class ToolRegistry
             result.ErrorCode,
             (long)elapsed.TotalMilliseconds,
             Note: Reason(result),
-            GrantUsed: grantUsed));
+            GrantUsed: grantUsed,
+            Level: level == SafetyLevel.Auto ? "auto" : null));
 
     /// <summary>The permission in the audit log when there is no such tool.</summary>
     public const string UnknownPermission = "unknown";

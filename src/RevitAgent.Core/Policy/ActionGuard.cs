@@ -12,6 +12,9 @@ namespace RevitAgent.Core.Policy;
 public interface IOwnedProcessLookup
 {
     bool IsOwned(int pid);
+
+    /// <summary>The gateway started it with the save guard of the Bridge switched on.</summary>
+    bool HasSaveGuard(int pid) => IsOwned(pid);
 }
 
 /// <summary>Resolves the process a <c>window</c> / <c>hwnd</c> targeting spec points at (null when it resolves to nothing).</summary>
@@ -108,6 +111,17 @@ public sealed class ActionGuard
         return true;
     }
 
+    /// <summary>The grant rule as a question, for a step that is skipped instead of refused. Ask right before the step: the owner can take the grant back at any time.</summary>
+    public bool MayAct(int pid) => _probe.Get(pid) is not { IsRevit: true } || _owned.IsOwned(pid) || _grants.FindActive(pid) is not null;
+
+    public bool IsRevit(int pid) => _probe.Get(pid) is { IsRevit: true };
+
+    /// <summary>A Revit that the user started: "Let AI act" lets the AI in, and its Bridge has no save guard.</summary>
+    public bool IsRevitOfUser(int pid) => _probe.Get(pid) is { IsRevit: true } && !_owned.IsOwned(pid);
+
+    /// <summary>A Revit that the gateway started while originals were allowed: its Bridge lets every save pass, for as long as it runs.</summary>
+    public bool LacksSaveGuard(int pid) => _probe.Get(pid) is { IsRevit: true } && _owned.IsOwned(pid) && !_owned.HasSaveGuard(pid);
+
     private HashSet<int> TargetPids(ToolCall call)
     {
         var pids = new HashSet<int>();
@@ -151,5 +165,7 @@ public sealed class PolicyModule : IGatewayModule
         public LaunchedLookup(LaunchedProcessRegistry registry) => _registry = registry;
 
         public bool IsOwned(int pid) => _registry.IsOwned(pid);
+
+        public bool HasSaveGuard(int pid) => _registry.Get(pid) is { SaveGuard: true };
     }
 }

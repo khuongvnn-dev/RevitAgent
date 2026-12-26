@@ -234,11 +234,18 @@
     <p><b>Once you allow it, the AI can click and type like a person at the keyboard.</b> It can change the open model, save over your original file, synchronize with your team’s central file or close Revit. Allow it only while you watch, or while a copy is open in that Revit.</p>
   </div>
 
+  <h3>Level Safe and level Auto</h3>
+  <p>RevitAgent always starts in <b class="ui">Level Safe</b>: the AI uses the tools of RevitAgent only, and edits copies only. Dynamo, macros and the other script tools that RevitAgent recognises are blocked. When a function is missing, the AI has to stop and tell you.</p>
+  <p>To let the AI find a way itself, also by writing and running Dynamo graphs, press <b class="btn">Switch on level Auto</b> on the page <b class="ui">Now</b> and choose 1, 4 or 12 hours. Only you can switch it on. When the time is over, or when RevitAgent restarts, level Safe comes back by itself. Press <b class="btn">Back to level Safe</b> to end it earlier.</p>
+  <div class="note">
+    <p><b>A script runs with your Windows rights.</b> It can change or delete original files and files outside Revit, and RevitAgent cannot stop that. When level Auto ends, a script that is still running is not stopped.</p>
+  </div>
+
   <h3>Set a general limit for the AI</h3>
   <p>Go to the page <b class="ui">Settings</b>, section <b class="ui">What the AI may do</b>. The line <b class="ui">How far the AI may go</b> has four levels, from <b class="ui">Look only</b> to <b class="ui">Everything, also open and close Revit</b>. The default is everything. If you are new to this and only want the AI to read, choose <b class="ui">Look only</b> and press <b class="btn">Save changes</b>.</p>
-  <p>In the same section, <b class="ui">Edit copies only</b> is on. Leave it on: the editing tools keep to copies, and the Bridge blocks saving over originals, only while it is on.</p>
+  <p>In the same section, <b class="ui">Edit copies only</b> is on. Leave it on. In level Safe the tools always edit copies only. If you turn it off and switch on level Auto, the tools can edit original files too, and in a Revit opened during that time the Bridge does not block saving over originals.</p>
   <p>These limits cover what the AI does through RevitAgent. The AI program may have rights of its own on your computer, for example to read and change files: look at its own settings.</p>
-<p>The limits hold only while RevitAgent can start. If it does not start but the AI can still use its tools, <a href="#remove">remove the connection</a> in the AI program until that is fixed.</p>
+<p>When the RevitAgent window does not open, the AI may still be able to use its tools, with the limits you saved and always in level Safe.</p>
   <p>The page <b class="ui">Log</b> shows what the AI and RevitAgent did. At first it shows only what is worth noting: choose <b class="btn">All</b> to see reading and clicking too.</p>
 </section>
 
@@ -264,7 +271,7 @@
     <p><svg class="valve shut" aria-hidden="true"><use href="#valve"/></svg>Solid valve: the gate is closed</p>
   </div>
   <div class="note">
-<p><b>The gate stays closed only while RevitAgent is open.</b> Every time RevitAgent starts, also when an AI program starts it, the gate is open again. To keep an AI out for longer, leave RevitAgent open with the gate closed, or <a href="#remove">remove the connection</a> in the AI program.</p>
+<p><b>The gate stays closed until you open it yourself.</b> Closing RevitAgent, restarting the computer or an AI program that starts RevitAgent does not open it.</p>
 </div>
 <p>To go on later, press <b class="btn">Open gate</b>, then close the AI program and open it again so that it reconnects.</p>
   <p>To take back only one Revit that you let the AI act in, press <b class="btn">Take back</b> on that Revit. The valve on the line to it turns solid: the AI can only read.</p>

@@ -1,6 +1,6 @@
 namespace RevitAgent.Host.Services
 {
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
 
     public interface IEncryptedConfigService
     {

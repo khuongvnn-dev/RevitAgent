@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using Interop.UIAutomationClient;
 using RevitAgent.Contracts.Protocol;
+using RevitAgent.Core.Policy;
 using RevitAgent.Core.Revit;
 using RevitAgent.Core.Revit.Native;
 using RevitAgent.Core.Tools;
@@ -11,7 +13,7 @@ namespace RevitAgent.Core.Ui;
 /// never acted on by ui_* actions or UI scripts — a human must answer it (same rule as revit_handle_dialog).
 /// Read-only tools are not guarded.
 /// </summary>
-public static class UiSafety
+public static partial class UiSafety
 {
     /// <summary>Time budget for reading a dialog's texts before an action.</summary>
     public static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(3);
@@ -22,12 +24,17 @@ public static class UiSafety
     /// <summary>
     /// Throws PERMISSION_DENIED unless input may go to <paramref name="w"/> (the window that will receive it, after refs and
     /// selectors were resolved): first the process check (<see cref="UiAutomationService.EnsureInputTarget"/>: never the
-    /// gateway, Revit or an owner-allowed application only, a grant for a Revit the gateway did not launch), then the dialog
-    /// check (forbidden dialogs, and prompts in a UI language the gateway cannot classify).
+    /// gateway, Revit or an owner-allowed application only, a grant for a Revit the gateway did not launch), then the script
+    /// tools (level Safe), then the dialog check (forbidden dialogs, and prompts in a UI language the gateway cannot classify),
+    /// then what a file dialog takes (<see cref="FileDialogGuard"/>).
     /// </summary>
-    public static void EnsureActionAllowed(UiOp op, TopLevelWindow w)
+    /// <param name="input">What is about to be done. Without it a file dialog refuses.</param>
+    public static void EnsureActionAllowed(UiOp op, TopLevelWindow w, UiInput? input = null)
     {
         op.Service.EnsureInputTarget(w.ProcessId, Sandbox.EvidenceService.CurrentCaller?.Tool ?? "UI input");
+        EnsureNoScriptTool(op.Service.Policy, w);
+        EnsureNoKeyTips(op.Service.Policy, w, input?.Keys);
+        op.Service.EnsureActiveModel(op, w, Sandbox.EvidenceService.CurrentCaller?.Tool ?? "UI input");
         var left = op.WaitUntil - DateTime.UtcNow;
         var now = UiActions.ReadSettled(
             () => TopLevelWindows.Describe(w.Handle) ?? w, (_, _) => false, left < EnabledWait ? left : EnabledWait, op.Sleep, window => window.Enabled);
@@ -63,6 +70,67 @@ public static class UiSafety
         }
 
         EnsureAllowed(w.Title, content, w.IsModalDialog);
+
+        // All this took up to some seconds: the owner may have taken rights back meanwhile.
+        op.Service.EnsureInputTarget(w.ProcessId, Sandbox.EvidenceService.CurrentCaller?.Tool ?? "UI input");
+        EnsureNoScriptTool(op.Service.Policy, w);
+        if (FileDialogGuard.Read(w) is { } dialog)
+        {
+            FileDialogGuard.Ensure(op.Service.Policy, op.Service.Paths, dialog, input);
+        }
+    }
+
+    /// <summary>
+    /// Level Safe: F10 and Alt open the key tips of the ribbon, and then two letters press a button that no check has seen: Alt, G, M, A
+    /// opened the Macro Manager (live finding 2026-12-26). In a dialog Alt+letter names a button of that dialog.
+    /// </summary>
+    public static void EnsureNoKeyTips(GatewayPolicy policy, TopLevelWindow w, IReadOnlyList<KeyStroke>? keys)
+    {
+        const ushort alt = 0x12, shift = 0x10, f4 = 0x73, f10 = 0x79;
+        if (keys is null || policy.Level != SafetyLevel.Safe || w.IsModalDialog || !w.ProcessName.Equals("Revit", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (keys.Any(k => (k.VirtualKey == f10 && !k.Modifiers.Contains(shift)) || (k.Modifiers.Contains(alt) && k.VirtualKey != f4)))
+        {
+            throw GatewayException.Denied("Refused: F10 and Alt+letter press ribbon buttons by their key tips, which cannot be checked in level Safe. Click the button by its name or id (ui_click).");
+        }
+    }
+
+    /// <summary>
+    /// Level Safe: no input to Dynamo, the Macro Manager and the like, nor to a window that belongs to one. This is the check that
+    /// counts, because a script tool can also be opened with a keyboard shortcut, or by the user.
+    /// </summary>
+    public static void EnsureNoScriptTool(GatewayPolicy policy, TopLevelWindow w)
+    {
+        w = TopLevelWindows.Describe(w.Handle) ?? w; // its title as it is now
+        if (policy.Level == SafetyLevel.Safe &&
+            ScriptDoors.ToolOf(w.Title, w.Owner, hwnd => TopLevelWindows.Describe(new IntPtr(hwnd)) is { } o ? (o.Title, o.Owner) : null) is { } tool)
+        {
+            throw ScriptDoors.Refusal(tool);
+        }
+    }
+
+    [GeneratedRegex(@"^ID_FILE_MRU|\.(rvt|rfa|rte|rft|adsk)_CommandButton$", RegexOptions.IgnoreCase)]
+    private static partial Regex RecentFile();
+
+    /// <summary>
+    /// Copies only: not a file of the list of recent files. Level Safe: not even the button that opens a script tool. Some run a script without a window (pyRevit). The name counts for
+    /// buttons only: a view in the Project Browser may be called "Dynamo".
+    /// </summary>
+    public static void EnsureNoScriptButton(GatewayPolicy policy, int controlType, string? automationId, string? name)
+    {
+        if (policy.CopiesOnly && automationId is not null && RecentFile().IsMatch(automationId))
+        {
+            throw new GatewayException(GatewayErrorCodes.SandboxViolation, $"Refused: \"{name}\" is a recent file, and it would be opened itself, not a copy. Use sandbox_copy_model and doc_open.");
+        }
+
+        ScriptDoors.EnsureCommandAllowed(policy, automationId);
+        if (controlType is ControlTypes.Button or ControlTypes.SplitButton or ControlTypes.MenuItem or ControlTypes.CheckBox or ControlTypes.Custom or 50005 /* Hyperlink */)
+        {
+            ScriptDoors.EnsureCommandAllowed(policy, name);
+        }
     }
 
     /// <summary>

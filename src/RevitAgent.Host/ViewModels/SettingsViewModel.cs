@@ -15,7 +15,7 @@ namespace RevitAgent.Host.ViewModels
     using RevitAgent.Core.RunStore;
     using RevitAgent.Core.Scenario;
     using RevitAgent.Core.Tools;
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
     using RevitAgent.Host.Services;
 
     public partial class SettingsViewModel : ObservableObject
@@ -327,7 +327,7 @@ namespace RevitAgent.Host.ViewModels
             try
             {
                 // Checked first so nothing is saved when the run-data folder is not allowed (it is part of the sandbox).
-                if (RunStoreOptions.Validate(RunStoreRoot) is { } invalidRoot)
+                if (RunStoreOptions.ValidateNew(RunStoreRoot, _paths) is { } invalidRoot)
                 {
                     throw new ArgumentException("Run-data folder: " + invalidRoot);
                 }
@@ -344,7 +344,16 @@ namespace RevitAgent.Host.ViewModels
                     GatewayFamilyPlaces = GatewayPolicySettings.ParsePlaces(FamilyPlaces),
                     GatewayAllowOnlineFamilies = AllowOnlineFamilies,
                     EarlyAccess = _configService.CurrentConfig.EarlyAccess,
+                    GateClosed = _configService.CurrentConfig.GateClosed,
                 };
+
+                // Stricter limits count at once, also when the file cannot be written.
+                if (GatewayPolicySettings.ParsePermission(SelectedMaxPermission) is var most && most < _policy.MaxPermission)
+                {
+                    _policy.MaxPermission = most;
+                }
+
+                _policy.EnforceSandbox |= EnforceSandbox;
 
                 var pipeBefore = _configService.CurrentConfig.IpcPipeName;
                 _configService.SaveConfig(cfg);

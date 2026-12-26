@@ -129,12 +129,11 @@ public sealed class RecorderExportTool : GatewayTool
                 throw new GatewayException(GatewayErrorCodes.Conflict, $"Folder '{dir}' already exists. Pick another name or pass overwrite: true.");
             }
 
-            // Overwrite deletes scenario.yaml / ui/*.json: only in a folder that is recognisably a recorder export
-            // (marker file) or lives under <home>\scenarios\ - never in an arbitrary folder under the gateway home.
-            var scenariosRoot = Path.Combine(root, "scenarios") + Path.DirectorySeparatorChar;
-            if (!File.Exists(Path.Combine(dir, ExportMarker)) && !dir.StartsWith(scenariosRoot, StringComparison.OrdinalIgnoreCase))
+            // Overwrite deletes scenario.yaml / ui/*.json: only in a folder that is recognisably a recorder export (marker file).
+            // A scenario that the owner wrote, or runs every night, must not get other steps.
+            if (!File.Exists(Path.Combine(dir, ExportMarker)))
             {
-                throw GatewayException.Denied($"overwrite refused: '{dir}' is not a scenario folder created by the recorder (no {ExportMarker} marker, not under {scenariosRoot.TrimEnd(Path.DirectorySeparatorChar)}). Pick another out_dir.");
+                throw GatewayException.Denied($"overwrite refused: '{dir}' is not a scenario folder created by the recorder (no {ExportMarker} marker). Pick another name or out_dir.");
             }
 
             File.Delete(Path.Combine(dir, ScenarioDefinition.FileName));

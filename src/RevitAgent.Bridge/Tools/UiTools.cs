@@ -208,6 +208,10 @@ namespace RevitAgent.Bridge.Tools
 
             // What Revit resolved (e.g. ID_FILE_SAVE) is checked too, whatever the agent's text looked like.
             RefuseBlocked(RevitAgent.Contracts.Bridge.CommandSafety.ResolvedIdBlockReason(id.Name, command));
+            if (ctx.Args.Bool(RevitAgent.Contracts.Bridge.ScriptCommands.RefuseArgument, false) && RevitAgent.Contracts.Bridge.ScriptCommands.IsScriptTool(id.Name))
+            {
+                RefuseBlocked("command_post refuses '" + command + "': it opens a script tool (" + id.Name + "), and RevitAgent is in level Safe. Only the owner can switch on level Auto.");
+            }
 
             if (!ctx.App.CanPostCommand(id))
             {

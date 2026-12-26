@@ -48,6 +48,11 @@ public sealed class HumanAskTool : GatewayTool
         CheckLength("title", title, HumanQuestionForm.MaxTitleChars);
         var from = call.GetString("from");
         CheckLength("from", from, HumanQuestionForm.MaxFromChars);
+        if (from?.Replace(" ", string.Empty).Contains("RevitAgent", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            throw GatewayException.Validation("Argument 'from' cannot be RevitAgent: that is the sender of its own approval questions, which this one must not look like. Name the job or project.");
+        }
+
 
         var options = call.GetStringList("options");
         if (options.Count is < HumanQuestionKeyboard.MinOptions or > HumanQuestionKeyboard.MaxOptions)

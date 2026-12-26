@@ -232,7 +232,7 @@ recorder_export {name: "room-schedule-ui"}
 - `recorder_start {name?, restart?}` records the **successful** calls of the current MCP session. Already recording: `CONFLICT` unless `restart: true`.
 - Recorded: action and write tools (UI click/type/select..., Revit commands, model writes) and verification reads (`ui_expect`, `ui_wait`, `ui_read_table`, `model_query_elements`, `schedule_read`, `doc_info`). Not recorded: failed calls, `recorder_*`, `scenario_*`, `gateway_*`, and `macro_run` itself (its steps are recorded, so a replay needs no macro). At most 5000 calls per session, kept in memory until the gateway restarts.
 - `recorder_stop` stops and returns the call counts per tool.
-- `recorder_export {name, out_dir?, overwrite?, session_id?}`: `name` is lower-case letters, digits, `-`, `_`. Default target `<home>\scenarios\<name>\`; `out_dir` must be inside the home folder. An existing folder is `CONFLICT` unless `overwrite: true`.
+- `recorder_export {name, out_dir?, overwrite?, session_id?}`: `name` is lower-case letters, digits, `-`, `_`. Default target `<home>\scenarios\<name>\`; `out_dir` must be inside the home folder. An existing folder is `CONFLICT` unless `overwrite: true`, which replaces only a folder that the recorder made.
 
 The draft it writes:
 

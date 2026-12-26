@@ -247,6 +247,17 @@ localized equivalents included). An unknown `action` is a validation error. Warn
 
   "Read-only" also means a native text box of several lines without a tab stop: Revit shows its warnings ("319 elements and 4 views
   will be deleted") in one. A message that cannot be read is refused too, and so is a modal prompt that did not come back completely (a busy Revit): the error says so. Take a `ui_screenshot`, wait a moment and try again.
+- In level Safe (the default, [README.md](README.md), section 4) input to a script tool is refused with `PERMISSION_DENIED`: the ribbon
+  buttons of Dynamo, macros, Python and the Add-In Manager, also when clicked at coordinates, their windows, and the windows these own.
+  Snapshots and screenshots of them still work. F10 and Alt+letter (key tips) are refused in the main window of Revit too.
+- While only copies may be edited (always in level Safe), a file dialog (Open, Save As, Browse) takes only this:
+  1. `ui_type` a full path into the file name box: `type=Edit id=1001`, in the Open dialog of Windows `type=Edit id=1148` (a refusal names the right one);
+  2. `ui_click` the main button: `id=1 type=Button`.
+
+  *Cancel* (`id=2`), file types, options and check boxes work as well. The file list, folders, address bar, *Delete*, *Tools*, clicks at
+  coordinates and keys other than Esc are refused. A file is saved only in the run folder. A Revit file outside it is not opened: copy it
+  with `sandbox_copy_model`. Recent files are refused for the same reason.
+- Clicks and keys are refused (`SANDBOX_VIOLATION`) while the active model is a file outside the run folder. `doc_open` your copy again to make it the active one.
 - Tests (`tests/RevitAgent.Tests/Ui`) only target the test app they start, kill it at the end, and skip
   (not fail) when the desktop is locked, non-interactive, or `REVITAGENT_SKIP_UI_TESTS=1`.
 

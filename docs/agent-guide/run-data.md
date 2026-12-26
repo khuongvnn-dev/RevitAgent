@@ -6,7 +6,7 @@ Every scenario run (through `scenario_run` or the dashboard) and every sandbox r
 
 - **Never deleted.** Everything a run produces (model copy, step logs, evidence screenshots, reports) is kept forever. There is no cleanup logic that deletes data.
 - **Never overwritten.** Each run folder name contains a random 6-character hex id (`<id6>`), so a new folder is always independent and an old one is never reused or overwritten.
-- **Configurable root.** Set in `%REVITAGENT_HOME%\config\run-store.json` (default `%REVITAGENT_HOME%\runs`, that is `%LOCALAPPDATA%\RevitAgent\runs`). Changing the root only affects new runs; older runs stay reachable. The change takes effect at once: `gateway_get_info` reports the folder in use as `paths.runs`. Only a Revit that RevitAgent started before the change keeps refusing to save into the new folder; start it again.
+- **Configurable root.** Stored in `%REVITAGENT_HOME%\config\run-store.json` (default `%REVITAGENT_HOME%\runs`, that is `%LOCALAPPDATA%\RevitAgent\runs`). Change it on the page Settings: a file that was changed by hand is not used, and the new folder must be empty. Changing the root only affects new runs; older runs stay reachable. The change takes effect at once: `gateway_get_info` reports the folder in use as `paths.runs`. Only a Revit that RevitAgent started before the change keeps refusing to save into the new folder; start it again.
 
 ## 2. Folder structure
 

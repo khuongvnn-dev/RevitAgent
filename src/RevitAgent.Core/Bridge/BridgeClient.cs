@@ -116,12 +116,13 @@ public sealed class BridgeClient
 
     /// <summary>Calls <paramref name="tool"/> in the Bridge of Revit <paramref name="pid"/> and returns its JSON result.</summary>
     /// <param name="budget">Total time the caller grants; the Bridge gets a slightly shorter execution timeout.</param>
-    public async Task<JsonElement> CallAsync(int pid, string tool, JsonElement? args, TimeSpan budget, CancellationToken cancellationToken)
+    /// <param name="beforeSend">Runs after every wait, right before the request goes out; throws when the owner no longer allows the call.</param>
+    public async Task<JsonElement> CallAsync(int pid, string tool, JsonElement? args, TimeSpan budget, CancellationToken cancellationToken, Action? beforeSend = null)
     {
         EnsureRevitProcess(pid);
         if (BypassesQueue(tool))
         {
-            return await CallCoreAsync(pid, tool, args, budget, cancellationToken).ConfigureAwait(false);
+            return await CallCoreAsync(pid, tool, args, budget, beforeSend, cancellationToken).ConfigureAwait(false);
         }
 
         // Serialize per Revit pid: the wait counts against the budget; cancellation releases (or never takes) the slot.
@@ -154,7 +155,7 @@ public sealed class BridgeClient
             {
                 try
                 {
-                    return await CallCoreAsync(pid, tool, args, budget - sw.Elapsed, cancellationToken).ConfigureAwait(false);
+                    return await CallCoreAsync(pid, tool, args, budget - sw.Elapsed, beforeSend, cancellationToken).ConfigureAwait(false);
                 }
                 catch (GatewayException ex) when (IsStillRunningAnother(ex) && sw.Elapsed < wait)
                 {
@@ -170,7 +171,7 @@ public sealed class BridgeClient
         }
     }
 
-    private async Task<JsonElement> CallCoreAsync(int pid, string tool, JsonElement? args, TimeSpan budget, CancellationToken cancellationToken)
+    private async Task<JsonElement> CallCoreAsync(int pid, string tool, JsonElement? args, TimeSpan budget, Action? beforeSend, CancellationToken cancellationToken)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var pipeName = PipeName(pid);
@@ -212,6 +213,7 @@ public sealed class BridgeClient
             bridgeTimeout = TimeSpan.FromSeconds(1);
         }
 
+        beforeSend?.Invoke();
         var request = new BridgeRequest
         {
             Id = Guid.NewGuid().ToString("N")[..12],

@@ -1,4 +1,4 @@
-namespace RevitAgent.Host.Config;
+namespace RevitAgent.Core.Config;
 
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -77,6 +77,12 @@ public sealed class AppConfig
     /// The name is the one from before they were called Pre: it stands in the settings files.
     /// </summary>
     public bool EarlyAccess { get; set; }
+
+    /// <summary>
+    /// The owner closed the AI gate (button on the page Now). It stays closed after a restart, and a gateway without the dashboard
+    /// obeys it too (<see cref="OwnerSettings"/>), until the owner opens it again.
+    /// </summary>
+    public bool GateClosed { get; set; }
 
     public string IpcPipeName { get; set; } = HostInstance.PipeName;
 }

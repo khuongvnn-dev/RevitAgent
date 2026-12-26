@@ -218,8 +218,17 @@ public static class InputSender
             throw GatewayException.Validation($"Keys '{keys}' end with a modifier (+ ^ %) that applies to nothing.");
         }
 
+        if (result.Any(LeavesTheWindow))
+        {
+            throw GatewayException.Denied($"Keys '{keys}' refused: Ctrl+Esc, Alt+Esc and Alt+Tab leave the target window for the Start menu or another program.");
+        }
+
         return result;
     }
+
+    /// <summary>Ctrl+Esc (Start menu), Ctrl+Shift+Esc (Task Manager), Alt+Esc and Alt+Tab (another program): Windows takes them, whatever has the focus.</summary>
+    private static bool LeavesTheWindow(KeyStroke s) =>
+        (s.VirtualKey == 0x1B && (s.Modifiers.Contains(VkControl) || s.Modifiers.Contains(VkMenu))) || (s.VirtualKey == 0x09 && s.Modifiers.Contains(VkMenu));
 
     /// <summary>True when the sequence contains Alt+F4 (closes the window that has focus).</summary>
     public static bool ContainsAltF4(IEnumerable<KeyStroke> strokes) =>

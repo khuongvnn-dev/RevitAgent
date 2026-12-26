@@ -241,10 +241,11 @@ public sealed class RevitProcessService : IDisposable
             psi.ArgumentList.Add(a);
         }
 
+        var environment = LaunchEnvironment();
         Process process;
         try
         {
-            process = _starter(psi, LaunchEnvironment()) ?? throw GatewayException.Dependency($"Revit {install.Year} did not start.");
+            process = _starter(psi, environment) ?? throw GatewayException.Dependency($"Revit {install.Year} did not start.");
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
@@ -257,7 +258,7 @@ public sealed class RevitProcessService : IDisposable
         {
             try
             {
-                _launched.Register(process, install.Year, request.TieToGateway);
+                _launched.Register(process, install.Year, request.TieToGateway, saveGuard: manifest && environment[SandboxSaveGuard.SandboxRootVariable] is not null); // the guard is part of the Bridge
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
@@ -424,6 +425,11 @@ public sealed class RevitProcessService : IDisposable
                 new { pid, needs = "owner_approval", channel = decision.Channel, reason = decision.Reason });
         }
 
+        if (_policy is { MaxPermission: < ToolPermission.Admin })
+        {
+            throw GatewayException.Denied($"The owner lowered the limits to '{_policy.MaxPermission}' meanwhile; nothing was sent to Revit pid {pid}.");
+        }
+
         // The owner had minutes to answer: the pid must still be the same process (pid reuse).
         if (start is null || !LaunchedProcessRegistry.IsSameLiveProcess(pid, start.Value))
         {
@@ -513,7 +519,7 @@ public sealed class RevitProcessService : IDisposable
     /// </summary>
     public IReadOnlyDictionary<string, string?> LaunchEnvironment()
     {
-        var roots = _policy is { EnforceSandbox: true } && _paths is not null ? SandboxSaveGuard.JoinRoots(_policy.SandboxRoots(_paths)) : null;
+        var roots = _policy is { CopiesOnly: true } && _paths is not null ? SandboxSaveGuard.JoinRoots(_policy.SandboxRoots(_paths)) : null;
         return new Dictionary<string, string?>
         {
             [SandboxSaveGuard.LaunchedVariable] = "1",
@@ -592,7 +598,7 @@ public sealed class RevitProcessService : IDisposable
                 throw GatewayException.Validation($"Launch argument '{a}' is not valid.");
             }
 
-            if (ForbiddenArgExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) || existing)
+            if (ForbiddenArgExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) || existing || s.IndexOfAny(['"', '\\', ':']) >= 0) // a quote could end the argument early; a path may name a file that comes later
             {
                 throw GatewayException.Validation(
                     $"Launch argument '{a}' names a file or folder. revit_launch starts Revit without a model: copy the model with sandbox_copy_model and open the copy with doc_open. Journal files are not accepted; only switches such as /language ENU are.");

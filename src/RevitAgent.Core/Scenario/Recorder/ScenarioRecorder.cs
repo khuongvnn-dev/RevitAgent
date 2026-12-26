@@ -102,7 +102,7 @@ public sealed class ScenarioRecorder : IToolCallObserver
 
     public void OnCompleted(ToolCall call, IGatewayTool tool, ToolResult result, TimeSpan duration)
     {
-        if (result.IsError || !_sessions.TryGetValue(call.SessionId, out var session) || !session.Active || !ShouldRecord(tool.Name, tool.Permission))
+        if (result.IsError || !_sessions.TryGetValue(call.SessionId, out var session) || !session.Active || !ShouldRecord(tool.Name, tool.Permission) || call.GetBool("validate_only")) // a check of a script did nothing and may hold steps that are refused
         {
             return;
         }

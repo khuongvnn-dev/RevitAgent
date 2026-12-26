@@ -236,6 +236,8 @@ public class AddinAllowlistTests
         Assert.Equal("{ not json", File.ReadAllText(store.FilePath));
 
         File.WriteAllText(store.FilePath, """{ "version": 2, "entries": [] }""");
+        Assert.Contains("dashboard", store.Load().Error);
+        RevitAgent.Core.Config.OwnerSeal.Write(store.FilePath); // as a newer RevitAgent wrote it
         Assert.Contains("version", store.Load().Error);
         var d = sp.GetRequiredService<AddinAllowlist>().Decide(new[] { Sample });
         Assert.Equal(AddinTrustAction.NoDecision, d.Action);

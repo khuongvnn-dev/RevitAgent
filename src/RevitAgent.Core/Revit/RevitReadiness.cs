@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Audit;
 using RevitAgent.Core.Notify;
+using RevitAgent.Core.Policy;
 using RevitAgent.Core.Revit.Native;
 using RevitAgent.Core.Sandbox;
 using RevitAgent.Core.Tools;
@@ -186,11 +187,16 @@ public sealed class RevitReadiness : IRevitReadiness
     private readonly EvidenceService _evidence;
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _locks = new();
     private readonly OwnerQuestions<EscalationOutcome> _questions = new();
+    private readonly ActionGuard? _guard;
+    private readonly GatewayPolicy? _policy;
 
     public RevitReadiness(
         AgentPaths paths, DialogRuleProvider rules, LaunchedProcessRegistry launched, GatewayEvents events, AddinAllowlist allowlist, AuditLog audit,
-        IHumanEscalation? escalation = null, INotifier? notifier = null, EvidenceService? evidence = null, OwnerLanguage? language = null)
+        IHumanEscalation? escalation = null, INotifier? notifier = null, EvidenceService? evidence = null, OwnerLanguage? language = null,
+        ActionGuard? guard = null, GatewayPolicy? policy = null)
     {
+        _guard = guard;
+        _policy = policy;
         _evidence = evidence ?? new EvidenceService();
         _language = language ?? new OwnerLanguage();
         _escalation = escalation;
@@ -202,6 +208,12 @@ public sealed class RevitReadiness : IRevitReadiness
         _allowlist = allowlist;
         _audit = audit;
     }
+
+    /// <summary>
+    /// True while the gateway may press a button in this Revit: the ceiling allows it, and a Revit of the owner has a grant. Read tools
+    /// (doc_export) wait on Revit too, and the owner can take the right back while a call waits: asked before every press.
+    /// </summary>
+    private bool MayPress(int pid) => _policy is not { MaxPermission: < ToolPermission.Interact } && _guard?.MayAct(pid) != false;
 
     public RevitSnapshot Detect(int pid)
     {
@@ -323,7 +335,7 @@ public sealed class RevitReadiness : IRevitReadiness
                 // 0. "Security - Unsigned Add-In" of a Revit THIS gateway launched: the owner's allowlist decides (Load Once /
                 //    Do Not Load). Only here, never on an agent's request; anything unclear falls through to the forbidden stop.
                 var unsigned = current.FirstOrDefault(c => c.Raw.Kind == BlockerKinds.Dialog && AddinAllowlistPolicy.IsUnsignedAddinTitle(c.Raw.Window.Title));
-                if (unsigned.Raw is not null && trustAttempts.GetValueOrDefault(unsigned.Raw.Window.Hwnd) < 3 && _launched.IsOwned(pid))
+                if (unsigned.Raw is not null && trustAttempts.GetValueOrDefault(unsigned.Raw.Window.Hwnd) < 3 && _launched.IsOwned(pid) && MayPress(pid))
                 {
                     trustAttempts[unsigned.Raw.Window.Hwnd] = trustAttempts.GetValueOrDefault(unsigned.Raw.Window.Hwnd) + 1;
                     var (answered, retry) = TryAnswerUnsignedAddin(pid, unsigned.Raw, snap.ProcessName, rules, options, shots);
@@ -354,7 +366,7 @@ public sealed class RevitReadiness : IRevitReadiness
                 {
                     // 1b. Unattended run that opted in, Revit launched by this gateway: ask the owner on Telegram (twice per window at most,
                     //     when the click did not close it). Anything unclear falls through to the stop below.
-                    if (options.EscalateForbiddenDialogs && _escalation is not null && _launched.IsOwned(pid) &&
+                    if (options.EscalateForbiddenDialogs && _escalation is not null && _launched.IsOwned(pid) && MayPress(pid) &&
                         forbidden.Raw.Kind is BlockerKinds.Dialog or BlockerKinds.ModalWindow &&
                         escalations.GetValueOrDefault(forbidden.Raw.Window.Hwnd) < 2)
                     {
@@ -390,7 +402,7 @@ public sealed class RevitReadiness : IRevitReadiness
                 }
 
                 // 2. Informational rules → click precisely, then re-observe.
-                if (options.ApplyRules)
+                if (options.ApplyRules && MayPress(pid))
                 {
                     var ruled = current.FirstOrDefault(c => c.Blocker.Category == DialogCategories.Info && c.Details is not null &&
                                                           ruleAttempts.GetValueOrDefault(c.Raw.Window.Hwnd) < 2);
@@ -425,7 +437,7 @@ public sealed class RevitReadiness : IRevitReadiness
                     // 3a. revit_launch / revit_wait_ready on a Revit THIS gateway launched: a harmless dialog with a safe-dismiss
                     //     button (Close / Cancel / Later, SafeDismissPolicy) is pressed instead of stopping. Twice per window at most.
                     var stuckHwnd = stuck.Raw.Window.Hwnd;
-                    if (options.SafeDismissFor is { Length: > 0 } operation && options.ApplyRules &&
+                    if (options.SafeDismissFor is { Length: > 0 } operation && options.ApplyRules && MayPress(pid) &&
                         stuck.Raw.Kind is BlockerKinds.Dialog or BlockerKinds.ModalWindow &&
                         dismissAttempts.GetValueOrDefault(stuckHwnd) < 2)
                     {
@@ -727,7 +739,7 @@ public sealed class RevitReadiness : IRevitReadiness
     public IReadOnlyList<HandledDialog> AnswerRuledDialogs(int pid, IReadOnlySet<string>? skipHwnds = null)
     {
         var snap = Detect(pid);
-        if (!snap.Alive || snap.Blockers.Count == 0)
+        if (!snap.Alive || snap.Blockers.Count == 0 || !MayPress(pid))
         {
             return Array.Empty<HandledDialog>();
         }
@@ -760,7 +772,7 @@ public sealed class RevitReadiness : IRevitReadiness
     /// <inheritdoc />
     public IReadOnlyList<HandledDialog> SafeDismissDialogs(int pid, string operation, IReadOnlySet<string>? skipHwnds = null)
     {
-        if (!_launched.IsOwned(pid))
+        if (!_launched.IsOwned(pid) || !MayPress(pid))
         {
             return Array.Empty<HandledDialog>();
         }
@@ -807,7 +819,7 @@ public sealed class RevitReadiness : IRevitReadiness
     }
 
     /// <inheritdoc />
-    public HandledDialog? DismissSaveReminder(int pid, string operation) =>
+    public HandledDialog? DismissSaveReminder(int pid, string operation) => !MayPress(pid) ? null :
         Detect(pid).Blockers.Where(b => b.Kind == BlockerKinds.Dialog && SafeDismissPolicy.IsSaveReminder(b.Window.Title))
             .Select(b => TrySafeDismiss(pid, b, operation)).FirstOrDefault(h => h is not null);
 

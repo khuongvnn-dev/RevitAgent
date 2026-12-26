@@ -112,6 +112,9 @@ answered with its **don't-save** button (`No`, `Don't save`, `Discard` or the lo
 `discard_changes: true` — to `revit_handle_dialog` or `revit_close`. Do this only for sandbox copies or when the user
 agreed to lose the changes. In any other Revit the user answers save prompts. Saving (`Yes`) is never clicked.
 
+A dialog that belongs to a script tool (Dynamo, Macro Manager...) is refused in level Safe, whatever its category ([README.md](README.md), section 4).
+A file dialog follows its own rule, also for `revit_handle_dialog`: [ui-automation.md](ui-automation.md), section 9.
+
 ### 4a. Unsigned add-ins: the allowlist exception
 
 Every Revit start can show the TaskDialog **`Security - Unsigned Add-In`** (text lines `Name: ...` and `Location: ...`; buttons
@@ -122,7 +125,7 @@ for you — `revit_handle_dialog`, `ui_click` and `ui_keys` refuse it, even for 
 - the pid was launched by the gateway (`launched_by_gateway: true`); a Revit the user started is never touched;
 - the dialog was read completely, `Name:` and `Location:` were parsed unambiguously, `Location` is a full path, and no other
   forbidden term (license, delete, ...) appears in the dialog;
-- `%REVITAGENT_HOME%\config\addin-allowlist.json` is readable (a corrupt file = nothing is pressed).
+- `%REVITAGENT_HOME%\config\addin-allowlist.json` is readable and was written by the dashboard (a corrupt file, or one changed by hand = nothing is pressed).
 
 Decision: an **enabled** entry whose `name` equals the dialog's name (case-insensitive) and whose `path_pattern` matches the full
 path (case-insensitive glob: `*` = any characters except `\`, `**` = any characters, `?` = one character) → **Load Once**;

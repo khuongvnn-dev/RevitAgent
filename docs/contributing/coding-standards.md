@@ -37,4 +37,6 @@
 - The gateway never answers security, licence, recovery or delete/overwrite dialogs on its own. The only exceptions are
   the documented ones in [../agent-guide/revit-process-and-dialogs.md](../agent-guide/revit-process-and-dialogs.md).
 - No tool runs arbitrary code; no tool saves over an original model.
+- No tool, argument or settings value switches on level Auto or opens the AI gate: only the owner's buttons on the dashboard do
+  ([ADR-007](../architecture/decisions/adr-007-safety-levels.md)). Check `GatewayPolicy.CopiesOnly`, not `EnforceSandbox`.
 - A new tool that changes a model must declare the right permission and use the sandbox policy.

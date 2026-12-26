@@ -64,10 +64,18 @@ public sealed class FamilySearchTool : GatewayTool
             throw GatewayException.Validation($"'{wrong}' in places is not the full path of a folder or an .rvt file.");
         }
 
-        var readable = call.GetBool("read_models");
-        if (readable && _policy.MaxPermission < ToolPermission.Write)
+        void EnsureMayOpenModels()
         {
-            throw GatewayException.Denied($"read_models opens copies of model files in Revit, which needs permission '{ToolPermission.Write}'; the gateway currently allows up to '{_policy.MaxPermission}'. Search without it, or ask the owner.");
+            if (_policy.MaxPermission < ToolPermission.Write)
+            {
+                throw GatewayException.Denied($"read_models opens copies of model files in Revit, which needs permission '{ToolPermission.Write}'; the gateway currently allows up to '{_policy.MaxPermission}'. Search without it, or ask the owner.");
+            }
+        }
+
+        var readable = call.GetBool("read_models");
+        if (readable)
+        {
+            EnsureMayOpenModels();
         }
 
         var year = _files.YearOf(pid);
@@ -118,6 +126,7 @@ public sealed class FamilySearchTool : GatewayTool
 
             if (families is null && readable && clock.Elapsed < ModelTime)
             {
+                EnsureMayOpenModels(); // the owner may have lowered the ceiling since the last model
                 _guard.EnsureGrant(Name, pid); // a Revit of the user is busy for minutes
                 try
                 {

@@ -14,7 +14,7 @@ Before opening a pull request into `uat`, tick every item.
 - [ ] **No stray files:** no `.rvt`, `.cfs`, `.tmp`, `bin/`, `obj/` in `git status`.
 - [ ] **No private data:** no real project, model, company or user names or paths in code, docs, tests or examples.
 - [ ] **Docs updated:** the matching page in `docs/` (and `README.md` if user-visible) reflects the change; relative links resolve.
-- [ ] **Safety rules intact:** nothing lets an agent answer a security dialog, save over an original model or run arbitrary code.
+- [ ] **Safety rules intact:** nothing lets an agent answer a security dialog, save over an original model, run arbitrary code, switch on level Auto or open the AI gate.
 
 ## 2. Description template
 

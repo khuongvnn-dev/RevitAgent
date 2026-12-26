@@ -56,12 +56,14 @@ public sealed class GatewayPipeListener : IAsyncDisposable
 
     public async Task StopAsync()
     {
-        if (_cts is null)
+        // Taken over before the wait: a Start in the meantime has fields of its own, which a second StopAsync finds.
+        if (Interlocked.Exchange(ref _cts, null) is not { } cts)
         {
             return;
         }
 
-        _cts.Cancel();
+        var acceptLoop = Interlocked.Exchange(ref _acceptLoop, null);
+        cts.Cancel();
         Task[] pending;
         lock (_gate)
         {
@@ -70,16 +72,14 @@ public sealed class GatewayPipeListener : IAsyncDisposable
 
         try
         {
-            await Task.WhenAll(pending.Append(_acceptLoop ?? Task.CompletedTask)).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await Task.WhenAll(pending.Append(acceptLoop ?? Task.CompletedTask)).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         }
         catch (Exception)
         {
             // Sessions end on cancellation; a slow one must not block shutdown.
         }
 
-        _cts.Dispose();
-        _cts = null;
-        _acceptLoop = null;
+        cts.Dispose();
     }
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);

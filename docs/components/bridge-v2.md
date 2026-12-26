@@ -140,7 +140,7 @@ A tool that changes the model or saves it sets `SandboxDocument: true`. The Brid
 sandbox root, so `BridgeForwardingTool` first calls `doc_info` with the agent's `document` key, takes `path` (or
 `opened_from` for a detached copy), refuses with SANDBOX_VIOLATION unless `GatewayPolicy.IsInSandbox` accepts it, and
 forwards `document` pinned to that full path; the Bridge resolves a path key exactly (never by title, because a sandbox
-copy keeps the original's file name). Skipped when sandbox enforcement is off. Like every Write/Interact tool, it is also
+copy keeps the original's file name). Skipped only in level Auto with the owner's switch *Edit copies only* off (`GatewayPolicy.CopiesOnly`). Like every Write/Interact tool, it is also
 subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's dashboard grant).
 
 ## Installation

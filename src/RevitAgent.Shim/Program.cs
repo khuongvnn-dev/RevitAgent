@@ -13,8 +13,10 @@ namespace RevitAgent.Shim
     using RevitAgent.Core;
     using RevitAgent.Core.Audit;
     using RevitAgent.Core.Composition;
+    using RevitAgent.Core.Config;
     using RevitAgent.Core.Mcp;
     using RevitAgent.Core.Notify;
+    using RevitAgent.Core.Policy;
     using RevitAgent.Core.Report;
 
     /// <summary>
@@ -23,8 +25,9 @@ namespace RevitAgent.Shim
     /// Default (relay): connect to the RevitAgent Host dashboard on \\.\pipe\revitagent-mcp and copy bytes
     /// both ways — the Host runs the official MCP SDK, so the Shim never parses the protocol. If the Host is
     /// not running it is started (minimized) and awaited. If it still cannot be reached, the Shim falls back to
-    /// running the gateway in-process (headless) so the agent always gets a working server. Not when the dashboard runs with a
-    /// closed pipe: then the owner closed the gate, and the client gets that as an error (exit code 3).
+    /// running the gateway in-process (headless), with the owner's settings (<see cref="OwnerSettings"/>) and always in level Safe.
+    /// When the owner closed the AI gate, or the settings cannot be read, no gateway runs at all, also not with --headless: the
+    /// client gets the reason as an error (exit code 3).
     ///
     /// First argument "ask": send one question to the owner on Telegram and print the answer (see <see cref="AskCommand"/>); no MCP on stdio.
     /// First argument "report": gather the logs into a ZIP for a problem report (see <see cref="ReportCommand"/>); no MCP on stdio.
@@ -111,7 +114,7 @@ namespace RevitAgent.Shim
 
             if (!headless)
             {
-                var pipe = await ConnectOrStartHostAsync(pipeName, autostart, hostExe, cts.Token).ConfigureAwait(false);
+                var (pipe, refusal) = await ConnectOrStartHostAsync(pipeName, autostart, hostExe, cts.Token).ConfigureAwait(false);
                 if (pipe is not null)
                 {
                     await using (pipe)
@@ -123,40 +126,82 @@ namespace RevitAgent.Shim
                     return 0;
                 }
 
-                if (HostInstance.IsRunning())
+                if (refusal is not null)
                 {
-                    return await RefuseAsync(GateClosed, cts.Token).ConfigureAwait(false);
+                    return await RefuseAsync(refusal, cts.Token).ConfigureAwait(false);
                 }
 
                 Log("RevitAgent Host not reachable; running the gateway headless in this process.");
             }
 
+            return await RunHeadlessAsync(profile, cts.Token).ConfigureAwait(false);
+        }
+
+        /// <summary>The gateway in this process, with the rights the owner chose in the dashboard.</summary>
+        private static async Task<int> RunHeadlessAsync(string? profile, CancellationToken ct)
+        {
+            if (OwnerSettings.Read(Paths, out var refusal) is not { } settings)
+            {
+                return await RefuseAsync(refusal!, ct).ConfigureAwait(false);
+            }
+
             using var working = new Mutex(false, HostInstance.WorkName);
             LogFiles.Write(Paths, "gateway", ProgramInfo.Describe() + ", headless");
             await using var services = GatewayServices.BuildGateway();
+            var policy = services.GetRequiredService<GatewayPolicy>();
+            GatewayPolicySettings.Apply(settings, policy);
+            services.GetRequiredService<OwnerLanguage>().Culture = settings.Language;
             var revitList = new RevitAgent.Core.Revit.RevitListStore(services.GetRequiredService<AgentPaths>());
             RevitAgent.Core.Revit.RevitInstallations.ExtraExecutables = () => revitList.Load().Executables; // as the dashboard does
             services.GetService<RevitAgent.Core.Revit.RevitWatchdog>()?.Start();
-            await services.GetRequiredService<McpGatewayServer>().RunStdioAsync(cts.Token, profile).ConfigureAwait(false);
+
+            using var following = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var closed = OwnerSettings.FollowAsync(Paths, policy, TimeSpan.FromSeconds(2), following.Token);
+            var session = services.GetRequiredService<McpGatewayServer>().RunStdioAsync(following.Token, profile);
+            var first = await Task.WhenAny(session, closed).ConfigureAwait(false);
+            if (first == closed && !ct.IsCancellationRequested)
+            {
+                Log(closed.IsCompletedSuccessfully ? await closed.ConfigureAwait(false) : OwnerSettings.Unreadable);
+                following.Cancel(); // cuts off the AI, as closing the gate does in the dashboard
+                await Task.WhenAny(session, Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None)).ConfigureAwait(false);
+                return RefusedExitCode;
+            }
+
+            await session.ConfigureAwait(false);
+            following.Cancel();
             return 0;
         }
 
-        private static async Task<NamedPipeClientStream?> ConnectOrStartHostAsync(string pipeName, bool autostart, string? hostExe, CancellationToken ct)
+        /// <summary>The pipe of the dashboard, which is started when it does not run. Without a pipe: why no AI may work, or null when the dashboard just cannot be reached.</summary>
+        private static async Task<(NamedPipeClientStream? Pipe, string? Refusal)> ConnectOrStartHostAsync(string pipeName, bool autostart, string? hostExe, CancellationToken ct)
         {
             var pipe = await ConnectAsync(pipeName, TimeSpan.FromMilliseconds(800), ct).ConfigureAwait(false);
-            if (pipe is null && HostInstance.IsRunning())
+            if (pipe is not null)
+            {
+                return (pipe, null);
+            }
+
+            // A closed gate stays closed: do not start the dashboard only to wait for a pipe that will not open.
+            if (OwnerSettings.Read(Paths, out var refusal) is null)
+            {
+                return (null, refusal);
+            }
+
+            if (HostInstance.IsRunning())
             {
                 pipe = await ConnectAsync(pipeName, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false); // it may be starting
             }
-            else if (pipe is null && autostart && TryStartHost(hostExe))
+            else if (autostart && TryStartHost(hostExe))
             {
                 pipe = await ConnectAsync(pipeName, TimeSpan.FromSeconds(25), ct).ConfigureAwait(false);
             }
 
-            return pipe;
+            return (pipe, pipe is null && HostInstance.IsRunning() ? NoPipe : null);
         }
 
-        private const string GateClosed = "RevitAgent is running, but its AI gate is closed (or it uses another pipe name). Ask the owner to open the gate in the dashboard, page Now, then connect again.";
+        private const int RefusedExitCode = 3;
+
+        private const string NoPipe = "RevitAgent is running, but its AI gate is closed (or it uses another pipe name). Ask the owner to open the gate in the dashboard, page Now, then connect again.";
 
         /// <summary>Answers the client's first request with the reason, so that it shows more than "connection closed".</summary>
         private static async Task<int> RefuseAsync(string reason, CancellationToken ct)
@@ -181,7 +226,7 @@ namespace RevitAgent.Shim
                 // The exit code and stderr still say it.
             }
 
-            return 3;
+            return RefusedExitCode;
         }
 
         private static async Task<NamedPipeClientStream?> ConnectAsync(string pipeName, TimeSpan timeout, CancellationToken ct)
@@ -359,11 +404,12 @@ namespace RevitAgent.Shim
             try
             {
                 // Never in-process: a second reader of the same bot would take answers away from a running RevitAgent.
-                await using var pipe = await ConnectOrStartHostAsync(
+                var (connected, refusal) = await ConnectOrStartHostAsync(
                     ask.PipeName ?? HostInstance.PipeName, ask.Autostart,
                     ask.HostExe ?? Environment.GetEnvironmentVariable("REVITAGENT_HOST_EXE"), cts.Token).ConfigureAwait(false);
+                await using var pipe = connected;
                 return Print(pipe is null
-                    ? AskCommand.Error(AskCommand.ExitUnavailable, GatewayErrorCodes.DependencyFailed, (HostInstance.IsRunning() ? GateClosed : "RevitAgent is not running and could not be started.") + " Nothing was sent.")
+                    ? AskCommand.Error(AskCommand.ExitUnavailable, GatewayErrorCodes.DependencyFailed, (refusal ?? "RevitAgent is not running and could not be started.") + " Nothing was sent.")
                     : await AskCommand.RunAsync(pipe, ask, cts.Token).ConfigureAwait(false));
             }
             catch (OperationCanceledException)

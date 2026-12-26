@@ -107,8 +107,12 @@ Do gateway thực thi, đúng cho mọi client:
 3. **Model chỉ mở từ sandbox** (`%REVITAGENT_HOME%\runs`, mặc định `%LOCALAPPDATA%\RevitAgent\runs`) và không bao giờ lưu đè bản gốc. Trong Revit do gateway mở, Bridge huỷ mọi lần lưu ra ngoài sandbox và mọi lần đồng bộ với central; bản sao workshared luôn được mở tách khỏi central.
    - Rủi ro còn lại: chỉ Bridge mới huỷ được việc lưu, nên Revit chưa có Bridge không có lớp chặn này trước thao tác giao diện. Trong Revit của chính người dùng khi đã bấm "Cho AI thao tác", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
 4. **Mọi lời gọi tool đều được audit** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); trần quyền (Read/Interact/Write/Admin) chỉnh ở dashboard.
-5. **Không có tool nào chạy mã tuỳ ý.**
+5. **Hai mức, chỉ chủ máy đổi được** ([ADR-007](docs/architecture/decisions/adr-007-safety-levels.md)). Không có tool nào chạy mã tuỳ ý. Khác nhau ở các công cụ script có sẵn trong Revit:
+   - **An toàn** (mặc định): Dynamo, macro, Python và Add-In Manager bị từ chối, và tool luôn chỉ sửa trên bản sao. Khi không tool nào làm được việc, agent dừng lại và nói rõ thiếu gì.
+   - **Tự động**: agent được tự tìm cách, kể cả dùng Dynamo, macro và script. Chủ máy bật trên dashboard trong 1, 4 hoặc 12 giờ; mức này tự hết khi hết giờ hoặc khi khởi động lại. Nguyên tắc 1 vẫn giữ nguyên.
+   - Rủi ro còn lại: công cụ script được nhận ra theo tên, nên add-in lạ có ô chạy script sẽ không bị nhận ra. Ở mức Tự động, script có quyền Windows của bạn, và các nguyên tắc 2-4 không áp được lên nó.
 6. **Cài Bridge cần chủ máy duyệt.** `bridge_install` ghi manifest của add-in và ghi AddInId của Bridge vào khoá registry CodeSigning theo người dùng của Revit. Revit 2024 vẫn hỏi một lần cho mỗi bản Bridge mới khi bạn tự mở Revit: chọn *Always Load*. Việc cài cần chủ máy duyệt, và `bridge_uninstall` xoá mục tin cậy đó. Sau khi cập nhật, RevitAgent thay các Bridge do chính nó cài bằng bản build mới mà không hỏi lại. Nó không bao giờ thêm Bridge vào bản Revit chưa có, và không đụng tới Bridge cài từ nơi khác.
+7. **Cổng AI đã tắt thì vẫn tắt**, kể cả sau khi khởi động lại, cho tới khi chủ máy mở. Giới hạn của chủ máy cũng có hiệu lực khi gateway chạy không có dashboard (`--headless`).
 
 ## Tài liệu
 

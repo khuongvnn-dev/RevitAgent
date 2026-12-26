@@ -179,6 +179,7 @@ public class ScheduleCreateToolTests
         var server = RunScriptedBridge(pipe, 1, (_, _) => """{"view_id":1}""", requests);
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out _, pipe);
         sp.GetRequiredService<GatewayPolicy>().EnforceSandbox = false;
+        sp.GetRequiredService<GatewayPolicy>().AllowAuto(TimeSpan.FromHours(1)); // level Safe edits copies only
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(
             "schedule_create",
             JsonSerializer.SerializeToElement(new { pid = Pid, document = "original", category = "OST_Levels", fields = new[] { "Name" } }),

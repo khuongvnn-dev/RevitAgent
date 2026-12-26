@@ -59,6 +59,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var pid = call.RequireInt("pid");
+        var stillAllowed = StillAllowed(pid);
         var args = BridgeToolCatalog.ForwardedArgs(call.Arguments);
         if (_definition.Prepare is not null)
         {
@@ -73,7 +74,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         JsonElement result;
         try
         {
-            result = await CallBridgeAsync(pid, args, callCts.Token).ConfigureAwait(false);
+            result = await CallBridgeAsync(pid, args, stillAllowed, callCts.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
         {
@@ -131,7 +132,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// Sends the call. The Bridge gives it back when a dialog stands in its way; it has not run then. When that dialog goes away by itself
     /// (<see cref="IRevitReadiness.ClearsByItself"/>, a progress window), the call is sent again within the time of the tool.
     /// </summary>
-    private async Task<JsonElement> CallBridgeAsync(int pid, JsonObject args, CancellationToken cancellationToken)
+    private async Task<JsonElement> CallBridgeAsync(int pid, JsonObject args, Action stillAllowed, CancellationToken cancellationToken)
     {
         var clock = Stopwatch.StartNew();
         while (true)
@@ -149,7 +150,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 }
 
                 var left = Timeout - clock.Elapsed;
-                return await _client.CallAsync(pid, Name, JsonSerializer.SerializeToElement(args), left > TimeToRepeat ? left : TimeToRepeat, cancellationToken).ConfigureAwait(false);
+                return await _client.CallAsync(pid, Name, JsonSerializer.SerializeToElement(args), left > TimeToRepeat ? left : TimeToRepeat, cancellationToken, stillAllowed).ConfigureAwait(false);
             }
             catch (GatewayException ex) when (_readiness is not null && WasGivenBackForADialog(ex))
             {
@@ -169,6 +170,35 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         }
     }
 
+    /// <summary>
+    /// The checks of the start of the call once more, for the moment it is sent: it may have waited for another call or a progress
+    /// window, and the owner may have lowered the limits, ended level Auto or taken "Let AI act" back meanwhile.
+    /// </summary>
+    private Action StillAllowed(int pid)
+    {
+        var policy = _services.Policy;
+        var (level, copiesOnly) = (policy.Level, policy.CopiesOnly);
+        return () =>
+        {
+            policy.EnsureAllowed(this);
+            if (Permission < ToolPermission.Interact)
+            {
+                return;
+            }
+
+            _services.Actions?.EnsureGrant(Name, pid);
+            if (Permission == ToolPermission.Interact)
+            {
+                _services.Input?.EnsureSaveGuard(pid, Name);
+            }
+
+            if ((policy.CopiesOnly && !copiesOnly) || (policy.Level == SafetyLevel.Safe && level != SafetyLevel.Safe))
+            {
+                throw GatewayException.Denied($"The owner took rights back while '{Name}' waited for Revit pid {pid}; it did NOT run. Look at gateway_get_info, then decide whether to call it again.", new { started = false });
+            }
+        };
+    }
+
     /// <summary>A call is not sent again for less than this.</summary>
     private static readonly TimeSpan TimeToRepeat = TimeSpan.FromSeconds(8);
 
@@ -185,7 +215,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// </summary>
     private async Task<JsonObject> PinSandboxDocumentAsync(int pid, JsonObject args, CancellationToken cancellationToken)
     {
-        if (!_services.Policy.EnforceSandbox)
+        if (!_services.Policy.CopiesOnly)
         {
             return args;
         }
@@ -212,9 +242,15 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} changes the model and works on sandbox copies only: '{file}' is outside the gateway sandbox. " +
+                $"{Name} {(Name == BridgeToolNames.CommandPost ? "works on the active document, which must be a sandbox copy" : "changes the model and works on sandbox copies only")}: '{file}' is outside the gateway sandbox. " +
                 "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.",
                 new { document = title, path = file });
+        }
+
+        if (Name == BridgeToolNames.CommandPost)
+        {
+            _services.Models?.NoteCopy(pid);
+            return args; // a posted command has no document of its own: it works on the active one, which was just checked
         }
 
         args["document"] = Path.GetFullPath(file);
@@ -340,8 +376,10 @@ public sealed class BridgeModule : IGatewayModule
         services.TryAddSingleton<IRevitProcessProbe, SystemRevitProcessProbe>();
         services.TryAddSingleton(new BridgeClientOptions());
         services.TryAddSingleton<BridgeClient>();
+        services.TryAddSingleton(sp => new ActiveModelGuard(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<ActionGuard>(), sp.GetRequiredService<BridgeClient>()));
         services.TryAddSingleton<Sandbox.EvidenceService>();
-        services.TryAddSingleton(sp => new BridgeToolServices(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<Sandbox.EvidenceService>()));
+        services.TryAddSingleton(sp => new BridgeToolServices(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<Sandbox.EvidenceService>(),
+            sp.GetRequiredService<InputTargetGuard>(), sp.GetRequiredService<ActionGuard>(), sp.GetRequiredService<ActiveModelGuard>()));
         services.TryAddSingleton(sp => BridgeInstallEnvironment.ForCurrentUser(sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<IRevitProcessProbe>()));
         services.TryAddSingleton<BridgeInstaller>();
 

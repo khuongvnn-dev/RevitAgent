@@ -22,6 +22,12 @@ public static class UiPaths
             throw GatewayException.Validation($"Invalid path '{requested}': {ex.Message}");
         }
 
+        // "run.json:x.png" is no new file but a hidden stream of run.json.
+        if (full.LastIndexOf(':') > 1)
+        {
+            throw GatewayException.Validation($"Invalid path '{requested}': a file name cannot contain ':'.");
+        }
+
         // The real target counts: a junction inside an evidence folder must not lead out of it.
         if (!RealPath.IsInside(full, paths.RunsDir) && !RealPath.IsInside(full, paths.CapturesDir))
         {

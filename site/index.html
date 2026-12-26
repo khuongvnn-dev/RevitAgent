@@ -234,11 +234,18 @@
     <p><b>Khi bạn đã cho, AI bấm và gõ được như người ngồi trước máy.</b> Nó có thể sửa mô hình đang mở, lưu đè lên tệp gốc, đồng bộ với tệp trung tâm của cả nhóm hoặc đóng Revit. Chỉ cho khi bạn ngồi xem, hoặc khi Revit đó đang mở một bản sao.</p>
   </div>
 
+  <h3>Mức An toàn và mức Tự động</h3>
+  <p>RevitAgent luôn bắt đầu ở <b class="ui">Mức An toàn</b>: AI chỉ dùng công cụ của RevitAgent và chỉ sửa trên bản sao. Dynamo, macro và các công cụ script khác mà RevitAgent nhận ra được thì bị chặn. Thiếu chức năng nào, AI phải dừng lại và báo bạn.</p>
+  <p>Muốn AI tự tìm cách làm, kể cả viết và chạy Dynamo, bấm <b class="btn">Bật mức Tự động</b> trên trang <b class="ui">Hiện tại</b> và chọn 1, 4 hoặc 12 giờ. Chỉ bạn bật được mức này. Hết giờ, hoặc khi RevitAgent khởi động lại, mức An toàn tự trở lại. Bấm <b class="btn">Về mức An toàn</b> để dừng sớm.</p>
+  <div class="note">
+    <p><b>Script chạy bằng quyền Windows của bạn.</b> Nó sửa hoặc xóa được cả tệp gốc và tệp ngoài Revit, và RevitAgent không chặn được việc đó. Khi mức Tự động kết thúc, script đang chạy dở không bị dừng.</p>
+  </div>
+
   <h3>Đặt giới hạn chung cho AI</h3>
   <p>Vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Quyền của AI</b>. Dòng <b class="ui">AI được làm tới đâu</b> có bốn mức, từ <b class="ui">Chỉ xem</b> đến <b class="ui">Toàn quyền, gồm mở và đóng Revit</b>. Mặc định là toàn quyền. Nếu bạn mới dùng và chỉ muốn AI đọc, chọn <b class="ui">Chỉ xem</b> rồi bấm <b class="btn">Lưu thay đổi</b>.</p>
-  <p>Cũng ở mục đó, <b class="ui">Chỉ sửa trên bản sao</b> đang bật. Hãy để nguyên: các công cụ sửa chỉ làm trên bản sao, và Bridge chỉ chặn lưu đè, khi nó đang bật.</p>
+  <p>Cũng ở mục đó, <b class="ui">Chỉ sửa trên bản sao</b> đang bật. Hãy để nguyên. Ở mức An toàn, các công cụ luôn chỉ sửa trên bản sao. Nếu bạn tắt nó và bật mức Tự động, các công cụ sửa được cả tệp gốc, và Revit mở trong lúc đó không được Bridge chặn lưu đè.</p>
   <p>Các giới hạn này áp dụng cho những việc AI làm qua RevitAgent. Chương trình AI có thể có quyền riêng trên máy bạn, ví dụ đọc và sửa tệp: hãy xem cài đặt của chính nó.</p>
-<p>Giới hạn chỉ có hiệu lực khi RevitAgent mở được. Nếu RevitAgent không mở được mà AI vẫn dùng được công cụ của nó, hãy <a href="#remove">bỏ kết nối</a> trong chương trình AI cho tới khi sửa xong.</p>
+<p>Khi cửa sổ RevitAgent không mở được, AI vẫn có thể dùng công cụ của nó, với đúng các giới hạn bạn đã lưu và luôn ở mức An toàn.</p>
   <p>Trang <b class="ui">Nhật ký</b> cho xem AI và RevitAgent đã làm gì. Lúc đầu nó chỉ hiện việc đáng chú ý: chọn <b class="btn">Tất cả</b> để thấy cả những lần AI đọc và bấm.</p>
 </section>
 
@@ -264,7 +271,7 @@
     <p><svg class="valve shut" aria-hidden="true"><use href="#valve"/></svg>Van đặc: cổng đang tắt</p>
   </div>
   <div class="note">
-<p><b>Cổng chỉ tắt trong lúc RevitAgent còn mở.</b> Mỗi lần RevitAgent khởi động, kể cả khi chương trình AI tự mở nó, cổng lại mở. Muốn chặn lâu dài, hãy để RevitAgent mở với cổng tắt, hoặc <a href="#remove">bỏ kết nối</a> trong chương trình AI.</p>
+<p><b>Cổng tắt cho tới khi chính bạn mở lại.</b> Đóng RevitAgent, khởi động lại máy hay để chương trình AI tự mở RevitAgent đều không mở cổng.</p>
 </div>
 <p>Muốn dùng lại, bấm <b class="btn">Mở cổng</b>, rồi đóng chương trình AI và mở lại để nó nối lại.</p>
   <p>Nếu chỉ muốn lấy lại một Revit bạn đã cho AI thao tác, bấm <b class="btn">Thu hồi</b> ở Revit đó. Van trên đường tới Revit đó đặc lại: AI chỉ còn đọc được.</p>

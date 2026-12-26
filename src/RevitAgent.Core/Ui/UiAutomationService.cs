@@ -97,9 +97,12 @@ public sealed class UiAutomationService : IDisposable
     private readonly SemaphoreSlim _inputLock = new(1, 1);
     private readonly AuditLog _audit;
     private readonly Policy.InputTargetGuard _inputGuard;
+    private readonly Bridge.ActiveModelGuard? _models;
 
-    public UiAutomationService(AgentPaths paths, AuditLog audit, Policy.InputTargetGuard inputGuard, Sandbox.EvidenceService? evidence = null)
+    public UiAutomationService(AgentPaths paths, AuditLog audit, Policy.InputTargetGuard inputGuard, Policy.GatewayPolicy policy, Sandbox.EvidenceService? evidence = null, Bridge.ActiveModelGuard? models = null)
     {
+        _models = models;
+        Policy = policy;
         Paths = paths;
         _audit = audit;
         _inputGuard = inputGuard;
@@ -110,6 +113,9 @@ public sealed class UiAutomationService : IDisposable
     public Sandbox.EvidenceService Evidence { get; }
 
     public AgentPaths Paths { get; }
+
+    /// <summary>The level (safe or auto) decides whether input may go to a script tool.</summary>
+    public Policy.GatewayPolicy Policy { get; }
 
     public UiaCore Core { get; } = new();
 
@@ -239,6 +245,47 @@ public sealed class UiAutomationService : IDisposable
     /// </summary>
     public void EnsureInputTarget(int pid, string what) => _inputGuard.EnsureAllowed(pid, what);
 
+    /// <summary>Throws SANDBOX_VIOLATION when input would go to an original that is open in a Revit of the user (<see cref="Bridge.ActiveModelGuard"/>).</summary>
+    public void EnsureActiveModel(UiOp op, TopLevelWindow w, string what) =>
+        _models?.EnsureCopy(w.ProcessId, w.IsModalDialog || !w.Enabled, what, op.Token);
+
+    /// <summary>
+    /// The window that really holds the element. UI Automation lists the windows that a window owns below it, so an element found from Revit's
+    /// main window can be in Dynamo or in a dialog: the checks must see that one. A popup without a title counts as the window that owns it.
+    /// </summary>
+    public TopLevelWindow WindowOf(UiOp op, IUIAutomationElement element, TopLevelWindow searched)
+    {
+        var walker = op.Core.Walker(false);
+        var handle = IntPtr.Zero;
+        for (var e = element; e is not null && handle == IntPtr.Zero; e = walker.GetParentElement(e))
+        {
+            handle = e.CurrentNativeWindowHandle;
+        }
+
+        var own = handle == IntPtr.Zero ? null : TopLevelWindows.Describe(NativeMethods.GetAncestor(handle, NativeMethods.GaRoot));
+        for (var i = 0; i < 64 && own is { Title.Length: 0, IsDialogClass: false } && own.Owner != 0 && own.Hwnd != searched.Hwnd; i++)
+        {
+            own = TopLevelWindows.Describe(new IntPtr(own.Owner));
+        }
+
+        if (own is null || own.Hwnd == searched.Hwnd)
+        {
+            return searched;
+        }
+
+        if (op.RestrictPid is { } pid && own.ProcessId != pid)
+        {
+            throw GatewayException.Denied($"The element is in window {own.HwndHex} \"{own.Title}\" of process {own.ProcessId}; this run may only drive process {pid}.");
+        }
+
+        return own;
+    }
+
+    private UiTarget InItsWindow(UiOp op, UiTarget t) =>
+        WindowOf(op, t.Element, t.Window) is var own && own.Hwnd == t.Window.Hwnd
+            ? t
+            : new UiTarget { Window = own, Element = t.Element, Node = t.Node, Ref = t.Ref, Selector = t.Selector, IsWindow = t.IsWindow };
+
     // ---------------------------------------------------------------- targets
 
     /// <summary>
@@ -249,7 +296,7 @@ public sealed class UiAutomationService : IDisposable
     {
         if (!string.IsNullOrWhiteSpace(reference))
         {
-            return ResolveRef(op, spec, reference.Trim());
+            return InItsWindow(op, ResolveRef(op, spec, reference.Trim()));
         }
 
         var window = ResolveWindow(op, spec);
@@ -266,7 +313,7 @@ public sealed class UiAutomationService : IDisposable
 
         if (Selector.LooksLikeRef(selector))
         {
-            return ResolveRef(op, spec, selector.Trim());
+            return InItsWindow(op, ResolveRef(op, spec, selector.Trim()));
         }
 
         var sel = Selector.Parse(selector);
@@ -282,7 +329,7 @@ public sealed class UiAutomationService : IDisposable
         }
 
         var el = found.Matches[sel.Index];
-        return new UiTarget { Window = window, Element = el, Node = op.Core.ReadLive(el), Selector = selector };
+        return InItsWindow(op, new UiTarget { Window = window, Element = el, Node = op.Core.ReadLive(el), Selector = selector });
     }
 
     /// <summary>
@@ -305,6 +352,12 @@ public sealed class UiAutomationService : IDisposable
                 if (needEnabled && !t.Node.Enabled)
                 {
                     throw GatewayException.NotReady($"{t.Node.Describe()} is disabled.", new { target = TargetInfo(op, t, computeSelector: false) });
+                }
+
+                if (op.Input)
+                {
+                    var name = t.Node.Name.Length == 0 && Policy.Level == global::RevitAgent.Core.Policy.SafetyLevel.Safe && TreeSnapshot.NeedsLabel(t.Node) ? TreeSnapshot.RawLabel(op.Core, t.Element) : t.Node.Name;
+                    UiSafety.EnsureNoScriptButton(Policy, t.Node.ControlTypeId, t.Node.AutomationId, name);
                 }
 
                 return t;

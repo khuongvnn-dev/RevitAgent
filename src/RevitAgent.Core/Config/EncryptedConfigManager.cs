@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using RevitAgent.Core;
 
-namespace RevitAgent.Host.Config;
+namespace RevitAgent.Core.Config;
 
 /// <summary>
 /// Manages encrypted persistence of <see cref="AppConfig"/> using Windows DPAPI (Data Protection API).
@@ -15,6 +15,7 @@ public sealed class EncryptedConfigManager
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
+        PropertyNameCaseInsensitive = true, // a name in other letters must not turn a limit into the default, which allows everything
         WriteIndented = true
     };
 

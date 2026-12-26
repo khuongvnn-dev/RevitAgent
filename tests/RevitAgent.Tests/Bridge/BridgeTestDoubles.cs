@@ -35,6 +35,12 @@ internal sealed class FakeRevitProbe : IRevitProcessProbe
     public IReadOnlyList<RevitProcessInfo> ListRevit() => _processes.Values.Where(p => p.IsRevit).ToArray();
 }
 
+/// <summary>Every process counts as started by the gateway, with the save guard: no grant and no look at the active model.</summary>
+internal sealed class OwnedByGateway : RevitAgent.Core.Policy.IOwnedProcessLookup
+{
+    public bool IsOwned(int pid) => true;
+}
+
 /// <summary>Simulates Revit's UI thread: one thread running queued work; can be paused (a modal dialog is up).</summary>
 internal sealed class FakeRevitThread : IDisposable
 {

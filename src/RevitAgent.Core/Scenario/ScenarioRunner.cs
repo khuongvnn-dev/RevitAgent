@@ -339,7 +339,7 @@ public sealed class ScenarioRunner
         }
 
         runDir = Path.GetFullPath(runDir);
-        if (_policy.EnforceSandbox && !_policy.IsInSandbox(Path.Combine(runDir, "x"), _paths))
+        if (_policy.CopiesOnly && !_policy.IsInSandbox(Path.Combine(runDir, "x"), _paths))
         {
             throw new GatewayException(GatewayErrorCodes.SandboxViolation, $"Run folder '{runDir}' is outside the gateway sandbox ({_runStore.RootDir}).");
         }

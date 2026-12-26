@@ -105,8 +105,12 @@ Enforced by the gateway for every client:
 3. **Models are opened only from the sandbox** (`%REVITAGENT_HOME%\runs`, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
    - Residual risk: only the Bridge cancels saves, so a Revit without it has no such guard against UI input. In the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
 4. **Every tool call is audited** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); a permission ceiling (Read/Interact/Write/Admin) is set on the dashboard.
-5. **No tool runs arbitrary code.**
+5. **Two levels, set by the owner only** ([ADR-007](docs/architecture/decisions/adr-007-safety-levels.md)). No tool runs arbitrary code. What differs is Revit's own script tools:
+   - **Safe** (default): Dynamo, macros, Python and the Add-In Manager are refused, and tools always edit copies only. When no tool can do a job, the agent stops and names what is missing.
+   - **Auto**: the agent may find a way itself, also with Dynamo, macros and scripts. The owner switches it on in the dashboard for 1, 4 or 12 hours; it ends by itself and with a restart. Rule 1 stays as it is.
+   - Residual risk: script tools are recognised by name, so an unknown add-in with a script box is not. In Auto a script has your Windows rights, and rules 2-4 do not reach it.
 6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and the Bridge's AddInId to Revit's per-user CodeSigning registry key. Revit 2024 still asks once about each new build when you open it yourself: choose *Always Load*. The installation needs owner approval, and `bridge_uninstall` removes the trust entry again. After an update, RevitAgent replaces the Bridges it installed itself with its new builds without asking again. It never adds a Bridge to a Revit that has none, and it leaves a Bridge from elsewhere alone.
+7. **A closed AI gate stays closed**, also after a restart, until the owner opens it. The owner's limits also hold when the gateway runs without the dashboard (`--headless`).
 
 ## Documentation
 

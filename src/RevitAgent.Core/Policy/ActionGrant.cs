@@ -19,7 +19,11 @@ public sealed record ActionGrant(GrantScope Scope, int? Pid, DateTimeOffset? Exp
 {
     private static readonly TimeSpan StartTolerance = TimeSpan.FromSeconds(1);
 
-    public bool IsActive(DateTimeOffset now) => ExpiresAt is null || ExpiresAt > now;
+    /// <summary><see cref="TimeProvider.GetTimestamp"/> when it was granted: the system time can be set back, this cannot.</summary>
+    public long Since { get; init; }
+
+    public bool IsActive(TimeProvider time) =>
+        ExpiresAt is not { } end || (end > time.GetUtcNow() && time.GetElapsedTime(Since) < end - GrantedAt);
 
     public bool Covers(int pid) => Scope == GrantScope.All || (Scope == GrantScope.Pid && Pid == pid);
 
@@ -79,7 +83,7 @@ public sealed class ActionGrantStore : IActionGrantProvider
 
         var now = _time.GetUtcNow();
         var start = scope == GrantScope.Pid ? StartOf(pid!.Value) : null;
-        var grant = new ActionGrant(scope, scope == GrantScope.Pid ? pid : null, duration is { } d ? now + d : null, now, start);
+        var grant = new ActionGrant(scope, scope == GrantScope.Pid ? pid : null, duration is { } d ? now + d : null, now, start) { Since = _time.GetTimestamp() };
         lock (_gate)
         {
             _grants.RemoveAll(g => g.Scope == scope && g.Pid == grant.Pid);
@@ -121,20 +125,19 @@ public sealed class ActionGrantStore : IActionGrantProvider
     /// <summary>Active grants; expired ones, and pid grants whose process is gone or was replaced (pid reuse), are dropped.</summary>
     public IReadOnlyList<ActionGrant> Active()
     {
-        var now = _time.GetUtcNow();
         lock (_gate)
         {
-            _grants.RemoveAll(g => !g.IsActive(now) || !IsSameProcess(g));
+            _grants.RemoveAll(g => !g.IsActive(_time) || !IsSameProcess(g));
             return _grants.ToArray();
         }
     }
 
     public ActionGrant? FindActive(int pid)
     {
-        var now = _time.GetUtcNow();
         lock (_gate)
         {
-            return _grants.Where(g => g.IsActive(now) && g.Covers(pid) && IsSameProcess(g)).OrderBy(g => g.Scope).FirstOrDefault();
+            _grants.RemoveAll(g => !g.IsActive(_time)); // one that ended does not come back
+            return _grants.Where(g => g.Covers(pid) && IsSameProcess(g)).OrderBy(g => g.Scope).FirstOrDefault();
         }
     }
 

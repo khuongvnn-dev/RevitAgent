@@ -90,6 +90,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScheduleHeader.cs" Link="Shared\ScheduleHeader.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SolidPart.cs" Link="Shared\SolidPart.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SandboxSaveGuard.cs" Link="Shared\SandboxSaveGuard.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ScriptCommands.cs" Link="Shared\ScriptCommands.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ToolInput.cs" Link="Shared\ToolInput.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WallOutline.cs" Link="Shared\WallOutline.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WindowClasses.cs" Link="Shared\WindowClasses.cs" />

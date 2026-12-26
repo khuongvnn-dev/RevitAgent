@@ -18,7 +18,42 @@ public sealed record RunStoreOptions
     /// (<see cref="Validate"/>): the root is part of the gateway sandbox, so a hand-edited file must never widen it.
     /// </summary>
     public string GetEffectiveRoot(AgentPaths paths) =>
-        string.IsNullOrWhiteSpace(Root) || Validate(Root) is not null ? paths.DefaultRunsDir : Path.GetFullPath(Root.Trim());
+        string.IsNullOrWhiteSpace(Root) || Validate(Root, paths) is not null ? paths.DefaultRunsDir : Path.GetFullPath(Root.Trim());
+
+    /// <summary>
+    /// <see cref="Validate(string?)"/>, and the root must not hold the settings of RevitAgent: an AI may change what lies in it.
+    /// Inside the home folder only the default runs folder is allowed.
+    /// </summary>
+    public static string? Validate(string? root, AgentPaths paths)
+    {
+        if (string.IsNullOrWhiteSpace(root) || Validate(root) is not null)
+        {
+            return Validate(root);
+        }
+
+        return !Policy.RealPath.IsInside(root, paths.DefaultRunsDir) && (Policy.RealPath.IsInside(root, paths.Root) || Policy.RealPath.IsInside(paths.Root, root))
+            ? $"The folder holds the settings of RevitAgent ({paths.Root}): pick another one."
+            : null;
+    }
+
+    /// <summary>
+    /// Why the owner cannot pick <paramref name="root"/> as a new folder: what already lies in it would count as copies that an AI may
+    /// change. A folder that RevitAgent used before is fine.
+    /// </summary>
+    public static string? ValidateNew(string? root, AgentPaths paths)
+    {
+        if (string.IsNullOrWhiteSpace(root) || Validate(root, paths) is not null)
+        {
+            return Validate(root, paths);
+        }
+
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Trim()));
+        return string.Equals(full, Path.TrimEndingDirectorySeparator(Load(paths).GetEffectiveRoot(paths)), StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(full, Path.TrimEndingDirectorySeparator(paths.DefaultRunsDir), StringComparison.OrdinalIgnoreCase) ||
+               !Directory.Exists(full) || File.Exists(Path.Combine(full, "index.jsonl")) || !Directory.EnumerateFileSystemEntries(full).Any()
+            ? null
+            : "The folder is not empty, and an AI may change everything in the run folder: pick a new, empty one.";
+    }
 
     /// <summary>
     /// Why <paramref name="root"/> cannot hold run data (null = allowed; empty = the default folder). The root becomes part of
@@ -101,7 +136,7 @@ public sealed record RunStoreOptions
     public static RunStoreOptions Load(AgentPaths paths)
     {
         var file = Path.Combine(paths.ConfigDir, FileName);
-        if (!File.Exists(file))
+        if (!File.Exists(file) || !Config.OwnerSeal.IsGenuine(file))
         {
             return new RunStoreOptions();
         }
@@ -123,7 +158,7 @@ public sealed record RunStoreOptions
 
     public static void Save(AgentPaths paths, RunStoreOptions options)
     {
-        if (Validate(options.Root) is { } invalid)
+        if (ValidateNew(options.Root, paths) is { } invalid)
         {
             throw new ArgumentException(invalid, nameof(options));
         }
@@ -138,5 +173,6 @@ public sealed record RunStoreOptions
         var json = obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(tmp, json);
         File.Move(tmp, file, overwrite: true);
+        Config.OwnerSeal.Write(file);
     }
 }

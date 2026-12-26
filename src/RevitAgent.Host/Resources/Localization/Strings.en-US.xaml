@@ -26,7 +26,7 @@
 
     <!-- Now: the sentence -->
     <sys:String x:Key="Str_SayGateClosed">The AI gate is closed.</sys:String>
-    <sys:String x:Key="Str_SayGateClosedMore">No AI can call RevitAgent. When you open the gate again, the AI has to connect again.</sys:String>
+    <sys:String x:Key="Str_SayGateClosedMore">No AI can call RevitAgent until you open the gate, also not after a restart. Then the AI has to connect again.</sys:String>
     <sys:String x:Key="Str_SayLocked">The Windows screen is locked.</sys:String>
     <sys:String x:Key="Str_SayLockedMore">The AI can still read the model, but it cannot click or type. Unlock the computer to go on. The overnight schedule needs an unlocked screen too.</sys:String>
     <sys:String x:Key="Str_SayWaitingFmt">Waiting for you: {0}.</sys:String>
@@ -77,7 +77,7 @@
     <sys:String x:Key="Str_Tip_Gate">Hollow valve: open. Solid valve: closed</sys:String>
     <sys:String x:Key="Str_BtnGateClose">Close gate</sys:String>
     <sys:String x:Key="Str_BtnGateOpen">Open gate</sys:String>
-    <sys:String x:Key="Str_Tip_GateButton">Close: cut off every AI at once. Open: each AI has to connect again</sys:String>
+    <sys:String x:Key="Str_Tip_GateButton">Close: cut off every AI at once, also after a restart. Open: each AI has to connect again</sys:String>
     <sys:String x:Key="Str_HubRunning">running</sys:String>
     <sys:String x:Key="Str_HubClosed">gate closed</sys:String>
     <sys:String x:Key="Str_Tip_Hub">This program</sys:String>
@@ -114,6 +114,26 @@
     <sys:String x:Key="Str_Grant4h">4 hours</sys:String>
     <sys:String x:Key="Str_GrantUntilOff">Until turned off</sys:String>
     <sys:String x:Key="Str_GrantRemainingFmt">{0} left</sys:String>
+    <sys:String x:Key="Str_Grant12h">12 hours</sys:String>
+
+    <!-- Now: the level -->
+    <sys:String x:Key="Str_SafeLevel">Level Safe</sys:String>
+    <sys:String x:Key="Str_SafeLevelMore">The AI uses the tools of RevitAgent only, and edits copies only. Dynamo, macros and scripts are blocked. When a function is missing, the AI stops and tells you.</sys:String>
+    <sys:String x:Key="Str_AutoLevelFmt">Level Auto, {0} left</sys:String>
+    <sys:String x:Key="Str_AutoLevelMore">The AI may find a way itself, also with Dynamo, macros and scripts.</sys:String>
+    <sys:String x:Key="Str_BtnAutoBox">Switch on level Auto</sys:String>
+    <sys:String x:Key="Str_Tip_AutoBox">See what it allows, then choose the time</sys:String>
+    <sys:String x:Key="Str_BtnBackToSafe">Back to level Safe</sys:String>
+    <sys:String x:Key="Str_Tip_BackToSafe">Block Dynamo, macros and scripts again, at once</sys:String>
+    <sys:String x:Key="Str_AutoLead">When RevitAgent has no tool for a job, the AI may find a way itself, also by writing and running Dynamo graphs, macros or scripts in Revit.</sys:String>
+    <sys:String x:Key="Str_AutoRisk">A script runs with your Windows rights. It can change or delete files outside Revit too, and RevitAgent cannot stop that.</sys:String>
+    <sys:String x:Key="Str_AutoStillLocked">The tools of RevitAgent still do not answer dialogs about sign-in, licences and unknown add-ins.</sys:String>
+    <sys:String x:Key="Str_AutoCopies">The tools still edit copies only.</sys:String>
+    <sys:String x:Key="Str_AutoOriginals">"Edit copies only" is off in the settings, so the tools can edit original files too.</sys:String>
+    <sys:String x:Key="Str_AutoEnds">When the time is over, or when RevitAgent restarts, level Safe comes back by itself. A script that is still running is not stopped.</sys:String>
+    <sys:String x:Key="Str_Tip_AutoDuration">When level Safe comes back by itself</sys:String>
+    <sys:String x:Key="Str_BtnAutoOn">Switch on</sys:String>
+    <sys:String x:Key="Str_Tip_AutoOn">Let the AI find a way itself for the chosen time</sys:String>
     <sys:String x:Key="Str_AnotherRevit">Another Revit</sys:String>
     <sys:String x:Key="Str_NoRevitOpen">No Revit open</sys:String>
     <sys:String x:Key="Str_OpeningFmt">Opening Revit {0}</sys:String>
@@ -260,7 +280,7 @@
     <sys:String x:Key="Str_LogBridgeUp">Connected to the Bridge in Revit</sys:String>
     <sys:String x:Key="Str_LogBridgeDown">Disconnected from the Bridge in Revit</sys:String>
     <sys:String x:Key="Str_LogSettingsSaved">You saved the settings</sys:String>
-    <sys:String x:Key="Str_LogSettingsReset">The settings went back to default because the configuration file could not be read</sys:String>
+    <sys:String x:Key="Str_LogSettingsReset">The settings went back to default because the configuration file could not be read. The AI gate is closed until you open it</sys:String>
     <sys:String x:Key="Str_LogSettingsDiscarded">You discarded unsaved changes</sys:String>
     <sys:String x:Key="Str_LogTheme">You changed the background</sys:String>
     <sys:String x:Key="Str_LogLanguage">You changed the language</sys:String>
@@ -270,6 +290,9 @@
     <sys:String x:Key="Str_LogScreenshot">You looked at a Revit screen</sys:String>
     <sys:String x:Key="Str_LogGranted">You let the AI act in one of your Revits</sys:String>
     <sys:String x:Key="Str_LogRevoked">The AI can only read your Revit again</sys:String>
+    <sys:String x:Key="Str_LogAutoOn">You switched on level Auto</sys:String>
+    <sys:String x:Key="Str_LogAutoOff">You went back to level Safe</sys:String>
+    <sys:String x:Key="Str_LogAutoEnded">Time is over, RevitAgent is in level Safe again</sys:String>
     <sys:String x:Key="Str_LogAsked">The AI asked for your permission</sys:String>
     <sys:String x:Key="Str_LogApproved">You allowed it</sys:String>
     <sys:String x:Key="Str_LogDenied">The request of the AI was refused</sys:String>
@@ -354,7 +377,7 @@
     <sys:String x:Key="Str_LevelWrite">Edit the model</sys:String>
     <sys:String x:Key="Str_LevelAdmin">Everything, also open and close Revit</sys:String>
     <sys:String x:Key="Str_CopiesOnly">Edit copies only</sys:String>
-    <sys:String x:Key="Str_CopiesOnlyMore">The AI never touches the original file. Better keep it on.</sys:String>
+    <sys:String x:Key="Str_CopiesOnlyMore">The AI never touches the original file. Better keep it on. Always on in level Safe.</sys:String>
     <sys:String x:Key="Str_OtherApps">Other programs the AI may click in</sys:String>
     <sys:String x:Key="Str_OtherAppsMore">When empty the AI only acts in Revit. Better leave it empty.</sys:String>
     <sys:String x:Key="Str_OtherAppsHint">Revit only</sys:String>
@@ -421,6 +444,8 @@
     <sys:String x:Key="Str_ErrMinutes">The waiting time must be 1 to 240 minutes.</sys:String>
     <sys:String x:Key="Str_MsgSettingsSaved">Changes saved.</sys:String>
     <sys:String x:Key="Str_MsgSettingsNotSaved">The settings could not be saved</sys:String>
+    <sys:String x:Key="Str_MsgGateMayOpen">The AI gate is closed, but it may open when RevitAgent restarts.</sys:String>
+    <sys:String x:Key="Str_MsgGateMayClose">The AI gate is open, but it may close when RevitAgent restarts.</sys:String>
 
     <!-- What a tool call did. {0} is the Revit version or the file, English: "did|do". -->
     <sys:String x:Key="Str_ActOther">used {1}|use {1}</sys:String>

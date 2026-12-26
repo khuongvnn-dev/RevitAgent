@@ -1,7 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using RevitAgent.Host.Config;
+using RevitAgent.Core.Config;
 using Xunit;
 
 namespace RevitAgent.Tests;

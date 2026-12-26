@@ -7,7 +7,7 @@ using RevitAgent.Core.Tools;
 namespace RevitAgent.Core.Bridge;
 
 /// <summary>Services a <see cref="BridgeToolDefinition.Prepare"/> hook may use (policy, sandbox paths).</summary>
-public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, Sandbox.EvidenceService? Evidence = null);
+public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, Sandbox.EvidenceService? Evidence = null, InputTargetGuard? Input = null, ActionGuard? Actions = null, ActiveModelGuard? Models = null);
 
 /// <summary>
 /// One gateway tool that forwards to the Bridge tool of the same name. Adding a Bridge tool to the gateway
@@ -336,6 +336,7 @@ public static class BridgeToolCatalog
             "Revit's main window is brought to the foreground (a posted command does not start while Revit sits idle behind other windows). " +
             "You must observe the UI next (ui_wait / ui_snapshot, revit_list_dialogs, dialog_list_events) to see what happened. CONFLICT if Revit cannot post it now." + Requires,
             s => s.String("command", "PostableCommand name or command id string.", required: true),
+            SandboxDocument: true,
             Prepare: PrepareCommandPost,
             After: AfterCommandPost),
 
@@ -412,7 +413,7 @@ public static class BridgeToolCatalog
         services.Policy.EnsureInSandbox(full, services.Paths, "Model");
 
         // A sandbox copy of a workshared model must not stay tied to the real central file (sync would write to it).
-        if (services.Policy.EnforceSandbox && !call.GetBool("detach_from_central", true))
+        if (services.Policy.CopiesOnly && !call.GetBool("detach_from_central", true))
         {
             throw new GatewayException(
                 Contracts.Protocol.GatewayErrorCodes.SandboxViolation,
@@ -480,6 +481,9 @@ public static class BridgeToolCatalog
             throw GatewayException.Denied(reason);
         }
 
+        RevitAgent.Core.Policy.ScriptDoors.EnsureCommandAllowed(services.Policy, call.GetString("command"));
+        args.Remove("document"); // not an argument of this tool: the active document is what the command works on, so that is the one to check
+        args[RevitAgent.Contracts.Bridge.ScriptCommands.RefuseArgument] = services.Policy.Level == SafetyLevel.Safe; // the Bridge checks the id that Revit resolves
         return args;
     }
 
