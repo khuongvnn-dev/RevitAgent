@@ -105,6 +105,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\Comparison.cs" Link="Shared\Comparison.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\DoorSwing.cs" Link="Shared\DoorSwing.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ElementSource.cs" Link="Shared\ElementSource.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ExactNumber.cs" Link="Shared\ExactNumber.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\PlanGeometry.cs" Link="Shared\PlanGeometry.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ReadBackReport.cs" Link="Shared\ReadBackReport.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SolidMeasure.cs" Link="Shared\SolidMeasure.cs" />
