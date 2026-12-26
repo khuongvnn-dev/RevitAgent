@@ -653,6 +653,7 @@ namespace RevitAgent.Contracts.Bridge
             try
             {
                 var current = root;
+                var member = string.Empty;
                 for (var i = 0; i < path.Segments.Count; i++)
                 {
                     EnsureBudget();
@@ -661,7 +662,7 @@ namespace RevitAgent.Contracts.Bridge
                         current = StepInto(current, path, i);
                     }
 
-                    var next = Evaluate(current, path, i);
+                    var next = Evaluate(current, path, i, out member);
                     if (next == null)
                     {
                         throw new MemberPathFault(MemberPathErrors.Null, "'" + path.Prefix(i + 1).TrimEnd('.') + "' is null.");
@@ -676,7 +677,8 @@ namespace RevitAgent.Contracts.Bridge
                     return List(path.Segments.Count > 0 ? StepInto(current, path, path.Segments.Count) : current);
                 }
 
-                var o = new WireObject { { "value", Convert(current, 0) }, { "type", MemberReadPolicy.TypeName(current.GetType()) } };
+                var value = Convert(current, 0);
+                var o = new WireObject { { "value", MemberDirection.Is(member) ? MemberDirection.Of(value) : value }, { "type", MemberReadPolicy.TypeName(current.GetType()) } };
                 if (current is double)
                 {
                     o["unit"] = QueryValue.Internal; // Revit gives a number and no unit: 0.656 is a wall of 200 mm
@@ -769,9 +771,11 @@ namespace RevitAgent.Contracts.Bridge
             return resolved ?? throw new MemberPathFault(MemberPathErrors.Null, "'" + path.Prefix(index).TrimEnd('.') + "' resolves to no element.");
         }
 
-        private object? Evaluate(object target, MemberPath path, int index)
+        /// <param name="member">The name as the API writes it; the path may differ in case.</param>
+        private object? Evaluate(object target, MemberPath path, int index, out string member)
         {
             var segment = path.Segments[index];
+            member = segment.Name;
             if (_host.TryDescriptor(target, segment, out var described))
             {
                 return described;
@@ -799,6 +803,7 @@ namespace RevitAgent.Contracts.Bridge
             }
 
             // Properties are read through their getter only (the policy allowed none without one); a setter is never called.
+            member = lookup.Member!.Name;
             var method = lookup.Member is PropertyInfo p ? p.GetGetMethod(false)! : (MethodInfo)lookup.Member!;
             return method.Invoke(target, Array.Empty<object>());
         }
