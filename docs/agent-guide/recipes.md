@@ -271,7 +271,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
    - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
    - Sending a hanger item again, also after a TIMEOUT, hangs nothing twice: a place that has a hanger of this family or a stand-in says so. A hanger whose ring or bar is too small for the run is taken away again.
-   - `hosts` of a hanger is only what it hangs from. Hangers keep out of walls, floors, roofs and beams all the same.
+   - `hosts` of a hanger is only what it hangs from. Hangers and their rods keep out of all other walls, floors, roofs and beams, with the whole flange of a beam: a hanger moves to the nearest free place, or `why_not` names what "stands between".
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
    **Openings, dimensions, rooms.** Their `rows` are measured in Revit after the element is made:
    ```json

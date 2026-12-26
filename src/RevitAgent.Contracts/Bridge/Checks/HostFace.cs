@@ -53,6 +53,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return new HostFace(origin, axis, u.Length < 0.5 ? axis.AnySquare() : u, radius, outward, all);
         }
 
+        internal bool IsFlat => _radius == 0;
+
+        /// <summary>The normal of a flat face, the axis of a round one.</summary>
+        internal P3 Axis => _axis;
+
+        internal IReadOnlyList<IReadOnlyList<P3>> Loops => _loops;
+
         /// <summary>The corners of all its edges.</summary>
         internal IEnumerable<P3> Corners => _loops.SelectMany(l => l);
 

@@ -167,6 +167,20 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         /// <summary>The number of places outside the outline where the host is solid.</summary>
         public int SolidAround(IReadOnlyList<HostFace> faces) => _outside.Count(p => !HoleMeasure.IsFree(faces, Down, new[] { p }, _near));
 
+        /// <summary>Why a slab at the place of a shaft is still there; null when the shaft cuts it. <paramref name="from"/> and <paramref name="to"/>: the ends of the shaft.</summary>
+        public string? WhyNotCut(IReadOnlyList<HostFace> faces, double from, double to, CheckUnit unit)
+        {
+            if (!Meets(faces))
+            {
+                return null;
+            }
+
+            var heights = faces.SelectMany(f => f.Corners).Select(c => c.Z).ToList();
+            return heights.Min() < from ? "it lies below the shaft, which starts at z " + unit.Text(from) + ": pass a negative elevation to cut it"
+                : heights.Max() > to ? "it lies above the shaft, which ends at z " + unit.Text(to) + ": pass top_offset to cut it"
+                : "Revit left it solid";
+        }
+
         /// <summary>What is wrong with the finished opening; null when the host is gone up to the outline and not further.</summary>
         /// <param name="before"><see cref="SolidAround"/> before it was cut.</param>
         public string? Wrong(IReadOnlyList<HostFace> faces, int before) =>

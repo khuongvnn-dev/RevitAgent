@@ -13,6 +13,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     {
         private const double Moves = 0.05;
         private const double Margin = 50 / 304.8; // a bar reaches this far beyond the run on each side
+        private const double FromEnd = 15 / 304.8; // and its rods stand this far from its ends
         private const double Tolerance = 1 / 304.8;
         private const double Loose = 20 / 304.8;
         private const double SameAlong = 50 / 304.8; // two hangers this near to each other on one run are one too many
@@ -157,6 +158,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>The size the width of a bar needs for this run.</summary>
         public static double BarFor(RunBody run) => Level(run) + (2 * Margin);
+
+        /// <summary>How far the two rods of that bar stand beside the axis of the run.</summary>
+        public static double RodsFor(RunBody run) => (BarFor(run) / 2) - FromEnd;
 
         /// <summary>From the axis of the run straight down to its outside.</summary>
         public static double Below(RunBody run) => run.Round ? run.Width / 2 : ((Math.Abs(run.Across.Z) * run.Width) + (Math.Abs(run.Up.Z) * run.Height)) / 2;
