@@ -105,6 +105,22 @@ public class LookToolTests
         Assert.False(answer.TryGetProperty("notes", out _));
     }
 
+    /// <summary>With ids and points the answer shows that the points counted: where their area is in the picture.</summary>
+    [Fact]
+    public async Task TheAreaOfThePoints_HasItsPlaceInThePicture()
+    {
+        const string Answer = """"
+            "frame":{"width":4000,"height":2000,"units":"mm"},"visible":[],"not_visible":[],"area":{"box":[400,400,1200,1600]}
+            """";
+        var (_, r, _) = await Export("""{"ids":[5],"points":[[0,0,0],[800,1200,0]],"units":"mm"}""", (g, _) => PictureFrameTests.Border(g, 20, 30, 1000, 500, 2), Answer);
+        var area = r.Structured!.Value.GetProperty("area");
+        Assert.False(area.TryGetProperty("box", out _));
+        Assert.All(area.GetProperty("at").EnumerateArray().Select(v => v.GetInt32()).Zip([120, 130, 320, 430]), p => Assert.InRange(p.First, p.Second - 1, p.Second + 1));
+
+        (_, r, _) = await Export("""{"ids":[5],"points":[[0,0,0],[800,1200,0]],"units":"mm"}""", (_, _) => { }, Answer);
+        Assert.False(r.Structured!.Value.TryGetProperty("area", out _)); // no frame in the picture: no place
+    }
+
     [Fact]
     public async Task WithoutAFrameInThePicture_NoScaleIsGiven_AndNothingIsCalledHidden()
     {

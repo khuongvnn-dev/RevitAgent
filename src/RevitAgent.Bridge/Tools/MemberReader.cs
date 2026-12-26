@@ -107,6 +107,8 @@ namespace RevitAgent.Bridge.Tools
             return true;
         }
 
+        public override bool IsElement(Type type) => typeof(Element).IsAssignableFrom(type) || type == typeof(ElementId);
+
         public override bool TryConvert(object value, MemberPathReader reader, int depth, out object? converted)
         {
             converted = Convert(value);

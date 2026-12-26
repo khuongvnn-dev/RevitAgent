@@ -538,6 +538,18 @@ namespace RevitAgent.Contracts.Bridge
     {
         public const double MillimetresPerFoot = 304.8;
 
+        /// <summary>
+        /// Members whose plain number is known to be a length in feet. By type and name, because the name is not enough: the API does not say
+        /// for every Width what it is in.
+        /// </summary>
+        internal static readonly HashSet<string> Lengths = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "CompoundStructureLayer.Width", "CompoundStructure.GetWidth", "Wall.Width", "WallType.Width",
+            "MEPSize.NominalDiameter", "MEPSize.InnerDiameter", "MEPSize.OuterDiameter",
+        };
+
+        internal static bool IsLength(MemberInfo? member) => member != null && Lengths.Contains(member.DeclaringType?.Name + "." + member.Name);
+
         /// <summary>Internal units (feet) rounded like the other Bridge coordinates (6 decimals).</summary>
         public static double Feet(double feet) => Math.Round(feet, 6);
 
@@ -599,6 +611,9 @@ namespace RevitAgent.Contracts.Bridge
             return false;
         }
 
+        /// <summary>An element or an element id: a path does not go through a list of these, they are queried on their own.</summary>
+        public virtual bool IsElement(Type type) => false;
+
         /// <summary>Converts an API value (XYZ, BoundingBoxXYZ, ElementId, ...) to wire values; false when not an API value it knows.</summary>
         public virtual bool TryConvert(object value, MemberPathReader reader, int depth, out object? converted)
         {
@@ -652,54 +667,170 @@ namespace RevitAgent.Contracts.Bridge
         {
             try
             {
-                var current = root;
-                var member = string.Empty;
-                for (var i = 0; i < path.Segments.Count; i++)
-                {
-                    EnsureBudget();
-                    if (i > 0)
-                    {
-                        current = StepInto(current, path, i);
-                    }
-
-                    var next = Evaluate(current, path, i, out member);
-                    if (next == null)
-                    {
-                        throw new MemberPathFault(MemberPathErrors.Null, "'" + path.Prefix(i + 1).TrimEnd('.') + "' is null.");
-                    }
-
-                    current = next;
-                }
-
-                EnsureBudget();
-                if (path.ListMembers)
-                {
-                    return List(path.Segments.Count > 0 ? StepInto(current, path, path.Segments.Count) : current);
-                }
-
-                var value = Convert(current, 0);
-                var o = new WireObject { { "value", MemberDirection.Is(member) ? MemberDirection.Of(value) : value }, { "type", MemberReadPolicy.TypeName(current.GetType()) } };
-                if (current is double)
-                {
-                    o["unit"] = QueryValue.Internal; // Revit gives a number and no unit: 0.656 is a wall of 200 mm
-                }
-
-                return o;
-            }
-            catch (MemberPathFault fault)
-            {
-                return Error(fault.Code, fault.Message);
-            }
-            catch (TargetInvocationException ex)
-            {
-                var inner = ex.InnerException ?? ex;
-                return Error(MemberPathErrors.Threw, "'" + path.Text + "' threw " + inner.GetType().Name + ": " + inner.Message);
+                return Walk(root, path, 0);
             }
             catch (Exception ex)
             {
-                // A Revit call inside a descriptor or converter failed: report it for this field only.
-                return Error(MemberPathErrors.Threw, "'" + path.Text + "' threw " + ex.GetType().Name + ": " + ex.Message);
+                var fault = FaultOf(ex, path);
+                return Error(fault.Code, fault.Message);
             }
+        }
+
+        /// <summary>What went wrong with one field: a fault of the walker, or what the Revit call threw.</summary>
+        private static MemberPathFault FaultOf(Exception ex, MemberPath path)
+        {
+            if (ex is MemberPathFault fault)
+            {
+                return fault;
+            }
+
+            // Also a Revit call inside a descriptor or converter: it is reported for this field only.
+            var inner = ex is TargetInvocationException { InnerException: { } cause } ? cause : ex;
+            return new MemberPathFault(MemberPathErrors.Threw, "'" + path.Text + "' threw " + inner.GetType().Name + ": " + inner.Message);
+        }
+
+        /// <summary>Evaluates the segments of <paramref name="path"/> from <paramref name="index"/> on.</summary>
+        private WireObject Walk(object current, MemberPath path, int index)
+        {
+            MemberInfo? member = null;
+            for (var i = index; i < path.Segments.Count; i++)
+            {
+                EnsureBudget();
+                if (i > 0)
+                {
+                    current = StepInto(current, path, i);
+                    if (Items(current, path.Segments[i].Name) is { } items)
+                    {
+                        return Each(items, path, i);
+                    }
+                }
+
+                current = Evaluate(current, path, i, out member)
+                    ?? throw new MemberPathFault(MemberPathErrors.Null, "'" + path.Prefix(i + 1).TrimEnd('.') + "' is null.");
+            }
+
+            EnsureBudget();
+            if (path.ListMembers)
+            {
+                current = path.Segments.Count > 0 ? StepInto(current, path, path.Segments.Count) : current;
+                return List(Items(current, null)?.Cast<object?>().FirstOrDefault(i => i != null) ?? current);
+            }
+
+            var value = Convert(current, 0);
+            var o = new WireObject
+            {
+                { "value", member != null && MemberDirection.Is(member.Name) ? MemberDirection.Of(value) : value },
+                { "type", MemberReadPolicy.TypeName(current.GetType()) },
+            };
+            if (current is double number)
+            {
+                o["unit"] = QueryValue.Internal; // Revit gives a number and no unit: 0.656 is a wall of 200 mm
+                if (MemberUnits.IsLength(member))
+                {
+                    o["mm"] = MemberUnits.Mm(number);
+                }
+            }
+
+            return o;
+        }
+
+        /// <summary>
+        /// The value of each item of a list, for a path that goes on behind it: GetLayers.Width is [20, 115, 15]. Every item keeps its place:
+        /// without a value it is null, one that cannot be read is an error of its own. When no item can be read, the field is one error.
+        /// </summary>
+        private WireObject Each(IEnumerable sequence, MemberPath path, int index)
+        {
+            var values = new List<object?>();
+            var lengths = new List<object?>();
+            WireObject? read = null;
+            MemberPathFault? failed = null;
+            var known = (sequence as ICollection)?.Count;
+            var count = 0;
+            foreach (var item in sequence)
+            {
+                count++;
+                if (values.Count == MaxItems)
+                {
+                    if (known != null)
+                    {
+                        break;
+                    }
+
+                    continue; // only counted
+                }
+
+                object? value = null;
+                object? length = null;
+                try
+                {
+                    if (item != null)
+                    {
+                        var one = Walk(item, path, index);
+                        if (path.ListMembers)
+                        {
+                            return one; // the items of a list have the same members
+                        }
+
+                        read = one["type"] is string ? one : read;
+                        value = one["value"];
+                        length = one["mm"];
+                    }
+                }
+                catch (Exception ex) when (!(ex is MemberPathFault { Code: MemberPathErrors.NotAllowed or MemberPathErrors.BudgetExceeded }))
+                {
+                    var fault = FaultOf(ex, path);
+                    if (fault.Code != MemberPathErrors.Null)
+                    {
+                        failed ??= fault;
+                        value = length = Error(fault.Code, fault.Message);
+                    }
+                }
+
+                values.Add(value);
+                lengths.Add(length);
+            }
+
+            if (read == null && failed != null)
+            {
+                throw failed;
+            }
+
+            var o = new WireObject { { "value", values }, { "type", read == null ? "List" : "List<" + read["type"] + ">" } };
+            if (read?["unit"] is { } unit)
+            {
+                o["unit"] = unit;
+            }
+
+            if (read?["mm"] != null)
+            {
+                o["mm"] = lengths;
+            }
+
+            count = known ?? count;
+            if (count > values.Count)
+            {
+                o["count"] = count;
+                o["truncated"] = true;
+            }
+
+            return o;
+        }
+
+        /// <summary>
+        /// The list to go through when <paramref name="value"/> is one of plain API objects and has no member <paramref name="name"/> of its own
+        /// (ConnectorSet has Size); else null. A list of elements is none: those are queried by their category.
+        /// </summary>
+        private IEnumerable? Items(object value, string? name)
+        {
+            if (value is string || !(value is IEnumerable sequence) || _host.IsElement(value.GetType()) ||
+                (name == null ? _policy.ReadableMembers(value.GetType()).Count > 0 : _policy.Find(value.GetType(), name).Exists))
+            {
+                return null;
+            }
+
+            var item = sequence.Cast<object?>().FirstOrDefault(i => i != null)?.GetType()
+                ?? value.GetType().GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+            return item != null && _host.IsElement(item) ? null : sequence;
         }
 
         /// <summary>Converts any value read by a path to wire values (host converters first). Used by hosts for nested values.</summary>
@@ -771,11 +902,11 @@ namespace RevitAgent.Contracts.Bridge
             return resolved ?? throw new MemberPathFault(MemberPathErrors.Null, "'" + path.Prefix(index).TrimEnd('.') + "' resolves to no element.");
         }
 
-        /// <param name="member">The name as the API writes it; the path may differ in case.</param>
-        private object? Evaluate(object target, MemberPath path, int index, out string member)
+        /// <param name="member">What was read; null for a descriptor.</param>
+        private object? Evaluate(object target, MemberPath path, int index, out MemberInfo? member)
         {
             var segment = path.Segments[index];
-            member = segment.Name;
+            member = null;
             if (_host.TryDescriptor(target, segment, out var described))
             {
                 return described;
@@ -803,7 +934,7 @@ namespace RevitAgent.Contracts.Bridge
             }
 
             // Properties are read through their getter only (the policy allowed none without one); a setter is never called.
-            member = lookup.Member!.Name;
+            member = lookup.Member;
             var method = lookup.Member is PropertyInfo p ? p.GetGetMethod(false)! : (MethodInfo)lookup.Member!;
             return method.Invoke(target, Array.Empty<object>());
         }

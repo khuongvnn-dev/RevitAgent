@@ -147,6 +147,20 @@ namespace RevitAgent.Bridge.Tools
                 { "visible", visible.Select(a => (object?)Row(a, low, right, up)).ToList() },
                 { "not_visible", hidden.GroupBy(a => Why(a, _view).Text(), a => a.Id).Select(g => (object?)new WireObject { { "ids", g.Select(i => (object?)i).ToList() }, { "reason", g.Key } }).ToList() },
             };
+            if (_area is { } area && _asked.Count > 0)
+            {
+                // With ids the points are easily taken for ignored: say where their area is, or that it is not in the picture.
+                if (Scope().ShowsArea(_frame, _cut))
+                {
+                    answer["area"] = new WireObject { { "box", InFrame(area, low, right, up) } };
+                }
+
+                if (Scope().Note(_frame, _cut, Margin(), feet => Length(feet).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + _unit.Name) is { } note)
+                {
+                    Notes.Add(note);
+                }
+            }
+
             if (_highlight && _asked.Count > 0 && LookWords.DrawsEdges(_style))
             {
                 answer["highlight"] = Ink.Select(c => (object?)(long)c).ToList();
@@ -362,12 +376,17 @@ namespace RevitAgent.Bridge.Tools
             var row = new WireObject { { "id", a.Id }, { "category", a.Element.Category?.Name }, { "type", CheckRun.TypeName(a.Element) } };
             if (a.Boxes.Count > 0)
             {
-                var (u0, v0, u1, v1) = LookFrame.InPicture(Around(a.Boxes), corner, right, up);
-                row["box"] = new List<object?> { Length(u0), Length(v0), Length(u1), Length(v1) };
+                row["box"] = InFrame(Around(a.Boxes), corner, right, up);
             }
 
             row["highlighted"] = _highlight && LookWords.DrawsEdges(_style) && !(a.Element is SpatialElement);
             return row;
+        }
+
+        private List<object?> InFrame(Box box, P3 corner, P3 right, P3 up)
+        {
+            var (u0, v0, u1, v1) = LookFrame.InPicture(box, corner, right, up);
+            return new List<object?> { Length(u0), Length(v0), Length(u1), Length(v1) };
         }
 
         private WhyHidden Why(Asked a, View? view)
@@ -536,7 +555,9 @@ namespace RevitAgent.Bridge.Tools
 
         // ---- geometry ----
 
-        private List<Box> Boxes() => _asked.SelectMany(a => a.Boxes).Concat(_area is { } area ? new[] { area } : new Box[0]).ToList();
+        private LookScope Scope() => new LookScope(_asked.SelectMany(a => a.Boxes.Select(b => (a.Id, b))).ToList(), _area);
+
+        private IReadOnlyList<Box> Boxes() => Scope().Boxes;
 
         private double Margin() => _margin ?? LookFrame.DefaultMargin(Boxes());
 

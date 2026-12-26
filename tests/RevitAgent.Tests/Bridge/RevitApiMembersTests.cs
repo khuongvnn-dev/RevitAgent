@@ -93,6 +93,8 @@ public class RevitApiMembersTests(ITestOutputHelper output)
             ("MEPCurve.ConnectorManager", false), ("FamilyInstance.MEPModel", false), ("MEPModel.ConnectorManager", false), ("ConnectorManager.Connectors", false),
             ("ConnectorManager.UnusedConnectors", false), ("ConnectorSet.Size", false), ("Viewport.GetBoxCenter", true), ("Viewport.GetBoxOutline", true),
             ("Viewport.GetLabelOutline", true), ("Viewport.ViewId", false), ("View.CropBox", false), ("View.Scale", false),
+            ("Element.GetTypeId", true), ("HostObjAttributes.GetCompoundStructure", true), ("CompoundStructure.GetLayers", true), ("CompoundStructure.GetWidth", true),
+            ("CompoundStructureLayer.Function", false), ("CompoundStructureLayer.MaterialId", false), ("CompoundStructureLayer.Width", false), ("Segment.GetSizes", true),
         ];
         foreach (var (year, file) in Assemblies)
         {
@@ -114,6 +116,16 @@ public class RevitApiMembersTests(ITestOutputHelper output)
             var refused = added.Where(m => !MemberReadPolicy.AllowsName(m.Name, m.IsMethod)).ToList();
             output.WriteLine($"{added.Count} members since 2022, refused by name: {string.Join(", ", refused.Select(m => m.Type + "." + m.Name))}");
             Assert.Contains(("ViewSheet", "SheetCollectionId", false), added);
+        }
+    }
+
+    [RevitApiFact]
+    public void KnownLengths_AreNumbersOfTheApi_InEveryYear()
+    {
+        foreach (var (year, file) in Assemblies)
+        {
+            var numbers = Members(file, returnTypes: ["Double"]).Select(m => m.Type + "." + m.Name).ToHashSet();
+            Assert.All(MemberUnits.Lengths, m => Assert.True(numbers.Contains(m), year + " " + m));
         }
     }
 
@@ -142,7 +154,7 @@ public class RevitApiMembersTests(ITestOutputHelper output)
         foreach (var (year, file) in Assemblies)
         {
             var units = Members(file, onlyType: "UnitTypeId").Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var wrong = UnitNames.All.Where(n => !units.Contains(n)).ToList();
+            var wrong = UnitNames.All.Concat(BareNumbers.Units).Where(n => !units.Contains(n)).ToList();
             Assert.True(wrong.Count == 0, $"Revit {year} has no unit {string.Join(", ", wrong)}");
         }
     }
@@ -181,8 +193,9 @@ public class RevitApiMembersTests(ITestOutputHelper output)
                 var header = signature.ReadSignatureHeader();
                 var arguments = header.IsGeneric ? -1 : signature.ReadCompressedInteger();
                 var returns = arguments == 0 ? signature.ReadSignatureTypeCode() : SignatureTypeCode.Void;
-                if (returnTypes is not null && (returns != SignatureTypeCode.TypeHandle || signature.ReadTypeHandle() is not { Kind: HandleKind.TypeDefinition } returned ||
-                    !returnTypes.Contains(reader.GetString(reader.GetTypeDefinition((TypeDefinitionHandle)returned).Name))))
+                var returned = returnTypes is null || returns != SignatureTypeCode.TypeHandle ? returns.ToString()
+                    : signature.ReadTypeHandle() is { Kind: HandleKind.TypeDefinition } handle ? reader.GetString(reader.GetTypeDefinition((TypeDefinitionHandle)handle).Name) : string.Empty;
+                if (returnTypes?.Contains(returned) == false)
                 {
                     continue;
                 }

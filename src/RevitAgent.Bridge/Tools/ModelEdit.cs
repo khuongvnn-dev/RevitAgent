@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Globalization;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Bridge.Runtime;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
@@ -137,6 +138,39 @@ namespace RevitAgent.Bridge.Tools
             return attempt;
         }
 
+        /// <summary>
+        /// Runs a whole call and adds <paramref name="note"/>, when there is one by then, to its <c>notes</c> or to the message of its error:
+        /// what the caller has to know to understand either.
+        /// </summary>
+        public static WireObject WithNote(ToolContext ctx, string tool, Func<string?> note, Func<WireObject> run)
+        {
+            try
+            {
+                var result = run();
+                AddNotes(result, note() is { } text ? new[] { text } : new string[0]);
+                return result;
+            }
+            catch (Exception ex) when (note() != null)
+            {
+                if (!(ex is BridgeToolException))
+                {
+                    ctx.Runtime.Log?.Error(tool, ex); // the answer has no stack trace
+                }
+
+                var known = RevitErrors.Map(tool, ex, ctx.Runtime.LogFile);
+                throw new BridgeToolException(known.Code, known.Message + " " + note(), known.Details);
+            }
+        }
+
+        private static void AddNotes(WireObject result, IReadOnlyCollection<string> notes)
+        {
+            if (notes.Count > 0)
+            {
+                var before = result["notes"] as System.Collections.IEnumerable ?? new List<object?>();
+                result["notes"] = before.Cast<object?>().Concat(notes).ToList();
+            }
+        }
+
         private static WireObject WithWarnings(WireObject result, FailureCollector failures)
         {
             if (failures.Warnings.Count > 0)
@@ -144,12 +178,7 @@ namespace RevitAgent.Bridge.Tools
                 result["warnings"] = failures.Warnings;
             }
 
-            if (failures.Notes.Count > 0)
-            {
-                var notes = result["notes"] as System.Collections.IEnumerable ?? new List<object?>();
-                result["notes"] = notes.Cast<object?>().Concat(failures.Notes.Distinct()).ToList();
-            }
-
+            AddNotes(result, failures.Notes.Distinct().ToList());
             return result;
         }
 

@@ -125,7 +125,7 @@ namespace RevitAgent.Bridge.Tools
                     {
                         group.RollBack();
                         _faces.Remove(wall.Id);
-                        var reason = ModelEdit.Reason(ex).TrimEnd('.') + ". Revit has no round opening for walls, only an edited profile: use a rectangular one here";
+                        var reason = ModelEdit.Reason(ex).TrimEnd('.') + ". A round hole goes into the profile of its wall; that works in other walls, but Revit refuses it in this one. A rectangular opening needs no profile";
                         if (mustWork)
                         {
                             throw new BridgeToolException(GatewayErrorCodes.Conflict, "wall " + Ids.Of(wall.Id) + ": " + reason + ".");

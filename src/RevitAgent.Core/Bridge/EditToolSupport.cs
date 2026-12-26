@@ -61,6 +61,8 @@ public static class EditToolSupport
         ["dimension"] = ["view", "refs", "points"],
         ["room"] = [],
         ["space"] = [],
+        ["room_separation"] = ["points"],
+        ["railing"] = [],
     };
 
     // ---- schemas ----
@@ -131,7 +133,7 @@ public static class EditToolSupport
             ["sizes"] = new JsonObject
             {
                 ["type"] = "array",
-                ["description"] = "Per segment [diameter] or [width, height].",
+                ["description"] = "[diameter] or [width, height], per segment; for an opening [[diameter]] is round, also in a wall.",
                 ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } },
             },
             ["any_size"] = new JsonObject { ["type"] = "boolean" }, // the error about a wrong size explains it
@@ -143,7 +145,7 @@ public static class EditToolSupport
             ["slope_edges"] = NumbersSchema("Roof: 0 = points[0] to [1]; default all, [] = flat."),
             ["overhang"] = Number("Roof."),
             ["top_level"] = Text("Stair, wall, room, shaft."),
-            ["top_offset"] = Number("Not stair."),
+            ["top_offset"] = Number("From top_level; not stair."),
             ["location_line"] = Enum(EditVocabulary.LocationLines),
             ["flip"] = Flag("Wall: outer face right of its route."),
             ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
@@ -166,7 +168,7 @@ public static class EditToolSupport
             {
                 ["type"] = "array",
                 ["description"] = "Solid, from its point: {shape: box|cylinder|cone|sphere|extrusion, center or base (middle of the underside) or corner [x,y,z], size [x,y,z] or radius, " +
-                                  "top_radius, height, axis x|y|z, rotation, tilt (lifts +x), material}; extrusion: points [[x,y],...], z, height.",
+                                  "top_radius, height, axis x|y|z, rotation, tilt (lifts +x), both about its own middle, material}; extrusion: points [[x,y],...], z, height.",
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["hosts"] = new JsonObject
@@ -176,7 +178,7 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "string" },
             },
             ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
-                              "params: {diameter|width|height|length|rod: its name}, else found. Opening: {clearance, step or sizes, shape: rect|round, gap}."),
+                              "params: {diameter|width|height|length|rod: its name}, else found. Opening with for: {clearance, step or sizes, shape: rect|round, gap}."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
@@ -328,6 +330,11 @@ public static class EditToolSupport
             if (kind == "solid" && item["parts"] is { } parts)
             {
                 problems.AddRange(SolidPart.Problems(parts.ToJsonString(), Word(args["units"])).Select(p => $"{what}: {p}"));
+            }
+
+            if (kind == "wall" && item["top_level"] is null && item["top_offset"] is { } offset && offset.ToString() is not ("0" or "0.0"))
+            {
+                problems.Add($"{what}: top_offset counts from top_level, which is missing: pass top_level too, or for a height of its own leave out top_offset and pass set {{\"WALL_USER_HEIGHT_PARAM\": {offset}}}");
             }
 
             if (kind is "sleeve" or "hanger")

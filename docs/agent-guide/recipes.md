@@ -154,7 +154,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "fields": ["Diameter"], "limit": 100 } }
    ```
-2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit; choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match:
+2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit (`"1300 mm"`, the safe way); `notes`, or the error, tells in which unit a plain number was read. Choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match:
    ```json
    { "tool": "model_set_values", "args": { "pid": 12345, "changes": [
      { "ids": [1001, 1002], "set": { "Comments": "checked", "Diameter": "100 mm" } },
@@ -213,7 +213,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ] } }
    ```
    - The first layer of a wall type is on the left of the direction of `points`: draw outside walls clockwise, or pass `"flip": true`.
-   - `points` of a wall are its middle line. For dimensions to a face or to the core pass `location_line` (`exterior`, `interior`, `core_exterior`...): the corners of a route are cut to fit. `top_level` with `top_offset` ends it at a level; a bearing wall: `"set": { "WALL_STRUCTURAL_SIGNIFICANT": true }`.
+   - `points` of a wall are its middle line. For dimensions to a face or to the core pass `location_line` (`exterior`, `interior`, `core_exterior`...): the corners of a route are cut to fit. `top_level` with `top_offset` ends it at a level (`top_offset` alone is refused); a height of its own: `"set": { "WALL_USER_HEIGHT_PARAM": 3000 }`; a bearing wall: `"set": { "WALL_STRUCTURAL_SIGNIFICANT": true }`.
    - A door as the plan shows it: `{ "kind": "family_instance", "type": "Single-Flush: 900 x 2100", "level": "Level 1", "points": [[2000,0]], "opens_to": [2000,900], "hinge_at": [1550,0], "source": "door schedule row 4" }`. `opens_to` is any point in the room the leaf swings into, `hinge_at` one at the jamb with the hinge. Without them the row in `elements` says how it opens (`opens_toward`, `hinge_at`).
    - `source` on every item with sizes from a drawing or a person. `{ "tool": "model_query_elements", "args": { "pid": 12345, "filters": [{ "name": "@source", "op": "exists", "value": false }] } }` lists what has none.
    - Three or more `points` with different z make one wall with these corners of its face, in one vertical plane; its first layer is on the left of its base. A gable for the roof above: `{ "kind": "wall", "type": "Clay wall 150", "level": "Upper floor", "points": [[0,0,2800],[0,6000,2800],[0,3000,4532]] }`.
@@ -282,14 +282,26 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "opening", "level": "Level 1", "top_level": "Level 3", "points": [[8000,3000]], "sizes": [[1200,800]] },
      { "kind": "dimension", "view": "Level 1", "refs": ["501", "1001:exterior", "1002:center", "502"], "points": [[0,-1500]] },
      { "kind": "room", "level": "Level 1", "points": [[2000,2000]], "name": "Office", "number": "101", "top_offset": 2700 },
-     { "kind": "room", "level": "Level 2", "all": true }
+     { "kind": "room", "level": "Level 2", "all": true },
+     { "kind": "room_separation", "level": "Level 1", "points": [[5000,0],[5000,4000]] }
    ] } }
    ```
    - `opening` at one point (its middle, with z in a wall or beam): `sizes` is `[[diameter]]` or `[[width, height]]`. `element` is the host; without it the host is what is solid at the point. Three and more points are the outline of an opening in a floor, roof or ceiling. With `top_level` it is a shaft from `level` (plus `elevation`) up; a row per slab says if it was cut.
    - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. A hole that is there already and closer than this is told in the `notes` of the row, with the distance. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
-   - A round hole in a wall changes the profile of the wall, because Revit has no round wall opening. Prefer `rect` there.
+   - A round hole works in a wall, too: `"points": [[4000,0,1500]], "sizes": [[900]]`. It goes into the profile of the wall, so there is no opening element, and Revit refuses it where that profile cannot be edited, for example in a group. Around runs in walls prefer `rect`.
    - `dimension`: `refs` are ids of walls, grids, levels, reference planes, lines, family instances, pipes and ducts (centre line), openings, floors; a wall without a face means `exterior`. All must be parallel. Read `value` in the rows (units of the call): it comes from Revit, so compare it with the drawing; `by_coordinates` appears only where the coordinates of the elements say something else. The line of the dimension goes through the point.
    - `room`: refused when no walls close around the point, with the gap it found, or when the region has a room. `top_level` + `top_offset` is its upper limit, `elevation` its base. Tag it with kind `tag`.
+   - `room_separation`: lines that bound rooms where no wall stands (an open plan). Revit draws them in a plan of the level, so the level needs one (kind `view`). Put them before the rooms in `items`; their ends must touch walls or other lines.
+   **Railings.** The height of the top rail belongs to the type, so copy a type for another height, then draw the path:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "family_type", "type": "Handrail - Pipe", "name": "Railing 1000", "set": { "RAILING_SYSTEM_TOP_RAIL_HEIGHT_PARAM": 1000 } },
+     { "kind": "railing", "type": "Railing 1000", "level": "Level 2", "points": [[0,0],[3000,0],[3000,2000]] }
+   ] } }
+   ```
+   - `points` is one level path; it is closed when the last point is the first one again. `elevation` lifts it above the level. With `element` (a stair, ramp, floor, wall or roof) the railing stands on that element.
+   - `element` without `points`: railings on both sides of a stair or ramp that has none. A new stair brings its own: give those another `Type` with `model_set_values`.
+   - The rows have `path_length`, `top_rail_height` (of the type) and `top_rail_measured` (from the path to the top of the rail).
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
@@ -477,3 +489,29 @@ Format details and checks: [scenarios.md](scenarios.md).
    `summary` must say `right` for every item. A grade of 300 alone only says that an element is a proper wall or door, not that it is the one that was asked. The list of the drawing is worth more here than the list you corrected while building.
 6. **Look at it** where numbers do not help: recipe (i).
 7. **Report** the numbers: how many items are `right`, how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).
+
+---
+
+## (k) Check the layers against the design
+
+> The path is new (2026-12-27) and **not yet verified on a live Revit**.
+
+**Goal**: prove that walls, floors, ceilings and roofs have the layers of the design: function, material and thickness, layer by layer.
+
+One path works for all four, because each of them gets its layers from its type: `@GetTypeId.GetCompoundStructure.GetLayers`, then `.Width`, `.MaterialId` or `.Function`.
+
+1. **One row per type**, with the number of elements that have it. Repeat it for `OST_Floors`, `OST_Ceilings` and `OST_Roofs`:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_Walls", "group_by": ["type", "@GetTypeId.GetCompoundStructure.GetLayers.Width", "@GetTypeId.GetCompoundStructure.GetLayers.MaterialId"] } }
+   ```
+   A key: `{"mm": [20,115,15]}` for the thicknesses, `[{"id": 70, "name": "Plaster"}, ...]` for the materials. Sixty walls of three types are three groups.
+2. **One row per element**, when the report has to name each of them:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_Walls", "fields": ["@GetTypeId.GetCompoundStructure.GetLayers.Function", "@GetTypeId.GetCompoundStructure.GetLayers.MaterialId", "@GetTypeId.GetCompoundStructure.GetLayers.Width", "@GetTypeId.GetCompoundStructure.GetWidth"], "format": "table", "limit": 1000 } }
+   ```
+   A row: `[1001, "Brick 150", ["Finish1","Structure","Finish2"], ["Plaster","Brick","Plaster"], [20,115,15], 150]`. The same place in each list is the same layer.
+3. **Compare** with the design list by list, in this order: from the exterior to the interior for walls, from top to bottom for floors, ceilings and roofs.
+
+**Verify**: `GetWidth` is the sum of the thicknesses (not for walls whose layers change with the height), and `elements` of the groups add up to all elements.
+
+**Traps**: `null` instead of a list: the type has no layers (curtain walls, stacked walls, glazing). A material `null` is "By Category". A membrane has the thickness 0. Layers are those of the type: painted faces and parts are not in them. Pipe sizes are read the same way: `"class": "PipeSegment"` with `@GetSizes.NominalDiameter`.

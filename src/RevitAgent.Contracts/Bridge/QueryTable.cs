@@ -72,7 +72,12 @@ namespace RevitAgent.Contracts.Bridge
                     }
 
                     column.Found = true; // a member that is not there is an error of its own
-                    cell = error == null ? Flat(column, id, read["value"])
+                    if (read["truncated"] is true)
+                    {
+                        RememberCut(column, id, read["count"]);
+                    }
+
+                    cell = error == null ? Flat(column, id, read["mm"] ?? read["value"], read["mm"] == null ? QueryValue.Internal : "mm")
                         : code == MemberPathErrors.Null ? null
                         : Fail(column, id, code ?? "failed", error["message"] as string);
                 }
@@ -155,18 +160,23 @@ namespace RevitAgent.Contracts.Bridge
         }
 
         /// <summary>What a member path gave (MemberReader, MemberPathReader.Convert), without its keys.</summary>
-        private object? Flat(Column column, long id, object? value)
+        /// <param name="numbers">The unit of plain numbers.</param>
+        private object? Flat(Column column, long id, object? value, string numbers = QueryValue.Internal)
         {
             switch (value)
             {
+                case List<object?> values: // one value of each item of a list
+                    return values.Select(v => Flat(column, id, v, numbers)).ToList();
+                case WireObject o when o["error"] is WireObject error:
+                    return Fail(column, id, error["code"] as string ?? "failed", error["message"] as string);
                 case double or float or decimal:
-                    return Measured(column, id, QueryTotals.Round(Convert.ToDouble(value, CultureInfo.InvariantCulture)), QueryValue.Internal);
+                    return Measured(column, id, QueryTotals.Round(Convert.ToDouble(value, CultureInfo.InvariantCulture)), numbers);
                 case WireObject o when Point(o) is { } point:
                     return o.ContainsKey("mm") ? Measured(column, id, point, "mm") : point; // a direction has no unit
                 case WireObject o when o.ContainsKey("items") && o["items"] is List<object?> items:
                     if (o["truncated"] is true)
                     {
-                        Remember("'" + column.Field + "': only the first " + items.Count + " items are in a cell; element " + id.ToString(CultureInfo.InvariantCulture) + " has " + o["count"] + ".");
+                        RememberCut(column, id, o["count"]);
                     }
 
                     return items.Select(i => Flat(column, id, i)).ToList();
@@ -254,6 +264,9 @@ namespace RevitAgent.Contracts.Bridge
             column.Shown ??= unit;
             return column.Shown == unit ? cell : Fail(column, id, "other_unit", WireJson.Serialize(cell) + " is in '" + unit + "', the column in '" + column.Shown + "'.");
         }
+
+        private void RememberCut(Column column, long id, object? count) =>
+            Remember("'" + column.Field + "': only the first " + MemberPathReader.MaxItems + " items are in a cell; element " + id.ToString(CultureInfo.InvariantCulture) + " has " + count + ".");
 
         private void Remember(string note)
         {
