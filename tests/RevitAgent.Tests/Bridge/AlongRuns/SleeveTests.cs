@@ -1,3 +1,4 @@
+using System.Globalization;
 using RevitAgent.Contracts.Bridge.AlongRuns;
 using RevitAgent.Contracts.Bridge.Checks;
 using RevitAgent.Contracts.Bridge.Wire;
@@ -66,7 +67,7 @@ public class SleeveTests
     [InlineData(200, 25, "250 mm")]
     [InlineData(250, 25, "300 mm")]
     public void TheNextLargerStandardSize_IsTaken(double outside, double clearance, string size) =>
-        Assert.Equal(size, Size(Rule($$"""{"clearance":{{clearance}},"sizes":[300,100,150,200,250]}"""), Pipe(outside)));
+        Assert.Equal(size, Size(Rule(FormattableString.Invariant($$"""{"clearance":{{clearance}},"sizes":[300,100,150,200,250]}""")), Pipe(outside)));
 
     [Theory]
     [InlineData(48.6, "100 mm")]
@@ -84,6 +85,22 @@ public class SleeveTests
         var rule = Rule("""{"clearance":10,"sizes":[100,150,200]}""");
         Assert.Equal("100 mm", Size(rule, Pipe(48.6)));
         Assert.Equal("150 mm", Size(rule, Pipe(48.6, insulation: 40)));
+    }
+
+    [Fact]
+    public void Messages_HaveADecimalPoint_WhateverTheLanguageOfTheMachine()
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("vi-VN");
+            Assert.Equal("the run is 216.3 mm wide outside and rule.sizes ends at 180.5 mm", Size(Rule("""{"sizes":[[130,150],[180.5,200]]}"""), Pipe(216.3)));
+            Assert.Equal("12.5 degrees", SleevePlan.Degrees(12.5));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 
     [Fact]
@@ -136,7 +153,7 @@ public class SleeveTests
     [InlineData(300, 45, 100, 0, 524.264)] // 300 / cos + 100 * tan
     [InlineData(200, 30, 150, 10, 337.543)]
     public void TheLength_CoversTheWayThroughTheHost(double thickness, double angle, double size, double extend, double length) =>
-        Assert.Equal(length, Rule($$"""{"clearance":0,"sizes":[100],"extend":{{extend}}}""").LengthFor(thickness * Mm, angle, size * Mm) / Mm, 3);
+        Assert.Equal(length, Rule(FormattableString.Invariant($$"""{"clearance":0,"sizes":[100],"extend":{{extend}}}""")).LengthFor(thickness * Mm, angle, size * Mm) / Mm, 3);
 
     // ---- places ----
 
