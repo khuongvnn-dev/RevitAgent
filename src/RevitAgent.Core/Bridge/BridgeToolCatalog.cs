@@ -228,7 +228,8 @@ public static class BridgeToolCatalog
             "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point; " +
             "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element (type); inline_part (valve, damper): type, element, 1 point; " +
             "insulation: element, thickness; cap (open ends): element; mep_type (pipe or duct type with its fittings): name, type to copy, routing. connections = fittings, open ends. " +
-            "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not.",
+            "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not. " +
+            "opening: 1 point, sizes (element = host), or for, rule; shaft: level, top_level; dimension (rows = what Revit measures): view, refs, 1 point; room, space: 1 point or all.",
             s => s
                 .String("document", EditDocArg)
                 .Units("points, elevation and other lengths")

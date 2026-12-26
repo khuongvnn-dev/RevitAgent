@@ -49,6 +49,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Levels closer than this belong to one storey (structural and finished floor).</summary>
         public const double SameStorey = 2 / 0.3048;
 
+        /// <summary>Nothing is made lower than this only because a level lies there: it is the level of a finished floor.</summary>
+        public const double LeastHeight = 500 / 304.8;
+
         /// <summary>The height of a storey above the highest and below the lowest level.</summary>
         public const double UsualStorey = 4 / 0.3048;
 
@@ -60,6 +63,33 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Frames and thresholds may stick out of the wall by this.</summary>
         public const double FrameTolerance = 100 / 304.8;
+
+        /// <summary>
+        /// The index of the level that something standing at <paramref name="z"/> on the level <paramref name="own"/> reaches up to: the next one
+        /// that is a storey higher than its own. A slab level or a mezzanine less than <see cref="SameStorey"/> above it is no storey: a wall up
+        /// to it would be lower than a door. -1 when there is none; <paramref name="skipped"/> are the levels that were passed over.
+        /// </summary>
+        /// <param name="levels">Elevations in feet, ascending.</param>
+        public static int NextStorey(IReadOnlyList<double> levels, double own, double z, out List<int> skipped)
+        {
+            skipped = new List<int>();
+            for (var i = 0; i < levels.Count; i++)
+            {
+                if (levels[i] <= z + LeastHeight)
+                {
+                    continue;
+                }
+
+                if (levels[i] >= own + SameStorey - Penetrations.Touch)
+                {
+                    return i;
+                }
+
+                skipped.Add(i);
+            }
+
+            return -1;
+        }
 
         /// <summary>
         /// How far an element lies from the level it names when it is in another storey altogether: above 0 when it is higher, below 0 when it is

@@ -271,6 +271,22 @@ Format details and checks: [scenarios.md](scenarios.md).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
    - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
+   **Openings, dimensions, rooms.** Their `rows` are measured in Revit after the element is made:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "opening", "element": [1001], "points": [[4000,0,2700]], "sizes": [[600,300]] },
+     { "kind": "opening", "for": [7001,7002], "rule": { "clearance": 50, "step": 50, "gap": 100 } },
+     { "kind": "opening", "level": "Level 1", "top_level": "Level 3", "points": [[8000,3000]], "sizes": [[1200,800]] },
+     { "kind": "dimension", "view": "Level 1", "refs": ["501", "1001:exterior", "1002:center", "502"], "points": [[0,-1500]] },
+     { "kind": "room", "level": "Level 1", "points": [[2000,2000]], "name": "Office", "number": "101", "top_offset": 2700 },
+     { "kind": "room", "level": "Level 2", "all": true }
+   ] } }
+   ```
+   - `opening` at one point (its middle, with z in a wall or beam): `sizes` is `[[diameter]]` or `[[width, height]]`. `element` is the host; without it the host is what is solid at the point. Three and more points are the outline of an opening in a floor, roof or ceiling. With `top_level` it is a shaft from `level` (plus `elevation`) up; a row per slab says if it was cut.
+   - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
+   - A round hole in a wall changes the profile of the wall, because Revit has no round wall opening. Prefer `rect` there.
+   - `dimension`: `refs` are ids of walls, grids, levels, reference planes, lines, family instances, pipes and ducts (centre line), openings, floors; a wall without a face means `exterior`. All must be parallel. Read `value` in the rows (units of the call): it comes from Revit, so compare it with the drawing; `by_coordinates` appears only where the coordinates of the elements say something else. The line of the dimension goes through the point.
+   - `room`: refused when no walls close around the point, with the gap it found, or when the region has a room. `top_level` + `top_offset` is its upper limit, `elevation` its base. Tag it with kind `tag`.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }

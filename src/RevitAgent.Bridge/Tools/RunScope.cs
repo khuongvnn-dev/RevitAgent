@@ -10,8 +10,8 @@ namespace RevitAgent.Bridge.Tools
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// The runs that an item of the kinds sleeve and hanger names (ids in <c>element</c>, or a category with a level or a view) and the hosts
-    /// around them, read the same way as model_check does.
+    /// The runs that an item of the kinds sleeve, hanger and opening names (ids in <c>element</c> or <c>for</c>, or a category with a level or a
+    /// view) and the hosts around them, read the same way as model_check does.
     /// </summary>
     internal sealed class RunScope
     {
@@ -20,16 +20,20 @@ namespace RevitAgent.Bridge.Tools
         private readonly CreateItem _item;
         private readonly CheckResult _result = new CheckResult(CheckVocabulary.Penetrations);
 
-        public RunScope(CreateItem item)
+        /// <param name="runs">The property with the ids of the runs.</param>
+        /// <param name="usual">Categories of the hosts when the caller names none; null: those of model_check.</param>
+        public RunScope(CreateItem item, string runs = "element", IEnumerable<string>? usual = null)
         {
             _item = item;
-            var ids = item.IdList("element");
+            var ids = item.IdList(runs);
             if (ids.Count == 0 && !item.Has("category"))
             {
-                throw ToolArgs.Invalid("Name the runs: 'element' = ids of pipes, ducts, cable trays or conduits, or 'category' (OST_PipeCurves, OST_DuctCurves, OST_CableTray, OST_Conduit), with 'level' or 'view' for a part of the model.");
+                throw ToolArgs.Invalid("Name the runs: '" + runs + "' = ids of pipes, ducts, cable trays or conduits, or 'category' (OST_PipeCurves, OST_DuctCurves, OST_CableTray, OST_Conduit), with 'level' or 'view' for a part of the model.");
             }
 
             var hosts = item.Key("hosts") is List<object?> list ? list : item.Has("hosts") ? new List<object?> { item.Key("hosts") } : new List<object?>();
+            var named = hosts.Count > 0;
+            hosts = named || usual == null ? hosts : usual.Cast<object?>().ToList();
             var args = new WireObject
             {
                 { "document", item.Context.Args.Raw["document"] },
@@ -70,7 +74,7 @@ namespace RevitAgent.Bridge.Tools
                 item.Notes.Add("the scope holds no pipe, duct, cable tray or conduit: check category, level and view.");
             }
 
-            HostText = hosts.Count == 0 ? "a wall, floor, roof or beam" : string.Join(" or ", hosts.Select(WireValues.AsString));
+            HostText = !named ? "a wall, floor, roof or beam" : string.Join(" or ", hosts.Select(WireValues.AsString));
         }
 
         public CheckRun Check { get; }

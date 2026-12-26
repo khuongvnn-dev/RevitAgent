@@ -13,6 +13,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             var straightest = Math.Max(Math.Abs(enter.Cosine), Math.Abs(exit.Cosine)); // a slanting run can go in through the side of a hole
             Angle = Math.Acos(Math.Min(1, straightest)) * 180 / Math.PI;
             Thickness = (exit.At - enter.At) * straightest;
+            Normal = Math.Abs(enter.Cosine) >= Math.Abs(exit.Cosine) ? enter.Normal : exit.Normal;
             Holes = hole ? new[] { enter.Hole!, exit.Hole! } : new IReadOnlyList<P3>[0];
         }
 
@@ -33,6 +34,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Of the host, square to its face.</summary>
         public double Thickness { get; }
+
+        /// <summary>Of the face that the axis meets most squarely, out of the host.</summary>
+        public P3 Normal { get; }
 
         /// <summary>The edges of the hole on both faces; empty when the run goes through the material.</summary>
         public IReadOnlyList<IReadOnlyList<P3>> Holes { get; }

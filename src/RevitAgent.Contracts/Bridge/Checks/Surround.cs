@@ -47,6 +47,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public double Height => _circle is { } c ? 2 * c.Radius : _free[Rays / 4] + _free[Rays * 3 / 4];
 
+        /// <summary>The middle of the opening as seen along the run, whose axis is at 0,0.</summary>
+        public (double X, double Y) Middle => _circle is { } c ? (c.X, c.Y) : ((_free[0] - _free[Rays / 2]) / 2, (_free[Rays / 4] - _free[Rays * 3 / 4]) / 2);
+
         /// <summary>The edge of a hole, seen along the run.</summary>
         public static Surround OfLoop(IReadOnlyList<P3> loop, RunBody run) =>
             new Surround(Enumerable.Range(0, loop.Count).Select(i => Flat(run, loop[i], loop[(i + 1) % loop.Count])).ToList());
