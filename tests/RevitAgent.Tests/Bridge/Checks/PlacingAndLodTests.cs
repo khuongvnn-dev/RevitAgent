@@ -195,7 +195,7 @@ public class PlacingAndLodTests
         clock.Next(1); // the last one gets all that is left
         elapsed = 99;
         Assert.False(clock.IsOver);
-        late.Add(0, () => []);
+        late.Add(0, "a", () => []);
         Assert.Equal("problems", late.Result);
         Assert.False(late.Complete);
     }
@@ -208,13 +208,53 @@ public class PlacingAndLodTests
         for (var i = 0; i < 50; i++)
         {
             var n = i;
-            result.Add(-i, () => { made++; return new RevitAgent.Contracts.Bridge.Wire.WireObject { { "n", n } }; });
+            result.Add(-i, "finding " + i, () => { made++; return new RevitAgent.Contracts.Bridge.Wire.WireObject { { "n", n } }; });
         }
 
         var wire = RevitAgent.Contracts.Bridge.Wire.WireJson.Serialize(result.ToWire(new CheckClock(10), 10, 2));
         Assert.Contains("""{"n":39},{"n":38}""", wire, StringComparison.Ordinal);
         Assert.Equal(2, made); // the others are only counted
         Assert.Contains("50", wire, StringComparison.Ordinal);
+    }
+
+    /// <summary>Before and after a change: what is new comes first and is marked, also on the next page.</summary>
+    [Fact]
+    public void ASecondCall_SaysWhatIsNew()
+    {
+        var memory = new CheckMemory();
+        CheckResult Ask(string question, double now, bool nextPage, params int[] findings)
+        {
+            var result = new CheckResult("clash") { InScope = 9, Checked = 9 };
+            foreach (var n in findings)
+            {
+                result.Add(n, "clash " + n, () => new RevitAgent.Contracts.Bridge.Wire.WireObject { { "n", n } });
+            }
+
+            result.Add(0, "fine", () => [], problem: false);
+            result.Change = memory.Compare(question, result.Keys, nextPage, now);
+            return result;
+        }
+
+        string Page(CheckResult result, int offset, int limit) => RevitAgent.Contracts.Bridge.Wire.WireJson.Serialize(result.ToWire(new CheckClock(10), offset, limit));
+
+        Assert.Null(Ask("model A", 0, false, 1, 2, 3).Change);
+        Assert.Null(Ask("model B", 5, false, 1).Change); // another question is not compared
+        var second = Ask("model A", 60, false, 1, 3, 7, 8);
+        Assert.Contains("""{"seconds_ago":60,"new":2,"gone":1}""", Page(second, 0, 0), StringComparison.Ordinal);
+        Assert.Contains("""[{"n":7,"new":true},{"n":8,"new":true}]""", Page(second, 0, 2), StringComparison.Ordinal);
+        var next = Ask("model A", 70, true, 1, 3, 7, 8); // reads on: still compared with the first call
+        Assert.Contains("""[{"n":1},{"n":3}]""", Page(next, 2, 2), StringComparison.Ordinal);
+        Assert.Equal((0, 0), Ask("model A", 80, false, 1, 3, 7, 8).Change is { } c ? (c.Added.Count, c.Gone) : (-1, -1));
+    }
+
+    [Fact]
+    public void ALimitOfZero_GivesOnlyTheCounts()
+    {
+        var result = new CheckResult("clash") { InScope = 5, Checked = 5 };
+        result.Add(0, "a", () => throw new InvalidOperationException("nobody asked for it"));
+        var wire = RevitAgent.Contracts.Bridge.Wire.WireJson.Serialize(result.ToWire(new CheckClock(10), 0, 0));
+        Assert.Contains("\"found\":1", wire, StringComparison.Ordinal);
+        Assert.Contains("\"truncated\":true", wire, StringComparison.Ordinal);
     }
 
     [Fact]

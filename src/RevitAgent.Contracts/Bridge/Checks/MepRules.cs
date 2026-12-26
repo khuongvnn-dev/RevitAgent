@@ -41,10 +41,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     var i = order[k];
                     foreach (var step in new[] { -1, 1 })
                     {
-                        for (var n = k + step; n >= 0 && n < order.Length && Math.Abs(ends[order[n]].At.X - ends[i].At.X) < result[i].Distance; n += step)
+                        for (var n = k + step; n >= 0 && n < order.Length && Math.Abs(ends[order[n]].At.X - ends[i].At.X) <= result[i].Distance; n += step)
                         {
+                            // Of two at the same distance the one with the lower id, so that two calls give the same answer.
                             var distance = ends[i].At.DistanceTo(ends[order[n]].At);
-                            if (ends[order[n]].Element != ends[i].Element && distance < result[i].Distance)
+                            if (ends[order[n]].Element != ends[i].Element && (distance < result[i].Distance
+                                || (distance <= result[i].Distance && result[i].Index >= 0 && ends[order[n]].Element < ends[result[i].Index].Element)))
                             {
                                 result[i] = (order[n], distance);
                             }
@@ -201,6 +203,17 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>By how many degrees an elbow turns the run: 0 would be straight on.</summary>
         public static double Turn(P3 outOfOneEnd, P3 outOfTheOther) => 180 - outOfOneEnd.DegreesTo(outOfTheOther);
+
+        /// <summary>Where the axes of the two ends of an elbow meet: the same point whichever end is named first.</summary>
+        public static P3 Corner(P3 oneEnd, P3 outOfOne, P3 otherEnd, P3 outOfOther)
+        {
+            var (u, v, between) = (outOfOne.Unit(), outOfOther.Unit(), oneEnd - otherEnd);
+            var (b, d, e) = (u.Dot(v), u.Dot(between), v.Dot(between));
+            var square = 1 - (b * b);
+            return square < 1e-9
+                ? (oneEnd + otherEnd) * 0.5 // straight on: no corner
+                : ((oneEnd + (u * (((b * e) - d) / square))) + (otherEnd + (v * ((e - (b * d)) / square)))) * 0.5;
+        }
 
         /// <summary>How far a turn is from the nearest usual angle; null when it is one of them.</summary>
         public static double? OddBy(double turn)

@@ -370,6 +370,11 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "hosts_levels", "lod"], "ids": [1001, 1002] } }
    ```
+   To see whether the change did harm elsewhere, ask for the whole model before and after it with the same arguments. The first call only needs the counts:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["clash", "open_ends"], "limit": 0 } }
+   ```
+   The second one says `since_last_call: {new, gone}` and lists new problems first.
 2. **Runs against the structure**, also when it is a link:
    ```json
    { "tool": "model_check", "args": { "pid": 12345, "checks": ["clash", "penetrations"], "categories": ["OST_DuctCurves", "OST_PipeCurves"], "clearance": 25, "units": "mm", "level": "Level 2" } }

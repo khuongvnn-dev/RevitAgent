@@ -19,7 +19,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private const int MaxIds = 20;
 
-        private readonly List<(double Rank, bool Problem, Func<WireObject> Item)> _found = new List<(double Rank, bool Problem, Func<WireObject> Item)>();
+        private readonly List<(double Rank, string Key, bool Problem, Func<WireObject> Item)> _found = new List<(double Rank, string Key, bool Problem, Func<WireObject> Item)>();
         private readonly List<(string Reason, List<object?> Ids)> _notChecked = new List<(string Reason, List<object?> Ids)>();
 
         public CheckResult(string check) => Check = check;
@@ -54,9 +54,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
             : Incomplete;
 
         /// <param name="rank">The lowest rank comes first in the list, whatever part of it the caller asks for.</param>
+        /// <param name="key">Names the finding; the same in every call as long as it is the same finding.</param>
         /// <param name="problem">False for something that is only listed, such as a pass with a fitting sleeve.</param>
         /// <param name="item">Made only when the item is on the page that is returned.</param>
-        public void Add(double rank, Func<WireObject> item, bool problem = true) => _found.Add((rank, problem, item));
+        public void Add(double rank, string key, Func<WireObject> item, bool problem = true) => _found.Add((rank, key, problem, item));
+
+        /// <summary>The keys of the problems, to compare them with those of another call.</summary>
+        public IEnumerable<string> Keys => _found.Where(f => f.Problem).Select(f => f.Key);
+
+        /// <summary>What is different from the call before; new problems then come first and are marked.</summary>
+        public CheckChange? Change { get; set; }
 
         /// <summary>Names something the check could not look at. <paramref name="id"/>: an element id, or a text for something else.</summary>
         public void NotChecked(string reason, object? id)
@@ -79,7 +86,17 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public WireObject ToWire(CheckClock clock, int offset, int limit)
         {
-            var page = _found.Select((f, i) => (f, i)).OrderBy(x => x.f.Problem ? 0 : 1).ThenBy(x => x.f.Rank).ThenBy(x => x.i).Skip(offset).Take(limit).Select(x => x.f.Item()).ToList();
+            bool IsNew((double Rank, string Key, bool Problem, Func<WireObject> Item) f) => f.Problem && Change?.Added.Contains(f.Key) == true;
+            var page = _found.Select((f, i) => (f, i)).OrderBy(x => x.f.Problem ? 0 : 1).ThenBy(x => IsNew(x.f) ? 0 : 1).ThenBy(x => x.f.Rank).ThenBy(x => x.i).Skip(offset).Take(limit).Select(x =>
+            {
+                var item = x.f.Item();
+                if (IsNew(x.f))
+                {
+                    item["new"] = true;
+                }
+
+                return item;
+            }).ToList();
             var o = new WireObject
             {
                 { "check", Check },
@@ -90,6 +107,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 { "found", Found },
                 { "complete", Complete },
             };
+            if (Change != null)
+            {
+                o["since_last_call"] = new WireObject { { "seconds_ago", (long)Change.SecondsAgo }, { "new", Change.Added.Count }, { "gone", Change.Gone } };
+            }
+
             if (Stopped)
             {
                 o["stopped"] = "Stopped after " + Checked + " of " + InScope + " " + Of + ": the time was over (" + WireValues.AsString(clock.Seconds) + " s for the whole call). "
