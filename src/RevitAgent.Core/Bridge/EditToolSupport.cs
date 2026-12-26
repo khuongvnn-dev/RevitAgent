@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.Mep;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
@@ -46,6 +47,11 @@ public static class EditToolSupport
         ["family"] = ["path"],
         ["family_type"] = ["name", "type"],
         ["solid"] = ["parts"],
+        ["fitting"] = ["element"],
+        ["inline_part"] = ["type", "element", "points"],
+        ["insulation"] = ["element", "thickness"],
+        ["cap"] = ["element"],
+        ["mep_type"] = ["type", "name"],
     };
 
     // ---- schemas ----
@@ -94,7 +100,8 @@ public static class EditToolSupport
             ["number"] = Text("Sheet number."),
             ["view"] = Text("Name or id of the view to draw in, place or duplicate."),
             ["sheet"] = Text("Number or id."),
-            ["element"] = IdsSchema("Ids to tag, or the host."),
+            ["element"] = IdsSchema("Ids to tag, join, insulate, cap; the host or run; what the ends of a route connect to."),
+            ["element_items"] = IdsSchema("Same, by index of earlier items (from 0)."),
             ["view_type"] = Enum(EditVocabulary.CreateViewTypes),
             ["text"] = Text(null),
             ["holes"] = new JsonObject
@@ -103,7 +110,18 @@ public static class EditToolSupport
                 ["description"] = "Openings in a floor, ceiling, ground or roof, each like points.",
                 ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } } },
             },
-            ["slope"] = Number("Roof, degrees; default 30."),
+            ["slope"] = Number("Roof: degrees, default 30. Route: % fall, points[0] high (negative: low)."),
+            ["sizes"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "Per segment [diameter] or [width, height].",
+                ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } },
+            },
+            ["any_size"] = new JsonObject { ["type"] = "boolean" }, // the error about a wrong size explains it
+            ["junction"] = Enum(EditVocabulary.Junctions),
+            ["tolerance"] = Number("Gap to close, default 10 mm."),
+            ["thickness"] = new JsonObject { ["type"] = "number" },
+            ["routing"] = Values("{segment|elbow|tee|takeoff|cross|transition|union|cap: type}."),
             ["slope_edges"] = NumbersSchema("Roof: 0 = points[0] to [1]; default all, [] = flat."),
             ["overhang"] = Number("Roof."),
             ["top_level"] = Text("Stair."),
@@ -120,7 +138,7 @@ public static class EditToolSupport
             ["path"] = Text("Full path of an .rfa file, or of an .rvt file with name = the family in it."),
             ["category"] = Text("Solid: name or OST_*; default Generic Models."),
             ["material"] = Text("Solid: name or id."),
-            ["rotation"] = Number("Solid: degrees, counter-clockwise from above."),
+            ["rotation"] = Number("Degrees, counter-clockwise from above; inline_part: around the run."),
             ["parts"] = new JsonObject
             {
                 ["type"] = "array",
@@ -216,7 +234,7 @@ public static class EditToolSupport
             }
 
             UnknownKeys(item, allowed, what, problems);
-            var missing = required.Where(r => item[r] is null).ToArray();
+            var missing = required.Where(r => item[r] is null && (r != "element" || item["element_items"] is null)).ToArray();
             if (missing.Length > 0)
             {
                 problems.Add($"{what} needs {string.Join(", ", missing)}");
@@ -242,11 +260,25 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items" })
             {
                 if (item[list] is { } sent)
                 {
                     item[list] = Parsed(sent)?.DeepClone(); // some models send a list as text
+                }
+            }
+
+            if (kind == "mep_type" && item["routing"] is not null && (!NormalizeValues(item, "routing") ? "routing must be an object" : MepRouting.Problem(item["routing"]!.AsObject().Select(p => p.Key))) is { } wrong)
+            {
+                problems.Add($"{what}: {wrong}");
+            }
+
+            if (item["junction"] is { } junction)
+            {
+                item["junction"] = Word(junction);
+                if (!EditVocabulary.Junctions.Contains(Word(junction)))
+                {
+                    problems.Add($"{what}.junction must be one of {string.Join(", ", EditVocabulary.Junctions)}");
                 }
             }
 
@@ -260,7 +292,7 @@ public static class EditToolSupport
                 problems.Add($"{what}.set must be an object {{\"parameter\": value}}");
             }
 
-            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts" }.Any(p => item[p] is not null);
+            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts", "sizes", "tolerance", "thickness" }.Any(p => item[p] is not null);
         }
 
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);

@@ -17,7 +17,7 @@ namespace RevitAgent.Tests;
 public class ToolProfileTests
 {
     /// <summary>Core tools/list without macro_list / macro_run + server instructions, in characters.</summary>
-    private const int CoreBudgetChars = 33_700;
+    private const int CoreBudgetChars = 34_800;
 
     /// <summary>The same with the macro tools (≈ 8k tokens; model_get_element and the six editing tools added to core on 2026-12-23, ADR-005;
     /// +300 on 2026-12-24 for title, from, columns and confirm of human_ask;
@@ -25,8 +25,9 @@ public class ToolProfileTests
     /// +1,000 on 2026-12-24 for its kinds solid and family_type and for attaching walls with model_transform_elements;
     /// +2,000 on 2026-12-25 for family_search and family_load_online;
     /// +600 on 2026-12-27 for group_by, totals and filter units of model_query_elements;
-    /// +500 on 2026-12-27 for part, needs, units and values of family_search).</summary>
-    private const int CoreWithMacrosBudgetChars = 35_200;
+    /// +500 on 2026-12-27 for part, needs, units and values of family_search;
+    /// +1,100 on 2026-12-27 for connected pipe, duct, tray and conduit systems: the kinds fitting, inline_part, insulation, cap, mep_type, sizes and slope).</summary>
+    private const int CoreWithMacrosBudgetChars = 36_300;
 
     /// <summary>Legacy revision with the initialize handshake; null = the SDK default (2026-07-28: server/discover + per-request _meta).</summary>
     private const string LegacyProtocol = "2025-06-18";

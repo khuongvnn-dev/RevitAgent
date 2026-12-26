@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -48,6 +49,15 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Set by a handler that takes no plain length in <c>set</c> from a call without <c>units</c>.</summary>
         public bool SetNeedsUnits { get; set; }
 
+        /// <summary>The elements that an earlier item of the call made, by its index; set by the dispatcher.</summary>
+        public Func<long, IEnumerable<long>>? MadeBy { get; set; }
+
+        /// <summary>What was cut off the runs that this call broke; shared by its items.</summary>
+        public MepPieces Pieces { get; set; } = new MepPieces();
+
+        /// <summary>Elements that the item did not make but joined: their open ends are in the report too.</summary>
+        public List<ElementId> Around { get; } = new List<ElementId>();
+
         /// <summary>The properties with a value that nothing has read: misspelled, or without a meaning for this kind.</summary>
         public IEnumerable<string> Unread => _args.Raw.Keys.Where(k => _args.Raw[k] != null && !_read.Contains(k));
 
@@ -62,7 +72,26 @@ namespace RevitAgent.Bridge.Tools
 
         public object ReqKey(string name) => Key(name) ?? throw ToolArgs.Invalid("Missing '" + name + "'.");
 
-        public List<long> IdList(string name) => Args(name).IdList(name);
+        /// <summary>The ids in a property; for <c>element</c> also what the items in <c>element_items</c> made.</summary>
+        public List<long> IdList(string name)
+        {
+            var ids = Args(name).IdList(name);
+            return name != "element" || !Has("element_items") ? ids : ids.Concat(IdList("element_items").SelectMany(i => MadeBy!(i))).Distinct().ToList();
+        }
+
+        public bool Flag(string name) => Args(name).Bool(name, false);
+
+        public double? Number(string name)
+        {
+            try
+            {
+                return WireValues.AsDouble(Key(name));
+            }
+            catch (FormatException)
+            {
+                throw ToolArgs.Invalid("'" + name + "' must be a number.");
+            }
+        }
 
         /// <summary>A length in feet, or null when absent.</summary>
         public double? Length(string name)
@@ -143,7 +172,7 @@ namespace RevitAgent.Bridge.Tools
         private const int MaxErrors = 10;
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
-            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers);
+            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers);
 
         public static object? Create(ToolContext ctx)
         {
@@ -157,7 +186,7 @@ namespace RevitAgent.Bridge.Tools
 
             var created = new List<Made>();
             void Change() => CreateAll(ctx, doc, unit, items, created);
-            WireObject ReadBack() => Result(doc, created);
+            WireObject ReadBack() => Result(doc, created, unit);
             return items.Any(IsStair)
                 ? ModelEdit.RunGroup(doc, Tool, Change, failures => CreateLater(created, failures), ReadBack)
                 : ModelEdit.Run(doc, Tool, Change, ReadBack);
@@ -189,13 +218,16 @@ namespace RevitAgent.Bridge.Tools
         {
             var errors = new List<string>();
             var hint = string.Empty;
+            var pieces = new MepPieces();
+            IEnumerable<long> MadeBy(long index) => created.FirstOrDefault(m => m.Item == index)?.Ids.Select(Ids.Of)
+                ?? throw ToolArgs.Invalid("'element_items' has " + index + ": it takes the index of an earlier item of this call that was made (0 is the first).");
             for (var i = 0; i < items.Count; i++)
             {
                 var kind = "?";
                 try
                 {
                     var raw = items[i] as WireObject ?? throw ToolArgs.Invalid("must be an object with 'kind'.");
-                    var item = new CreateItem(ctx, doc, raw, unit);
+                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces };
                     kind = item.ReqStr("kind").ToLowerInvariant();
                     if (!Kinds.TryGetValue(kind, out var handler))
                     {
@@ -217,7 +249,7 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     item.Notes.AddRange(OwnDialogs.TakeNotes());
-                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item.Notes, item.Later, item.Check));
+                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item.Notes, item.Later, item.Check, item.Around));
                 }
                 catch (Exception ex)
                 {
@@ -250,7 +282,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static WireObject Result(Document doc, List<Made> created)
+        private static WireObject Result(Document doc, List<Made> created, LengthUnit? unit)
         {
             var list = new List<(Made Made, Element Element)>();
             var notes = new List<string>();
@@ -266,7 +298,13 @@ namespace RevitAgent.Bridge.Tools
                 notes.AddRange(made.Notes.Select(n => "items[" + made.Item + "]: " + n));
             }
 
-            return NewElements.Created(
+            var connections = MepReport.Wire(created.Select(m => (m.Item, MepElements.Report(doc, m.Ids, m.Around))), new MepUnits(unit?.Name));
+            if (connections.Count > 0 && unit == null)
+            {
+                notes.Add("'connections' is in ft: the call has no units.");
+            }
+
+            var result = NewElements.Created(
                 list,
                 x => new WireObject { { "item", x.Made.Item }, { "id", Ids.Of(x.Element.Id) } },
                 (x, row) =>
@@ -277,6 +315,12 @@ namespace RevitAgent.Bridge.Tools
                     row["type"] = type == null ? null : Find.TypeName(type);
                 },
                 notes);
+            if (connections.Count > 0)
+            {
+                result[MepReport.Name] = connections;
+            }
+
+            return result;
         }
 
         private static Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Merge(params IReadOnlyDictionary<string, Func<CreateItem, IEnumerable<Element>>>[] sets)
@@ -292,7 +336,7 @@ namespace RevitAgent.Bridge.Tools
 
         private sealed class Made
         {
-            public Made(int item, string kind, List<ElementId> ids, List<string> notes, Func<ModelEdit.FailureCollector, List<ElementId>>? later, Func<string?>? check)
+            public Made(int item, string kind, List<ElementId> ids, List<string> notes, Func<ModelEdit.FailureCollector, List<ElementId>>? later, Func<string?>? check, List<ElementId> around)
             {
                 Item = item;
                 Kind = kind;
@@ -300,6 +344,7 @@ namespace RevitAgent.Bridge.Tools
                 Notes = notes;
                 Later = later;
                 Check = check;
+                Around = around;
             }
 
             public int Item { get; }
@@ -313,6 +358,8 @@ namespace RevitAgent.Bridge.Tools
             public Func<ModelEdit.FailureCollector, List<ElementId>>? Later { get; }
 
             public Func<string?>? Check { get; }
+
+            public List<ElementId> Around { get; }
         }
     }
 }

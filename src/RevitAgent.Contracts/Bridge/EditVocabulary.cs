@@ -16,7 +16,11 @@ namespace RevitAgent.Contracts.Bridge
             "wall", "pipe", "duct", "cable_tray", "conduit", "level", "grid", "family_instance",
             "view", "sheet", "viewport", "tag", "text",
             "floor", "ceiling", "ground", "roof", "stair", "material", "layered_type", "family", "family_type", "solid",
+            "fitting", "inline_part", "insulation", "cap", "mep_type",
         };
+
+        /// <summary>Values of <c>junction</c>: what a branch gets where it meets the middle of a run.</summary>
+        public static readonly string[] Junctions = { "tee", "takeoff" };
 
         /// <summary>Values of <c>view_type</c> for kind view; the duplicate_* ones copy the view named by <c>view</c>.</summary>
         public static readonly string[] CreateViewTypes =

@@ -13,8 +13,8 @@ namespace RevitAgent.Bridge.Tools
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// The kinds of model_create_elements that stand in the model: walls, pipe, duct, cable tray and conduit routes with their elbows,
-    /// levels, grids and family instances. All lengths and points in here are feet from the internal origin.
+    /// The kinds of model_create_elements that stand in the model: walls, pipe, duct, cable tray and conduit routes (drawn by
+    /// CreateMepRoutes), levels, grids and family instances. All lengths and points in here are feet from the internal origin.
     /// </summary>
     internal static class CreateModelKinds
     {
@@ -124,32 +124,30 @@ namespace RevitAgent.Bridge.Tools
         {
             var type = TypeOf<PipeType>(item, ElementTypeGroup.PipeType);
             var system = SystemOf<PipingSystemType>(item, MEPSystemClassification.SupplyHydronic);
-            return Route(item, (level, a, b) => Pipe.Create(item.Doc, system, type.Id, level, a, b));
+            return CreateMepRoutes.Make(item, (level, a, b) => Pipe.Create(item.Doc, system, type.Id, level, a, b));
         }
 
         private static IEnumerable<Element> MakeDucts(CreateItem item)
         {
             // The default type must have the profile whose size is given: a round duct has no width.
-            var shape = Sets(item, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM) ? ConnectorProfileType.Round
-                : Sets(item, BuiltInParameter.RBS_CURVE_WIDTH_PARAM) || Sets(item, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM) ? ConnectorProfileType.Rectangular
-                : ConnectorProfileType.Invalid;
+            var shape = CreateMepRoutes.ShapeOf(item);
             var type = TypeOf<DuctType>(item, ElementTypeGroup.DuctType, t => shape == ConnectorProfileType.Invalid || t.Shape == shape);
             var system = SystemOf<MechanicalSystemType>(item, MEPSystemClassification.SupplyAir);
-            return Route(item, (level, a, b) => Duct.Create(item.Doc, system, type.Id, level, a, b));
+            return CreateMepRoutes.Make(item, (level, a, b) => Duct.Create(item.Doc, system, type.Id, level, a, b));
         }
 
         private static IEnumerable<Element> MakeCableTrays(CreateItem item)
         {
             NeedNoSystem(item);
             var type = TypeOf<CableTrayType>(item, ElementTypeGroup.CableTrayType);
-            return Route(item, (level, a, b) => CableTray.Create(item.Doc, type.Id, a, b, level));
+            return CreateMepRoutes.Make(item, (level, a, b) => CableTray.Create(item.Doc, type.Id, a, b, level));
         }
 
         private static IEnumerable<Element> MakeConduits(CreateItem item)
         {
             NeedNoSystem(item);
             var type = TypeOf<ConduitType>(item, ElementTypeGroup.ConduitType);
-            return Route(item, (level, a, b) => Conduit.Create(item.Doc, type.Id, a, b, level));
+            return CreateMepRoutes.Make(item, (level, a, b) => Conduit.Create(item.Doc, type.Id, a, b, level));
         }
 
         private static IEnumerable<Element> MakeLevel(CreateItem item)
@@ -452,145 +450,6 @@ namespace RevitAgent.Bridge.Tools
                 ? throw ToolArgs.Invalid("'points' in the section or elevation '" + view.Name + "' need a z.")
                 : p - normal.Multiply((p - view.Origin).DotProduct(normal));
         }
-
-        /// <summary>
-        /// One segment per straight run of <c>points</c>, then an elbow at every corner. A corner without an elbow stays open and is
-        /// noted; it does not fail the item.
-        /// </summary>
-        private static IEnumerable<Element> Route(CreateItem item, Func<ElementId, XYZ, XYZ, MEPCurve> create)
-        {
-            var doc = item.Doc;
-            var (level, points) = Place(item, 2);
-            var corners = Corners(points);
-            if (corners.Count < points.Count)
-            {
-                item.Notes.Add((points.Count - corners.Count) + " point(s) lie on a straight run; one segment goes through them.");
-            }
-
-            var curves = new List<MEPCurve>();
-            for (var i = 1; i < corners.Count; i++)
-            {
-                curves.Add(create(level.Id, corners[i - 1], corners[i]));
-            }
-
-            // Size first: an elbow takes the size its segments have when it is made, and has no size parameters of its own to set.
-            item.ApplySet(curves);
-            doc.Regenerate();
-            TurnRisers(doc, curves);
-            var ids = curves.Select(c => c.Id).ToList();
-            var joints = Enumerable.Range(1, ids.Count - 1).Select(i => (From: ids[i - 1], To: ids[i], At: corners[i])).ToList();
-            if (ids.Count > 2 && corners[0].DistanceTo(corners[ids.Count]) < Millimeter)
-            {
-                joints.Add((ids[ids.Count - 1], ids[0], corners[0]));
-            }
-
-            var elbows = joints.Select(j => Elbow(item, j.From, j.To, j.At)).OfType<ElementId>().ToList();
-            var size = doc.GetElement(ids[0]).get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString();
-            item.Notes.Add(ids.Count + " segment(s) of size " + size + ", " + elbows.Count + " elbow(s)."
-                + (elbows.Count > 0 && item.Has("set") ? " 'set' went to the segments only." : string.Empty)
-                + (elbows.Count < joints.Count
-                    ? " Usual causes of a missing elbow: the type has none for this size or angle, a segment is too short, or a profile that is not round would have to twist."
-                    : string.Empty));
-            return ids.Concat(elbows).Select(id => doc.GetElement(id)).ToList();
-        }
-
-        /// <summary>The points without those in the middle of a straight run, where Revit has no fitting to put.</summary>
-        private static List<XYZ> Corners(List<XYZ> points)
-        {
-            var corners = new List<XYZ> { points[0] };
-            var run = new List<XYZ>();
-            for (var i = 1; i < points.Count - 1; i++)
-            {
-                run.Add(points[i]);
-                if (!run.All(p => IsBetween(corners[corners.Count - 1], points[i + 1], p)))
-                {
-                    corners.Add(points[i]);
-                    run.Clear();
-                }
-            }
-
-            corners.Add(points[points.Count - 1]);
-            return corners;
-        }
-
-        private static bool IsBetween(XYZ a, XYZ b, XYZ p)
-        {
-            var ab = b - a;
-            var t = (p - a).DotProduct(ab) / ab.DotProduct(ab);
-            return t > 0 && t < 1 && p.DistanceTo(a + ab.Multiply(t)) < Millimeter;
-        }
-
-        /// <summary>
-        /// Turns vertical ducts and trays around their own axis until the profile fits the elbow to the neighbour. Revit creates all of them
-        /// with the same orientation, and an elbow bends a profile but cannot twist it.
-        /// </summary>
-        private static void TurnRisers(Document doc, List<MEPCurve> curves)
-        {
-            if (curves.Count < 2 || EndAt(curves[0], XYZ.Zero).Shape == ConnectorProfileType.Round)
-            {
-                return;
-            }
-
-            for (var i = 0; i < curves.Count; i++)
-            {
-                var riser = Direction(curves[i]);
-                var neighbour = curves[i > 0 ? i - 1 : 1];
-                var bend = Direction(neighbour).CrossProduct(riser);
-                if (Math.Abs(riser.Z) < Parallel || bend.IsZeroLength())
-                {
-                    continue;
-                }
-
-                var wanted = Transform.CreateRotation(bend.Normalize(), Direction(neighbour).AngleTo(riser)).OfVector(ProfileUp(neighbour));
-                var start = ((LocationCurve)curves[i].Location).Curve.GetEndPoint(0);
-                ElementTransformUtils.RotateElement(doc, curves[i].Id, Line.CreateBound(start, start + riser), ProfileUp(curves[i]).AngleOnPlaneTo(wanted, riser));
-            }
-
-            doc.Regenerate();
-        }
-
-        /// <summary>The direction in which the height of a duct or tray is measured; a tray is open to this side.</summary>
-        private static XYZ ProfileUp(MEPCurve curve) => curve is CableTray tray ? tray.CurveNormal : EndAt(curve, XYZ.Zero).CoordinateSystem.BasisY;
-
-        /// <summary>Joins two segments with an elbow; null and a note when Revit cannot do it, then both segments stay as they were.</summary>
-        private static ElementId? Elbow(CreateItem item, ElementId from, ElementId to, XYZ corner)
-        {
-            var doc = item.Doc;
-            var (a, b) = ((MEPCurve)doc.GetElement(from), (MEPCurve)doc.GetElement(to));
-            var (alongA, alongB) = (Direction(a), Direction(b));
-            string reason;
-            using (var attempt = new SubTransaction(doc))
-            {
-                attempt.Start();
-                try
-                {
-                    var elbow = doc.Create.NewElbowFitting(EndAt(a, corner), EndAt(b, corner));
-                    doc.Regenerate();
-                    if (a.IsValidObject && b.IsValidObject && Direction(a).DotProduct(alongA) > 0 && Direction(b).DotProduct(alongB) > 0)
-                    {
-                        attempt.Commit();
-                        return elbow.Id;
-                    }
-
-                    reason = "a segment is shorter than the elbow";
-                }
-                catch (Autodesk.Revit.Exceptions.ApplicationException ex)
-                {
-                    reason = ModelEdit.Reason(ex);
-                }
-
-                attempt.RollBack(); // a failed attempt may have cut the segments already
-            }
-
-            item.Notes.Add("no elbow at " + Text(item, corner) + " (turn of " + WireValues.AsString(Math.Round(alongA.AngleTo(alongB) * 180 / Math.PI, 1))
-                + " degrees), the segments are not connected there: " + reason.TrimEnd('.') + ".");
-            return null;
-        }
-
-        private static Connector EndAt(MEPCurve curve, XYZ point) =>
-            curve.ConnectorManager.Connectors.Cast<Connector>().Where(c => c.ConnectorType == ConnectorType.End).OrderBy(c => c.Origin.DistanceTo(point)).First();
-
-        private static XYZ Direction(MEPCurve curve) => ((Line)((LocationCurve)curve.Location).Curve).Direction;
 
         /// <summary>
         /// The item's level and points. Points without z lie at the level plus <c>elevation</c>; neighbouring points must differ.
