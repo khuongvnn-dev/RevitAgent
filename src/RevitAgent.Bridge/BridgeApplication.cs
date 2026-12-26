@@ -34,7 +34,7 @@ namespace RevitAgent.Bridge
                 var pid = Process.GetCurrentProcess().Id;
                 _log = new BridgeLog(pid);
                 var ca = application.ControlledApplication;
-                var runtime = new BridgeRuntimeInfo(ca.VersionNumber, ca.VersionName, ca.VersionBuild, ca.SubVersionNumber, _log.FilePath);
+                var runtime = new BridgeRuntimeInfo(ca.VersionNumber, ca.VersionName, ca.VersionBuild, ca.SubVersionNumber, _log.FilePath) { Log = _log };
                 _dialogs = new DialogEventRecorder();
                 var registry = new BridgeToolRegistry(runtime, _dialogs);
                 _executor = new RevitExecutor(registry, _log);

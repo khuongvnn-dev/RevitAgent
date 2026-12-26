@@ -193,6 +193,7 @@ namespace RevitAgent.Bridge.Tools
         private const string Tool = "model_create_elements";
         private const int MaxItems = 500;
         private const int MaxErrors = 10;
+        private const string NativeError = " This is a native error inside Revit; the items after it were not tried. Leave this item out or change its lengths, and restart Revit before you go on: it can be unstable now.";
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
             CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers,
@@ -286,6 +287,17 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var reason = string.Join(" ", new[] { ModelEdit.Reason(ex) }.Concat(OwnDialogs.TakeNotes()));
                     errors.Add("items[" + i + "] (" + kind + "): " + reason); // keep going: one answer names every bad item
+                    if (!(ex is BridgeToolException))
+                    {
+                        ctx.Runtime.Log?.Error(Tool + ", items[" + i + "] (" + kind + ")", ex); // the answer has no stack trace
+                    }
+
+                    if (ex is System.Runtime.InteropServices.SEHException)
+                    {
+                        hint = NativeError;
+                        break; // Revit's own code broke off: nothing more is made in this state
+                    }
+
                     if ((kind == "family_instance" || kind == "family_type") && ex is BridgeToolException { Code: GatewayErrorCodes.NotFound })
                     {
                         hint = " " + FamilyFacts.SearchHint; // no such type or parameter

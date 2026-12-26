@@ -59,6 +59,9 @@ namespace RevitAgent.Bridge.Tools
 
         public string LogFile { get; }
 
+        /// <summary>For what an answer must not carry, such as a stack trace.</summary>
+        public IBridgeLog? Log { get; set; }
+
         public WireObject RevitInfo() => new WireObject
         {
             { "version_number", RevitVersionNumber },
