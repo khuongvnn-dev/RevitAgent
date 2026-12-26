@@ -250,7 +250,7 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>A column has one unit, the one of its first number; a number with another unit is an error, not a wrong number.</summary>
         private object? Measured(Column column, long id, object? cell, string? unit)
         {
-            unit ??= string.Empty;
+            unit = unit is null or UnitNames.General or "fixed" ? string.Empty : unit; // "fixed" is a plain number with fixed decimals
             column.Shown ??= unit;
             return column.Shown == unit ? cell : Fail(column, id, "other_unit", WireJson.Serialize(cell) + " is in '" + unit + "', the column in '" + column.Shown + "'.");
         }

@@ -1,5 +1,6 @@
 namespace RevitAgent.Contracts.Bridge.Checks
 {
+    using System;
     using System.Collections.Generic;
     using System.Linq;
 
@@ -90,11 +91,73 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>A body that is this much wider or higher than the run is no sleeve, though the run may go through a hole in it.</summary>
         public const double SleeveSize = 600 / 304.8;
 
+        /// <summary>Two runs at the same equipment stand as close as its nozzles do; this near to the nozzles that is no finding.</summary>
+        public const double AtNozzle = 300 / 304.8;
+
+        /// <summary>
+        /// The space at two nozzles that stand side by side, in which their runs may touch; null when the nozzles are too far apart for that, and
+        /// then every place counts.
+        /// </summary>
+        /// <param name="halfA">From the middle of the nozzle to its side.</param>
+        public static Box? BesideNozzles(P3 a, double halfA, P3 b, double halfB)
+        {
+            var reach = AtNozzle + halfA + halfB;
+            var (x, y) = (new Box(a, a).Grown(reach), new Box(b, b).Grown(reach));
+            return x.Contains(b)
+                ? new Box(new P3(Math.Max(x.Min.X, y.Min.X), Math.Max(x.Min.Y, y.Min.Y), Math.Max(x.Min.Z, y.Min.Z)), new P3(Math.Min(x.Max.X, y.Max.X), Math.Min(x.Max.Y, y.Max.Y), Math.Min(x.Max.Z, y.Max.Z)))
+                : (Box?)null;
+        }
+
+        /// <summary>The place lies wholly in the space at one pair of nozzles (<see cref="BesideNozzles"/>); one that goes on beyond it is a finding.</summary>
+        public static bool IsAtNozzles(IEnumerable<Box> nozzles, Box place) => nozzles.Any(n => n.Contains(place.Min) && n.Contains(place.Max));
+
+        /// <summary>Like <see cref="RoundGap"/>, but only outside the space at the nozzles; null when nothing of a run is outside.</summary>
+        public static (double Gap, P3 At)? RoundGapBeyond(RunBody a, RunBody b, IReadOnlyList<Box> nozzles)
+        {
+            (double Gap, P3 At)? best = null;
+            foreach (var s in Outside(a))
+            {
+                foreach (var t in Outside(b))
+                {
+                    var near = Lines.Nearest(s.From, s.To, t.From, t.To);
+                    var gap = near.Distance - ((a.Width + b.Width) / 2);
+                    if (best == null || gap < best.Value.Gap)
+                    {
+                        best = (gap, (near.OnFirst + near.OnSecond) * 0.5);
+                    }
+                }
+            }
+
+            return best;
+
+            IEnumerable<(P3 From, P3 To)> Outside(RunBody run)
+            {
+                var pieces = new List<(double From, double To)> { (0, 1) };
+                foreach (var nozzle in nozzles)
+                {
+                    if (nozzle.Inside(run.From, run.To) is { } cut)
+                    {
+                        pieces = pieces.SelectMany(p => new[] { (p.From, To: Math.Min(p.To, cut.From)), (From: Math.Max(p.From, cut.To), p.To) }).Where(p => p.To - p.From > 1e-9).ToList();
+                    }
+                }
+
+                return pieces.Select(p => (run.From + ((run.To - run.From) * p.From), run.From + ((run.To - run.From) * p.To)));
+            }
+        }
+
         /// <summary>The free distance between two round runs with their insulation; below 0 they are this deep in each other.</summary>
         public static double RoundGap(RunBody a, RunBody b) => Lines.Nearest(a.From, a.To, b.From, b.To).Distance - ((a.Width + b.Width) / 2);
 
+        /// <summary>The body is much wider or higher than the run (<see cref="SleeveSize"/>): a wall, a board, a tank.</summary>
+        public static bool IsTooBigForASleeve(RunBody run, TriMesh body)
+        {
+            double Extent(P3 along) => body.Points.Max(p => p.Dot(along)) - body.Points.Min(p => p.Dot(along));
+            return body.Points.Count > 0 && (Extent(run.Across) > run.Width + SleeveSize || Extent(run.Up) > run.Height + SleeveSize);
+        }
+
         /// <summary>The body stands around the run like a sleeve: on every side, close to it, and the run goes in or through along it.</summary>
-        public static bool IsSleeve(RunBody run, TriMesh body)
+        /// <param name="named">The caller says that it is a sleeve: then it may be of any size.</param>
+        public static bool IsSleeve(RunBody run, TriMesh body, bool named = false)
         {
             if (body.Points.Count == 0)
             {
@@ -103,13 +166,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             var (from, to) = (body.Points.Min(run.At), body.Points.Max(run.At));
             var middle = (from + to) / 2;
-            double Extent(P3 along) => body.Points.Max(p => p.Dot(along)) - body.Points.Min(p => p.Dot(along));
-            if (Extent(run.Across) > run.Width + SleeveSize || Extent(run.Up) > run.Height + SleeveSize)
-            {
-                return false;
-            }
-
-            return middle > 0 && middle < run.Length && Surround.OfMesh(body, run, run.From + (run.Along * middle)).Clearance(run) is { } free && free >= -Penetrations.Touch && free <= SleeveRoom;
+            return (named || !IsTooBigForASleeve(run, body)) && middle > 0 && middle < run.Length && Surround.OfMesh(body, run, run.From + (run.Along * middle)).Clearance(run) is { } free && free >= -Penetrations.Touch && (named || free <= SleeveRoom);
         }
     }
 }

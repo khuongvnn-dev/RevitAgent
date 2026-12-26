@@ -401,6 +401,103 @@ public class PenetrationTests
     }
 
     [Fact]
+    public void AWallModelledAsAFamily_IsNoSleeve_ThoughItStandsAroundTheRun()
+    {
+        var run = Pipe(P(-1000, 2000, 1500), P(1000, 2000, 1500));
+        var c = One(run, Wall());
+        var wall = CheckGeometryTests.Cube(P(0, 0, 0), P(200, 4000, 3000));
+        Assert.Null(Penetrations.Fit(run, c, wall));
+        Assert.Null(Penetrations.Fit(run, c, CheckGeometryTests.Cube(P(0, 1000, 500), P(200, 3000, 2500)))); // the run on its axis: no "sleeve on the axis" either
+        Assert.All(new[] { "OST_Walls", "OST_Floors", "OST_Roofs" }, k => Assert.Contains(k, CheckVocabulary.NeverSleeves));
+
+        var full = CheckGeometryTests.Cube(P(0, 1500, 1400), P(200, 2700, 1650)); // one opening for many runs, drawn as a full box
+        Assert.Null(Penetrations.Fit(run, c, full));
+        Assert.True(Penetrations.Fit(run, c, full, named: true)!.Encloses); // the caller says that it is one
+        Assert.True(Penetrations.Fit(run, c, BoxSleeve(0, 200, 1500, 2700, 1400, 1650))!.Encloses); // as a frame it needs no name
+        Assert.True(Penetrations.Fit(run, c, CheckGeometryTests.Cube(P(0, 1800, 1350), P(200, 2200, 1650)))!.Encloses);
+    }
+
+    // Ids, sizes and places in the next three tests are those of a real clash check that listed 44 sleeves in beams and foundations.
+    [Fact]
+    public void ASleeve_IsKnownByItsFamily_AndBelongsToItsOwnRunOnly()
+    {
+        (string, string)[] bodies = [("17298578", "スリーブ"), ("17298651", "スリーブ"), ("17299122", "スリーブ"), ("9:17299122", "スリーブ"), ("17299733", "HEU")];
+        (string, long)[] around = [("17298578", 17298391)]; // the only one with a run in it
+        var sleeves = new SleeveSet(bodies, around);
+        Assert.Equal(4, sleeves.Count);
+        Assert.False(sleeves.Contains("17299733")); // no connector either, but nothing of its family stands around a run
+        Assert.Equal(0, new SleeveSet(bodies, []).Count);
+        Assert.Equal(4, new SleeveSet(bodies, [], ["スリーブ"]).Count); // the scope holds only empty ones, another one of the model tells
+
+        var graph = new RunGraph();
+        graph.Connect(17298391, 17298393, new P3(1, 0, 0), new P3(-1, 0, 0)); // the fitting at its end, 26 mm of it in the sleeve
+        graph.Add(17294841);
+        Assert.True(sleeves.IsItsOwn("17298578", 17298391, graph));
+        Assert.True(sleeves.IsItsOwn("17298578", 17298393, graph));
+        Assert.False(sleeves.IsItsOwn("17298578", 17294841, graph)); // a duct that hits a sleeve of another one is a finding
+        Assert.False(sleeves.IsItsOwn("17298651", 17298391, graph));
+
+        Assert.All(new[] { "OST_StructuralFraming", "OST_StructuralFoundation", "OST_Walls", "OST_Floors", "OST_Roofs" }, k => Assert.True(sleeves.IsInItsPlace("17298651", k)));
+        Assert.All(new[] { "OST_PipeCurves", "OST_DuctCurves", "OST_MechanicalEquipment", "OST_PlumbingFixtures", null }, k => Assert.False(sleeves.IsInItsPlace("17298651", k))); // also two sleeves
+        Assert.False(sleeves.IsInItsPlace("17299733", "OST_StructuralFraming")); // equipment in a beam stays a clash
+    }
+
+    [Fact]
+    public void TheHostOfASleeve_IsUncut_WhenItIsSolidInsideIt()
+    {
+        static Box Common(double x, double y, double z, double sx, double sy, double sz) => new(P(x - (sx / 2), y - (sy / 2), z - (sz / 2)), P(x + (sx / 2), y + (sy / 2), z + (sz / 2)));
+
+        // 17298975 in the web of 4379231: a tube of 317.2 outside and 303 inside, so both fill a ring.
+        var ring = Common(12800, 9100, 8300, 19, 317.2, 317.2);
+        Assert.True(SleeveSet.IsUncut(ring, CheckGeometryTests.Cube(P(12790.5, 6000, 7900), P(12809.5, 12000, 8700))));
+        Assert.False(SleeveSet.IsUncut(ring, Plate(12790.5, 12809.5, 9100, 8300, 300, 900))); // cut for 300: only the tube is wider
+        Assert.True(SleeveSet.IsUncut(ring, Plate(12790.5, 12809.5, 9600, 8300, 300, 2000))); // the hole is for another run
+
+        // 17299063 lies half in a foundation slab and half in the beam above it.
+        Assert.True(SleeveSet.IsUncut(Common(0, 17640, -1941, 500, 167.2, 85.2), CheckGeometryTests.Cube(P(-3000, 15000, -2300), P(3000, 20000, -1898.4))));
+    }
+
+    [Fact]
+    public void SleevesInStructure_AreOneNote_NotAFindingEach()
+    {
+        var sleeves = new SleeveSet([("17299063", "スリーブ"), ("17299122", "スリーブ"), ("17298651", "スリーブ")], [("17299122", 5)]);
+        Assert.Null(sleeves.Note([]));
+        var note = sleeves.Note([("17299063", "4398295 (S)", true), ("17299063", "4379125 (S)", true), ("17299122", "4379227 (S)", false), ("17298651", "4378714 (S)", null)])!;
+        Assert.StartsWith("3 sleeve(s) stand in the material of a wall, floor, roof or structure: their place, no clash (family 'スリーブ').", note);
+        Assert.Contains("not cut there at 1 of them: tell the structural engineer (17299063 in 4398295 (S), 17299063 in 4379125 (S)).", note);
+        Assert.EndsWith("At 1 the hole of the host is narrower than the outside of the sleeve.", note);
+        Assert.DoesNotContain("engineer", sleeves.Note([("17299122", "4379227", false)]));
+    }
+
+    [Theory]
+    [InlineData(-0.02, 0, "the run touches the edge of the hole")] // 17387992: a pipe of 114.3 in a hole of 114.3 was "0 mm too big"
+    [InlineData(-0.49, 0, "the run touches the edge of the hole")]
+    [InlineData(0, 0, "the run touches the edge of the hole")]
+    [InlineData(-0.02, 25, "the run touches the edge of the hole, clearance asked: 25 mm")]
+    [InlineData(-0.6, 0, "the run does not fit: it is 0.6 mm too big")]
+    [InlineData(-12.34, 25, "the run does not fit: it is 12.3 mm too big")]
+    [InlineData(0.3, 0, null)]
+    [InlineData(20, 25, "clearance 20 mm, asked: 25 mm")]
+    [InlineData(24.98, 25, null)] // was "clearance 25 mm, asked: 25 mm"
+    [InlineData(30, 25, null)]
+    public void TheFreeDistance_IsNeverZeroTooBig(double free, double asked, string? expected) =>
+        Assert.Equal(expected, Penetrations.FitProblem(free * Mm, asked * Mm, "hole", CheckUnit.Of("mm")!));
+
+    /// <summary>A closed round plate along x with a round hole in it.</summary>
+    private static TriMesh Plate(double x0, double x1, double y, double z, double hole, double outer)
+    {
+        const int Sides = 32;
+        var mesh = Tube(x0, x1, y, z, hole, outer, Sides);
+        foreach (var x in new[] { x0, x1 })
+        {
+            mesh.Add(Circle(y, z, hole, Sides).Concat(Circle(y, z, outer, Sides)).Select(c => P(x, c.Item1, c.Item2)),
+                Enumerable.Range(0, Sides).SelectMany(i => new[] { (i, (i + 1) % Sides, Sides + i), ((i + 1) % Sides, Sides + ((i + 1) % Sides), Sides + i) }));
+        }
+
+        return mesh;
+    }
+
+    [Fact]
     public void ABeamWithAHoleForOnePipe_IsNoSleeve()
     {
         var pipe = Pipe(P(25000, 17020, 4200), P(26200, 17020, 4200), 114.3);

@@ -84,7 +84,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return rows.Select((r, i) => ReadOne(r, "rules[" + i + "]", false, problems)).Where(r => r != null).Select(r => r!).ToList();
         }
 
-        /// <summary>Judges a value: as a number in the unit of the requirement where both are numbers, else as the text Revit shows (any case).</summary>
+        /// <summary>
+        /// Judges a value: where both are numbers only the numbers count, because Revit rounds what it shows (374.5 as "375"); else the text it
+        /// shows, in any case of letters.
+        /// </summary>
         /// <param name="text">What Revit shows; null or blank when the parameter has no value.</param>
         public Verdict Judge(string? text, double? number)
         {
@@ -94,11 +97,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 case "exists":
                     return Of(!empty);
                 case "equals":
-                    return Of(!empty && Is(0));
+                    return empty ? Verdict.Failed : Is(0);
                 case "not_equals":
-                    return Of(empty || !Is(0));
+                    var same = empty ? Verdict.Failed : Is(0);
+                    return same == Verdict.NotComparable ? same : Of(same == Verdict.Failed);
                 case "one_of":
-                    return Of(!empty && Enumerable.Range(0, _texts.Count).Any(Is));
+                    var all = empty ? new List<Verdict>() : Enumerable.Range(0, _texts.Count).Select(Is).ToList();
+                    return all.Contains(Verdict.Passed) ? Verdict.Passed : all.Contains(Verdict.NotComparable) ? Verdict.NotComparable : Verdict.Failed;
                 case "contains":
                     return Of(text != null && text.IndexOf(_texts[0], StringComparison.OrdinalIgnoreCase) >= 0);
             }
@@ -128,7 +133,33 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     return Of(n >= limit - Slack(limit) && n <= _numbers[1]!.Value + Slack(_numbers[1]!.Value));
             }
 
-            bool Is(int i) => (number is { } a && _numbers[i] is { } b && Math.Abs(a - b) <= Slack(b)) || string.Equals(text?.Trim(), _texts[i].Trim(), StringComparison.OrdinalIgnoreCase);
+            Verdict Is(int i)
+            {
+                if (_numbers[i] is { } b && number is { } a)
+                {
+                    return Of(Math.Abs(a - b) <= Slack(b));
+                }
+
+                if (Unit == null || _numbers[i] == null)
+                {
+                    return Of(string.Equals(text?.Trim(), _texts[i].Trim(), StringComparison.OrdinalIgnoreCase));
+                }
+
+                // 100 l/s was asked for and the value is not in that unit: "100" of something else is no answer, the text "100 l/s" is.
+                return string.Equals(text?.Replace(" ", string.Empty), _texts[i].Trim() + Unit, StringComparison.OrdinalIgnoreCase) ? Verdict.Passed : Verdict.NotComparable;
+            }
+        }
+
+        /// <summary>The value for a finding: with the exact number where Revit's rounded text looks like what was asked for.</summary>
+        public object? Shown(object? shown, double? number)
+        {
+            if (!(shown is string text) || !(number is { } n) || !_texts.Any(t => text.Trim().StartsWith(t.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                return shown;
+            }
+
+            var exact = Math.Round(n, 4).ToString("0.####", CultureInfo.InvariantCulture);
+            return !text.Any(char.IsDigit) || text.Contains(exact) ? text : text + " (exactly " + exact + ")";
         }
 
         /// <summary>The names most like <paramref name="wanted"/>, for a parameter that no element has.</summary>

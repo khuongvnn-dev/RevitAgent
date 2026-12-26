@@ -13,6 +13,10 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     {
         private const double Moves = 0.05;
         private const double Margin = 50 / 304.8; // a bar reaches this far beyond the run on each side
+        private const double Tolerance = 1 / 304.8;
+        private const double Loose = 20 / 304.8;
+        private const double SameAlong = 50 / 304.8; // two hangers this near to each other on one run are one too many
+        private const double SameBeside = 5 / 304.8; // the next pipe of a rack may be as near as its own thickness
 
         private readonly FamilyShape _body;
 
@@ -108,6 +112,48 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>The height at which the hanger holds this run: its axis for a ring, else its underside.</summary>
         public double HoldsRunAt(RunBody run, P3 at) => HasRing ? at.Z : at.Z - Below(run);
+
+        /// <summary>Why this hanger cannot carry the run; null when it can.</summary>
+        public string? Misfit(RunBody run, CheckUnit unit)
+        {
+            var (has, needs) = Room(run);
+            return has >= needs - Tolerance ? null
+                : HasRing ? "its ring is " + unit.Text(has) + " wide inside and the run needs " + unit.Text(needs) + ": pass a type for this size, or name the parameter of the ring in rule.params.diameter"
+                : "it is " + unit.Text(has) + " wide and the run needs " + unit.Text(needs) + ": pass a wider type, or name the parameter of its width in rule.params.width";
+        }
+
+        /// <summary>It can carry the run, but not as it should: something to look at; else null.</summary>
+        public string? Doubt(RunBody run, CheckUnit unit)
+        {
+            var (has, needs) = Room(run);
+            var more = has - needs;
+            return HasRing && more > Loose ? "its ring is " + unit.Text(more) + " wider than the run, which does not rest in it"
+                : !HasRing && more < Loose ? "it is only " + unit.Text(Math.Max(0, more)) + " wider than the run: check that its rods clear it"
+                : null;
+        }
+
+        /// <summary>It holds this run at this place already, or so near to it that a second hanger is of no use.</summary>
+        public bool StandsAt(RunBody run, P3 at)
+        {
+            var off = new P3(Middle.X - at.X, Middle.Y - at.Y, HoldsAt - HoldsRunAt(run, at));
+            var along = off.Dot(run.Along);
+            return Math.Abs(along) <= SameAlong && (off - (run.Along * along)).Length <= SameBeside;
+        }
+
+        /// <summary>Why a place gets no new hanger: it has one.</summary>
+        /// <param name="standIn">The one there is a stand-in of simple shapes.</param>
+        /// <param name="wantsFamily">A real family is asked for now.</param>
+        /// <param name="misfit"><see cref="Misfit"/> of the one there.</param>
+        public static string Taken(long id, bool standIn, bool wantsFamily, string? misfit) =>
+            "has the " + (standIn ? "stand-in " : "hanger ") + id + " already" + (standIn && wantsFamily ? ": delete it and send this item again to put the family there" : string.Empty)
+            + (misfit == null ? string.Empty : ", but " + misfit);
+
+        /// <summary>The inside a ring needs to go around this run, a rectangular one with its corners.</summary>
+        public static double RingFor(RunBody run) => run.Round ? run.Width : Math.Sqrt((run.Width * run.Width) + (run.Height * run.Height));
+
+        /// <summary>The size this hanger has for a run and the size the run needs, square to the run, however that lies in the model.</summary>
+        private (double Has, double Needs) Room(RunBody run) =>
+            HasRing ? (Ring, RingFor(run)) : (_body.Along(run.Along.Cross(new P3(0, 0, 1)).Unit()), Level(run));
 
         /// <summary>The size the width of a bar needs for this run.</summary>
         public static double BarFor(RunBody run) => Level(run) + (2 * Margin);

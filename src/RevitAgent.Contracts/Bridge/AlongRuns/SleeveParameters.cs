@@ -43,6 +43,41 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         public FoundParameter Length { get; private set; } = null!;
 
+        /// <summary>
+        /// How much narrower a tube is inside than its diameter parameter says, both walls together: above 0 when the parameter is the outside.
+        /// </summary>
+        public double Wall => Diameter is { Offset: < 0 } d ? -d.Offset : 0;
+
+        private bool ShowsWall { get; set; }
+
+        /// <summary>The value of the diameter parameter is the outside diameter that the body really has.</summary>
+        private bool IsOutside { get; set; }
+
+        /// <summary>What size and clearance are counted to; null when the parameter is the inside and nothing has to be told.</summary>
+        public string? WallNote(CheckUnit unit)
+        {
+            if (Wall > 0)
+            {
+                return (IsOutside ? "'" + Diameter!.Name + "' is the outside of the tube, which is " + unit.Text(Wall) + " narrower inside" : "The tube is " + unit.Text(Wall) + " narrower inside than '" + Diameter!.Name + "' says")
+                    + ": size and clearance are judged by the inside.";
+            }
+
+            var more = Diameter?.Offset ?? Math.Min(Width!.Offset, Height!.Offset);
+            return more > 0 ? "The body measures " + unit.Text(more) + " more than its size parameter (the wall)."
+                : ShowsWall ? null
+                : "The wall of this " + (IsRound ? "sleeve" : "box") + " is not known (" + (IsRound ? "its body is drawn full" : "only the outside of a box is measured") + "): clearance counts to its outside, so the free space is smaller by the wall.";
+        }
+
+        /// <summary>The diameter of a built tube as its parameter counts it, nearest to <paramref name="wanted"/>.</summary>
+        public double SizeOf(FamilyShape built, double wanted)
+        {
+            var offset = IsOutside ? 0 : Diameter!.Offset; // the wall of another size can be thicker, so the outside is read itself
+            return built.Diameters.Select(d => d - offset).OrderBy(d => Math.Abs(d - wanted)).First();
+        }
+
+        /// <summary>The free diameter of a built tube with this size.</summary>
+        public double InsideOf(FamilyShape built, double size) => Math.Min(size, built.Diameter);
+
         /// <summary>What was found, for the notes: "diameter = 'スリーブ径', length = '長さ'".</summary>
         public string Text => string.Join(", ", new[] { ("diameter", Diameter), ("width", Width), ("height", Height), ("length", Length) }.Where(p => p.Item2 != null)
             .Select(p => p.Item1 + " = '" + p.Item2!.Name + "'" + (p.Item2.OnType ? " of the type" : string.Empty)));
@@ -126,7 +161,8 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 return null;
             }
 
-            (result.Diameter, result.Length) = (diameter, length);
+            (result.Diameter, result.Length, result.ShowsWall) = (diameter, length, body.IsHollow);
+            result.IsOutside = result.Wall > 0 && body.Diameters.Any(d => Math.Abs(d - (body.Diameter - diameter.Offset)) < 0.5 / 304.8);
             return result;
 
             FoundParameter? Pick(string role, Func<FamilyShape, double> measure, Func<FamilyShape, double> other, IReadOnlyList<double> sizes, out string reason)

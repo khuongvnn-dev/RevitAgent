@@ -90,6 +90,10 @@ namespace RevitAgent.Contracts.Bridge
             return table;
         }
 
+        /// <summary>"5000 of 7200 rows read"; null when nothing was left out. A size that was not read must not count as one that is not there.</summary>
+        public static string? Cut(string what, int read, int all) =>
+            read >= all ? null : read.ToString(CultureInfo.InvariantCulture) + " of " + all.ToString(CultureInfo.InvariantCulture) + " " + what + " read";
+
         /// <summary>A parameter that each instance has for itself, with the values most instances use, in their order.</summary>
         internal static WireObject InUse(string name, string kind, IEnumerable<double> values)
         {

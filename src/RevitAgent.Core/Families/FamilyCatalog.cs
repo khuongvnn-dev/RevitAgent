@@ -186,7 +186,8 @@ public static class FamilyFolders
         try
         {
             var info = new FileInfo(file);
-            return Values.GetOrAdd((file, info.Length, info.LastWriteTimeUtc), _ => FamilySummary.Read(File.ReadAllBytes(file))?.Details());
+            var details = Values.GetOrAdd((file, info.Length, info.LastWriteTimeUtc), _ => FamilySummary.Read(File.ReadAllBytes(file))?.Details());
+            return details is not null && File.Exists(Path.ChangeExtension(file, ".txt")) ? details with { NotAll = ["the type catalogue beside it (.txt) is not read"] } : details;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -84,10 +84,14 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The host categories in words, for messages.</summary>
         public string HostText { get; }
 
+        /// <summary>The hosts that the item names by their ids, in the model itself. Those without a body are told by <see cref="Places"/>.</summary>
+        public List<Element> NamedHosts() => Check.AgainstElements(new CheckResult(CheckVocabulary.Penetrations));
+
         /// <summary>Where the runs go through hosts, with the sleeve that is there already.</summary>
-        public List<PenetrationCheck.Place> Places()
+        /// <param name="andUsual">Also walls, floors, roofs and beams when the caller named other hosts: what he named is for something else than going through.</param>
+        public List<PenetrationCheck.Place> Places(bool andUsual = false)
         {
-            var places = PenetrationCheck.Places(Check, _result);
+            var places = PenetrationCheck.Places(Check, _result, andUsual ? PenetrationCheck.UsualHosts().Union(Check.Against).ToList() : null);
             if (_result.Stopped)
             {
                 StopWhenLate(always: true);

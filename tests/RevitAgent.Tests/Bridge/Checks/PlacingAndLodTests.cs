@@ -66,6 +66,19 @@ public class PlacingAndLodTests
     [InlineData("""{"parameter":"Mark","op":"lt","value":5}""", null, null, "Failed")]
     [InlineData("""{"parameter":"Room Bounding","value":true}""", "Yes", 1.0, "Passed")]
     [InlineData("""{"parameter":"System Name","op":"contains","value":"chw"}""", "CHWS 1", null, "Passed")]
+    [InlineData("""{"parameter":"Width","op":"equals","value":375}""", "375", 374.5, "Failed")] // Revit shows it rounded
+    [InlineData("""{"parameter":"Width","op":"equals","value":"375 mm"}""", "375", 374.5, "Failed")]
+    [InlineData("""{"parameter":"Width","op":"equals","value":"375 mm"}""", "375", 375.0000001, "Passed")]
+    [InlineData("""{"parameter":"Width","op":"not_equals","value":375}""", "375", 374.5, "Passed")]
+    [InlineData("""{"parameter":"Width","op":"not_equals","value":375}""", "375", 375.0, "Failed")]
+    [InlineData("""{"parameter":"Width","op":"one_of","value":[300,375]}""", "375", 374.5, "Failed")]
+    [InlineData("""{"parameter":"Width","op":"one_of","value":[300,375]}""", "300", 300.0, "Passed")]
+    [InlineData("""{"parameter":"Usage","op":"equals","value":"Bearing"}""", "Bearing", 1.0, "Passed")] // a name with a number behind it
+    [InlineData("""{"parameter":"Mark","op":"equals","value":12}""", "12", null, "Passed")]
+    [InlineData("""{"parameter":"Width","op":"equals","value":100,"unit":"l/s"}""", "100", null, "NotComparable")] // 100 of something else
+    [InlineData("""{"parameter":"Width","op":"not_equals","value":100,"unit":"l/s"}""", "100", null, "NotComparable")]
+    [InlineData("""{"parameter":"Width","op":"one_of","value":[50,100],"unit":"l/s"}""", "100", null, "NotComparable")]
+    [InlineData("""{"parameter":"Flow","op":"equals","value":100,"unit":"l/s"}""", "100 L/s", null, "Passed")] // a text
     public void Requirements_JudgeValues(string rule, string? text, double? number, string expected)
     {
         Assert.Empty(Requirement.Problems(rule));
@@ -84,6 +97,19 @@ public class PlacingAndLodTests
     [InlineData("""[{"parameter":"A","op":"gte","val":5}]""", "rules[0] has unknown val; allowed: name, category, filters, parameter, op, value, unit")]
     [InlineData("""[{"parameter":"A","filters":[{"op":"equals","value":5}]}]""", "rules[0].filters[0] needs name")]
     public void Requirements_NameEveryMistake(string rules, string expected) => Assert.Contains(expected, string.Join("; ", Requirement.Problems(rules)), StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("375", 374.5, "375 (exactly 374.5)")]
+    [InlineData("375 mm", 374.5, "375 mm (exactly 374.5)")]
+    [InlineData("374.5 mm", 374.5, "374.5 mm")]
+    [InlineData("400", 400.0, "400")]
+    [InlineData("375", null, "375")]
+    [InlineData(null, null, null)]
+    public void Requirements_ShowTheNumberThatTheTextHides(string? text, double? number, string? expected)
+    {
+        var rule = Assert.Single(Requirement.Read(RevitAgent.Contracts.Bridge.Wire.WireJson.Parse("""{"parameter":"Width","op":"equals","value":375}"""), []));
+        Assert.Equal(expected, rule.Shown(text, number));
+    }
 
     [Fact]
     public void Requirements_ReadFiltersAndNameThemselves()

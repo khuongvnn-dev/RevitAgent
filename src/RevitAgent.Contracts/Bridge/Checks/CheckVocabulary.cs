@@ -51,7 +51,24 @@ namespace RevitAgent.Contracts.Bridge.Checks
         {
             "OST_PipeFitting", "OST_DuctFitting", "OST_CableTrayFitting", "OST_ConduitFitting", "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns",
             "OST_StructuralFoundation", "OST_Stairs", "OST_CurtainWallPanels", "OST_CurtainWallMullions",
+            "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", // as families: modelled in place
         };
+
+        /// <summary>What sleeves are put into. To stand in it is their purpose, not a clash.</summary>
+        public static readonly string[] SleeveHosts =
+        {
+            "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFoundation", "OST_Stairs",
+        };
+
+        /// <summary>
+        /// The kinds a check looks at on the other side: those the caller named. The usual ones only when he named nothing at all; with
+        /// <paramref name="elements"/> named by their ids it is only these.
+        /// </summary>
+        public static List<T> OtherSide<T>(IEnumerable<T> named, int elements, IEnumerable<T> usual)
+        {
+            var kinds = named.ToList();
+            return kinds.Count + elements > 0 ? kinds : usual.ToList();
+        }
 
         /// <summary>The name of a check as the schema spells it ("Open ends" and "open-ends" are open_ends); null when there is none.</summary>
         public static string? Check(string? word)

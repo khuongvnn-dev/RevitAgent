@@ -38,6 +38,20 @@ namespace RevitAgent.Bridge.Tools.Checks
                 .ToList();
         }
 
+        /// <summary>Where <paramref name="e"/> is connected to the element with the id <paramref name="other"/>, and how far each of these connectors reaches from its middle.</summary>
+        public static List<(P3 At, double Half)> Nozzles(Element e, long other)
+        {
+            try
+            {
+                return Connectors(e).Where(c => Joined(c).Any(j => Ids.Of(j.Owner.Id) == other))
+                    .Select(c => (ModelSource.Of(c.Origin), c.Shape == ConnectorProfileType.Round ? c.Radius : Math.Max(c.Width, c.Height) / 2)).ToList();
+            }
+            catch (RevitException)
+            {
+                return new List<(P3 At, double Half)>(); // then every place counts
+            }
+        }
+
         /// <summary>The axis and the outside of a straight run; null with the reason when it has none.</summary>
         public static RunBody? Body(Element e, out string why)
         {

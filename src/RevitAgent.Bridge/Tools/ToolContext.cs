@@ -10,6 +10,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.UI;
     using RevitAgent.Bridge.Runtime;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -197,6 +198,9 @@ namespace RevitAgent.Bridge.Tools
         public BridgeRuntimeInfo Runtime { get; }
 
         public DialogEventRecorder Dialogs { get; }
+
+        /// <summary>Runs from the start of the call; over before the gateway stops waiting for the answer.</summary>
+        public CheckClock Clock { get; } = new CheckClock(200);
 
         public Document? ActiveDocument => App.ActiveUIDocument?.Document;
 

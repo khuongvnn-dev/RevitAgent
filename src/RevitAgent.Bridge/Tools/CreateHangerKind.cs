@@ -54,7 +54,8 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid(hangers.Count + " hangers are too many for one call (" + MaxHangers + "): take one 'level' or one size, or ids in 'element'.");
             }
 
-            FindStructure(item, scope, rule, hangers);
+            FindThere(scope, placer, hangers);
+            FindStructure(item, scope, rule, hangers.Where(h => h.Why == null).ToList());
             var open = hangers.Where(h => h.Why == null).ToList();
             var made = open.Count == 0 ? new List<Element>() : placer == null ? StandIns(item, scope, open) : Families(item, scope, rule, placer, open);
             Report(item, scope, lines, placer == null);
@@ -96,7 +97,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            var inside = scope.Places().SelectMany(p => p.Passing.Runs.Select(r => (Run: r, p.Passing.Crossing))).ToLookup(p => p.Run, p => p.Crossing);
+            var inside = scope.Places(andUsual: true).SelectMany(p => p.Passing.Runs.Select(r => (Run: r, p.Passing.Crossing))).ToLookup(p => p.Run, p => p.Crossing);
             var lines = new List<Line>();
             foreach (var geometry in HangerLine.Of(runs, scope.Check.Graph.AreNeighbours))
             {
@@ -186,6 +187,34 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>
+        /// Hangers that stand at these places already, from an earlier call or a call that was given up but went through: the same item sent
+        /// again must not hang everything twice.
+        /// </summary>
+        private static void FindThere(RunScope scope, FamilyPlacer? placer, List<Hanger> hangers)
+        {
+            if (hangers.Count == 0)
+            {
+                return;
+            }
+
+            var around = Box.Around(hangers.Select(h => h.At))!.Value.Grown(1);
+            var own = scope.Check.Sources[0];
+            var there = own.Near(new List<ElementId> { new ElementId(BuiltInCategory.OST_GenericModel) }, around).Where(e => e is DirectShape && e.Name == StandInName)
+                .Concat(placer == null ? new List<Element>() : own.Near(null, around).Where(placer.IsSame))
+                .Select(e => (Element: e, Shape: FamilyPlacer.MeasureHanger(e))).Where(t => t.Shape != null).ToList();
+            foreach (var hanger in there.Count == 0 ? new List<Hanger>() : hangers)
+            {
+                scope.StopWhenLate();
+                if (there.FirstOrDefault(t => t.Shape!.StandsAt(hanger.Run.Body, hanger.At)) is { Element: { } e, Shape: { } shape })
+                {
+                    var misfit = shape.Misfit(hanger.Run.Body, scope.Unit);
+                    hanger.Why = HangerShape.Taken(Ids.Of(e.Id), e is DirectShape, placer != null, misfit);
+                    (hanger.HasOne, hanger.OneFits) = (true, misfit == null);
+                }
+            }
+        }
+
         /// <summary>The underside of the slab or beam above every hanger, in the model or in a link.</summary>
         private static void FindStructure(CreateItem item, RunScope scope, HangerRule rule, List<Hanger> hangers)
         {
@@ -196,13 +225,15 @@ namespace RevitAgent.Bridge.Tools
 
             var around = Box.Around(hangers.Select(h => h.At))!.Value;
             around = new Box(around.Min, new P3(around.Max.X, around.Max.Y, around.Max.Z + rule.Reach));
-            var categories = scope.Check.Against.Count > 0 ? scope.Check.Against : Structure.Select(c => new ElementId(c)).ToList();
-            if (scope.Check.Against.Count == 0)
+            var categories = scope.Check.AgainstOr(Structure.Select(c => new ElementId(c)));
+            if (!scope.Check.AgainstGiven)
             {
                 item.Notes.Add("hosts not given: hung from floors, beams and roofs, also in links.");
             }
 
-            var hosts = scope.Check.Sources.SelectMany(s => s.Near(categories, around).Select(e => (Source: s, Element: e, Box: s.BoxOf(e)))).Where(h => h.Box != null).ToList();
+            var own = scope.Check.Sources[0];
+            var hosts = (categories.Count == 0 ? new List<ModelSource>() : scope.Check.Sources).SelectMany(s => s.Near(categories, around).Select(e => (Source: s, Element: e, Box: s.BoxOf(e))))
+                .Concat(scope.NamedHosts().Select(e => (Source: own, Element: e, Box: own.BoxOf(e)))).Where(h => h.Box != null).ToList();
             var faces = new Dictionary<int, List<HostFace>>();
             foreach (var hanger in hangers)
             {
@@ -262,7 +293,7 @@ namespace RevitAgent.Bridge.Tools
                 var sizes = new List<(FoundParameter, double)>();
                 if (diameter != null)
                 {
-                    sizes.Add((diameter, diameter.ExactValue(run.Width)));
+                    sizes.Add((diameter, diameter.ExactValue(HangerShape.RingFor(run))));
                 }
 
                 if (width != null)
@@ -326,7 +357,7 @@ namespace RevitAgent.Bridge.Tools
 
             return placed.Where(h => h.Why == null).Select(h => h.Element!).ToList();
 
-            static HangerShape? Shape(Hanger hanger) => HangerShape.Of(FamilyPlacer.Measure((FamilyInstance)hanger.Element!, hanger: true));
+            static HangerShape? Shape(Hanger hanger) => FamilyPlacer.MeasureHanger(hanger.Element!);
 
             void Verify(Hanger hanger, RunScope s)
             {
@@ -341,6 +372,17 @@ namespace RevitAgent.Bridge.Tools
                 {
                     hanger.Why = "taken away again: Revit put it " + s.Unit.Text(beside) + " beside its place";
                     return;
+                }
+
+                if (now.Misfit(hanger.Run.Body, s.Unit) is { } misfit)
+                {
+                    hanger.Why = "taken away again: " + misfit;
+                    return;
+                }
+
+                if (now.Doubt(hanger.Run.Body, s.Unit) is { } doubt)
+                {
+                    hanger.Notes.Add(doubt);
                 }
 
                 hanger.Rod = now.Height;
@@ -417,7 +459,7 @@ namespace RevitAgent.Bridge.Tools
                 }
                 else
                 {
-                    var stand = line.Hangers.Where(h => h.Why == null).Select(h => line.Geometry.At(h.At)).ToList();
+                    var stand = line.Hangers.Where(h => h.Why == null || h.HasOne).Select(h => line.Geometry.At(h.At)).ToList();
                     row["spacing_asked"] = unit.Length(line.Spacing);
                     row["largest_gap"] = unit.Length(Gap(stand, line.Geometry.Length));
                     if (line.Row!.Why != null)
@@ -438,12 +480,12 @@ namespace RevitAgent.Bridge.Tools
 
             var all = lines.SelectMany(l => l.Hangers).ToList();
             int Lines(Func<Line, bool> which) => lines.Where(which).Sum(l => l.Lines.Count());
-            item.Notes.Add(all.Count(h => h.Why == null) + " hanger(s) along " + lines.Count(l => l.Hangers.Any(h => h.Why == null)) + " of " + Lines(_ => true) + " straight line(s); " + all.Count(h => h.Why != null)
-                + " place(s) got none; " + Lines(l => l.Geometry.IsRiser) + " line(s) rise and need supports instead; " + Lines(l => l.Between != null) + " are so short that they need none; "
+            item.Notes.Add(all.Count(h => h.Why == null) + " hanger(s) along " + lines.Count(l => l.Hangers.Any(h => h.Why == null)) + " of " + Lines(_ => true) + " straight line(s); " + all.Count(h => h.HasOne) + " place(s) had one already; " + all.Count(h => h.Why != null && !h.HasOne)
+                + " got none; " + Lines(l => l.Geometry.IsRiser) + " line(s) rise and need supports instead; " + Lines(l => l.Between != null) + " are so short that they need none; "
                 + lines.Count(l => l.Order < 2) + " row(s) need a look (first in 'rows').");
             if (lines.Count(l => l.Chain != null) is var chains && chains > 0)
             {
-                item.Notes.Add(chains + " chain(s) of short pieces between fittings are longer than the spacing: each got one hanger at the middle of its longest free part, closer to a fitting than rule.from_fitting ('chain_of' in 'rows').");
+                item.Notes.Add(chains + " chain(s) of short pieces between fittings are longer than the spacing: each has one hanger at the middle of its longest free part, closer to a fitting than rule.from_fitting ('chain_of' in 'rows').");
             }
 
             scope.NoteNotChecked();
@@ -515,7 +557,7 @@ namespace RevitAgent.Bridge.Tools
 
             public List<Hanger> Hangers { get; } = new List<Hanger>();
 
-            private bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.Why == null && h.Notes.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
+            private bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.HasOne ? h.OneFits : h.Why == null && h.Notes.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
         }
 
         private sealed class Hanger
@@ -542,6 +584,11 @@ namespace RevitAgent.Bridge.Tools
             public double ToStructure { get; set; }
 
             public string? Why { get; set; }
+
+            /// <summary>A hanger stood here before the call.</summary>
+            public bool HasOne { get; set; }
+
+            public bool OneFits { get; set; }
 
             public List<string> Notes { get; } = new List<string>();
         }

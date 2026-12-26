@@ -50,12 +50,11 @@ namespace RevitAgent.Bridge.Tools
             var names = rule.Names.Values.ToList();
             var (body, tries) = placer.Probe(ToXyz(at), level, names, names.Count < 2, hanger: false);
             var parameters = SleeveParameters.Find(body, tries, rule.Names, out var why) ?? throw ToolArgs.Invalid("'" + placer.TypeName + "': " + why);
-            item.Notes.Add("parameters used: " + parameters.Text + "."
-                + (parameters.Diameter is { Offset: > 0 } d ? " The body measures " + scope.Unit.Text(d.Offset) + " more than its diameter parameter (the wall of the tube)." : string.Empty));
+            item.Notes.Add("parameters used: " + parameters.Text + "." + (parameters.WallNote(scope.Unit) is { } wall ? " " + wall : string.Empty));
             var pose = placer.OnPlane ? SleevePose.Any : Math.Abs(parameters.Axis.Z) < 0.01 ? SleevePose.Level : Math.Abs(parameters.Axis.Z) > 0.999 ? SleevePose.Upright
                 : throw ToolArgs.Invalid("'" + placer.TypeName + "' stands on a level with a slanting axis; pass another type.");
 
-            var places = SleevePlan.Make(found.Select(p => p.Passing), rule, parameters.IsRound, pose, scope.Unit, c => Taken(byCrossing[c], scope));
+            var places = SleevePlan.Make(found.Select(p => p.Passing), rule, parameters.IsRound, pose, scope.Unit, c => Taken(byCrossing[c], scope), parameters.Wall);
             var made = new List<Sleeve>();
             foreach (var place in places.Where(p => p.Why == null))
             {
@@ -70,7 +69,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            PutRight(doc, made, scope);
+            PutRight(doc, made, rule, scope);
             var kept = made.Where(m => m.Place.Why == null).ToList();
             Report(item, scope, places, kept.ToDictionary(m => m.Place), byCrossing, parameters.IsRound);
             item.Notes.AddRange(SleeveReport.Notes(places, rule, pose, scope.Unit, p => byCrossing[p.Parts[0]].Host.Category?.Name ?? "other"));
@@ -94,14 +93,14 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Moves the sleeves to their places, measured by their bodies, and takes away those that are still not as asked.</summary>
-        private static void PutRight(Document doc, List<Sleeve> sleeves, RunScope scope)
+        private static void PutRight(Document doc, List<Sleeve> sleeves, SleeveRule rule, RunScope scope)
         {
             for (var round = 0; round < 2; round++)
             {
                 doc.Regenerate();
                 foreach (var sleeve in sleeves.Where(s => s.Place.Why == null))
                 {
-                    if (sleeve.Built() is { } built && sleeve.Place.Middle - ((built.From + built.To) * 0.5) is var by && by.Length > Enough)
+                    if (sleeve.Built(out _) is { } built && sleeve.Place.Middle - ((built.From + built.To) * 0.5) is var by && by.Length > Enough)
                     {
                         FamilyPlacer.Move(sleeve.Instance, ToXyz(by));
                     }
@@ -111,14 +110,19 @@ namespace RevitAgent.Bridge.Tools
             doc.Regenerate();
             foreach (var sleeve in sleeves)
             {
-                var built = sleeve.Built();
-                var wrong = built == null ? new List<string> { "it has no body" } : SleeveCheck.Problems(sleeve.Place, built, scope.Unit);
+                var built = sleeve.Built(out var inside);
+                var wrong = built == null ? new List<string> { "it has no body" } : SleeveCheck.Problems(sleeve.Place, built, scope.Unit, inside);
                 if (wrong.Count > 0)
                 {
                     sleeve.Place.Why = "taken away again, Revit made it otherwise: " + string.Join("; ", wrong);
                 }
 
-                sleeve.Clearance = built == null ? 0 : SleeveCheck.Clearance(sleeve.Place.Run, built);
+                sleeve.Clearance = inside == null ? 0 : SleeveCheck.Clearance(sleeve.Place.Run, inside);
+                if (SleeveCheck.Tight(sleeve.Clearance, rule, scope.Unit) is { } tight)
+                {
+                    sleeve.Place.NeedsLook = true;
+                    sleeve.Place.Notes.Add(tight);
+                }
             }
 
             var gone = sleeves.Where(s => s.Place.Why != null).Select(s => s.Instance.Id).ToList();
@@ -246,9 +250,11 @@ namespace RevitAgent.Bridge.Tools
 
             public double Clearance { get; set; }
 
-            /// <summary>The sleeve as its geometry shows it, in the model, without the wall of its tube; null when it has no body.</summary>
-            public RunBody? Built()
+            /// <summary>The sleeve as its geometry shows it, in the model, with its size as the parameter counts it; null when it has no body.</summary>
+            /// <param name="inside">The same with the free space in it, which is less when the parameter is the outside.</param>
+            public RunBody? Built(out RunBody? inside)
             {
+                inside = null;
                 if (FamilyPlacer.Measure(Instance, hanger: false) is not { } shape || shape.IsRound != _parameters.IsRound)
                 {
                     return null;
@@ -259,11 +265,12 @@ namespace RevitAgent.Bridge.Tools
                 var middle = ModelSource.Of(toModel.OfPoint(ToXyz(shape.Middle)));
                 var axis = Direction(shape.IsRound ? shape.Axis : _parameters.Axis);
                 double length, width, height;
+                double? free = null;
                 if (shape.IsRound)
                 {
-                    var wall = _parameters.Diameter!.Offset;
                     length = shape.Length;
-                    width = height = shape.Diameters.OrderBy(d => Math.Abs(d - wall - Place.Width)).First() - wall;
+                    width = height = _parameters.SizeOf(shape, Place.Width);
+                    free = _parameters.InsideOf(shape, width);
                 }
                 else
                 {
@@ -275,7 +282,9 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 var half = axis * (length / 2);
-                return new RunBody(middle - half, middle + half, shape.IsRound, width, height, Place.Run.Across);
+                RunBody Body(double w, double h) => new RunBody(middle - half, middle + half, shape.IsRound, w, h, Place.Run.Across);
+                inside = Body(free ?? width, free ?? height);
+                return Body(width, height);
             }
 
             private static int Main(P3 axis) => Math.Abs(axis.X) > 0.5 ? 0 : Math.Abs(axis.Y) > 0.5 ? 1 : 2;

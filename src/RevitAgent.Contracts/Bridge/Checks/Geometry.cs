@@ -102,11 +102,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>Whether the straight piece from <paramref name="a"/> to <paramref name="b"/> touches the box.</summary>
-        public bool Touches(P3 a, P3 b)
+        public bool Touches(P3 a, P3 b) => Inside(a, b) != null;
+
+        /// <summary>The part of the straight piece that is inside the box, as shares of its length (0 = a, 1 = b); null when none is.</summary>
+        public (double From, double To)? Inside(P3 a, P3 b)
         {
             double from = 0, to = 1;
             var d = b - a;
-            return Clip(a.X, d.X, Min.X, Max.X, ref from, ref to) && Clip(a.Y, d.Y, Min.Y, Max.Y, ref from, ref to) && Clip(a.Z, d.Z, Min.Z, Max.Z, ref from, ref to);
+            return Clip(a.X, d.X, Min.X, Max.X, ref from, ref to) && Clip(a.Y, d.Y, Min.Y, Max.Y, ref from, ref to) && Clip(a.Z, d.Z, Min.Z, Max.Z, ref from, ref to)
+                ? (from, to)
+                : ((double From, double To)?)null;
         }
 
         private static bool Clip(double start, double step, double min, double max, ref double from, ref double to)

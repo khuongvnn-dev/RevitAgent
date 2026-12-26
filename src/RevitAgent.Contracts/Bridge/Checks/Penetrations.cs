@@ -123,6 +123,21 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Places closer than this are the same place.</summary>
         public const double Touch = 1 / 304.8;
 
+        /// <summary>A run that is less than this too big only touches the edge: a hole cut to the size of the pipe, or a size that was rounded.</summary>
+        public const double Grazes = 0.5 / 304.8;
+
+        /// <summary>What is wrong with the free distance around a run; null when nothing is. Never "0 mm too big", and never less than asked by nothing that shows.</summary>
+        /// <param name="asked">The clearance the caller wants; 0 when he named none.</param>
+        /// <param name="opening">"hole" or "sleeve".</param>
+        public static string? FitProblem(double free, double asked, string opening, CheckUnit unit)
+        {
+            const double Noise = 1e-6;
+            return free < -Grazes ? "the run does not fit: it is " + unit.Text(-free) + " too big"
+                : free < Noise ? "the run touches the edge of the " + opening + (asked > 0 ? ", clearance asked: " + unit.Text(asked) : string.Empty)
+                : unit.Length(free) < unit.Length(asked) ? "clearance " + unit.Text(free) + ", asked: " + unit.Text(asked)
+                : null;
+        }
+
         /// <summary>
         /// Where <paramref name="run"/> goes through or into a host. <paramref name="unclear"/>: the run goes into the host and never comes out of it, or the
         /// other way round, so some face could not be read.
@@ -172,7 +187,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             crossing.Cut ?? crossing.Holes.Select(h => Surround.OfLoop(h, run)).OrderBy(s => s.Clearance(run) ?? double.MaxValue).FirstOrDefault();
 
         /// <summary>Whether <paramref name="body"/> is a sleeve of this crossing: it encloses the run inside the host, or lies on its axis there. Null when it is neither.</summary>
-        public static SleeveFit? Fit(RunBody run, Crossing crossing, TriMesh body)
+        /// <param name="named">The caller named the family: then its size does not matter. Else a full body that is much bigger than the run is what the run goes through.</param>
+        public static SleeveFit? Fit(RunBody run, Crossing crossing, TriMesh body, bool named = false)
         {
             if (!(body.Around is { } box))
             {
@@ -196,13 +212,20 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 .Select(k => crossing.From + ((crossing.To - crossing.From) * k))
                 .Where(at => at > from && at < to)
                 .DefaultIfEmpty((Math.Max(from, crossing.From) + Math.Min(to, crossing.To)) / 2)
-                .Select(at => Surround.OfMesh(body, run, run.From + (run.Along * at)))
-                .Where(s => s.Encloses)
-                .OrderBy(s => s.Clearance(run))
+                .Select(at => run.From + (run.Along * at))
+                .Select(at => (At: at, Cut: Surround.OfMesh(body, run, at)))
+                .Where(s => s.Cut.Encloses)
+                .OrderBy(s => s.Cut.Clearance(run))
+                .Select(s => ((P3 At, Surround Cut)?)s)
                 .FirstOrDefault();
-            if (around != null)
+            if (!named && around is { } full && Clashes.IsTooBigForASleeve(run, body) && body.Contains(full.At))
             {
-                return new SleeveFit(true, around.Clearance(run), around.Width, around.Height, around.Round, missing);
+                return null;
+            }
+
+            if (around?.Cut is { } cut)
+            {
+                return new SleeveFit(true, cut.Clearance(run), cut.Width, cut.Height, cut.Round, missing);
             }
 
             var middle = run.At(box.Middle);

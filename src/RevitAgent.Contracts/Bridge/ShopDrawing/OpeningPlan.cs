@@ -2,6 +2,7 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Linq;
     using RevitAgent.Contracts.Bridge.AlongRuns;
     using RevitAgent.Contracts.Bridge.Checks;
@@ -128,6 +129,21 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             var (w, h) = other.Reach(Frame);
             var (x, y) = (Math.Abs(d.Dot(Frame.U)) - (Width / 2) - w, Math.Abs(d.Dot(Frame.V)) - (Height / 2) - h);
             return x > 0 && y > 0 ? Math.Sqrt((x * x) + (y * y)) : Math.Max(x, y);
+        }
+
+        /// <summary>The free distance to the edge of a hole of any form in the same face; 0 when they overlap.</summary>
+        internal double GapTo(IReadOnlyList<P3> edge)
+        {
+            P3 Flat(P3 p) => new P3((p - Center).Dot(Frame.U), (p - Center).Dot(Frame.V), 0);
+            var (other, own) = (edge.Select(Flat).ToList(), Round ? new List<P3> { default } : Corners.Select(Flat).ToList());
+            bool Holds(List<P3> outline, P3 p) => outline.Count > 2 && HostFace.Inside((p.X, p.Y), outline.Select(q => (q.X, q.Y)).ToList());
+            if (Holds(other, own[0]) || Holds(own, other[0]))
+            {
+                return 0;
+            }
+
+            var free = own.SelectMany((a, i) => other.Select((c, j) => Lines.Nearest(a, own[(i + 1) % own.Count], c, other[(j + 1) % other.Count]).Distance)).Min();
+            return Math.Max(0, Round ? free - (Width / 2) : free);
         }
 
         /// <summary>Half of its width and height, seen in the directions of another frame.</summary>
@@ -271,6 +287,32 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Tells in the notes when a hole that the host has already is closer than <paramref name="gap"/>. The two cannot become one, as new ones
+        /// do in <see cref="Merged"/>: somebody made the other one for something. A door that stands on the floor is no hole but a notch.
+        /// </summary>
+        /// <param name="faces">Of the host, before anything is cut.</param>
+        /// <returns>Whether there is one.</returns>
+        internal static bool NoteHoleBeside(Hole hole, IReadOnlyList<HostFace> faces, double gap, CheckUnit unit)
+        {
+            var beside = faces.SelectMany(f => f.Holes)
+                .Select(edge => (Middle: Box.Around(edge)!.Value.Middle, Gap: hole.GapTo(edge)))
+                .Select(h => (h.Middle, h.Gap, Deep: (h.Middle - hole.Center).Dot(hole.Frame.Cut)))
+                .Where(h => Math.Abs(h.Deep) < SleevePlan.MaxThickness && h.Gap < Math.Max(gap, UpToTable.Same))
+                .OrderBy(h => h.Gap)
+                .Select(h => (Middle: h.Middle - (hole.Frame.Cut * h.Deep), h.Gap)) // as deep in the host as the new one, not on its face
+                .ToList();
+            if (beside.Count == 0)
+            {
+                return false;
+            }
+
+            var (middle, free) = beside[0];
+            hole.Notes.Add((free < UpToTable.Same ? "overlaps a hole" : "only " + unit.Text(free) + " from a hole") + " that is in the host already, with its middle at ["
+                + string.Join(", ", unit.Point(middle).Select(v => Convert.ToString(v, CultureInfo.InvariantCulture))) + "]" + (gap > 0 ? "; rule.gap is " + unit.Text(gap) : string.Empty));
+            return true;
         }
 
         /// <summary>The same plate of the host: a folded roof has two that lie over each other.</summary>

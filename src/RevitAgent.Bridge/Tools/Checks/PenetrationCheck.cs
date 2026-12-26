@@ -71,7 +71,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>Every place where a straight run of the scope goes through or into a host. What could not be looked at is told to <paramref name="result"/>.</summary>
-        public static List<Place> Places(CheckRun run, CheckResult result)
+        /// <param name="others">Hosts to look at instead of those the caller named.</param>
+        public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null)
         {
             var (runs, bodies) = (new List<Element>(), new List<RunBody>());
             foreach (var e in run.Elements.Where(e => MepReader.IsRun(e) || e is FabricationPart))
@@ -102,24 +103,25 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var boxes = bodies.Select(b => b.Box).ToList();
             var all = Box.Around(boxes.SelectMany(b => new[] { b.Min, b.Max }))!.Value;
-            var categories = run.Against.Count > 0 ? run.Against : CheckVocabulary.HostCategories.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
-            var hosts = new List<(ModelSource Source, Element Host, Box Box)>();
-            foreach (var source in run.Sources)
+            var categories = others ?? run.AgainstOr(UsualHosts());
+            var own = run.Sources[0];
+            var hosts = run.AgainstElements(result).Select(h => (Source: own, Host: h, Box: own.BoxOf(h)!.Value)).ToList();
+            foreach (var source in categories.Count > 0 ? run.Sources : new List<ModelSource>())
             {
-                hosts.AddRange(source.Near(categories, all).Where(h => !(h is Wall { IsStackedWall: true })).Select(h => (source, h, source.BoxOf(h))).Where(h => h.Item3 != null).Select(h => (h.source, h.h, h.Item3!.Value)));
+                hosts.AddRange(source.Near(categories, all).Where(h => !(h is Wall { IsStackedWall: true }) && !(source == own && run.AgainstIds.Contains(Ids.Of(h.Id)))).Select(h => (source, h, source.BoxOf(h))).Where(h => h.Item3 != null).Select(h => (h.source, h.h, h.Item3!.Value)));
             }
 
             if (hosts.Count == 0)
             {
                 result.InScope = 0; // "clean" would sound as if walls had been looked at
-                result.Notes.Add("There is no " + (run.Against.Count > 0 ? "element of 'against'" : "wall, floor, roof or beam") + " near the runs, neither in the model nor in a loaded link.");
+                result.Notes.Add("There is no " + (run.AgainstGiven && others == null ? "element of 'against'" : "wall, floor, roof or beam") + " near the runs, neither in the model nor in a loaded link.");
                 return places;
             }
 
             var pairs = new Dictionary<int, List<int>>(); // host -> runs whose axis meets its box
             BoxPairs.Between(boxes, hosts.Select(h => h.Box).ToList(), 0, (r, h) =>
             {
-                if (hosts[h].Box.Touches(bodies[r].From, bodies[r].To))
+                if (hosts[h].Box.Touches(bodies[r].From, bodies[r].To) && !(hosts[h].Source == own && hosts[h].Host.Id == runs[r].Id))
                 {
                     if (!pairs.TryGetValue(h, out var list))
                     {
@@ -172,6 +174,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             return places;
         }
 
+        /// <summary>What a run goes through when nobody names other hosts: walls, floors, roofs and beams.</summary>
+        public static List<ElementId> UsualHosts() => CheckVocabulary.HostCategories.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
+
         private static void FindSleeves(CheckRun run, List<Place> places, CheckResult result)
         {
             if (places.Count == 0)
@@ -200,6 +205,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 BoxPairs.Between(ways, bodies.Select(b => b.Box).ToList(), Penetrations.Touch, (w, b) =>
                 {
                     var (place, body) = (places[w], bodies[b].Body);
+                    if (source == place.HostSource && body.Id == place.Host.Id)
+                    {
+                        return true; // a host that is a family stands around the run too
+                    }
+
                     if (DoorsAndWindows.Contains(Ids.Of(body.Category.Id)))
                     {
                         if (source == place.HostSource && bodies[b].Box.Contains(place.Passing.Crossing.Middle) && place.Hole != null)
@@ -220,7 +230,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                         meshes[b] = mesh = HostSolids.Mesh(source, body);
                     }
 
-                    if (Penetrations.Fit(place.Passing.Body, place.Passing.Crossing, mesh) is { } fit && Penetrations.IsBetter(fit, place.Sleeve))
+                    if (Penetrations.Fit(place.Passing.Body, place.Passing.Crossing, mesh, named: run.Sleeves.Count > 0) is { } fit && Penetrations.IsBetter(fit, place.Sleeve))
                     {
                         (place.Sleeve, place.SleeveBody, place.SleeveSource) = (fit, body, source);
                     }
@@ -301,9 +311,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                     problems.Add("the sleeve lies on the axis of the run but does not stand around it");
                 }
 
-                if (Clearance is { } free && (free < 0 || free < run.Clearance))
+                if (Clearance is { } free && Penetrations.FitProblem(free, run.Clearance, Sleeve != null ? "sleeve" : "hole", run.Unit) is { } misfit)
                 {
-                    problems.Add(free < 0 ? "the run does not fit: it is " + run.Unit.Text(-free) + " too big" : "clearance " + run.Unit.Text(free) + ", asked: " + run.Unit.Text(run.Clearance));
+                    problems.Add(misfit);
                 }
 
                 if (Sleeve != null && Sleeve.Missing > ShortSleeve)
