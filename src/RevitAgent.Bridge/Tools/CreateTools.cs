@@ -328,7 +328,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 throw new BridgeToolException(
                     GatewayErrorCodes.ValidationFailed,
-                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", errors) + hint);
+                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", ItemErrors.Join(errors)) + hint);
             }
         }
 

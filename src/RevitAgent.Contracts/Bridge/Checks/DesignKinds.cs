@@ -96,6 +96,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
             Furnishing(),
         };
 
+        /// <summary>Families whose height the host or the type decides: when an item names no height of its own, none can be told for it.</summary>
+        public static bool HostDecidesHeight(string? category) => category is "OST_Windows" or "OST_LightingFixtures" or "OST_LightingDevices" or "OST_ElectricalFixtures" or "OST_DataDevices"
+            or "OST_CommunicationDevices" or "OST_FireAlarmDevices" or "OST_SecurityDevices" or "OST_DuctTerminal" or "OST_Sprinklers";
+
         private static readonly string[] Shapeless = { "OST_GenericModel", "OST_Mass" };
 
         /// <summary>Families that stand somewhere, for an item whose family the model does not have.</summary>

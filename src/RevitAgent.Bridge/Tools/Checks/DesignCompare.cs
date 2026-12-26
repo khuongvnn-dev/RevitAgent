@@ -417,6 +417,18 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
+            if (DesignThings.CurtainOf(f)?.Location is LocationCurve { Curve: { } line })
+            {
+                var (asked, got) = (c.Place.Points![0], DesignThings.PlaceOf(f));
+                check.Point("place along the wall", Flat(line.Project(CreateModelKinds.At(asked, line.GetEndPoint(0).Z))?.XYZPoint ?? asked), got == null ? null : Flat(got));
+                if (c.HasHeight && !c.SetMovesIt)
+                {
+                    check.Length("sill (z)", asked.Z, got?.Z);
+                }
+
+                return;
+            }
+
             ReadBack.Compare(c);
             if (f.Symbol.Family.FamilyPlacementType == FamilyPlacementType.OneLevelBasedHosted && f.Host is Wall { Location: LocationCurve { Curve: Line axis } } wall)
             {
@@ -613,7 +625,15 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 if (p.StorageType == StorageType.Double && NumberOf(writer, p, value) is { } number)
                 {
-                    AskedValue.CompareNumber(check, Doc, key, p, number);
+                    if (_reader.Unit != null && ParameterWriter.IsLength(p))
+                    {
+                        check.Length(key, number, p.AsDouble()); // in the units of the call, like every other length of the answer
+                    }
+                    else
+                    {
+                        AskedValue.CompareNumber(check, Doc, key, p, number);
+                    }
+
                     continue;
                 }
 

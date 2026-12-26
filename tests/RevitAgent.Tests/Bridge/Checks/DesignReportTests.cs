@@ -121,7 +121,7 @@ public class DesignReportTests
         report.ExtraElement(16, "Walls", () => new WireObject { { "id", 16L } }, "stands where element 11 is");
         report.Finish();
 
-        Assert.Equal("""{"items":6,"right":1,"differs":1,"wrong_kind":1,"missing":2,"extra":1,"not_checked":1}""", WireJson.Serialize(result.Summary["summary"]));
+        Assert.Equal("""{"items":6,"right":1,"differs":1,"differs_only_in_constraint":0,"wrong_kind":1,"missing":2,"extra":1,"not_checked":1}""", WireJson.Serialize(result.Summary["summary"]));
         Assert.Equal([11, 12, 13, 14, 15], report.Compared.Order());
         Assert.Equal([12, 13, 15], report.Differing.Order());
         Assert.False(result.Complete);
@@ -133,6 +133,41 @@ public class DesignReportTests
         Assert.Equal("""{"problem":"missing","item":4,"asked":"pipe","segments":3,"not_right":[{"segment":1,"problem":"missing"},{"segment":2,"problem":"differs","ids":[15],"differences":[{"what":"Width","design":650,"model":700,"by":50,"unit":"mm"}]}]}""", WireJson.Serialize(items[1]));
         Assert.Equal("""{"problem":"wrong_kind","item":2,"asked":"door","ids":[13],"design":"door","model":"window"}""", WireJson.Serialize(items[2]));
         Assert.Contains("items[5] (opening)", WireJson.Serialize(o["not_checked"]));
+    }
+
+    [Fact]
+    public void AnotherLevelAtTheSameHeight_IsOnlyADifferenceOfTheConstraint()
+    {
+        var wall = Design();
+        wall.Length("base (z)", 0, 0);
+        wall.Text("top_level", "Floor 2", "unconnected");
+        wall.Length("top (z)", 3000 * Mm, 3000 * Mm);
+        var verdict = DesignVerdict.Of(wall, 0, [21]);
+        Assert.Equal(DesignReport.OnlyConstraint, verdict.Problem);
+        Assert.Equal("""[{"what":"top_level","design":"Floor 2","model":"unconnected","same_height":true}]""", WireJson.Serialize(verdict.Differences));
+
+        var lower = Design();
+        lower.Text("top_level", "Floor 2", "unconnected");
+        lower.Length("top (z)", 3000 * Mm, 2700 * Mm);
+        Assert.Equal(DesignReport.Differs, DesignVerdict.Of(lower, 0, [22]).Problem);
+        Assert.DoesNotContain("same_height", WireJson.Serialize(DesignVerdict.Of(lower, 0, [22]).Differences));
+
+        var thicker = Design();
+        thicker.Text("top_level", "Floor 2", "unconnected");
+        thicker.Length("top (z)", 3000 * Mm, 3000 * Mm);
+        thicker.Length("thickness", 200 * Mm, 100 * Mm);
+        Assert.Equal(DesignReport.Differs, DesignVerdict.Of(thicker, 0, [23]).Problem);
+
+        var untold = Design(); // no height was compared
+        untold.Text("level", "Floor 1", "Floor 2");
+        Assert.Equal(DesignReport.Differs, DesignVerdict.Of(untold, 0, [24]).Problem);
+
+        var result = new CheckResult(CheckVocabulary.Design) { InScope = 1, Of = "items" };
+        var report = new DesignReport(result);
+        report.Item(0, "wall", "a", [verdict]);
+        report.Finish();
+        Assert.Empty(report.Differing); // the grade of the wall stays
+        Assert.Equal("""{"items":1,"right":0,"differs":0,"differs_only_in_constraint":1,"wrong_kind":0,"missing":0,"extra":0,"not_checked":0}""", WireJson.Serialize(result.Summary["summary"]));
     }
 
     [Fact]

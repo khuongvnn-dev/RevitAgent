@@ -238,7 +238,10 @@ public static class EditToolSupport
         return Checked(args, problems, ChangesExample);
     }
 
-    public static JsonObject PrepareCreate(ToolCall call, JsonObject args, BridgeToolServices services)
+    public static JsonObject PrepareCreate(ToolCall call, JsonObject args, BridgeToolServices services) => PrepareItems(args, design: false);
+
+    /// <param name="design">The items are only compared with a model: what a drawing does not say, such as the family of a door, may be left out.</param>
+    public static JsonObject PrepareItems(JsonObject args, bool design)
     {
         var problems = new List<string>();
         var allowed = ItemsSchema()["items"]!["properties"]!.AsObject().Select(p => p.Key).ToArray();
@@ -269,10 +272,10 @@ public static class EditToolSupport
             }
 
             UnknownKeys(item, allowed, what, problems);
-            var missing = required.Where(r => item[r] is null && (r != "element" || item["element_items"] is null)).ToArray();
+            var missing = required.Where(r => item[r] is null && (r != "element" || item["element_items"] is null) && !(r == "type" && design && (kind != "family_instance" || item["category"] is not null))).ToArray();
             if (missing.Length > 0)
             {
-                problems.Add($"{what} needs {string.Join(", ", missing)}");
+                problems.Add($"{what} needs {string.Join(", ", missing.Select(m => m == "type" && design ? "type or category (OST_Doors, OST_Windows...)" : m))}");
             }
 
             if (kind == "family" && string.IsNullOrWhiteSpace((item["name"] as JsonValue)?.ToString()) && item["path"] is { } from && Families.FamilyFolders.IsModel(from.ToString().Trim()))
@@ -625,8 +628,9 @@ public static class EditToolSupport
             return args;
         }
 
-        var more = problems.Count > MaxReported ? $" (+{problems.Count - MaxReported} more)" : string.Empty;
-        throw GatewayException.Validation($"{string.Join("; ", problems.Take(MaxReported))}{more}. Example: {example}");
+        var told = ItemErrors.Join(problems);
+        var more = told.Count > MaxReported ? $" (+{told.Count - MaxReported} more)" : string.Empty;
+        throw GatewayException.Validation($"{string.Join("; ", told.Take(MaxReported))}{more}. Example: {example}");
     }
 
     /// <summary>A fixed word as the schema spells it: "Cable Tray" and "cable-tray" are cable_tray.</summary>

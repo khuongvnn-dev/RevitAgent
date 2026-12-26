@@ -59,7 +59,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var excused = Excused(run.Doc, items);
-            foreach (var extra in match.Extras.Where(t => !excused(t)))
+            var carriers = new HashSet<long>(things.Where(t => match.Owner(t) != null).Select(t => DesignThings.CurtainOf(run.Doc.GetElement(Ids.Make(t.Id)))).Where(w => w != null).Select(w => Ids.Of(w!.Id))); // a curtain wall made for the door in it
+            foreach (var extra in match.Extras.Where(t => !carriers.Contains(t.Id) && !excused(t)))
             {
                 var e = run.Doc.GetElement(Ids.Make(extra.Id));
                 report.ExtraElement(extra.Id, e.Category?.Name ?? extra.Category, () => Describe(run, extra, e), match.PlaceOf(extra) is { } part ? "it stands where items[" + part.Item + "] is built already: doubled" : null);

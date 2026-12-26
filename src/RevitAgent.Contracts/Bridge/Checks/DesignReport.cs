@@ -33,7 +33,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public static DesignVerdict Of(Comparison check, int segment, IEnumerable<long> ids)
         {
             var differences = check.AsDesign();
-            var verdict = new DesignVerdict(differences.Count == 0 ? DesignReport.Right : DesignReport.Differs, segment) { MovedBy = differences.Count == 0 ? null : check.MovedBy() };
+            var problem = differences.Count == 0 ? DesignReport.Right : differences.All(d => d[Comparison.SameHeight] is true) ? DesignReport.OnlyConstraint : DesignReport.Differs;
+            var verdict = new DesignVerdict(problem, segment) { MovedBy = differences.Count == 0 ? null : check.MovedBy() };
             verdict.Ids.AddRange(ids);
             var told = new HashSet<string>(StringComparer.Ordinal);
             verdict.Differences.AddRange(differences.Where(d => told.Add(WireJson.Serialize(d)))); // several pieces can have the same one
@@ -49,13 +50,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
     {
         public const string Right = "right";
         public const string Differs = "differs";
+
+        /// <summary>It stands and ends where it was asked, but hangs on another level or on none.</summary>
+        public const string OnlyConstraint = "differs_only_in_constraint";
         public const string WrongKind = "wrong_kind";
         public const string Missing = "missing";
         public const string Extra = "extra";
 
-        private static readonly string[] Worst = { Missing, WrongKind, Differs, Right };
+        private static readonly string[] Worst = { Missing, WrongKind, Differs, OnlyConstraint, Right };
 
-        private readonly Dictionary<string, int> _counts = new[] { Right, Differs, WrongKind, Missing }.ToDictionary(p => p, _ => 0);
+        private readonly Dictionary<string, int> _counts = Worst.ToDictionary(p => p, _ => 0);
         private readonly SortedDictionary<string, int> _extras = new SortedDictionary<string, int>(StringComparer.Ordinal);
         private readonly SortedDictionary<string, List<int>> _ignored = new SortedDictionary<string, List<int>>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _keys = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -79,7 +83,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             foreach (var verdict in verdicts)
             {
                 Compared.UnionWith(verdict.Ids);
-                if (verdict.Problem != Right)
+                if (verdict.Problem != Right && verdict.Problem != OnlyConstraint) // place, size and height are as asked then
                 {
                     Differing.UnionWith(verdict.Ids);
                 }
@@ -136,7 +140,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public void Finish()
         {
             var summary = new WireObject { { "items", _result.InScope } };
-            foreach (var problem in new[] { Right, Differs, WrongKind, Missing })
+            foreach (var problem in new[] { Right, Differs, OnlyConstraint, WrongKind, Missing })
             {
                 summary[problem] = _counts[problem];
             }

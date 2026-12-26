@@ -61,7 +61,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             get
             {
-                var name = new[] { "number", "name", "type", "path" }.Select(n => Raw[n]).FirstOrDefault(v => v != null && !(v is WireObject || v is List<object?>));
+                var name = new[] { "number", "name", "type", "path", "category" }.Select(n => Raw[n]).FirstOrDefault(v => v != null && !(v is WireObject || v is List<object?>));
                 var point = Raw["points"] is List<object?> { Count: > 0 } points ? points[0] is List<object?> || points[0] is WireObject ? points[0] : points : null;
                 return Kind + (name == null ? string.Empty : " '" + WireValues.AsString(name) + "'") + (point == null ? string.Empty : " at " + WireJson.Serialize(point));
             }
@@ -150,8 +150,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             return errors.Count == 0 ? items : throw ToolArgs.Invalid(
-                "Nothing was checked: " + errors.Count + " of " + _raw.Count + " items cannot be read. " + string.Join(" | ", errors.Take(MaxErrors)) + (errors.Count > MaxErrors ? " | (+" + (errors.Count - MaxErrors) + " more)" : string.Empty));
+                "Nothing was checked: " + errors.Count + " of " + _raw.Count + " items cannot be read. " + Told(ItemErrors.Join(errors)));
         }
+
+        private static string Told(List<string> errors) =>
+            string.Join(" | ", errors.Take(MaxErrors)) + (errors.Count > MaxErrors ? " | (+" + (errors.Count - MaxErrors) + " more)" : string.Empty);
 
         /// <summary>The item read once more for the comparison, with the type that the element has: its thickness decides where the middle of a wall is.</summary>
         public CreateItem Again(DesignItem item, ElementType? type)
@@ -430,7 +433,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
-        private static void Family(CreateItem item, DesignItem design, FamilySymbol? symbol)
+        private void Family(CreateItem item, DesignItem design, FamilySymbol? symbol)
         {
             var kind = symbol?.Family.FamilyPlacementType;
             if (kind is FamilyPlacementType.ViewBased or FamilyPlacementType.CurveBasedDetail)
@@ -446,6 +449,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (!ownHeight && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased && !IsDoor(symbol))
             {
                 design.HasHeight = false; // the sill of a window, a lamp on a ceiling: the host or the type decides
+            }
+
+            if (!ownHeight && symbol == null && DesignKinds.HostDecidesHeight(CategoryOf(design)))
+            {
+                design.HasHeight = false;
             }
 
             if (host != null && kind is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased)
