@@ -104,6 +104,7 @@ namespace RevitAgent.Bridge.Tools
             var offset = args.Offset();
             var includeTypes = args.Bool("include_types", false);
             var fields = args.List("fields").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList();
+            var table = QueryTable.For(args.Raw["format"], fields);
             var limit = request.Summarize && fields.Count == 0 && !args.Has("limit") ? 0 : args.Limit(); // totals alone need no list of elements
             var memberPaths = request.UsesMemberPaths || fields.Any(MemberPath.IsMemberPath) ? MemberReader.ForCall(ctx, doc) : null;
             var reader = new QueryReader(doc, memberPaths);
@@ -164,8 +165,14 @@ namespace RevitAgent.Bridge.Tools
                     reader.Watch(e);
                 }
 
-                if (total <= offset || items.Count >= limit)
+                if (total <= offset || (table?.Count ?? items.Count) >= limit || table?.Stopped == true)
                 {
+                    continue;
+                }
+
+                if (table != null)
+                {
+                    table.Add(Ids.Of(e.Id), Describe.SafeName(e), f => reader.Value(e, f), f => (WireObject)reader.Field(e, f)!);
                     continue;
                 }
 
@@ -194,31 +201,39 @@ namespace RevitAgent.Bridge.Tools
             {
                 { "total", total },
                 { "offset", offset },
-                { "returned", items.Count },
-                { "truncated", limit > 0 && offset + items.Count < total }, // no list was asked for: nothing to page through
+                { "returned", table?.Count ?? items.Count },
+                { "truncated", limit > 0 && offset + (table?.Count ?? items.Count) < total }, // no list was asked for: nothing to page through
             };
             if (request.Summarize)
             {
                 result["summary"] = totals.ToWire(); // before the elements: a long answer is cut at its end
             }
 
-            result["elements"] = items;
+            if (table != null)
+            {
+                table.WriteTo(result);
+            }
+            else
+            {
+                result["elements"] = items;
+            }
+
             if (categoryInfo != null)
             {
                 result["category"] = categoryInfo;
             }
 
-            if (fields.Count > 0)
+            if (fields.Count > 0 && table == null)
             {
                 result["units_note"] = "Numbers to use: display_number in unit_id, metric in metric_unit. value is Revit's internal unit (feet, square feet, radians); display is rounded text.";
             }
 
-            if (memberPaths != null)
+            if (memberPaths != null && table == null)
             {
                 result["member_paths_note"] = MemberReader.UnitsNote;
             }
 
-            var notes = request.Filters.Select(f => f.Note()).OfType<string>().Concat(reader.Notes())
+            var notes = request.Filters.Select(f => f.Note()).OfType<string>().Concat(reader.Notes()).Concat(table?.Notes(offset) ?? new string[0])
                 .Concat(fields.Where(f => items.Count > 0 && items.All(i => ((WireObject)((WireObject)i!)["fields"]!)[f] == null))
                     .Select(f => "Field '" + f + "': none of the listed elements has it, nor has their type."))
                 .ToList();

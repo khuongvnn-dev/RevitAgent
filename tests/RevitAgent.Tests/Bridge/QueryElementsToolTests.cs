@@ -39,6 +39,17 @@ public class QueryElementsToolTests
         Assert.True(Assert.Single(request.Filters).Matches(QueryValue.OfNumber(0.1 / 0.3048, 100, "millimeters", 100, "mm", new Metres())));
     }
 
+    [Fact]
+    public async Task Format_IsTableOrLeftOut()
+    {
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out _);
+        var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(
+            "model_query_elements", JsonSerializer.SerializeToElement(new { pid = Pid, category = "OST_Walls", format = "csv" }), "t", CancellationToken.None);
+
+        Assert.Equal(GatewayErrorCodes.ValidationFailed, r.ErrorCode);
+        Assert.Contains("table", (r.Content[0] as TextContent)?.Text);
+    }
+
     [Theory]
     [InlineData("groupby")]
     [InlineData("total")]

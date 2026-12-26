@@ -140,7 +140,7 @@ public static class BridgeToolCatalog
             "Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). " +
             "Fields: use display_number in unit_id (value is raw feet, display is rounded). Quantities: totals and group_by give sum, min, max and count " +
             "over ALL matches, not the page, in project and metric units; elements without a value are counted apart. " +
-            "Returns id, unique_id, name, category, class, type_id, total, truncated." + Requires,
+            "Many elements: format table." + Requires,
             s => s
                 .String("document", DocArg)
                 .String("category", "OST_ name (OST_Levels) or display name.")
@@ -167,6 +167,7 @@ public static class BridgeToolCatalog
                     },
                 })
                 .StringArray("fields", "Parameters ([Name, Elevation]) or @API members (@GetBoxCenter, @*).")
+                .String("format", "Short rows in metric units, or as in Length [m].", enumValues: new[] { "table" })
                 .StringArray("group_by", "Parameters, @members, type, level, category, system.")
                 .StringArray("totals", "Numeric parameters or @members. Alone they list no elements unless you pass limit.")
                 .Integer("view_id", "Only visible in this view.")
