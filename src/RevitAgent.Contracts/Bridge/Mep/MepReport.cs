@@ -19,6 +19,9 @@ namespace RevitAgent.Contracts.Bridge.Mep
         public string Type { get; }
 
         public string? Part { get; }
+
+        /// <summary>The elements that it is connected to.</summary>
+        public List<long> Joins { get; } = new List<long>();
     }
 
     /// <summary>
@@ -32,11 +35,12 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
         public List<MepMade> Fittings { get; } = new List<MepMade>();
 
-        public int Connected { get; set; }
+        /// <summary>Pairs of elements that the item connected without a fitting between them: a pipe and a pump.</summary>
+        public List<(long A, long B)> Direct { get; } = new List<(long A, long B)>();
 
         public List<MepEnd> Open { get; } = new List<MepEnd>();
 
-        public bool Empty => Fittings.Count + Connected + Open.Count == 0;
+        public bool Empty => Fittings.Count + Direct.Count + Open.Count == 0;
 
         /// <summary>The rows for the answer; items without pipes, ducts or connectors have none.</summary>
         public static List<object?> Wire(IEnumerable<(int Item, MepReport Report)> reports, MepUnits units)
@@ -47,18 +51,21 @@ namespace RevitAgent.Contracts.Bridge.Mep
             {
                 var fittings = report.Fittings.Take(left).ToList();
                 left -= fittings.Count;
+                var direct = report.Direct.Take(left).ToList();
+                left -= direct.Count;
                 var open = report.Open.Take(left).ToList();
                 left -= open.Count;
                 var row = new WireObject
                 {
                     { "item", item },
-                    { "fittings", fittings.Select(f => (object?)new WireObject { { "id", f.Id }, { "type", f.Type }, { "part", f.Part } }).ToList() },
-                    { "connected_ends", report.Connected },
+                    { "fittings", fittings.Select(f => (object?)new WireObject { { "id", f.Id }, { "type", f.Type }, { "part", f.Part }, { "joins", f.Joins.Select(j => (object?)j).ToList() } }).ToList() },
+                    { "joined_without_fitting", direct.Select(d => (object?)new List<object?> { d.A, d.B }).ToList() },
                     { "open_ends", open.Select(e => (object?)new WireObject { { "element", e.Element }, { "at", units.Wire(e.At) }, { "direction", MepJoints.Numbers(e.Out) }, { "size", e.Profile.Text(units) } }).ToList() },
                 };
-                if (fittings.Count < report.Fittings.Count || open.Count < report.Open.Count)
+                if (fittings.Count < report.Fittings.Count || direct.Count < report.Direct.Count || open.Count < report.Open.Count)
                 {
                     row["fittings_in_all"] = report.Fittings.Count;
+                    row["joined_without_fitting_in_all"] = report.Direct.Count;
                     row["open_ends_in_all"] = report.Open.Count;
                 }
 

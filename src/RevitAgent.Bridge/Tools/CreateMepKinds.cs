@@ -49,13 +49,19 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("a fitting joins two or more elements. " + (parts.Count == 0 ? "None of these has a connector." : OpenEnds(parts, units)));
             }
 
-            var plan = MepJoints.Plan(parts, MepJoiner.Tolerance(item), MepJoiner.Junction(item), units);
+            var (sort, wanted) = Wanted(item, ids);
+            var plan = MepJoints.Plan(parts, MepJoiner.Tolerance(item), MepJoiner.Junction(item) ?? (sort is MepFitting.Tee or MepFitting.Takeoff ? sort : null), units);
             if (plan.Joints.Count == 0)
             {
                 throw ToolArgs.Invalid(plan.Problems.Count > 0 ? string.Join(" ", plan.Problems.Take(5)) : "no ends of these elements meet. " + OpenEnds(parts, units));
             }
 
-            var joiner = new MepJoiner(item);
+            if (sort != null && !plan.Joints.Any(j => j.Fitting == sort))
+            {
+                throw ToolArgs.Invalid("'" + Find.TypeName(wanted[0]) + "' is a " + sort + "; these elements need " + string.Join(", ", plan.Joints.Take(5).Select(j => j.Text(units))) + ". Pass a 'type' of that sort, or leave it out.");
+            }
+
+            var joiner = new MepJoiner(item) { Wanted = wanted, WantedFor = sort };
             var failed = plan.Joints.Select(j => (Joint: j, Reason: joiner.Make(j))).Where(f => f.Reason != null).Select(f => "no " + f.Joint.Text(units) + ": " + f.Reason).ToList();
             if (failed.Count > 0)
             {
@@ -74,6 +80,29 @@ namespace RevitAgent.Bridge.Tools
             }
 
             return fittings.Concat(joiner.Runs.Select(id => doc.GetElement(id))).ToList();
+        }
+
+        /// <summary>The fitting that 'type' names: one type, or a family, then its types are tried in turn. And what it is: elbow, tee...</summary>
+        private static (string? Sort, IReadOnlyList<FamilySymbol> Types) Wanted(CreateItem item, List<ElementId> ids)
+        {
+            if (!item.Has("type"))
+            {
+                return (null, new FamilySymbol[0]);
+            }
+
+            var doc = item.Doc;
+            var run = ids.Select(id => doc.GetElement(id)).Where(IsRun).Select(e => doc.GetElement(e.GetTypeId())).OfType<MEPCurveType>().FirstOrDefault(t => MepCatalog.FittingsOf(t) != null)
+                ?? throw ToolArgs.Invalid("'type' names the fitting for a pipe, duct, cable tray or conduit; none of these elements is one.");
+            var loaded = MepRouting.Words.Where(w => w.PartTypes.Count > 0 && w.Word != MepRouting.Cap).SelectMany(w => MepCatalog.Loaded(run, w).Select(s => (w.Word, Symbol: s))).ToList();
+            var name = WireValues.AsString(item.Key("type"));
+            var named = loaded.Where(l => string.Equals(l.Symbol.FamilyName, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (named.Count == 0)
+            {
+                var one = Find.OneType(loaded.Select(l => l.Symbol), item.Key("type"), "fitting");
+                named = loaded.Where(l => l.Symbol.Id == one.Id).ToList();
+            }
+
+            return (named[0].Word, named.Select(l => l.Symbol).ToList());
         }
 
         private static string OpenEnds(List<MepPart> parts, MepUnits units)

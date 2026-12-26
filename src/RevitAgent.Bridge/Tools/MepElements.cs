@@ -138,6 +138,32 @@ namespace RevitAgent.Bridge.Tools
 
         private static string? Named(string system) => system is "Global" or "Fitting" or "UndefinedSystemType" ? null : system;
 
+        /// <summary>The elements that the end connectors of an element are joined to.</summary>
+        public static List<ElementId> JoinedTo(Element? e) => e == null
+            ? new List<ElementId>()
+            : Ends(e).Where(c => c.IsConnected).SelectMany(c => c.AllRefs.Cast<Connector>())
+                .Where(c => c.ConnectorType != ConnectorType.Logical && c.Owner.Id != e.Id).Select(c => c.Owner.Id).Distinct().ToList();
+
+        /// <summary>The system types of the model for pipes or for ducts, each with the number of runs that have it.</summary>
+        public static List<MepSystem> SystemTypes(Document doc, bool pipes)
+        {
+            var used = new FilteredElementCollector(doc).OfClass(pipes ? typeof(Autodesk.Revit.DB.Plumbing.Pipe) : typeof(Autodesk.Revit.DB.Mechanical.Duct))
+                .Select(run => SystemTypeOf(run, pipes)).Where(id => id != null).GroupBy(id => id!.Value).ToDictionary(g => g.Key, g => g.Count());
+            return Find.Types(doc, typeClass: pipes ? typeof(Autodesk.Revit.DB.Plumbing.PipingSystemType) : typeof(Autodesk.Revit.DB.Mechanical.MechanicalSystemType)).Cast<MEPSystemType>()
+                .Select(t => new MepSystem(Ids.Of(t.Id), t.Name, t.SystemClassification.ToString(), used.TryGetValue(Ids.Of(t.Id), out var runs) ? runs : 0)).ToList();
+        }
+
+        /// <summary>The system that a run gets by being joined to an element: its system type, else what its free connector nearest to one of the points is for.</summary>
+        public static (long Element, long? Type, string? Classification) AskedSystem(Element e, bool pipes, IReadOnlyList<XYZ> points)
+        {
+            var type = SystemTypeOf(e, pipes);
+            var free = type != null ? null : Ends(e).Where(c => c.Domain == (pipes ? Domain.DomainPiping : Domain.DomainHvac) && !c.IsConnected).OrderBy(c => points.Min(p => p.DistanceTo(c.Origin))).FirstOrDefault();
+            return (Ids.Of(e.Id), type, free == null ? null : SystemOf(free));
+        }
+
+        private static long? SystemTypeOf(Element e, bool pipes) =>
+            e.get_Parameter(pipes ? BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM : BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM)?.AsElementId() is { } id && id != ElementId.InvalidElementId ? Ids.Of(id) : default(long?);
+
         // ---- what an item made ----
 
         public static bool IsFitting(Element? e) => e is FamilyInstance && FittingCategories.Any(c => e.Category != null && Ids.Of(e.Category.Id) == (long)c);
@@ -152,29 +178,24 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What is connected and what is open at the elements that still exist.</summary>
         /// <param name="made">The new elements of the item: their fittings are listed.</param>
         /// <param name="around">Other elements that the item joined.</param>
-        public static MepReport Report(Document doc, IEnumerable<ElementId> made, IEnumerable<ElementId> around)
+        /// <param name="direct">Pairs that it connected without a fitting.</param>
+        public static MepReport Report(Document doc, IEnumerable<ElementId> made, IEnumerable<ElementId> around, IEnumerable<(ElementId A, ElementId B)> direct)
         {
             var report = new MepReport();
             var ids = made.ToList();
             foreach (var e in ids.Select(id => doc.GetElement(id)).Where(IsFitting).Cast<FamilyInstance>())
             {
-                report.Fittings.Add(new MepMade(Ids.Of(e.Id), Find.TypeName(e.Symbol), PartTypeOf(e.Symbol)));
+                var fitting = new MepMade(Ids.Of(e.Id), Find.TypeName(e.Symbol), PartTypeOf(e.Symbol));
+                fitting.Joins.AddRange(JoinedTo(e).Select(Ids.Of));
+                report.Fittings.Add(fitting);
             }
+
+            report.Direct.AddRange(direct.Where(d => JoinedTo(doc.GetElement(d.A)).Contains(d.B)).Select(d => (Ids.Of(d.A), Ids.Of(d.B))));
 
             foreach (var e in ids.Concat(around).Distinct().Select(id => doc.GetElement(id)))
             {
                 var run = IsRun(e) ? (MEPCurve)e : null;
-                foreach (var end in Ends(e))
-                {
-                    if (end.IsConnected)
-                    {
-                        report.Connected++;
-                    }
-                    else
-                    {
-                        report.Open.Add(End(end, run, null));
-                    }
-                }
+                report.Open.AddRange(Ends(e).Where(c => !c.IsConnected).Select(c => End(c, run, null)));
             }
 
             return report;
