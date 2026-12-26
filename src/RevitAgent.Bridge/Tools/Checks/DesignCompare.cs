@@ -566,7 +566,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                     all = new FilteredElementCollector(Doc).OfClass(typeof(Family));
                     break;
                 case "family_type":
-                    all = Find.Types(Doc, typeClass: typeof(FamilySymbol)).Concat(Find.Types(Doc, typeClass: typeof(Autodesk.Revit.DB.Architecture.RailingType))).OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
+                    all = Find.Types(Doc).Where(t => item.Type == null ? t is FamilySymbol or Autodesk.Revit.DB.Architecture.RailingType : t.GetType() == item.Type.GetType())
+                        .OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
                     break;
                 case "layered_type":
                     all = CreateResourceKinds.LayeredClasses.SelectMany(t => Find.Types(Doc, typeClass: t)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);
