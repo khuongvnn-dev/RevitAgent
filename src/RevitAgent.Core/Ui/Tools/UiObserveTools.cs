@@ -365,7 +365,7 @@ public sealed class UiScreenshotTool : UiToolBase
 
     protected override Schema BuildSchema() => ElementArgs(Targeting(Schema.Object()), "an element to crop to")
         .String("save_path", "PNG path in captures or runs.")
-        .Integer("max_width", "Max image width.", defaultValue: 1600, minimum: 100, maximum: 4000)
+        .Integer("max_width", "Pixels.", defaultValue: 1600, minimum: 100, maximum: 4000)
         .Boolean("include_image", "false: only save.", defaultValue: true);
 
     private sealed record Outcome(Dictionary<string, object?>? Info, byte[]? Png, int PendingPid, string? PendingTitle);

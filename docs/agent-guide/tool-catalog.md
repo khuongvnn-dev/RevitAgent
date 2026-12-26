@@ -223,7 +223,7 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id or name). |
-| `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points around an area, cropped, highlighted and to scale in a temporary view. See [Close look](#close-look-view_export_image). |
+| `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale in a temporary view. See [Close look](#close-look-view_export_image). |
 
 <!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->
 
@@ -278,7 +278,7 @@ It renders through the Revit API, so it works when Revit is covered, minimized, 
 | `ids` | Up to 200 elements of the open model. An element of a link has no id here: use `points`. |
 | `points` | Corners of an area, `[x,y,z]` with `units`. Without `ids` a z is needed: the floor of the storey; one height counts as 3 m. |
 | `from` | `plan` (default): cut like a floor plan through doors, windows, walls and columns, just above everything else. `top`: from above, what lies higher is cut away. `front` looks north, `back` south, `left` east, `right` west; what stands before the elements is cut away. `3d`: from the south-east above. `section`: a vertical cut through the middle of the first id. |
-| `look` | Section only: `across` (default; square to the first element that has a direction, a door: its wall), `along`, or a direction `[x,y]`. |
+| `look` | Section only: `across` (default; square to the first element that has a direction, a door: its wall), `along`, or a direction as text, `"[0,1]"` = north. |
 | `margin` | Around the elements, with `units`; default a tenth of their size, at least 500 mm. |
 | `detail`, `style` | `coarse`, `medium`, `fine` (default); the visual styles of Revit's interface, default Hidden Line, for `3d` Shaded with Edges. |
 | `links`, `highlight`, `annotations` | Default true, true, false. Highlight: the asked elements in magenta, all others grey. |

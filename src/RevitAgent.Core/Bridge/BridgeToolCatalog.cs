@@ -362,7 +362,7 @@ public static class BridgeToolCatalog
             "Make a view, sheet or schedule of the active document the active view (view_id or name). Find views with model_query_elements (class View3D, ViewPlan, ViewSheet...).",
             s => s
                 .String("document", "Must be the active document.")
-                .Integer("view_id", "View id.")
+                .Raw("view_id", new JsonObject { ["type"] = "integer" })
                 .String("name", "View name or sheet number (any case).")
                 .String("type", "If a name is not unique: floor_plan, 3d, schedule, sheet...")),
 

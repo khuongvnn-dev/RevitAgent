@@ -23,16 +23,16 @@ public static class ViewExportImageSupport
 
     // The tool is in the core profile, where every character counts: the answer explains itself, the rest is in tool-catalog.md.
     internal const string Description =
-        "PNG of a view (default: active), or LOOK closely at what you made: ids, or points around an area, cropped, highlighted and to scale in a temporary view. Tells what is not visible and why.";
+        "PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale in a temporary view. Tells what is not visible and why.";
 
     internal static Schema Arguments(Schema s) => s
         .Raw("document", Plain("string"))
         .Raw("view_id", Plain("integer"))
         .Raw("name", Plain("string"))
         .Raw("ids", List(Plain("integer")))
-        .Raw("points", List(Plain("array")))
+        .Raw("points", List(List(Plain("number"))))
         .Raw("from", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray([.. LookWords.From.Select(f => (JsonNode)f)]) })
-        .Raw("look", new JsonObject { ["description"] = "Section: across or along the run, or [x,y]." })
+        .String("look", "Section: across or along the run, or [x,y].")
         .Raw("margin", Plain("number"))
         .Raw("units", Plain("string"))
         .Raw("detail", Plain("string"))

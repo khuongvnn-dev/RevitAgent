@@ -36,6 +36,7 @@ public class LookToolTests
     [InlineData("""{"ids":[5],"detail":"high"}""", "detail must be one of coarse, medium, fine")]
     [InlineData("""{"ids":[5],"style":"pretty"}""", "style must be one of")]
     [InlineData("""{"ids":[5],"from":"section","look":"sideways"}""", "look must be one of across, along; or a direction [x,y]")]
+    [InlineData("""{"ids":[5],"from":"section","look":[0,1]}""", "'look' must be a string")]
     [InlineData("""{"ids":[5],"from":"front","look":"along"}""", "look only goes with from section")]
     [InlineData("""{"ids":[5],"margin":200}""", "units is required with points and margin (mm, cm, m, in, ft)")]
     [InlineData("""{"ids":[5],"margin":200,"units":"yard"}""", "units must be one of mm, cm, m, in, ft")]
