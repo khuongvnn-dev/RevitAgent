@@ -23,18 +23,19 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <summary>Two points closer than this are one point: a connector on it needs no run to get there.</summary>
         public const double Touch = 0.5 / 304.8;
 
-        public MepJoint(string fitting, Vec at, IReadOnlyList<MepEnd> ends, IReadOnlyList<long> through, double angle)
+        public MepJoint(string fitting, Vec at, IReadOnlyList<MepEnd> ends, IReadOnlyList<long> through, double angle, double apart = 0)
         {
             Fitting = fitting;
             At = at;
             Ends = ends;
             Through = through;
             Angle = angle;
+            Apart = apart;
         }
 
         public string Fitting { get; }
 
-        /// <summary>Where the axes meet. Every end of a run goes there before the fitting is made.</summary>
+        /// <summary>Where the axes meet. Every end of a run goes there before the fitting is made, unless they are <see cref="Apart"/>.</summary>
         public Vec At { get; }
 
         /// <summary>
@@ -49,6 +50,9 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <summary>Degrees: the turn of an elbow; the angle of a branch to its main (90 = square); 0 for ends in line.</summary>
         public double Angle { get; }
 
+        /// <summary>How far the axes of two parallel runs are apart that an offset transition joins; both ends stay where they are. 0: they meet.</summary>
+        public double Apart { get; }
+
         /// <summary>Connectors that cannot move and look at this place from a distance: a new straight run goes from each of them to it.</summary>
         public IEnumerable<MepEnd> Risers => Ends.Where(e => !e.IsRun && e.At.To(At) > Touch);
 
@@ -56,7 +60,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
         public IEnumerable<long> Elements => Through.Concat(Ends.Select(e => e.Element)).Distinct();
 
         public string Text(MepUnits units) =>
-            Fitting + " at " + units.Point(At) + " of " + string.Join(", ", Elements) + (Angle > 0 ? " (" + MepUnits.Degrees(Angle) + " degrees)" : string.Empty);
+            Fitting + " at " + units.Point(At) + " of " + string.Join(", ", Elements) + (Angle > 0 ? " (" + MepUnits.Degrees(Angle) + " degrees)" : Apart > 0 ? " (axes " + units.Num(Apart) + " apart)" : string.Empty);
     }
 
     /// <summary>What <see cref="MepJoints.Plan"/> found: the joints to make, and why other ends that come near each other are not joined.</summary>

@@ -73,6 +73,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Elements that the item did not make but joined: their open ends are in the report too.</summary>
         public List<ElementId> Around { get; } = new List<ElementId>();
 
+        /// <summary>Pairs of elements that the item connected without a fitting.</summary>
+        public List<(ElementId A, ElementId B)> Direct { get; } = new List<(ElementId A, ElementId B)>();
+
         /// <summary>The properties with a value that nothing has read: misspelled, or without a meaning for this kind.</summary>
         public IEnumerable<string> Unread => _args.Raw.Keys.Where(k => _args.Raw[k] != null && !_read.Contains(k));
 
@@ -364,7 +367,7 @@ namespace RevitAgent.Bridge.Tools
         {
             try
             {
-                var rows = MepReport.Wire(created.Select(m => (m.Item, MepElements.Report(doc, m.Ids, m.Asked.Around))), new MepUnits(unit?.Name));
+                var rows = MepReport.Wire(created.Select(m => (m.Item, MepElements.Report(doc, m.Ids, m.Asked.Around, m.Asked.Direct))), new MepUnits(unit?.Name));
                 if (rows.Count > 0 && unit == null)
                 {
                     notes.Add("'connections' is in ft: the call has no units.");

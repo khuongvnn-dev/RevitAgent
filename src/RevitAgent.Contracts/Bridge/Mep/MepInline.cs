@@ -75,6 +75,28 @@ namespace RevitAgent.Contracts.Bridge.Mep
             return (along, flat.To(plan * along));
         }
 
+        /// <summary>Which of two runs in line keeps its end when a transition or union joins them: the larger one, of two equal ones the first (0 or 1).</summary>
+        public static int Kept(MepProfile first, MepProfile second)
+        {
+            var (a, b) = (first.Width * first.Height, second.Width * second.Height);
+            return b > a * 1.001 ? 1 : 0;
+        }
+
+        /// <summary>
+        /// How far a transition or union must go along the axis so that the run that keeps its end gets it back, as far as both runs still have
+        /// a length; null when they have no room for it. All places are measured along the axis, in the direction from the kept run to the
+        /// other one.
+        /// </summary>
+        /// <param name="end">Where the kept run ended before the fitting was made.</param>
+        /// <param name="atKept">Where the fitting meets the kept run now, and <paramref name="atOther"/> the other one.</param>
+        /// <param name="keptFar">The far end of the kept run, and <paramref name="otherFar"/> of the other one.</param>
+        /// <param name="rest">What must be left of a run.</param>
+        public static double? Slide(double end, double atKept, double atOther, double keptFar, double otherFar, double rest)
+        {
+            var way = Math.Min(end - atKept, otherFar - rest - atOther);
+            return atKept + way < keptFar + rest - 1e-9 ? default(double?) : way;
+        }
+
         /// <summary>
         /// Why a part does not fit on a run, or null. <paramref name="before"/> and <paramref name="after"/> are its lengths on both sides of the
         /// place <paramref name="along"/> the run.

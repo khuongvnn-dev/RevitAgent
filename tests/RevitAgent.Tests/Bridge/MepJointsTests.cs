@@ -257,11 +257,11 @@ public class MepJointsTests
     }
 
     [Fact]
-    public void AGapInLine_IsClosedInItsMiddle_WithinTheTolerance()
+    public void AGapInLine_IsClosedAtTheEndOfTheLongerRun_WithinTheTolerance()
     {
         var joint = Single([Pipe(1, (-3000, 0, 0), (0, 0, 0)), Pipe(2, (8, 0, 0), (3000, 0, 0))]);
         Assert.Equal("union", joint.Fitting);
-        AssertPoint(4, 0, 0, joint.At);
+        AssertPoint(0, 0, 0, joint.At);
         Assert.Contains("is 40 mm short of", Assert.Single(Plan([Pipe(1, (-3000, 0, 0), (0, 0, 0)), Pipe(2, (40, 0, 0), (3000, 0, 0))]).Problems));
     }
 
