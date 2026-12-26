@@ -23,6 +23,32 @@ namespace RevitAgent.Contracts.Bridge
         public double? Height { get; }
     }
 
+    /// <summary>
+    /// A parameter that may hold the width or the height, of an instance or of its type. Some families keep the size on the instance while Revit's
+    /// own width of the type is there with the value 0.
+    /// </summary>
+    public class SizeSlot
+    {
+        /// <param name="value">In feet; 0 for an empty one.</param>
+        /// <param name="isBuiltIn">Revit's own width or height, else a parameter of the family with a name that means it.</param>
+        public SizeSlot(string name, double value, bool onInstance, bool isBuiltIn, bool isReadOnly) => (Name, Value, OnInstance, IsBuiltIn, IsReadOnly) = (name, value, onInstance, isBuiltIn, isReadOnly);
+
+        public string Name { get; }
+
+        public double Value { get; }
+
+        public bool OnInstance { get; }
+
+        public bool IsBuiltIn { get; }
+
+        public bool IsReadOnly { get; }
+
+        /// <summary>"b" and "h" are sizes of a section, but on a door they can be anything: they count last.</summary>
+        internal int Rank => !IsBuiltIn && Name.Trim() is { Length: 1 } letter && letter[0] < 128 ? (OnInstance ? 6 : 5)
+            : !OnInstance ? (IsBuiltIn ? 2 : 3)
+            : IsBuiltIn ? 0 : IsReadOnly ? 4 : 1; // one that is only shown does not come before what the type says
+    }
+
     /// <summary>What to do for an asked size: take a type that has it, copy one, or nothing for a reason.</summary>
     public sealed class SizeChoice
     {
@@ -104,6 +130,14 @@ namespace RevitAgent.Contracts.Bridge
             }
         }
 
+        /// <summary>Where the size really is; null when no parameter has a value. 0 means "not kept here", never a size.</summary>
+        public static T? Holder<T>(IEnumerable<T> slots)
+            where T : SizeSlot =>
+            slots.Where(s => s.Value > Tolerance).OrderBy(s => s.Rank).ThenBy(s => s.IsReadOnly).ThenBy(s => s.Name, StringComparer.Ordinal).FirstOrDefault();
+
+        /// <summary>Whether one of the measured lengths is the asked one, for a family whose parameters do not say its size.</summary>
+        public static bool Shows(double asked, IEnumerable<double> measured) => measured.Any(m => Math.Abs(m - asked) <= Moved);
+
         public static bool Same(double? a, double? b) => a is { } x && b is { } y && Math.Abs(x - y) <= Tolerance;
 
         /// <param name="types">Those of the family that the caller named.</param>
@@ -141,18 +175,21 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>"700 x 2000, 800 x 2000 and 3 more"</summary>
         public static string SizesOf(IEnumerable<SizedType> types, Func<double, string> number)
         {
-            string One(double? size) => size == null ? "free" : number(size.Value);
-            var sizes = types.OrderBy(t => t.Width).ThenBy(t => t.Height).Select(t => One(t.Width) + " x " + One(t.Height)).Distinct().ToList();
+            string One(SizedType t) => t.Width is { } w ? t.Height is { } h ? number(w) + " x " + number(h) : "width " + number(w) + ", height on the instance"
+                : t.Height is { } alone ? "height " + number(alone) + ", width on the instance" : "size on the instance";
+            var sizes = types.OrderBy(t => t.Width).ThenBy(t => t.Height).Select(One).Distinct().ToList();
             return string.Join(", ", sizes.Take(MaxSizes)) + (sizes.Count > MaxSizes ? " and " + (sizes.Count - MaxSizes) + " more" : string.Empty);
         }
 
         /// <summary>
         /// The name of a new type: that of <paramref name="source"/> with the new numbers when it is made of its size ("0915 x 2134mm" gives
-        /// "0650 x 2000mm"), else "650 x 2000". A name that is taken belongs to a type with another size, so it gets a number.
+        /// "0650 x 2000mm"), else "650 x 2000". A name that is taken belongs to a type with another size, so it gets a number. What the type does not
+        /// decide is not in the name: every instance can have another one.
         /// </summary>
         public static string NameFor(SizedType source, double width, double height, string unit, IEnumerable<string> taken)
         {
-            var name = Renamed(source, width, height) ?? InUnit(width, unit) + " x " + InUnit(height, unit) + (unit == "mm" ? string.Empty : " " + unit);
+            var sizes = new[] { (source.Width, Asked: width), (source.Height, Asked: height) }.Where(s => s.Item1 != null || (source.Width ?? source.Height) == null).Select(s => InUnit(s.Asked, unit));
+            var name = Renamed(source, width, height) ?? string.Join(" x ", sizes) + (unit == "mm" ? string.Empty : " " + unit);
             var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
             return used.Contains(name) ? Enumerable.Range(2, 10000).Select(i => name + " (" + i + ")").First(n => !used.Contains(n)) : name;
         }
@@ -176,17 +213,23 @@ namespace RevitAgent.Contracts.Bridge
         private static string? Renamed(SizedType source, double width, double height)
         {
             var numbers = Regex.Matches(source.Name, @"\d+(?:[.,]\d+)?").Cast<Match>().ToList();
+            var single = source.Width == null || source.Height == null;
+            if (single && numbers.Count != 1)
+            {
+                return null; // another number could be the size that the type does not decide
+            }
+
             foreach (var (_, perFoot) in Units)
             {
                 bool Shows(Match m, double? size) => size != null && Math.Abs(double.Parse(m.Value.Replace(',', '.'), CultureInfo.InvariantCulture) - (size.Value * perFoot)) <= Math.Max(Decimals(m) == 0 ? 0.5 : 0.06, Tolerance * perFoot);
                 var first = numbers.FirstOrDefault(m => Shows(m, source.Width));
                 var second = numbers.FirstOrDefault(m => m != first && Shows(m, source.Height));
-                if (first == null || second == null)
+                if (single ? (first ?? second) == null : first == null || second == null)
                 {
                     continue; // a name with the width alone would hide another height
                 }
 
-                var parts = new[] { (Match: first, Size: width), (Match: second, Size: height) }.OrderByDescending(p => p.Match.Index);
+                var parts = new[] { (Match: first!, Size: width), (Match: second!, Size: height) }.Where(p => p.Match != null).OrderByDescending(p => p.Match.Index);
                 return parts.Aggregate(source.Name, (name, p) => name.Substring(0, p.Match.Index) + Like(p.Match, p.Size * perFoot) + name.Substring(p.Match.Index + p.Match.Length));
             }
 

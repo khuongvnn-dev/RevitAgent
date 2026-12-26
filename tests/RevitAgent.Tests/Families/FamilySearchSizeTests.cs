@@ -62,6 +62,16 @@ public class FamilySearchSizeTests
         });
     }
 
+    [Fact]
+    public void AZeroOnTheType_IsNoSize()
+    {
+        List<string>? Sizes(double?[] widths, double?[] heights) => OpeningTypes.Sizes(
+            new FamilyEntry("x", "Doors", "OST_Doors", ["A", "B"], 2) { Details = new FamilyDetails([new FamilyParameter("Width", "length", "DOOR_WIDTH", widths), new FamilyParameter("Height", "length", "DOOR_HEIGHT", heights)], [], []) },
+            new SizeUnit("mm"), 8);
+        Assert.Null(Sizes([0, 0], [0, null]));
+        Assert.Equal(["780 x ?", "880 x ?"], Sizes([780, 880], [0, 0]));
+    }
+
     [Theory]
     [InlineData("Türen", null, true)]
     [InlineData("창", null, true)]

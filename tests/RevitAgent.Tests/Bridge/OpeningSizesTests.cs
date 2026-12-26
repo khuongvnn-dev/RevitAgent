@@ -67,9 +67,42 @@ public class OpeningSizesTests
         var none = OpeningSizes.OfCategory(doors, "OST_Doors", 650 * Mm, 2000 * Mm, Number);
         Assert.Null(none.Exact ?? none.CopyOf);
         Assert.Equal(
-            "no type of category 'OST_Doors' is 650 x 2000. Pass one of these families as 'type', and the size is made: Double (900 x 2100); Free (free x free); Single (700 x 2000, 800 x 2000, 900 x 2100)",
+            "no type of category 'OST_Doors' is 650 x 2000. Pass one of these families as 'type', and the size is made: Double (900 x 2100); Free (size on the instance); Single (700 x 2000, 800 x 2000, 900 x 2100)",
             none.Refusal);
         Assert.Contains("family_search", OpeningSizes.OfCategory([], "OST_Doors", 1, 1, Number).Refusal);
+    }
+
+    /// <summary>As in a sample window (0 x 0 on the type) and a sliding door (width on the type, height on the instance).</summary>
+    [Theory]
+    [InlineData("i:Width=400 t*:Width=0", "i:Width=400")]
+    [InlineData("i:Breite=0 t*:Breite=780", "t*:Breite=780")]
+    [InlineData("i*:Width=900 i:Width=400 t*:Width=780", "i*:Width=900")]
+    [InlineData("i:Width=400 t*:Width=780", "i:Width=400")]
+    [InlineData("i-:Width=900 t*:Width=780", "t*:Width=780")] // only shown on the instance, the type decides
+    [InlineData("i-:Width=900 t*:Width=0", "i-:Width=900")]
+    [InlineData("i:h=100 t*:Height=2000", "t*:Height=2000")]
+    [InlineData("i:h=100 t*:Height=0", "i:h=100")]
+    [InlineData("i:Width=0 t*:Width=0", null)]
+    [InlineData("", null)]
+    public void TheSizeIsReadWhereItIs_AndZeroIsNoSize(string slots, string? expected)
+    {
+        var all = slots.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s =>
+        {
+            var (owner, name, value) = (s.Split(':')[0], s.Split(':', '=')[1], double.Parse(s.Split('=')[1]));
+            return (Text: s, Slot: new SizeSlot(name, value * Mm, owner[0] == 'i', owner.EndsWith('*'), owner.EndsWith('-')));
+        }).ToList();
+        var holder = OpeningSizes.Holder(all.Select(s => s.Slot));
+        Assert.Equal(expected, all.Where(s => s.Slot == holder).Select(s => s.Text).FirstOrDefault());
+    }
+
+    [Fact]
+    public void ASizeOnTheInstance_IsNeverShownAsZero_NorPartOfTheNameOfAType()
+    {
+        string Number(double feet) => Math.Round(feet / Mm).ToString();
+        Assert.Equal("size on the instance, width 780, height on the instance", OpeningSizes.SizesOf([Type(1, "A", 780, null), Type(2, "B", null, null), Type(3, "C", null, null)], Number));
+        Assert.Equal("650", OpeningSizes.NameFor(Type(1, "Sliding", 780, null), 650 * Mm, 2100 * Mm, "mm", []));
+        Assert.Equal("DR 650", OpeningSizes.NameFor(Type(1, "DR 780", 780, null), 650 * Mm, 2100 * Mm, "mm", []));
+        Assert.Equal("650", OpeningSizes.NameFor(Type(1, "780 x 2000", 780, null), 650 * Mm, 2100 * Mm, "mm", [])); // 2000 is not what the instance gets
     }
 
     [Theory]
