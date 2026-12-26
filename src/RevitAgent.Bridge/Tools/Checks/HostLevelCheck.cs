@@ -69,7 +69,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             !IsInsert(e) ? LodAnswer.NotForThis
             : (e as FamilyInstance)?.Host is not Wall wall ? LodAnswer.No
             : wall.WallType.Kind == WallKind.Curtain ? LodAnswer.Yes
-            : OutsideWall(run, (FamilyInstance)e, wall, out var measured).Count > 0 ? LodAnswer.No
+            : OutsideWall(run.Sources[0], (FamilyInstance)e, wall, out var measured).Count > 0 ? LodAnswer.No
             : measured ? LodAnswer.Yes : LodAnswer.Unknown;
 
         /// <summary>Whether a wall is tied to something at its top and reaches it.</summary>
@@ -134,7 +134,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (instance != null && IsInsert(e) && instance.Host is Wall host && host.WallType.Kind != WallKind.Curtain)
             {
-                var outside = OutsideWall(run, instance, host, out var measured);
+                var outside = OutsideWall(run.Sources[0], instance, host, out var measured);
                 foreach (var (what, by) in outside)
                 {
                     yield return new Finding(what.Replace(' ', '_'), 1) { By = by, More = { ("wall", Ids.Of(host.Id)) } };
@@ -147,14 +147,15 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
-        private static bool IsInsert(Element e) => CheckRun.Is(e, BuiltInCategory.OST_Doors) || CheckRun.Is(e, BuiltInCategory.OST_Windows);
+        internal static bool IsInsert(Element e) => CheckRun.Is(e, BuiltInCategory.OST_Doors) || CheckRun.Is(e, BuiltInCategory.OST_Windows);
 
         private static List<Level> Levels(Document doc) => new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
 
-        private static List<(string What, double By)> OutsideWall(CheckRun run, FamilyInstance e, Wall wall, out bool measured)
+        /// <summary>How far a door or window reaches out of its wall; empty when it does not, or when that cannot be measured.</summary>
+        internal static List<(string What, double By)> OutsideWall(ModelSource source, FamilyInstance e, Wall wall, out bool measured)
         {
             measured = false;
-            var (own, around) = (run.Sources[0].BoxOf(e), run.Sources[0].BoxOf(wall));
+            var (own, around) = (source.BoxOf(e), source.BoxOf(wall));
             if (!(wall.Location is LocationCurve { Curve: Line { IsBound: true } line }) || !(e.Location is LocationPoint { Point: { } at }) || !(own is { } b) || !(around is { } w))
             {
                 return new List<(string What, double By)>();

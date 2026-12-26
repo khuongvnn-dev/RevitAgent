@@ -48,7 +48,7 @@ public static class ToolProfiles
         "gateway_get_info",
         "revit_list_instances", "revit_launch", "revit_close", "revit_list_dialogs", "revit_handle_dialog",
         "sandbox_copy_model", "doc_open", "doc_save", "doc_export",
-        "model_query_elements", "model_get_element", "model_get_warnings", "model_check", "view_activate",
+        "model_query_elements", "model_get_element", "model_get_warnings", "model_check", "view_activate", "view_export_image",
         "model_set_values", "model_create_elements", "model_transform_elements", "project_set_position",
         "family_search", "family_load_online",
         "ui_snapshot", "ui_click", "ui_type", "ui_screenshot",

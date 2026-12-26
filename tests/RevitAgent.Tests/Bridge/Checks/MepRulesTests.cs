@@ -190,9 +190,55 @@ public class MepRulesTests
     [InlineData("点検", true)]
     [InlineData("Khoảng hở bảo trì", true)]
     [InlineData("Clearance Front_Door", true)]
+    [InlineData("Service Space", true)]
+    [InlineData("WorkingSpace", true)]
+    [InlineData("free-zone", true)]
+    [InlineData("Access", true)]
+    [InlineData("Door Swing", true)]
+    [InlineData("サービススペース", true)]
+    [InlineData("ｻｰﾋﾞｽｽﾍﾟｰｽ", true)] // half width
+    [InlineData("クリアランス", true)]
+    [InlineData("作業スペース", true)]
+    [InlineData("点検口スペース", true)]
+    [InlineData("Freiraum", true)]
+    [InlineData("Wartung", true)]
+    [InlineData("Bedienraum", true)]
+    [InlineData("Dégagement", true)]
+    [InlineData("Entretien", true)]
+    [InlineData("Espace de service", true)]
+    [InlineData("Zone d'entretien", true)]
+    [InlineData("Espacio libre", true)]
+    [InlineData("Mantenimiento", true)]
+    [InlineData("Spazio di manutenzione", true)]
+    [InlineData("Espaço livre", true)]
+    [InlineData("MANUTENÇÃO", true)]
+    [InlineData("간격", true)]
+    [InlineData("유지보수", true)]
+    [InlineData("점검구역", true)]
+    [InlineData("间隙", true)]
+    [InlineData("检修", true)]
+    [InlineData("維修空間", true)]
+    [InlineData("维修空间", true)]
+    [InlineData("Зона обслуживания", true)]
+    [InlineData("Свободная зона", true)]
+    [InlineData("Strefa serwisowa", true)]
+    [InlineData("Servisní prostor", true)]
+    [InlineData("Khoảng hở", true)]
+    [InlineData("Không gian bảo trì", true)]
     [InlineData("Panel", false)]
     [InlineData("Service Pipe", false)]
+    [InlineData("Access Door", false)]
+    [InlineData("Swing Check Valve", false)]
+    [InlineData("Maintenance Hatch", false)]
     [InlineData("扉", false)]
+    [InlineData("点検口", false)]
+    [InlineData("スペーサー", false)]
+    [InlineData("Wartungsklappe", false)]
+    [InlineData("Trappe d'entretien", false)]
+    [InlineData("점검구", false)]
+    [InlineData("检修门", false)]
+    [InlineData("Nắp bảo trì", false)]
+    [InlineData("", false)]
     [InlineData(null, false)]
     public void ANameForFreeSpace_IsKnown(string? name, bool expected) => Assert.Equal(expected, FreeZones.IsName(name));
 
@@ -230,10 +276,28 @@ public class MepRulesTests
         Assert.Equal("-, Clearance Left, Clearance Left, Clearance Front_Door", Zones(board, Mm3(-100, 0, 0, 0, 300, 2000), Mm3(700, 0, 0, 800, 300, 2000), front));
         Assert.Equal("-, Clearance Front_Door", Zones(board, front)); // the board is 700 wide too, but nothing of the family is beside it along its width
         Assert.Equal("-, Clearance Left", Zones(board, Mm3(-100, 0, 0, 800, 1000, 2000))); // one zone around everything, named by its first side
+        Assert.Equal("-, Clearance Left, Clearance Front_Door", Zones(board, Mm3(-100, 0, 0, 800, 300, 2000), front)); // one solid for both sides, another one in front
+        Assert.Equal("-, -, Clearance Front_Door", Zones(board, Mm3(-60, 0, 0, 800, 300, 2000), front)); // 60 is no clearance of this board
         Assert.Equal("-, -", Zones(board, Mm3(300, 300, 900, 400, 330, 1000))); // a handle
         Assert.Equal("-", Zones(Mm3(0, 0, 0, 100, 300, 2000))); // the only solid is the thing
         clearances = [];
         Assert.Equal("-, -", Zones(board, front)); // nothing asks for free space
+    }
+
+    [Fact]
+    public void ASubCategoryWhollyBesideTheRest_MayBeAFreeZone()
+    {
+        var board = Mm3(0, 0, 0, 700, 300, 2000);
+        var front = Mm3(0, 300, 0, 700, 1000, 2000);
+        static string Maybe(params (Box, string?)[] solids) => string.Join(", ", FreeZones.MayBe(solids).Select(m => m ? "maybe" : "-"));
+        Assert.Equal("-, maybe", Maybe((board, null), (front, "X")));
+        Assert.Equal("-, maybe, maybe", Maybe((board, null), (front, "X"), (Mm3(700, 0, 0, 800, 300, 2000), "X"))); // solids of one name do not count as the rest
+        Assert.Equal("-, -", Maybe((board, null), (front, null))); // no name of its own
+        Assert.Equal("-, -", Maybe((board, null), (Mm3(0, 310, 0, 700, 1000, 2000), "X"))); // apart
+        Assert.Equal("-, -", Maybe((board, null), (Mm3(0, 200, 0, 700, 1000, 2000), "X"))); // reaches into the board
+        Assert.Equal("-, -", Maybe((board, null), (Mm3(700, 300, 0, 900, 900, 2000), "X"))); // only an edge touches
+        Assert.Equal("-, -", Maybe((board, null), (Mm3(300, 300, 900, 400, 330, 1000), "X"))); // a handle
+        Assert.Equal("-", Maybe((front, "X"))); // the only solid is the thing
     }
 
     [Fact]

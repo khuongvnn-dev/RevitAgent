@@ -43,6 +43,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>What MEP must not touch at all; walls and floors are left to penetrations, because a run has to go through them.</summary>
         public static readonly string[] StructureCategories = { "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFoundation", "OST_Stairs" };
 
+        /// <summary>
+        /// They stand around a run now and then, but are never its sleeve: a beam with a hole for one pipe would count as the sleeve of that pipe, and
+        /// be left out for all others.
+        /// </summary>
+        public static readonly string[] NeverSleeves =
+        {
+            "OST_PipeFitting", "OST_DuctFitting", "OST_CableTrayFitting", "OST_ConduitFitting", "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns",
+            "OST_StructuralFoundation", "OST_Stairs", "OST_CurtainWallPanels", "OST_CurtainWallMullions",
+        };
+
         /// <summary>The name of a check as the schema spells it ("Open ends" and "open-ends" are open_ends); null when there is none.</summary>
         public static string? Check(string? word)
         {

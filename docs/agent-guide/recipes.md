@@ -271,6 +271,22 @@ Format details and checks: [scenarios.md](scenarios.md).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
    - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
+   **Openings, dimensions, rooms.** Their `rows` are measured in Revit after the element is made:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "opening", "element": [1001], "points": [[4000,0,2700]], "sizes": [[600,300]] },
+     { "kind": "opening", "for": [7001,7002], "rule": { "clearance": 50, "step": 50, "gap": 100 } },
+     { "kind": "opening", "level": "Level 1", "top_level": "Level 3", "points": [[8000,3000]], "sizes": [[1200,800]] },
+     { "kind": "dimension", "view": "Level 1", "refs": ["501", "1001:exterior", "1002:center", "502"], "points": [[0,-1500]] },
+     { "kind": "room", "level": "Level 1", "points": [[2000,2000]], "name": "Office", "number": "101", "top_offset": 2700 },
+     { "kind": "room", "level": "Level 2", "all": true }
+   ] } }
+   ```
+   - `opening` at one point (its middle, with z in a wall or beam): `sizes` is `[[diameter]]` or `[[width, height]]`. `element` is the host; without it the host is what is solid at the point. Three and more points are the outline of an opening in a floor, roof or ceiling. With `top_level` it is a shaft from `level` (plus `elevation`) up; a row per slab says if it was cut.
+   - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
+   - A round hole in a wall changes the profile of the wall, because Revit has no round wall opening. Prefer `rect` there.
+   - `dimension`: `refs` are ids of walls, grids, levels, reference planes, lines, family instances, pipes and ducts (centre line), openings, floors; a wall without a face means `exterior`. All must be parallel. Read `value` in the rows (units of the call): it comes from Revit, so compare it with the drawing; `by_coordinates` appears only where the coordinates of the elements say something else. The line of the dimension goes through the point.
+   - `room`: refused when no walls close around the point, with the gap it found, or when the region has a room. `top_level` + `top_offset` is its upper limit, `elevation` its base. Tag it with kind `tag`.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
@@ -333,7 +349,7 @@ Format details and checks: [scenarios.md](scenarios.md).
 
 ## (g) Quantities and open connectors with one call
 
-> **Not yet verified on a live Revit** (2026-12-27): compare one total with a schedule before you rely on it.
+> The pipe calls of steps 1, 3 and 4 were checked on Revit 2024 (2026-12-27) against sums made from the raw values. Step 2 (walls) and step 5 are **not yet verified on a live Revit**.
 
 **Goal**: exact sums over a whole category without paging and without your own arithmetic. What the keys mean: [tool-catalog.md, Numbers, filters and totals](tool-catalog.md#numbers-filters-and-totals).
 
@@ -357,6 +373,11 @@ Format details and checks: [scenarios.md](scenarios.md).
    { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "filters": [ { "name": "@ConnectorManager.UnusedConnectors.Size", "op": "gt", "value": 0 } ], "fields": ["@ConnectorManager.Connectors"], "limit": 200 } }
    ```
    Each connector: `connected`, `shape`, `diameter_mm` (round) or `width_mm` and `height_mm`, `origin` with `mm`.
+5. **Every run with its two ends**, for your own arithmetic. `format: "table"` gives 1,000 of them in one answer:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "fields": ["@Location.Curve", "RBS_PIPE_DIAMETER_PARAM", "RBS_PIPING_SYSTEM_TYPE_PARAM"], "format": "table", "limit": 1000 } }
+   ```
+   A row: `[1001, "Steel", [[0,0,2700],[5000,0,2700]], 100, "Hydronic Supply"]`. While `truncated` is true, call again with `offset` = `offset` + `returned`. For connectors take `@ConnectorManager.Connectors` (fittings: `@MEPModel.ConnectorManager.Connectors`).
 
 **Verify**: `with_value + without_value + not_a_number` is the number of elements. If `without_value` is not 0, find those elements before you report the sum. Read `notes`.
 
@@ -389,3 +410,57 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```
 
 **Read the answer**: only `clean` means that everything was looked at and nothing was found. With `incomplete`, report `not_checked` and `stopped` too, and call again with a smaller scope (`categories`, `level`) or more `max_seconds` (default 120, at most 270; Revit does not react meanwhile). Quote a `lod` grade with its rules: they are the tool's own (table in [tool-catalog.md](tool-catalog.md)), not a certificate.
+
+---
+
+## (i) Look closely at what you made
+
+> **Not yet verified on a live Revit** (2026-12-27).
+
+**Goal**: see with your own eyes that a door opens the right way or that a sleeve sits in its beam, before you report it. In the picture of a whole floor a door is a few pixels. On sandbox copies only; of an original you can export the views it has (`view_id` or `name`).
+
+1. **Doors in plan**: the swing is part of the picture.
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "ids": [1001, 1002, 1003, 1004] } }
+   ```
+2. **A sleeve in a beam**, cut through the sleeve. Name the sleeve first: the cut goes through the first id.
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "ids": [2001, 2002], "from": "section", "look": "across" } }
+   ```
+3. **What is around a place**, links included:
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "points": [[0, 0, 3000], [6000, 4000, 6000]], "units": "mm", "from": "3d" } }
+   ```
+
+**Read the answer**: `at` tells where each element is in the picture, `mm_per_pixel` what a distance is. An id under `not_visible` is **not checked**: follow its reason (another `from`, a larger `margin`) before you say that it is right.
+
+**Traps**: few elements per picture; twenty doors of a floor are too small again. `plan` shows a duct only when no door or wall is asked for with it: use `top`. An existing view with its own filters and templates is exported with `view_id`, not with `ids`.
+
+---
+
+## (j) Build at LOD 300 and 350, and prove it
+
+**Goal**: elements that carry the right type, size, place and joints, and a report that says how many of them do. The grades are those of `model_check` ([table](tool-catalog.md)): 300 = the right family or type, material and size at the right place; 350 = also joined to its neighbours. LOD 400 is workshop detail (welds, threads, reinforcement marks); no tool here makes it.
+
+**What usually keeps an element at 200**, and the way out:
+
+| Seen in `lod` | Do this |
+|---|---|
+| `own_family`, `category`: a solid stands in for a family | `family_search` with `part` ("tee", "door") and `needs` ({"Width": 900}): it reads the values of families on disk without loading them. Then kind `family` with its `path`, and `family_instance`. Nothing fits: `family_load_online`, if the owner allows it. |
+| `real_type`: generic or placeholder type | Look for a real one in the model (`include_types`), else make it: `layered_type` for walls and floors, `family_type` for a new size of a family, `mep_type` for pipes and ducts with their fittings. |
+| `layers`, `material` | `material`, then `layered_type` with thicknesses from the section drawing. |
+| `size_in_table` | Take a size that the segment has; the refusal names the nearest ones. |
+| `connected`, `joints` (350) | `fitting` with the ids of the runs that meet, `cap` for real ends, `inline_part` for valves. |
+| `reaches_top` (350) | `top_level` on the wall, or attach it to the roof with `model_transform_elements`. |
+
+**Order of work**
+
+1. **Collect the data first.** Levels, grids, types and schedules of the model (`model_query_elements`, `format`: "table"), sizes from the drawing. What is nowhere written is a question for the user, not a guess. If you must assume, say so in `source`: `"source": "assumed, no schedule"`.
+2. **Build in groups that belong together** and read `read_back` after every call: "37 of 37 as asked", or rows with `differs`. Correct those before you go on.
+3. **Join**: fittings, caps, valves; then `sleeve`, `hanger` and `opening` along the runs.
+4. **Check what you made**, with all ids of the job:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "clash", "hosts_levels", "lod"], "ids": [1001, 1002] } }
+   ```
+5. **Look at it** where numbers do not help: recipe (i).
+6. **Report** the numbers: how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).

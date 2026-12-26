@@ -29,7 +29,7 @@ Development build path: `src\RevitAgent.Shim\bin\Debug\net10.0-windows\RevitAgen
 
 | Profile | Tools the model sees | Approx. tokens for tools + instructions |
 |---|---|---|
-| `core` (default) | 28: `gateway_get_info`, `revit_list_instances`, `revit_launch`, `revit_close`, `revit_list_dialogs`, `revit_handle_dialog`, `sandbox_copy_model`, `doc_open`, `doc_save`, `doc_export`, `model_query_elements`, `model_get_element`, `model_get_warnings`, `model_check`, `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `family_search`, `family_load_online`, `view_activate`, `ui_snapshot`, `ui_click`, `ui_type`, `ui_screenshot`, `human_ask`, `macro_list`, `macro_run` | ~8k |
+| `core` (default) | 29: `gateway_get_info`, `revit_list_instances`, `revit_launch`, `revit_close`, `revit_list_dialogs`, `revit_handle_dialog`, `sandbox_copy_model`, `doc_open`, `doc_save`, `doc_export`, `model_query_elements`, `model_get_element`, `model_get_warnings`, `model_check`, `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `family_search`, `family_load_online`, `view_activate`, `view_export_image`, `ui_snapshot`, `ui_click`, `ui_type`, `ui_screenshot`, `human_ask`, `macro_list`, `macro_run` | ~8k |
 | `full` | all 75 | ~24.5k |
 
 A profile changes the tool list sent to the model, and a direct call to a tool outside it is refused with `NOT_FOUND` (`details: {profile, tool}`), the same for every client; macros and scenarios still run those tools internally. If the model must call a non-core tool directly (for example `schedule_read`, `ribbon_list_items`), use `full`. For a task that already has a macro (`create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule`; see [macros.md](macros.md)), call `macro_list` then `macro_run` ([macros.md](macros.md)): one call replaces about 15 UI steps. `gateway_get_info` reports `profile`, `tools_listed`, `tools_total`, a `hint` when tools are hidden, and the `macros` available.
@@ -202,7 +202,7 @@ Never assume an action succeeded; always check the result.
 | Act (model) | Change a sandbox copy through the Revit API | `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `schedule_create` |
 | Act (UI) | Click, type, select, wait | `ui_click`, `ui_type`, `ui_select`, `ui_toggle`, `ui_expand`, `ui_keys`, `ui_scroll`, `ui_wait` |
 | Act (commands) | Run ribbon / add-in commands | `command_post`, `view_activate`, `selection_set` |
-| Verify | The UI can lie, the model cannot | `ui_expect`, `schedule_read`, `model_query_elements`, `model_get_element`, `doc_info`, `model_get_warnings`, `model_check`, `selection_get` |
+| Verify | The UI can lie, the model cannot | `view_export_image` with the ids you made, `ui_expect`, `schedule_read`, `model_query_elements`, `model_get_element`, `doc_info`, `model_get_warnings`, `model_check`, `selection_get` |
 
 Rules:
 

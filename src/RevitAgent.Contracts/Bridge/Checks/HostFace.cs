@@ -54,7 +54,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>Where the endless line through <paramref name="from"/> along <paramref name="along"/> (length 1) meets the face.</summary>
-        internal IEnumerable<FaceHit> Hits(P3 from, P3 along)
+        internal IEnumerable<FaceHit> Hits(P3 from, P3 along) => Meetings(from, along).Where(h => !h.Beside);
+
+        /// <summary>Also where the line passes the plane of the face beside the face itself but within its extent: in a notch in its edge, for example.</summary>
+        internal IEnumerable<FaceHit> Meetings(P3 from, P3 along)
         {
             foreach (var t in Meets(from, along))
             {
@@ -70,6 +73,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 var around = Enumerable.Range(0, _maps.Count).Where(i => Inside(p, _maps[i])).ToList();
                 if (around.Count == 0)
                 {
+                    if (InExtent(p))
+                    {
+                        yield return new FaceHit(t, at, normal, cosine, null, beside: true);
+                    }
+
                     continue;
                 }
 
@@ -119,6 +127,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return _radius == 0 ? (d.Dot(_u), d.Dot(_v)) : (Math.Atan2(d.Dot(_v), d.Dot(_u)) * _radius, d.Dot(_axis));
         }
 
+        private bool InExtent((double U, double V) p)
+        {
+            const double Near = Penetrations.Touch;
+            var all = _maps.SelectMany(m => m).ToList();
+            return all.Count > 0 && p.U > all.Min(q => q.U) - Near && p.U < all.Max(q => q.U) + Near && p.V > all.Min(q => q.V) - Near && p.V < all.Max(q => q.V) + Near;
+        }
+
         private static bool Inside((double U, double V) p, List<(double U, double V)> loop)
         {
             var inside = false;
@@ -148,13 +163,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// <summary>One meeting of a line with a face.</summary>
     internal readonly struct FaceHit
     {
-        public FaceHit(double at, P3 point, P3 normal, double cosine, IReadOnlyList<P3>? hole)
+        public FaceHit(double at, P3 point, P3 normal, double cosine, IReadOnlyList<P3>? hole, bool beside = false)
         {
             At = at;
             Point = point;
             Normal = normal;
             Cosine = cosine;
             Hole = hole;
+            Beside = beside;
         }
 
         /// <summary>The distance along the line.</summary>
@@ -169,5 +185,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The edge of the hole the line goes through; null when it meets the material.</summary>
         public IReadOnlyList<P3>? Hole { get; }
+
+        /// <summary>The line misses the face, but passes its plane within the extent of the face.</summary>
+        public bool Beside { get; }
     }
 }

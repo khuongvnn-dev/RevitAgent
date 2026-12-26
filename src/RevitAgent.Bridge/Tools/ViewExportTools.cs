@@ -35,12 +35,34 @@ namespace RevitAgent.Bridge.Tools
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "'" + target + "' already exists; view_export_image only writes new files. Pick another save_path.");
             }
 
+            if (LookTool.IsAsked(ctx.Args))
+            {
+                return LookTool.Run(ctx, doc, target, width);
+            }
+
             var view = ResolveView(ctx, doc);
             if (view.IsTemplate || view.ViewType == ViewType.Schedule || view.ViewType == ViewType.ProjectBrowser || view.ViewType == ViewType.SystemBrowser)
             {
                 throw ToolArgs.Invalid("View '" + view.Name + "' (" + view.ViewType + ") cannot be exported as an image; pick a plan, section, elevation, 3D view, drafting view or sheet.");
             }
 
+            var size = WritePng(doc, view, target, width);
+            return new WireObject
+            {
+                { "path", target },
+                { "width", size.Item1 },
+                { "height", size.Item2 },
+                { "view_id", Ids.Of(view.Id) },
+                { "view_name", view.Name },
+                { "view_type", view.ViewType.ToString() },
+                { "document", doc.Title },
+            };
+        }
+
+        /// <summary>Renders <paramref name="view"/> into the new file <paramref name="target"/>. Returns the width and the height of the picture.</summary>
+        /// <param name="upright"><paramref name="pixels"/> is the height of the picture instead of its width.</param>
+        public static Tuple<int, int> WritePng(Document doc, View view, string target, int pixels, bool upright = false)
+        {
             var targetDir = Path.GetDirectoryName(target)!;
             Directory.CreateDirectory(targetDir);
             var temp = Path.Combine(targetDir, ".export_" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -55,7 +77,8 @@ namespace RevitAgent.Bridge.Tools
                     ShadowViewsFileType = ImageFileType.PNG,
                     ImageResolution = ImageResolution.DPI_150,
                     ZoomType = ZoomFitType.FitToPage,
-                    PixelSize = width,
+                    FitDirection = upright ? FitDirectionType.Vertical : FitDirectionType.Horizontal,
+                    PixelSize = pixels,
                 };
                 options.SetViewsAndSheets(new List<ElementId> { view.Id });
                 try
@@ -69,6 +92,10 @@ namespace RevitAgent.Bridge.Tools
                 catch (Autodesk.Revit.Exceptions.ArgumentException ex)
                 {
                     throw new BridgeToolException(GatewayErrorCodes.ValidationFailed, "Revit refused to export view '" + view.Name + "': " + ex.Message);
+                }
+                catch (Autodesk.Revit.Exceptions.InternalException) when (Directory.GetFiles(temp, "*.png").Length > 0)
+                {
+                    // for a document that is not the active one Revit writes the picture and complains afterwards
                 }
 
                 var produced = Directory.GetFiles(temp, "*.png");
@@ -92,17 +119,7 @@ namespace RevitAgent.Bridge.Tools
                     throw new BridgeToolException(GatewayErrorCodes.Conflict, "'" + target + "' already exists; view_export_image only writes new files. Pick another save_path.");
                 }
 
-                var size = PngSize(target);
-                return new WireObject
-                {
-                    { "path", target },
-                    { "width", size.Item1 },
-                    { "height", size.Item2 },
-                    { "view_id", Ids.Of(view.Id) },
-                    { "view_name", view.Name },
-                    { "view_type", view.ViewType.ToString() },
-                    { "document", doc.Title },
-                };
+                return PngSize(target);
             }
             finally
             {
