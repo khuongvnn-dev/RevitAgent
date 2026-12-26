@@ -1,0 +1,93 @@
+namespace RevitAgent.Contracts.Bridge.Checks
+{
+    using System.Collections.Generic;
+    using System.Linq;
+
+    /// <summary>One place where two elements share space, or come closer than asked.</summary>
+    public class ClashPlace
+    {
+        /// <param name="volume">What both fill, in cubic feet; null when they do not touch or it could not be computed.</param>
+        /// <param name="gap">The free distance; 0 when they touch.</param>
+        public ClashPlace(long a, long b, P3 at, double? volume, double gap, double? depth, bool onlyInsulation)
+        {
+            A = a;
+            B = b;
+            At = at;
+            Volume = volume;
+            Gap = gap;
+            Depth = depth;
+            OnlyInsulation = onlyInsulation;
+        }
+
+        public long A { get; }
+
+        public long B { get; }
+
+        public P3 At { get; }
+
+        public double? Volume { get; }
+
+        public double Gap { get; }
+
+        /// <summary>How far two round runs have to move apart to be free; null for other shapes.</summary>
+        public double? Depth { get; }
+
+        /// <summary>The insulation is hit, the run itself is not.</summary>
+        public bool OnlyInsulation { get; }
+
+        public bool IsClash => Gap <= 0;
+    }
+
+    /// <summary>All places between the same two runs: one finding, not one for every piece and fitting.</summary>
+    public sealed class ClashGroup
+    {
+        internal ClashGroup(List<ClashPlace> places)
+        {
+            Places = places.OrderBy(p => p.IsClash ? 0 : 1).ThenByDescending(p => p.Volume ?? 0).ThenBy(p => p.Gap).ToList();
+        }
+
+        /// <summary>The worst first.</summary>
+        public List<ClashPlace> Places { get; }
+
+        public ClashPlace Worst => Places[0];
+
+        public double Volume => Places.Sum(p => p.Volume ?? 0);
+
+        public bool IsClash => Worst.IsClash;
+
+        /// <summary>Clashes before what is only too close, then the biggest, then the closest.</summary>
+        public double Rank => IsClash ? -Volume : 1 + Worst.Gap;
+
+        /// <param name="keys">What the two sides belong to: the run of a pipe, or the element itself. The order of the two does not matter.</param>
+        public static List<ClashGroup> Of(IEnumerable<((string A, string B) Keys, ClashPlace Place)> all) =>
+            all.GroupBy(p => string.CompareOrdinal(p.Keys.A, p.Keys.B) <= 0 ? p.Keys : (p.Keys.B, p.Keys.A))
+                .Select(g => new ClashGroup(g.Select(p => p.Place).ToList()))
+                .OrderBy(g => g.Rank).ToList();
+    }
+
+    /// <summary>The numbers of the clash check.</summary>
+    public static class Clashes
+    {
+        /// <summary>Less than 1 cm3 in common is touching, not a clash.</summary>
+        public const double NoVolume = 1000 / (304.8 * 304.8 * 304.8);
+
+        /// <summary>A body drawn as a full cylinder is a sleeve when no more than this is free around the run; a tank the run goes through is not.</summary>
+        public const double SleeveRoom = 150 / 304.8;
+
+        /// <summary>The free distance between two round runs with their insulation; below 0 they are this deep in each other.</summary>
+        public static double RoundGap(RunBody a, RunBody b) => Lines.Nearest(a.From, a.To, b.From, b.To).Distance - ((a.Width + b.Width) / 2);
+
+        /// <summary>The body stands around the run like a sleeve: on every side, close to it, and the run goes in or through along it.</summary>
+        public static bool IsSleeve(RunBody run, TriMesh body)
+        {
+            if (body.Points.Count == 0)
+            {
+                return false;
+            }
+
+            var (from, to) = (body.Points.Min(run.At), body.Points.Max(run.At));
+            var middle = (from + to) / 2;
+            return middle > 0 && middle < run.Length && Surround.OfMesh(body, run, run.From + (run.Along * middle)).Clearance(run) is { } free && free >= -Penetrations.Touch && free <= SleeveRoom;
+        }
+    }
+}

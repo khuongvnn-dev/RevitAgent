@@ -206,7 +206,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
-        private static bool IsNamed(Element e, List<string> names)
+        /// <summary>The family, type or category of the element has one of the names.</summary>
+        internal static bool IsNamed(Element e, List<string> names)
         {
             var type = (e as FamilyInstance)?.Symbol;
             var category = e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id);

@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Mechanical;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
@@ -15,6 +16,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly WireObject _leftOut = new WireObject();
         private List<ModelSource>? _sources;
         private RunGraph? _graph;
+        private List<Element>? _mep;
+        private SizeTables? _sizes;
+        private readonly Dictionary<string, ElementId> _categories = new Dictionary<string, ElementId>();
 
         public CheckRun(ToolContext ctx)
         {
@@ -27,6 +31,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             Against = against.Where(a => !IsId(a)).Select(a => ModelTools.ResolveCategory(Doc, WireValues.AsString(a) ?? string.Empty).Id).ToList();
             AgainstIds = new HashSet<long>(against.Where(IsId).Select(a => WireValues.AsLong(a)!.Value));
             Sleeves = args.List("sleeves").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).ToList();
+            Rules = ReadRules(args);
             Clock = new CheckClock(Math.Max(1, Math.Min(args.Long("max_seconds") ?? CheckVocabulary.DefaultSeconds, CheckVocabulary.MaxSeconds)));
             Elements = Scope(args, out _scopeGiven);
         }
@@ -48,6 +53,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>Families or categories that count as sleeves; empty: whatever stands around the run.</summary>
         public List<string> Sleeves { get; }
 
+        /// <summary>The requirement table of the caller; empty when he gave none.</summary>
+        public List<Requirement> Rules { get; }
+
         /// <summary>The elements of the model in the scope of the call: what is built, without annotation, links and what belongs to a view.</summary>
         public List<Element> Elements { get; }
 
@@ -60,8 +68,32 @@ namespace RevitAgent.Bridge.Tools.Checks
         public List<ModelSource> Sources => _sources ??= ModelSource.All(Doc, LinksNotLoaded);
 
         /// <summary>The runs of the whole model, so that a scope that holds only a part of a run does not cut it.</summary>
-        public RunGraph Graph => _graph ??= MepReader.Graph(new FilteredElementCollector(Doc).WhereElementIsNotElementType()
-            .WherePasses(new LogicalOrFilter(new ElementClassFilter(typeof(MEPCurve)), new LogicalOrFilter(new ElementClassFilter(typeof(FamilyInstance)), new ElementClassFilter(typeof(FabricationPart))))));
+        public RunGraph Graph => _graph ??= MepReader.Graph(MepElements);
+
+        /// <summary>Every pipe, duct, tray, conduit, fitting, accessory and piece of equipment of the model with a connector, in the scope or not.</summary>
+        public List<Element> MepElements => _mep ??= new FilteredElementCollector(Doc).WhereElementIsNotElementType()
+            .WherePasses(new LogicalOrFilter(new List<ElementFilter> { new ElementClassFilter(typeof(MEPCurve)), new ElementClassFilter(typeof(FamilyInstance)), new ElementClassFilter(typeof(FabricationPart)) }))
+            .Where(e => ModelSource.IsBuilt(e) && MepReader.IsMep(e)).ToList();
+
+        public SizeTables Sizes => _sizes ??= new SizeTables(Doc);
+
+        /// <summary>What stands in the building: walls, floors, families, runs, solids; no rooms, lines or insulation (which belongs to its run), and no part of a family.</summary>
+        public IEnumerable<Element> Bodies => Elements.Where(IsBody);
+
+        public static bool IsBody(Element e) =>
+            !(e is InsulationLiningBase) && !(e is SpatialElement) && !(e is CurveElement) && !(e is Wall { IsStackedWall: true }) && !(e is FamilyInstance { SuperComponent: not null })
+            && (e is HostObject || e is FamilyInstance || e is MEPCurve || e is FabricationPart || e is DirectShape || e.Category is { HasMaterialQuantities: true });
+
+        /// <summary>The category a rule names; NOT_FOUND with the closest names when the model has none like it.</summary>
+        public ElementId CategoryOf(string name)
+        {
+            if (!_categories.TryGetValue(name, out var id))
+            {
+                _categories[name] = id = ModelTools.ResolveCategory(Doc, name).Id;
+            }
+
+            return id;
+        }
 
         public WireObject ScopeInfo()
         {
@@ -99,6 +131,18 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 result.NotChecked("a link that is not loaded: what is in it was not looked at", Ids.Of(link.Id));
             }
+        }
+
+        private static List<Requirement> ReadRules(ToolArgs args)
+        {
+            if (!args.Has("rules"))
+            {
+                return new List<Requirement>();
+            }
+
+            var problems = new List<string>();
+            var rules = Requirement.Read(args.Raw["rules"] is string text ? WireJson.Parse(text) : args.Raw["rules"], problems);
+            return problems.Count == 0 ? rules : throw ToolArgs.Invalid(string.Join("; ", problems) + ".");
         }
 
         private static bool IsId(object? value) => value is long || (value is string s && long.TryParse(s, out _));

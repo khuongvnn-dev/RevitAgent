@@ -106,6 +106,10 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>The size as Revit writes it, e.g. "300 mm x 200 mm".</summary>
         public static string? SizeText(Element e) => e.get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString();
 
+        /// <summary>The system it belongs to; null when it has none.</summary>
+        public static string? SystemName(Element e) =>
+            e.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString() is { Length: > 0 } name ? name : (e as MEPCurve)?.MEPSystem?.Name;
+
         private static bool EndsRun(Element e) => !IsRun(e) && !(e is FabricationPart) && !((e as FamilyInstance)?.MEPModel is MechanicalFitting)
             && !(e.Category is { } c && (Ids.Of(c.Id) == (long)BuiltInCategory.OST_PipeAccessory || Ids.Of(c.Id) == (long)BuiltInCategory.OST_DuctAccessory
                 || Ids.Of(c.Id) == (long)BuiltInCategory.OST_CableTrayFitting || Ids.Of(c.Id) == (long)BuiltInCategory.OST_ConduitFitting));

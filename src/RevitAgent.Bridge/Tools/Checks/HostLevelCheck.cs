@@ -1,0 +1,204 @@
+namespace RevitAgent.Bridge.Tools.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Architecture;
+    using RevitAgent.Contracts.Bridge.Checks;
+
+    /// <summary>model_check hosts_levels: elements without the level or host they need, or not where these say.</summary>
+    internal static class HostLevelCheck
+    {
+        public static CheckResult Run(CheckRun run)
+        {
+            var result = new CheckResult(CheckVocabulary.HostsLevels);
+            var levels = Levels(run.Doc);
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            void Found(Element e, Finding f)
+            {
+                counts[f.Problem] = counts.TryGetValue(f.Problem, out var n) ? n + 1 : 1;
+                result.Add(f.Rank, () =>
+                {
+                    var o = MepCheck.With(run.Describe(e), ("problem", f.Problem));
+                    if (f.Of != null)
+                    {
+                        o["of"] = f.Of;
+                    }
+
+                    if (f.By is { } by)
+                    {
+                        o["by"] = run.Unit.Length(by);
+                    }
+
+                    return f.More.Aggregate(o, (all, more) => MepCheck.With(all, more));
+                });
+            }
+
+            foreach (var e in run.Elements.Where(e => CheckRun.IsBody(e) || e is SpatialElement))
+            {
+                result.InScope++;
+                if (result.StopIfOver(run.Clock))
+                {
+                    continue;
+                }
+
+                result.Checked++;
+                foreach (var finding in e is SpatialElement space ? OfSpace(space) : OfElement(run, e, levels, result))
+                {
+                    Found(e, finding);
+                }
+            }
+
+            foreach (var count in counts)
+            {
+                result.Summary[count.Key] = count.Value;
+            }
+
+            if (result.InScope > 0)
+            {
+                result.Notes.Add("Far from its level: the bottom is above the next level or the top below the one before, by more than " + run.Unit.Text(Placing.IntoNextStorey)
+                    + "; levels closer than " + run.Unit.Text(Placing.SameStorey) + " count as one storey. Attached walls are not measured at the attached end.");
+            }
+
+            return result;
+        }
+
+        /// <summary>Where a door or window stands in its wall; NotForThis for anything else.</summary>
+        public static LodAnswer InWall(CheckRun run, Element e) =>
+            !IsInsert(e) ? LodAnswer.NotForThis
+            : (e as FamilyInstance)?.Host is not Wall wall ? LodAnswer.No
+            : wall.WallType.Kind == WallKind.Curtain ? LodAnswer.Yes
+            : OutsideWall(run, (FamilyInstance)e, wall, out var measured).Count > 0 ? LodAnswer.No
+            : measured ? LodAnswer.Yes : LodAnswer.Unknown;
+
+        /// <summary>Whether a wall is tied to something at its top and reaches it.</summary>
+        public static LodAnswer ReachesTop(CheckRun run, Element e)
+        {
+            if (!(e is Wall wall) || wall.IsStackedWallMember)
+            {
+                return LodAnswer.NotForThis;
+            }
+
+            var (_, top) = WallGaps(run, wall);
+            return Flag(wall, BuiltInParameter.WALL_TOP_IS_ATTACHED) ? LodAnswer.Yes : TopLevel(wall) == null || top != null ? LodAnswer.No : LodAnswer.Yes;
+        }
+
+        private static IEnumerable<Finding> OfSpace(SpatialElement space)
+        {
+            if (space.Location == null)
+            {
+                yield return new Finding("not_placed", 1);
+            }
+            else if (space.Area <= 0)
+            {
+                var loops = space.GetBoundarySegments(new SpatialElementBoundaryOptions());
+                yield return new Finding(loops == null || loops.Count == 0 ? "not_enclosed" : "redundant", 0) { More = { ("level", space.Level?.Name) } };
+            }
+        }
+
+        private static IEnumerable<Finding> OfElement(CheckRun run, Element e, List<Level> levels, CheckResult result)
+        {
+            var level = LevelReader.LevelOf(e);
+            var instance = e as FamilyInstance;
+            var needsHost = instance?.Symbol?.Family?.FamilyPlacementType == FamilyPlacementType.OneLevelBasedHosted;
+            if (needsHost && instance!.Host == null)
+            {
+                yield return new Finding("no_host", 0);
+            }
+            else if (level == null && (e is HostObject || MepReader.IsRun(e) || (instance != null && instance.Host == null)) && !(e is Wall { IsStackedWallMember: true }))
+            {
+                yield return new Finding(instance == null ? "no_level" : "no_level_and_no_host", 0);
+            }
+
+            var box = run.Sources[0].BoxOf(e);
+            if (box is { } b && level != null && Placing.FarFromLevel(b.Min.Z, b.Max.Z, level.ProjectElevation, levels.Select(l => l.ProjectElevation)) is { } far)
+            {
+                yield return new Finding("far_from_level", 1) { By = far, Of = level.Name };
+            }
+
+            if (e is Wall wall)
+            {
+                var (bottom, top) = WallGaps(run, wall);
+                var edited = wall.SketchId != ElementId.InvalidElementId;
+                if (top is { } t)
+                {
+                    yield return new Finding("below_its_top_constraint", edited ? 3 : 1) { By = t, Of = TopLevel(wall)?.Name, More = { ("edited_profile", edited ? true : (object?)null) } };
+                }
+
+                if (bottom is { } u)
+                {
+                    yield return new Finding("above_its_base_constraint", edited ? 3 : 1) { By = u, Of = level?.Name, More = { ("edited_profile", edited ? true : (object?)null) } };
+                }
+            }
+
+            if (instance != null && IsInsert(e) && instance.Host is Wall host && host.WallType.Kind != WallKind.Curtain)
+            {
+                var outside = OutsideWall(run, instance, host, out var measured);
+                foreach (var (what, by) in outside)
+                {
+                    yield return new Finding(what.Replace(' ', '_'), 1) { By = by, More = { ("wall", Ids.Of(host.Id)) } };
+                }
+
+                if (!measured)
+                {
+                    result.NotChecked("stands in a wall that is not straight, or has no place point: its place in the wall was not measured", Ids.Of(e.Id));
+                }
+            }
+        }
+
+        private static bool IsInsert(Element e) => CheckRun.Is(e, BuiltInCategory.OST_Doors) || CheckRun.Is(e, BuiltInCategory.OST_Windows);
+
+        private static List<Level> Levels(Document doc) => new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+
+        private static List<(string What, double By)> OutsideWall(CheckRun run, FamilyInstance e, Wall wall, out bool measured)
+        {
+            measured = false;
+            var (own, around) = (run.Sources[0].BoxOf(e), run.Sources[0].BoxOf(wall));
+            if (!(wall.Location is LocationCurve { Curve: Line { IsBound: true } line }) || !(e.Location is LocationPoint { Point: { } at }) || !(own is { } b) || !(around is { } w))
+            {
+                return new List<(string What, double By)>();
+            }
+
+            measured = true;
+            var type = e.Symbol;
+            var width = new[] { MepReader.Number(e, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM), MepReader.Number(type, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM) }.Max();
+            return Placing.OutsideWall(ModelSource.Of(at), width, b.Min.Z, b.Max.Z, ModelSource.Of(line.GetEndPoint(0)), ModelSource.Of(line.GetEndPoint(1)), wall.Width, w.Min.Z, w.Max.Z);
+        }
+
+        /// <summary>What is missing between a wall and the heights it names; null where it reaches them, is attached or names none.</summary>
+        private static (double? Bottom, double? Top) WallGaps(CheckRun run, Wall wall)
+        {
+            if (wall.IsStackedWallMember || !(run.Sources[0].BoxOf(wall) is { } box))
+            {
+                return (null, null);
+            }
+
+            var foot = wall.Document.GetElement(wall.get_Parameter(BuiltInParameter.WALL_BASE_CONSTRAINT)?.AsElementId() ?? ElementId.InvalidElementId) as Level;
+            var bottom = foot == null || Flag(wall, BuiltInParameter.WALL_BOTTOM_IS_ATTACHED) ? null
+                : Placing.Missing(box.Min.Z - foot.ProjectElevation - MepReader.Number(wall, BuiltInParameter.WALL_BASE_OFFSET));
+            var top = !(TopLevel(wall) is { } head) || Flag(wall, BuiltInParameter.WALL_TOP_IS_ATTACHED) ? null
+                : Placing.Missing(head.ProjectElevation + MepReader.Number(wall, BuiltInParameter.WALL_TOP_OFFSET) - box.Max.Z);
+            return (bottom, top);
+        }
+
+        private static Level? TopLevel(Wall wall) => wall.Document.GetElement(wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE)?.AsElementId() ?? ElementId.InvalidElementId) as Level;
+
+        private static bool Flag(Element e, BuiltInParameter name) => e.get_Parameter(name)?.AsInteger() == 1;
+
+        private sealed class Finding
+        {
+            public Finding(string problem, double rank) => (Problem, Rank) = (problem, rank);
+
+            public string Problem { get; }
+
+            public double Rank { get; }
+
+            public double? By { get; set; }
+
+            public string? Of { get; set; }
+
+            public List<(string Name, object? Value)> More { get; } = new List<(string Name, object? Value)>();
+        }
+    }
+}

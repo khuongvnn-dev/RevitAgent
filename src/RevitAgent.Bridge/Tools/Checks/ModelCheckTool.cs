@@ -14,7 +14,14 @@ namespace RevitAgent.Bridge.Tools.Checks
     {
         private static readonly Dictionary<string, Func<CheckRun, CheckResult>> Checks = new Dictionary<string, Func<CheckRun, CheckResult>>
         {
+            { CheckVocabulary.OpenEnds, MepCheck.RunOpenEnds },
+            { CheckVocabulary.Joints, MepCheck.RunJoints },
+            { CheckVocabulary.Duplicates, DuplicateCheck.Run },
+            { CheckVocabulary.Clash, ClashCheck.Run },
             { CheckVocabulary.Penetrations, PenetrationCheck.Run },
+            { CheckVocabulary.HostsLevels, HostLevelCheck.Run },
+            { CheckVocabulary.Rules, RuleCheck.Run },
+            { CheckVocabulary.Lod, LodCheck.Run },
         };
 
         public static object? Run(ToolContext ctx)

@@ -1,0 +1,203 @@
+namespace RevitAgent.Contracts.Bridge.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using System.Text.RegularExpressions;
+
+    /// <summary>The answer of one grading rule for one element.</summary>
+    public enum LodAnswer
+    {
+        /// <summary>The rule says nothing about this kind of element.</summary>
+        NotForThis,
+        Yes,
+        No,
+
+        /// <summary>It should have been measured and could not be: the grade then stays below the one that needs it.</summary>
+        Unknown,
+    }
+
+    /// <summary>What the Bridge measured of one element; null where something does not exist for that kind of element.</summary>
+    public sealed class LodFacts
+    {
+        /// <summary>One of the words of <see cref="LodRules.GroupOf"/>.</summary>
+        public string Group { get; set; } = LodRules.Object;
+
+        public string? Family { get; set; }
+
+        public string? Type { get; set; }
+
+        /// <summary>A placeholder pipe or duct.</summary>
+        public bool IsPlaceholder { get; set; }
+
+        /// <summary>A body without a family or system type (kind solid of model_create_elements, an imported shape).</summary>
+        public bool IsSolid { get; set; }
+
+        /// <summary>The category is Generic Models, which does not say what the thing is.</summary>
+        public bool NoCategoryMeaning { get; set; }
+
+        /// <summary>Layers of a wall, floor, roof or ceiling; 0 when the type has none (a curtain wall).</summary>
+        public int Layers { get; set; }
+
+        /// <summary>Layers of thickness 0 that are not a membrane.</summary>
+        public int ZeroLayers { get; set; }
+
+        public int LayersWithoutMaterial { get; set; }
+
+        public bool HasMaterial { get; set; }
+
+        /// <summary>Of a run: its size is a row of its size table. Null: the table could not be read.</summary>
+        public bool? SizeInTable { get; set; }
+
+        public bool HasLevelOrHost { get; set; }
+
+        /// <summary>Ends that can be connected, and those that are not.</summary>
+        public int Ends { get; set; }
+
+        public int OpenEnds { get; set; }
+
+        /// <summary>Shape, size, place and direction agree at every joint; null without a joint.</summary>
+        public bool? JointsAgree { get; set; }
+
+        /// <summary>A door or window stands inside its wall; null for anything else.</summary>
+        public LodAnswer InWall { get; set; }
+
+        /// <summary>A wall reaches the level it names, or is attached to something.</summary>
+        public LodAnswer ReachesTop { get; set; }
+
+        /// <summary>Names of the caller's requirements that the element does not meet, and how many it meets.</summary>
+        public List<string> RequirementsFailed { get; } = new List<string>();
+
+        public int RequirementsMet { get; set; }
+    }
+
+    /// <summary>One row of the grading table.</summary>
+    public sealed class LodRule
+    {
+        internal LodRule(string id, int level, string missing, Func<LodFacts, LodAnswer> answer, bool proves = true)
+        {
+            Id = id;
+            Level = level;
+            Missing = missing;
+            Answer = answer;
+            Proves = proves;
+        }
+
+        public string Id { get; }
+
+        /// <summary>The grade that needs it.</summary>
+        public int Level { get; }
+
+        /// <summary>What is missing when the answer is no.</summary>
+        public string Missing { get; }
+
+        public Func<LodFacts, LodAnswer> Answer { get; }
+
+        /// <summary>False: it can only hold a grade back. A requirement of the caller may be anything, so meeting it proves no grade.</summary>
+        public bool Proves { get; }
+    }
+
+    /// <summary>The grade of one element and why it is not higher.</summary>
+    public sealed class LodGrade
+    {
+        internal LodGrade(int level, List<LodRule> missing, List<LodRule> unknown, bool noHigherRule)
+        {
+            Level = level;
+            Missing = missing;
+            Unknown = unknown;
+            NoHigherRule = noHigherRule;
+        }
+
+        /// <summary>200, 300 or 350.</summary>
+        public int Level { get; }
+
+        public List<LodRule> Missing { get; }
+
+        /// <summary>Rules that could not be measured.</summary>
+        public List<LodRule> Unknown { get; }
+
+        /// <summary>The element passes everything, but no rule for 350 exists for its kind, so 350 is not claimed.</summary>
+        public bool NoHigherRule { get; }
+    }
+
+    /// <summary>
+    /// The grading table of model_check lod. Every rule can be answered by measuring the model; nothing here is an opinion, and nothing here
+    /// is a certificate. An element has 300 when no rule of 300 says no, and 350 when besides that at least one rule of 350 says yes and
+    /// none says no. The same table is in docs/agent-guide/tool-catalog.md; a test compares them.
+    /// </summary>
+    public static class LodRules
+    {
+        public const string Basis = "The grades follow model_check's own machine-checkable rules (tool-catalog.md, model_check). They are no certificate and do not replace the LOD specification of a contract.";
+
+        public const string Run = "run";
+        public const string Fitting = "fitting";
+        public const string Equipment = "equipment";
+        public const string Layered = "layered";
+        public const string Insert = "insert";
+        public const string Structure = "structure";
+        public const string Object = "object";
+
+        public static readonly IReadOnlyList<LodRule> Table = new[]
+        {
+            new LodRule("own_family", 300, "is a plain solid standing in for a family or a system type", f => f.IsSolid ? LodAnswer.No : LodAnswer.Yes),
+            new LodRule("category", 300, "is a solid in Generic Models: nothing says what it is", f => !f.IsSolid ? LodAnswer.NotForThis : f.NoCategoryMeaning ? LodAnswer.No : LodAnswer.Yes),
+            new LodRule("real_type", 300, "has a generic or placeholder type", f => f.IsSolid ? LodAnswer.NotForThis : f.IsPlaceholder || IsGeneric(f.Family) || IsGeneric(f.Type) ? LodAnswer.No : LodAnswer.Yes),
+            new LodRule("layers", 300, "has a layer without thickness that is no membrane", f => f.Layers == 0 ? LodAnswer.NotForThis : f.ZeroLayers > 0 ? LodAnswer.No : LodAnswer.Yes),
+            new LodRule("material", 300, "has no material, or a layer without one", Material),
+            new LodRule("size_in_table", 300, "has a size that its size table does not have", f => f.Group != Run ? LodAnswer.NotForThis : f.SizeInTable == null ? LodAnswer.Unknown : f.SizeInTable.Value ? LodAnswer.Yes : LodAnswer.No),
+            new LodRule("level", 300, "belongs to no level and no host", f => f.HasLevelOrHost ? LodAnswer.Yes : LodAnswer.No),
+
+            // "Size has a source" belongs HERE once elements store where their size comes from: add SizeSource to LodFacts, read it in
+            // LodCheck.FactsOf (Bridge), add the row
+            //   new LodRule("size_source", 300, "has a size that nobody can trace", f => ...),
+            // and the same row to the table in tool-catalog.md.
+
+            new LodRule("connected", 350, "has an end that is not connected", f => f.Ends == 0 ? LodAnswer.NotForThis : f.OpenEnds > 0 ? LodAnswer.No : LodAnswer.Yes),
+            new LodRule("joints", 350, "is joined to something of another shape, size, place or direction", f => f.JointsAgree == null ? LodAnswer.NotForThis : f.JointsAgree.Value ? LodAnswer.Yes : LodAnswer.No),
+            new LodRule("in_wall", 350, "has no wall, or is not inside it", f => f.InWall),
+            new LodRule("reaches_top", 350, "is not tied to a level or a roof at its top, or does not reach it", f => f.ReachesTop),
+            new LodRule("requirements", 350, "does not meet a requirement of the caller", f => f.RequirementsFailed.Count > 0 ? LodAnswer.No : f.RequirementsMet > 0 ? LodAnswer.Yes : LodAnswer.NotForThis, proves: false),
+        };
+
+        private static readonly Dictionary<string, string> Groups = new Dictionary<string, string>
+        {
+            { "OST_PipeCurves", Run }, { "OST_FlexPipeCurves", Run }, { "OST_DuctCurves", Run }, { "OST_FlexDuctCurves", Run }, { "OST_CableTray", Run }, { "OST_Conduit", Run },
+            { "OST_PipeFitting", Fitting }, { "OST_DuctFitting", Fitting }, { "OST_CableTrayFitting", Fitting }, { "OST_ConduitFitting", Fitting }, { "OST_PipeAccessory", Fitting }, { "OST_DuctAccessory", Fitting },
+            { "OST_FabricationPipework", Fitting }, { "OST_FabricationDuctwork", Fitting }, { "OST_FabricationContainment", Fitting },
+            { "OST_MechanicalEquipment", Equipment }, { "OST_PlumbingFixtures", Equipment }, { "OST_PlumbingEquipment", Equipment }, { "OST_DuctTerminal", Equipment }, { "OST_Sprinklers", Equipment },
+            { "OST_ElectricalEquipment", Equipment }, { "OST_ElectricalFixtures", Equipment }, { "OST_LightingFixtures", Equipment }, { "OST_LightingDevices", Equipment },
+            { "OST_Walls", Layered }, { "OST_Floors", Layered }, { "OST_Roofs", Layered }, { "OST_Ceilings", Layered },
+            { "OST_Doors", Insert }, { "OST_Windows", Insert },
+            { "OST_StructuralColumns", Structure }, { "OST_StructuralFraming", Structure }, { "OST_StructuralFoundation", Structure }, { "OST_Columns", Structure },
+        };
+
+        private static readonly Regex GenericName = new Regex(@"\b(generic|placeholder|dummy|temporary|temp|tbd)\b|^\s*default\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>The group of rules for a category (OST_ name); everything that is not listed is an object, such as furniture.</summary>
+        public static string GroupOf(string? category) => category != null && Groups.TryGetValue(category, out var group) ? group : Object;
+
+        /// <summary>The name says that the type stands for something that was not chosen yet.</summary>
+        public static bool IsGeneric(string? name) => name != null && GenericName.IsMatch(name.Replace('_', ' '));
+
+        public static LodGrade Grade(LodFacts facts)
+        {
+            var answers = Table.Select(r => (Rule: r, Answer: r.Answer(facts))).ToList();
+            List<LodRule> Those(LodAnswer answer) => answers.Where(a => a.Answer == answer).Select(a => a.Rule).ToList();
+            var (no, unknown) = (Those(LodAnswer.No), Those(LodAnswer.Unknown));
+            bool Holds(int level) => no.Concat(unknown).All(r => r.Level != level);
+            var proven = answers.Any(a => a.Rule.Level == 350 && a.Rule.Proves && a.Answer == LodAnswer.Yes);
+            return new LodGrade(!Holds(300) ? 200 : Holds(350) && proven ? 350 : 300, no, unknown, Holds(300) && Holds(350) && !proven);
+        }
+
+        private static LodAnswer Material(LodFacts f)
+        {
+            if (f.Layers > 0)
+            {
+                return f.LayersWithoutMaterial > 0 ? LodAnswer.No : LodAnswer.Yes;
+            }
+
+            // Pipes and ducts take theirs from the type, and Revit does not list it; a curtain wall is made of its panels.
+            return !f.IsSolid && f.Group != Insert && f.Group != Structure && f.Group != Object ? LodAnswer.NotForThis : f.HasMaterial ? LodAnswer.Yes : LodAnswer.No;
+        }
+    }
+}
