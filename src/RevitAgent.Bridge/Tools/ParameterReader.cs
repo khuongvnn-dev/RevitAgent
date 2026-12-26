@@ -1,14 +1,16 @@
 namespace RevitAgent.Bridge.Tools
 {
     using System;
-    using System.Globalization;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
     /// Reads parameter values in a uniform shape: <c>value</c> = raw API value (doubles in Revit internal
     /// units, e.g. feet), <c>display</c> = Revit's formatted string in project units, and for measurable
-    /// doubles <c>display_number</c> = the value converted to the project's display unit.
+    /// doubles <c>display_number</c> = the value converted to the project's display unit, with <c>unit</c> (in Revit's language) and
+    /// <c>unit_id</c> (the same everywhere), and <c>metric</c> + <c>metric_unit</c> when the project's unit is another one. A yes/no
+    /// parameter also has <c>yes_no</c>. <c>has_value</c> false: the parameter is empty, and a 0 in <c>value</c> means nothing.
     /// </summary>
     internal static class ParameterReader
     {
@@ -50,6 +52,19 @@ namespace RevitAgent.Bridge.Tools
 
         public static ForgeTypeId? DisplayUnit(Parameter p, Document doc)
         {
+            try
+            {
+                return Spec(p) is { } spec ? doc.GetUnits().GetFormatOptions(spec).GetUnitTypeId() : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>What a measured parameter measures (length, area, air flow); null for every other one.</summary>
+        public static ForgeTypeId? Spec(Parameter p)
+        {
             if (p.StorageType != StorageType.Double)
             {
                 return null;
@@ -58,12 +73,7 @@ namespace RevitAgent.Bridge.Tools
             try
             {
                 var spec = p.Definition?.GetDataType();
-                if (spec == null || spec.Empty() || !UnitUtils.IsMeasurableSpec(spec))
-                {
-                    return null;
-                }
-
-                return doc.GetUnits().GetFormatOptions(spec).GetUnitTypeId();
+                return spec == null || spec.Empty() || !UnitUtils.IsMeasurableSpec(spec) ? null : spec;
             }
             catch (Exception)
             {
@@ -71,23 +81,15 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        /// <summary>Number for comparisons: doubles in display units when measurable, integers, ids, numeric strings.</summary>
-        public static double? Number(Parameter p, Document doc)
+        public static bool IsYesNo(Parameter p)
         {
-            switch (p.StorageType)
+            try
             {
-                case StorageType.Double:
-                    var v = p.AsDouble();
-                    var unit = DisplayUnit(p, doc);
-                    return unit != null ? UnitUtils.ConvertFromInternalUnits(v, unit) : v;
-                case StorageType.Integer:
-                    return p.AsInteger();
-                case StorageType.ElementId:
-                    return Ids.Of(p.AsElementId());
-                case StorageType.String:
-                    return double.TryParse(p.AsString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : (double?)null;
-                default:
-                    return null;
+                return p.StorageType == StorageType.Integer && p.Definition?.GetDataType() == SpecTypeId.Boolean.YesNo;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
@@ -100,6 +102,11 @@ namespace RevitAgent.Bridge.Tools
                 { "display", Display(p) },
                 { "storage", StorageName(p.StorageType) },
             };
+            if (!p.HasValue)
+            {
+                o["has_value"] = false;
+            }
+
             AddUnit(o, p, doc);
             return o;
         }
@@ -164,6 +171,11 @@ namespace RevitAgent.Bridge.Tools
 
         private static void AddUnit(WireObject o, Parameter p, Document doc)
         {
+            if (IsYesNo(p) && p.HasValue)
+            {
+                o["yes_no"] = p.AsInteger() != 0;
+            }
+
             var unit = DisplayUnit(p, doc);
             if (unit == null)
             {
@@ -174,6 +186,12 @@ namespace RevitAgent.Bridge.Tools
             {
                 o["display_number"] = Describe.Round(UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit));
                 o["unit"] = LabelUtils.GetLabelForUnit(unit);
+                o["unit_id"] = UnitNames.Of(unit.TypeId);
+                if (p.HasValue && Quantity.Of(doc, Spec(p)!) is { IsMetric: false } q && q.InMetric(p.AsDouble()) is { } metric)
+                {
+                    o["metric"] = Describe.Round(metric);
+                    o["metric_unit"] = q.MetricSymbol;
+                }
             }
             catch (Exception)
             {
@@ -203,19 +221,12 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Looks a parameter up by display name, or by BuiltInParameter name (e.g. LEVEL_ELEV).</summary>
-        public static Parameter? Lookup(Element e, string name)
-        {
-            if (name.IndexOf('_') > 0 && name.ToUpperInvariant() == name &&
-                Enum.TryParse(name, false, out BuiltInParameter bip) && Enum.IsDefined(typeof(BuiltInParameter), bip))
-            {
-                var builtIn = e.get_Parameter(bip);
-                if (builtIn != null)
-                {
-                    return builtIn;
-                }
-            }
+        public static Parameter? Lookup(Element e, string name) => BuiltIn(e, name) ?? e.LookupParameter(name);
 
-            return e.LookupParameter(name);
-        }
+        /// <summary>The parameter with the BuiltInParameter name <paramref name="name"/>; null when it is no such name or the element has none.</summary>
+        public static Parameter? BuiltIn(Element e, string name) =>
+            name.IndexOf('_') > 0 && name.ToUpperInvariant() == name && Enum.TryParse(name, false, out BuiltInParameter bip) && Enum.IsDefined(typeof(BuiltInParameter), bip)
+                ? e.get_Parameter(bip)
+                : null;
     }
 }

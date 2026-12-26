@@ -137,12 +137,14 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelQueryElements,
             ToolPermission.Read,
-            "Query model elements by category and/or class with parameter filters (name = parameter or BuiltInParameter; numbers in display units) " +
-            "and return fields: value (raw, lengths in feet), display, display_number/unit. Returns id, unique_id, name, category, class, type_id, total, truncated." + Requires,
+            "Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). " +
+            "Fields: use display_number in unit_id (value is raw feet, display is rounded). Quantities: totals and group_by give sum, min, max and count " +
+            "over ALL matches, not the page, in project and metric units; elements without a value are counted apart. " +
+            "Returns id, unique_id, name, category, class, type_id, total, truncated." + Requires,
             s => s
                 .String("document", DocArg)
                 .String("category", "OST_ name (OST_Levels) or display name.")
-                .String("class", "Revit API class (Wall, Level...).")
+                .String("class", "API class (Wall, Level...).")
                 .Raw("filters", new JsonObject
                 {
                     ["type"] = "array",
@@ -158,12 +160,15 @@ public static class BridgeToolCatalog
                                 ["type"] = "string",
                                 ["enum"] = new JsonArray("equals", "not_equals", "contains", "gt", "gte", "lt", "lte", "exists"),
                             },
-                            ["value"] = new JsonObject { ["description"] = "String or number." },
+                            ["value"] = new JsonObject { ["description"] = "Text, number in project units, or \"300 mm\"." },
+                            ["units"] = new JsonObject { ["type"] = "string", ["description"] = "Unit of value, e.g. mm." },
                         },
                         ["required"] = new JsonArray("name"),
                     },
                 })
-                .StringArray("fields", "Parameters, e.g. [Name, Elevation].")
+                .StringArray("fields", "Parameters ([Name, Elevation]) or @API members (@GetBoxCenter, @*).")
+                .StringArray("group_by", "Parameters, @members, type, level, category, system.")
+                .StringArray("totals", "Numeric parameters or @members. Alone they list no elements unless you pass limit.")
                 .Integer("view_id", "Only visible in this view.")
                 .Boolean("include_types", "Include element types.", defaultValue: false)
                 .Integer("offset", "Skip (paging).", defaultValue: 0, minimum: 0)

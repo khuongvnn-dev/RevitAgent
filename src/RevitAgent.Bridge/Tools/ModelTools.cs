@@ -99,11 +99,14 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("Pass 'category' (e.g. OST_Levels or a display name like 'Walls') and/or 'class' (e.g. Wall, FamilyInstance). Category names are OST_* values such as OST_Walls.");
             }
 
-            var limit = args.Limit();
+            var request = QueryRequest.Read(args.Raw);
             var offset = args.Offset();
             var includeTypes = args.Bool("include_types", false);
             var fields = args.List("fields").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList();
-            var filters = ParseFilters(args);
+            var limit = request.Summarize && fields.Count == 0 && !args.Has("limit") ? 0 : args.Limit(); // totals alone need no list of elements
+            var memberPaths = request.UsesMemberPaths || fields.Any(MemberPath.IsMemberPath) ? MemberReader.ForCall(ctx, doc) : null;
+            var reader = new QueryReader(doc, memberPaths);
+            var totals = new QueryTotals(request.GroupBy, request.Totals);
 
             var viewIdArg = args.Long("view_id");
             var collector = viewIdArg.HasValue ? new FilteredElementCollector(doc, Ids.Make(viewIdArg.Value)) : new FilteredElementCollector(doc);
@@ -148,12 +151,18 @@ namespace RevitAgent.Bridge.Tools
                     continue;
                 }
 
-                if (!filters.All(f => f.Matches(e, doc)))
+                if (!request.Filters.All(f => f.Matches(reader.Value(e, f.Name))))
                 {
                     continue;
                 }
 
                 total++;
+                if (request.Summarize)
+                {
+                    totals.Add(Ids.Of(e.Id), request.GroupBy.Select(g => reader.Key(e, g)).ToList(), request.Totals.Select(t => reader.Value(e, t)).ToList());
+                    reader.Watch(e);
+                }
+
                 if (total <= offset || items.Count >= limit)
                 {
                     continue;
@@ -171,7 +180,7 @@ namespace RevitAgent.Bridge.Tools
                     var values = new WireObject();
                     foreach (var f in fields)
                     {
-                        values[f] = FieldValue(e, f, doc);
+                        values[f] = reader.Field(e, f);
                     }
 
                     o["fields"] = values;
@@ -185,9 +194,14 @@ namespace RevitAgent.Bridge.Tools
                 { "total", total },
                 { "offset", offset },
                 { "returned", items.Count },
-                { "truncated", offset + items.Count < total },
-                { "elements", items },
+                { "truncated", limit > 0 && offset + items.Count < total }, // no list was asked for: nothing to page through
             };
+            if (request.Summarize)
+            {
+                result["summary"] = totals.ToWire(); // before the elements: a long answer is cut at its end
+            }
+
+            result["elements"] = items;
             if (categoryInfo != null)
             {
                 result["category"] = categoryInfo;
@@ -195,7 +209,21 @@ namespace RevitAgent.Bridge.Tools
 
             if (fields.Count > 0)
             {
-                result["units_note"] = "fields.*.value doubles are Revit internal units (feet); display/display_number use project units.";
+                result["units_note"] = "Numbers to use: display_number in unit_id, metric in metric_unit. value is Revit's internal unit (feet, square feet, radians); display is rounded text.";
+            }
+
+            if (memberPaths != null)
+            {
+                result["member_paths_note"] = MemberReader.UnitsNote;
+            }
+
+            var notes = request.Filters.Select(f => f.Note()).OfType<string>().Concat(reader.Notes())
+                .Concat(fields.Where(f => items.Count > 0 && items.All(i => ((WireObject)((WireObject)i!)["fields"]!)[f] == null))
+                    .Select(f => "Field '" + f + "': none of the listed elements has it, nor has their type."))
+                .ToList();
+            if (notes.Count > 0)
+            {
+                result["notes"] = notes;
             }
 
             return result;
@@ -263,7 +291,7 @@ namespace RevitAgent.Bridge.Tools
                 var bb = e.get_BoundingBox(null);
                 if (bb != null)
                 {
-                    o["bounding_box"] = new WireObject { { "min", Describe.Xyz(bb.Min) }, { "max", Describe.Xyz(bb.Max) } };
+                    o["bounding_box"] = new WireObject { { "min", FeetAndMm(bb.Min) }, { "max", FeetAndMm(bb.Max) } };
                 }
             }
             catch (Exception)
@@ -276,7 +304,7 @@ namespace RevitAgent.Bridge.Tools
                 o["type_parameters"] = Parameters(typeElement, doc);
             }
 
-            o["units_note"] = "Coordinates and raw double values are Revit internal units (feet); 'display' uses project units.";
+            o["units_note"] = "Coordinates and raw double values are Revit internal units (feet, radians), 'mm' and 'rotation_deg' beside them are not. Of a parameter use display_number in unit_id; 'display' is rounded text.";
             return o;
         }
 
@@ -447,23 +475,6 @@ namespace RevitAgent.Bridge.Tools
             return "other";
         }
 
-        private static object? FieldValue(Element e, string name, Document doc)
-        {
-            var p = ParameterReader.Lookup(e, name);
-            if (p != null)
-            {
-                return ParameterReader.Field(p, doc);
-            }
-
-            if (string.Equals(name, "Name", StringComparison.OrdinalIgnoreCase))
-            {
-                var n = Describe.SafeName(e);
-                return new WireObject { { "value", n }, { "display", n }, { "storage", "string" } };
-            }
-
-            return null;
-        }
-
         private static List<object?> Parameters(Element e, Document doc)
         {
             var list = new List<WireObject>();
@@ -483,6 +494,14 @@ namespace RevitAgent.Bridge.Tools
             return list.Cast<object?>().ToList();
         }
 
+        /// <summary>A point in feet with millimetres alongside, as the member paths give it.</summary>
+        private static WireObject FeetAndMm(XYZ p)
+        {
+            var o = Describe.Xyz(p);
+            o["mm"] = new WireObject { { "x", MemberUnits.Mm(p.X) }, { "y", MemberUnits.Mm(p.Y) }, { "z", MemberUnits.Mm(p.Z) } };
+            return o;
+        }
+
         private static WireObject? Location(Element e)
         {
             try
@@ -490,10 +509,11 @@ namespace RevitAgent.Bridge.Tools
                 switch (e.Location)
                 {
                     case LocationPoint lp:
-                        var point = new WireObject { { "kind", "point" }, { "point", Describe.Xyz(lp.Point) } };
+                        var point = new WireObject { { "kind", "point" }, { "point", FeetAndMm(lp.Point) } };
                         try
                         {
                             point["rotation"] = Describe.Round(lp.Rotation);
+                            point["rotation_deg"] = Describe.Round(lp.Rotation * 180 / Math.PI);
                         }
                         catch (Exception)
                         {
@@ -504,9 +524,10 @@ namespace RevitAgent.Bridge.Tools
                         return new WireObject
                         {
                             { "kind", "curve" },
-                            { "start", Describe.Xyz(lc.Curve.GetEndPoint(0)) },
-                            { "end", Describe.Xyz(lc.Curve.GetEndPoint(1)) },
+                            { "start", FeetAndMm(lc.Curve.GetEndPoint(0)) },
+                            { "end", FeetAndMm(lc.Curve.GetEndPoint(1)) },
                             { "length", Describe.Round(lc.Curve.Length) },
+                            { "length_mm", MemberUnits.Mm(lc.Curve.Length) },
                         };
                     default:
                         return null;
@@ -515,128 +536,6 @@ namespace RevitAgent.Bridge.Tools
             catch (Exception)
             {
                 return null;
-            }
-        }
-
-        private static List<ParamFilter> ParseFilters(ToolArgs args)
-        {
-            var result = new List<ParamFilter>();
-            foreach (var item in args.List("filters"))
-            {
-                if (!(item is WireObject f))
-                {
-                    throw ToolArgs.Invalid("Each entry of 'filters' must be an object {name, op, value}.");
-                }
-
-                var name = WireValues.AsString(f["name"]);
-                if (string.IsNullOrWhiteSpace(name))
-                {
-                    throw ToolArgs.Invalid("A filter is missing 'name' (parameter name, e.g. \"Elevation\" or LEVEL_ELEV).");
-                }
-
-                var op = (WireValues.AsString(f["op"]) ?? "equals").ToLowerInvariant();
-                if (Array.IndexOf(ParamFilter.Ops, op) < 0)
-                {
-                    throw ToolArgs.Invalid("Filter op '" + op + "' is not supported. Use one of: " + string.Join(", ", ParamFilter.Ops) + ".");
-                }
-
-                var value = WireValues.AsString(f["value"]);
-                if (value == null && op != "exists")
-                {
-                    throw ToolArgs.Invalid("Filter on '" + name + "' needs a 'value'.");
-                }
-
-                result.Add(new ParamFilter(name!, op, value));
-            }
-
-            return result;
-        }
-
-        private sealed class ParamFilter
-        {
-            public static readonly string[] Ops = { "equals", "not_equals", "contains", "gt", "gte", "lt", "lte", "exists" };
-
-            private readonly double? _number;
-
-            public ParamFilter(string name, string op, string? value)
-            {
-                Name = name;
-                Op = op;
-                Value = value;
-                if (value != null && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-                {
-                    _number = d;
-                }
-
-                if ((op == "gt" || op == "gte" || op == "lt" || op == "lte") && _number == null)
-                {
-                    throw ToolArgs.Invalid("Filter '" + op + "' on '" + name + "' needs a numeric value (got '" + value + "').");
-                }
-            }
-
-            public string Name { get; }
-
-            public string Op { get; }
-
-            public string? Value { get; }
-
-            public bool Matches(Element e, Document doc)
-            {
-                var p = ParameterReader.Lookup(e, Name);
-                string? text;
-                double? number;
-                if (p != null)
-                {
-                    text = ParameterReader.Display(p) ?? WireValues.AsString(ParameterReader.RawValue(p));
-                    number = ParameterReader.Number(p, doc);
-                    if (Op == "exists")
-                    {
-                        return p.HasValue;
-                    }
-                }
-                else if (string.Equals(Name, "Name", StringComparison.OrdinalIgnoreCase))
-                {
-                    text = Describe.SafeName(e);
-                    number = null;
-                    if (Op == "exists")
-                    {
-                        return text != null;
-                    }
-                }
-                else
-                {
-                    return Op == "not_equals";
-                }
-
-                switch (Op)
-                {
-                    case "equals":
-                        return EqualsValue(text, number);
-                    case "not_equals":
-                        return !EqualsValue(text, number);
-                    case "contains":
-                        return text != null && text.IndexOf(Value!, StringComparison.OrdinalIgnoreCase) >= 0;
-                    case "gt":
-                        return number.HasValue && number.Value > _number!.Value;
-                    case "gte":
-                        return number.HasValue && number.Value >= _number!.Value;
-                    case "lt":
-                        return number.HasValue && number.Value < _number!.Value;
-                    case "lte":
-                        return number.HasValue && number.Value <= _number!.Value;
-                    default:
-                        return false;
-                }
-            }
-
-            private bool EqualsValue(string? text, double? number)
-            {
-                if (_number.HasValue && number.HasValue && Math.Abs(number.Value - _number.Value) <= 1e-6 * Math.Max(1.0, Math.Abs(_number.Value)))
-                {
-                    return true;
-                }
-
-                return text != null && string.Equals(text.Trim(), Value!.Trim(), StringComparison.OrdinalIgnoreCase);
             }
         }
     }

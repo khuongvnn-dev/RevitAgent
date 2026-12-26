@@ -240,3 +240,73 @@ Format details and checks: [scenarios.md](scenarios.md).
 7. **Verify**: the results already hold before/after values read back from the model; look at `warnings`, and at the drawing with `ui_screenshot` when the look matters.
 
 **Traps**: `units` is required for coordinates (there is no default). Coordinates count from the internal origin, as `model_get_element` returns them (feet). A view template can lock a view's scale, detail level or visual style: the error names it. Revit does not change a member of a group that is placed more than once: the error lists those ids, so send the call again without them. No tool manages links or changes Visibility/Graphics: use a Revit command (`run-revit-command`) or the UI.
+
+---
+
+## (f) Measure viewport and view placement on sheets
+
+> **Not yet verified on a live Revit.** Member paths (`@` fields, [ADR-008](../architecture/decisions/adr-008-read-only-member-paths.md)) are new. Members and values can differ per Revit year; treat the numbers as a first measurement and spot-check one sheet.
+
+**Goal**: measure where each viewport sits on its sheet (box center, outline, view title), the placed view's crop box and scale, and the titleblock extents, then compute how far viewports are off from a reference point. Read-only: nothing changes in the model. Syntax: [tool-catalog.md, Member paths](tool-catalog.md#member-paths-).
+
+1. Read the viewports:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_Viewports", "fields": ["Sheet Number", "View Name", "@GetBoxCenter", "@GetBoxOutline", "@GetLabelOutline", "@ViewId.CropBox", "@ViewId.Scale"], "limit": 1000 } }
+   ```
+   - `Sheet Number`, `View Name`: plain viewport parameters; the sheet number is the key for step 3.
+   - `@GetBoxCenter`: center of the viewport box on the sheet, `{x, y, z}` in feet plus `mm`.
+   - `@GetBoxOutline`: `{min, max}` of the viewport box on the sheet.
+   - `@GetLabelOutline`: `{min, max}` of the viewport's view title (label).
+   - `@ViewId.CropBox`: `ViewId` resolves to the placed view; its crop box `{min, max, enabled, transform}`.
+   - `@ViewId.Scale`: the view scale as an integer (`100` = 1:100).
+
+   Viewport values are **sheet paper space** (feet on the sheet, so `mm` is paper mm). The crop box is **model space** (`mm` is model mm), with `min`/`max` in the crop box's own coordinates (see `transform`). If `total` is larger than the rows returned, page with `offset`.
+2. Read the titleblocks:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_TitleBlocks", "fields": ["Sheet Number", "@BoundingBox(owner)"], "limit": 1000 } }
+   ```
+   `@BoundingBox(owner)` is the titleblock's bounding box in its owner view, the sheet: the titleblock extents in paper space.
+3. Compute the offsets (your own arithmetic, no tool):
+   - Match viewports and titleblocks by `Sheet Number`.
+   - Offset of a viewport = its box center (`mm`) minus a reference point, for example the titleblock `min` corner, or the center of the drawing area the office uses (derived from the titleblock extents and the office's margins).
+   - Compare the same view type across sheets (for example all floor plans at one scale): a sheet whose offset differs from the others is a candidate to fix.
+   - Size on paper: width = `max.x - min.x`, height = `max.y - min.y` of `@GetBoxOutline` (`mm`). `@GetBoxOutline` is the viewport box including the extents it shows; `@GetLabelOutline` is the view title only.
+   - Expected paper size of a cropped view ≈ crop box width and height (model mm) / `Scale`. A box outline clearly larger than that probably means annotations or the annotation crop extend the viewport (not yet confirmed live).
+4. Discover other members: add `"@*"` (the viewport's readable members) or `"@ViewId.*"` (the placed view's) to `fields`. They return names, kinds and types without values; then read a member with `@Name` or `@ViewId.Name`. Errors are per field (`{error: {code, message}}`): fix or drop that field, the others still return.
+
+**Verify**: every viewport row should find a titleblock with the same `Sheet Number`. Spot-check one sheet you computed as off: `view_export_image` of that sheet (or `view_activate` it and `ui_screenshot`).
+
+**Traps**: parameter display names are localized: in a non-English Revit use `VIEWPORT_SHEET_NUMBER` and `VIEWPORT_VIEW_NAME` (viewports) and `SHEET_NUMBER` (titleblocks) instead of `Sheet Number` / `View Name`. A sheet can have no titleblock or more than one. Schedules placed on sheets are not viewports, so they are not in `OST_Viewports`. The crop box limits the view only when cropping is on: add `"@ViewId.CropBoxActive"`. Many viewports times several member paths can use up the 30 s member-path budget of one call (`budget_exceeded` on the remaining fields): lower `limit` and page with `offset`. `value` numbers are feet; use the `mm` values and read `member_paths_note` in the result.
+
+---
+
+## (g) Quantities and open connectors with one call
+
+> **Not yet verified on a live Revit** (2026-12-27): compare one total with a schedule before you rely on it.
+
+**Goal**: exact sums over a whole category without paging and without your own arithmetic. What the keys mean: [tool-catalog.md, Numbers, filters and totals](tool-catalog.md#numbers-filters-and-totals).
+
+1. **Pipe length per system type and size**, all levels:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "group_by": ["RBS_PIPING_SYSTEM_TYPE_PARAM", "RBS_PIPE_DIAMETER_PARAM"], "totals": ["CURVE_ELEM_LENGTH"] } }
+   ```
+   `summary.totals` is the whole, `summary.groups` its parts; report `sum` with its `unit`, or `metric`. `"group_by": ["system"]` groups by the system name (Domestic Cold Water 1).
+2. **Wall area and volume per type and level**, only walls thicker than 150 mm (the width belongs to the type, the tool looks there too):
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_Walls", "group_by": ["level", "type"], "totals": ["HOST_AREA_COMPUTED", "HOST_VOLUME_COMPUTED"], "filters": [ { "name": "WALL_ATTR_WIDTH_PARAM", "op": "gt", "value": "150 mm" } ] } }
+   ```
+3. **How many connectors are open**, per type. Pipes, ducts, cable trays and conduits have their connectors directly, fittings and equipment have them in `MEPModel`:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "group_by": ["system"], "totals": ["@ConnectorManager.UnusedConnectors.Size"] } }
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeFitting", "group_by": ["type"], "totals": ["@MEPModel.ConnectorManager.UnusedConnectors.Size"] } }
+   ```
+   `sum` is the number of open connectors. `"class": "MEPCurve"` instead of a category takes pipes, ducts, trays and conduits together.
+4. **Which ones, and the sizes of their connectors**:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "filters": [ { "name": "@ConnectorManager.UnusedConnectors.Size", "op": "gt", "value": 0 } ], "fields": ["@ConnectorManager.Connectors"], "limit": 200 } }
+   ```
+   Each connector: `connected`, `shape`, `diameter_mm` (round) or `width_mm` and `height_mm`, `origin` with `mm`.
+
+**Verify**: `with_value + without_value + not_a_number` is the number of elements. If `without_value` is not 0, find those elements before you report the sum. Read `notes`.
+
+**Traps**: an open connector is not always a mistake: the end of a run at a wall is open too. Totals count every phase and design option; the primary option alone needs a view of it (`view_id`). A stacked wall counts next to its parts. Many elements times several `@` members can use up their 30 s: then there is no total but a TIMEOUT, so narrow the query. Parameter names are in Revit's language; the BuiltInParameter names above work everywhere.

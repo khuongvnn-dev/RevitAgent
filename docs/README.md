@@ -33,6 +33,7 @@
 | [adr-005](architecture/decisions/adr-005-agent-agnostic-gateway.md) | Agent-agnostic gateway. |
 | [adr-006](architecture/decisions/adr-006-independent-open-source.md) | Independent open-source project. |
 | [adr-007](architecture/decisions/adr-007-safety-levels.md) | Levels Safe and Auto, the AI gate, limits without the dashboard. |
+| [adr-008](architecture/decisions/adr-008-read-only-member-paths.md) | Read-only member paths in `model_query_elements`. |
 
 ## Components and contributing
 
