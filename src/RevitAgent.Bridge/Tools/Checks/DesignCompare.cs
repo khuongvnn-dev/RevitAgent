@@ -196,6 +196,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
+            if (line.Top == null && c.Item.Has("top_offset"))
+            {
+                item.NotSeen.Add("'top_offset' without 'top_level' is not compared: name the level");
+            }
+
             foreach (var wall in walls)
             {
                 var foot = ReadBack.Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET);

@@ -105,22 +105,22 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var (items, errors) = (new List<DesignItem>(), new List<string>());
             var names = EditVocabulary.CreateKinds;
-            void Try(int index, string kind, Action read)
+            void Try(int index, Func<string> kind, Action read)
             {
                 try
                 {
                     read();
                 }
-                catch (BridgeToolException ex)
+                catch (Exception ex) // whatever model_create_elements would answer for this item
                 {
-                    errors.Add("items[" + index + "] (" + kind + "): " + ModelEdit.Reason(ex));
+                    errors.Add("items[" + index + "] (" + kind() + "): " + ModelEdit.Reason(ex));
                 }
             }
 
             for (var i = 0; i < _raw.Count; i++)
             {
                 var kind = "?";
-                Try(i, kind, () =>
+                Try(i, () => kind, () =>
                 {
                     var raw = _raw[i] as WireObject ?? throw ToolArgs.Invalid("must be an object with 'kind'.");
                     kind = new ToolArgs(raw).ReqStr("kind").ToLowerInvariant();
@@ -140,13 +140,13 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             foreach (var level in items.Where(i => i.Kind == "level"))
             {
-                Try(level.Index, level.Kind, () => ReadOne(level));
+                Try(level.Index, () => level.Kind, () => ReadOne(level));
             }
 
             PlanLevels(items);
             foreach (var item in items.Where(i => i.Kind != "level"))
             {
-                Try(item.Index, item.Kind, () => ReadOne(item));
+                Try(item.Index, () => item.Kind, () => ReadOne(item));
             }
 
             return errors.Count == 0 ? items : throw ToolArgs.Invalid(
@@ -162,7 +162,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Parse(fresh, item, type ?? item.Type);
                 return fresh;
             }
-            catch (BridgeToolException)
+            catch (Exception)
             {
                 return item.Asked; // the item does not go with that type: compared as it was read first
             }
@@ -321,8 +321,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
-        /// <summary>The type by its name; one that a family_type of the list makes and the model lacks is the type it was to be made of.</summary>
-        private ElementType? TypeOf(object key, Type typeClass, int depth = 0)
+        /// <summary>The type by its name, the first one when several have it; null when the model has none.</summary>
+        private ElementType? TypeOf(object key, Type typeClass)
         {
             var text = WireValues.AsString(key)?.Trim() ?? string.Empty;
             var cached = typeClass.Name + "|" + (key is string) + "|" + text;
