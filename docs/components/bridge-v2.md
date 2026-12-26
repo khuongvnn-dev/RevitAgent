@@ -109,6 +109,7 @@ Permissions: Read unless noted.
 | `command_list_postable` | `PostableCommand` names. |
 | `command_post` (Interact) | PostableCommand name or command id (`ID_…`, `CustomCtrl_%…`); returns immediately, the command runs afterwards. |
 | `view_activate` (Interact) | by `view_id` or `name` (+`type`). |
+| `view_export_image` | `ExportImage` of a view (`view_id`, `name`, active). With `ids` or `points`: `LookTool` makes a plan, section or 3D view inside a transaction that is always rolled back (if Revit refuses to export it uncommitted: committed inside a group that is rolled back) and compares "modified" and the number of views before and after. Directions, frame, plan cut and scale are plain C# in `Contracts/Bridge/Look`; the gateway finds the crop border in the PNG (`PictureFrame`) for `mm_per_pixel` and looks for the colour of the highlight. |
 | `selection_get` / `selection_set` (Interact) | ids; `selection_set` is all-or-nothing. |
 | `dialog_list_events` | DialogBoxShowing records (`seq, time, kind, dialog_id, message, during_tool`, `answered` when the Bridge pressed a button itself); poll with `after_seq`. |
 | `bridge_status` | per Revit pid: pipe_present, reachable, ping (version, protocol, busy). No pid → every Revit. |
