@@ -218,7 +218,8 @@ public static class BridgeToolCatalog
             "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP segments are joined with elbows); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
             "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
             "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers; family (loads one found by family_search): path; " +
-            "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point.",
+            "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point; " +
+            "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not.",
             s => s
                 .String("document", EditDocArg)
                 .Units("points, elevation and other lengths")

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.AlongRuns;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
@@ -46,6 +47,8 @@ public static class EditToolSupport
         ["family"] = ["path"],
         ["family_type"] = ["name", "type"],
         ["solid"] = ["parts"],
+        ["sleeve"] = ["type", "rule"],
+        ["hanger"] = ["type", "rule"],
     };
 
     // ---- schemas ----
@@ -94,7 +97,7 @@ public static class EditToolSupport
             ["number"] = Text("Sheet number."),
             ["view"] = Text("Name or id of the view to draw in, place or duplicate."),
             ["sheet"] = Text("Number or id."),
-            ["element"] = IdsSchema("Ids to tag, or the host."),
+            ["element"] = IdsSchema("Ids to tag, the host, or the runs (sleeve, hanger)."),
             ["view_type"] = Enum(EditVocabulary.CreateViewTypes),
             ["text"] = Text(null),
             ["holes"] = new JsonObject
@@ -118,7 +121,7 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["path"] = Text("Full path of an .rfa file, or of an .rvt file with name = the family in it."),
-            ["category"] = Text("Solid: name or OST_*; default Generic Models."),
+            ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, also with level, view."),
             ["material"] = Text("Solid: name or id."),
             ["rotation"] = Number("Solid: degrees, counter-clockwise from above."),
             ["parts"] = new JsonObject
@@ -128,6 +131,14 @@ public static class EditToolSupport
                                   "top_radius, height, axis x|y|z, rotation, tilt (lifts +x), material}; extrusion: points [[x,y],...], z, height.",
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
+            ["hosts"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "Categories sleeves go through or hangers hang from, also in links.",
+                ["items"] = new JsonObject { ["type"] = "string" },
+            },
+            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
+                              "params: {diameter|width|height|length|rod: name in the family}, else found by trying."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
         },
         "kind");
@@ -242,7 +253,7 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "element", "hosts", "rule" })
             {
                 if (item[list] is { } sent)
                 {
@@ -255,16 +266,43 @@ public static class EditToolSupport
                 problems.AddRange(SolidPart.Problems(parts.ToJsonString(), Word(args["units"])).Select(p => $"{what}: {p}"));
             }
 
+            if (kind is "sleeve" or "hanger")
+            {
+                problems.AddRange(RunKindProblems(kind, item, Word(args["units"])).Select(p => $"{what}: {p}"));
+            }
+
             if (!NormalizeValues(item, "set"))
             {
                 problems.Add($"{what}.set must be an object {{\"parameter\": value}}");
             }
 
-            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts" }.Any(p => item[p] is not null);
+            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts", "rule" }.Any(p => item[p] is not null);
         }
 
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);
         return Checked(args, problems, ItemsExample);
+    }
+
+    /// <summary>What is wrong with an item that finds its places along runs: which runs, and the rule.</summary>
+    private static IEnumerable<string> RunKindProblems(string kind, JsonObject item, string? units)
+    {
+        if (item["element"] is null or JsonArray { Count: 0 } && item["category"] is null)
+        {
+            yield return "needs the runs: element [ids] or category (OST_PipeCurves, OST_DuctCurves, OST_CableTray, OST_Conduit)";
+        }
+
+        if (item["points"] is not null)
+        {
+            yield return "takes no points, the rule finds the places; for one instance at a point use family_instance";
+        }
+
+        if (item["rule"] is { } rule)
+        {
+            foreach (var problem in kind == "sleeve" ? SleeveRule.Problems(rule.ToJsonString(), units) : HangerRule.Problems(rule.ToJsonString(), units))
+            {
+                yield return problem;
+            }
+        }
     }
 
     public static JsonObject PrepareTransform(ToolCall call, JsonObject args, BridgeToolServices services)

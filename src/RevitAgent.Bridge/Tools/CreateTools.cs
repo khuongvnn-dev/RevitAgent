@@ -45,6 +45,9 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public Func<string?>? Check { get; set; }
 
+        /// <summary>What a handler that finds its places itself did at each of them; returned as <c>rows</c>.</summary>
+        public List<object?> Rows { get; } = new List<object?>();
+
         /// <summary>Set by a handler that takes no plain length in <c>set</c> from a call without <c>units</c>.</summary>
         public bool SetNeedsUnits { get; set; }
 
@@ -143,7 +146,7 @@ namespace RevitAgent.Bridge.Tools
         private const int MaxErrors = 10;
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
-            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers);
+            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateSleeveKind.Handlers, CreateHangerKind.Handlers);
 
         public static object? Create(ToolContext ctx)
         {
@@ -216,7 +219,7 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     item.Notes.AddRange(OwnDialogs.TakeNotes());
-                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item.Notes, item.Later, item.Check));
+                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item.Notes, item.Later, item.Check) { Rows = item.Rows });
                 }
                 catch (Exception ex)
                 {
@@ -260,7 +263,7 @@ namespace RevitAgent.Bridge.Tools
                 notes.AddRange(made.Notes.Select(n => "items[" + made.Item + "]: " + n));
             }
 
-            return NewElements.Created(
+            return NewElements.WithRows(created.Select(m => (m.Item, m.Rows)), NewElements.Created(
                 list,
                 x => new WireObject { { "item", x.Made.Item }, { "id", Ids.Of(x.Element.Id) } },
                 (x, row) =>
@@ -270,7 +273,7 @@ namespace RevitAgent.Bridge.Tools
                     row["name"] = Describe.SafeName(x.Element);
                     row["type"] = type == null ? null : Find.TypeName(type);
                 },
-                notes);
+                notes));
         }
 
         private static Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Merge(params IReadOnlyDictionary<string, Func<CreateItem, IEnumerable<Element>>>[] sets)
@@ -303,6 +306,8 @@ namespace RevitAgent.Bridge.Tools
             public List<ElementId> Ids { get; }
 
             public List<string> Notes { get; }
+
+            public List<object?> Rows { get; set; } = new List<object?>();
 
             public Func<ModelEdit.FailureCollector, List<ElementId>>? Later { get; }
 

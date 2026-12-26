@@ -191,9 +191,10 @@ public class HangerTests
     public void TheRodEnds_AtTheLowestUndersideAbove()
     {
         var (slab, beam) = (Slab(3000, 200), Slab(2600, 400, 1000, 1400));
-        double? At(double x, double z, double reach = 5000) => StructureAbove.Underside(P(x, 0, z), [slab, beam], reach * Mm, out _) / Mm;
+        double? At(double x, double z, double reach = 5000) => StructureAbove.Underside(P(x, 0, z), [slab, beam], reach * Mm, out _)?.Z / Mm;
         Assert.Equal(3000, At(0, 2000)!.Value, 6);
         Assert.Equal(2600, At(1200, 2000)!.Value, 6);
+        Assert.Equal(1, StructureAbove.Underside(P(1200, 0, 2000), [slab, beam], 5000 * Mm, out _)!.Value.Host);
         Assert.Null(At(0, 2000, reach: 900));
         Assert.Null(At(0, 3500)); // above everything
     }
@@ -212,6 +213,6 @@ public class HangerTests
         var slab = new List<HostFace> { HostFace.Flat(P(0, 0, 3000), new P3(0, 0, -1), [Square(5000, 3000), Square(300, 3000)]), HostFace.Flat(P(0, 0, 3200), new P3(0, 0, 1), [Square(5000, 3200), Square(300, 3200)]) };
         Assert.Null(StructureAbove.Underside(P(0, 0, 2000), [slab], 5000 * Mm, out var inside));
         Assert.False(inside);
-        Assert.Equal(3000, StructureAbove.Underside(P(1000, 0, 2000), [slab], 5000 * Mm, out _)!.Value / Mm, 6);
+        Assert.Equal(3000, StructureAbove.Underside(P(1000, 0, 2000), [slab], 5000 * Mm, out _)!.Value.Z / Mm, 6);
     }
 }

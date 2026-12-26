@@ -16,6 +16,7 @@ namespace RevitAgent.Contracts.Bridge
             "wall", "pipe", "duct", "cable_tray", "conduit", "level", "grid", "family_instance",
             "view", "sheet", "viewport", "tag", "text",
             "floor", "ceiling", "ground", "roof", "stair", "material", "layered_type", "family", "family_type", "solid",
+            "sleeve", "hanger",
         };
 
         /// <summary>Values of <c>view_type</c> for kind view; the duplicate_* ones copy the view named by <c>view</c>.</summary>

@@ -239,29 +239,31 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     public static class StructureAbove
     {
         /// <summary>
-        /// The height of the lowest underside above <paramref name="from"/>, at most <paramref name="reach"/> away; null when there is none.
-        /// A point inside a host (<paramref name="inside"/>) has no structure above it that a rod could reach.
+        /// The height of the lowest underside above <paramref name="from"/>, at most <paramref name="reach"/> away, and the number of its host;
+        /// null when there is none. A point inside a host (<paramref name="inside"/>) has no structure above it that a rod could reach.
         /// </summary>
         /// <param name="hosts">The faces of each host.</param>
-        public static double? Underside(P3 from, IEnumerable<IReadOnlyList<HostFace>> hosts, double reach, out bool inside)
+        public static (double Z, int Host)? Underside(P3 from, IEnumerable<IReadOnlyList<HostFace>> hosts, double reach, out bool inside)
         {
             var up = new P3(0, 0, 1);
-            double? best = null;
+            (double At, int Host)? best = null;
+            var number = -1;
             inside = false;
             foreach (var host in hosts)
             {
+                number++;
                 var hits = host.SelectMany(f => f.Hits(from, up)).Where(h => h.Hole == null && h.At > 0).OrderBy(h => h.At).ToList();
                 if (hits.Count > 0 && hits[0].Cosine > 0)
                 {
                     inside = true; // the first face above is the top of the host
                 }
-                else if (hits.Count > 0 && hits[0].At <= reach && !(best <= hits[0].At))
+                else if (hits.Count > 0 && hits[0].At <= reach && !(best?.At <= hits[0].At))
                 {
-                    best = hits[0].At;
+                    best = (hits[0].At, number);
                 }
             }
 
-            return inside ? null : from.Z + best;
+            return inside || best == null ? ((double Z, int Host)?)null : (from.Z + best.Value.At, best.Value.Host);
         }
     }
 }

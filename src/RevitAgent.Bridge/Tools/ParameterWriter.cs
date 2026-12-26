@@ -533,7 +533,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>True for every kind of length: of a building, a pipe size, a bar diameter.</summary>
-        private static bool IsLength(Parameter p)
+        internal static bool IsLength(Parameter p)
         {
             var spec = p.Definition.GetDataType();
             return UnitUtils.IsMeasurableSpec(spec) && UnitUtils.IsValidUnit(spec, UnitTypeId.Millimeters);
