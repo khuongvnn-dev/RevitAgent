@@ -28,8 +28,6 @@ namespace RevitAgent.Bridge.Tools
         private const int MaxHangers = 1500;
         private const string StandInName = "STAND-IN hanger";
 
-        private static readonly BuiltInCategory[] Structure = { BuiltInCategory.OST_Floors, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Roofs };
-
         private static IEnumerable<Element> MakeHangers(CreateItem item)
         {
             var doc = item.Doc;
@@ -42,7 +40,9 @@ namespace RevitAgent.Bridge.Tools
                 item.Notes.Add("rule." + key + " not given: used " + scope.Unit.Text(value) + ".");
             }
 
-            var lines = LinesOf(scope, rule);
+            Fit? fit = null;
+            Fit FitFor(HangerRun run) => fit ??= FitOf(item, scope, rule, placer!, run);
+            var lines = LinesOf(scope, rule, run => placer == null || !FitFor(run).Shape.HasRing, out var hosts);
             var hangers = new List<Hanger>();
             foreach (var line in lines.Where(l => l.Why == null))
             {
@@ -55,9 +55,9 @@ namespace RevitAgent.Bridge.Tools
             }
 
             FindThere(scope, placer, hangers);
-            FindStructure(item, scope, rule, hangers.Where(h => h.Why == null).ToList());
+            FindStructure(item, scope, rule, hosts, lines);
             var open = hangers.Where(h => h.Why == null).ToList();
-            var made = open.Count == 0 ? new List<Element>() : placer == null ? StandIns(item, scope, open) : Families(item, scope, rule, placer, open);
+            var made = open.Count == 0 ? new List<Element>() : placer == null ? StandIns(item, scope, open) : Families(item, scope, FitFor(open[0].Run), placer, open);
             Report(item, scope, lines, placer == null);
             return made;
         }
@@ -83,7 +83,8 @@ namespace RevitAgent.Bridge.Tools
 
         // ---- where ----
 
-        private static List<Line> LinesOf(RunScope scope, HangerRule rule)
+        /// <param name="onBar">Whether the run lies on a bar between two rods, instead of in a ring under one.</param>
+        private static List<Line> LinesOf(RunScope scope, HangerRule rule, Func<HangerRun, bool> onBar, out HostsAbove hosts)
         {
             var (runs, elements) = (new List<HangerRun>(), new Dictionary<long, MEPCurve>());
             foreach (var curve in scope.Check.Elements.OfType<MEPCurve>().Where(MepReader.IsRun))
@@ -97,6 +98,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
+            hosts = new HostsAbove(scope, runs.Select(r => r.Body), rule.Reach);
             var inside = scope.Places(andUsual: true).SelectMany(p => p.Passing.Runs.Select(r => (Run: r, p.Passing.Crossing))).ToLookup(p => p.Run, p => p.Crossing);
             var lines = new List<Line>();
             foreach (var geometry in HangerLine.Of(runs, scope.Check.Graph.AreNeighbours))
@@ -119,7 +121,8 @@ namespace RevitAgent.Bridge.Tools
                 {
                     foreach (var c in inside[piece.Id])
                     {
-                        geometry.Block(geometry.At(c.Enter), geometry.At(c.Exit));
+                        var (enter, exit) = (geometry.At(c.Enter), geometry.At(c.Exit));
+                        geometry.Block(Math.Min(enter, exit) - Overhead.Beside, Math.Max(enter, exit) + Overhead.Beside);
                     }
 
                     foreach (var tap in Taps(elements[piece.Id]))
@@ -129,7 +132,11 @@ namespace RevitAgent.Bridge.Tools
                     }
                 }
 
+                scope.StopWhenLate();
+                line.Overhead = hosts.Over(geometry, onBar(geometry.Pieces[0]) ? geometry.Pieces.Max(p => HangerShape.RodsFor(p.Body)) : 0);
+                line.Overhead.Blocked.ForEach(b => geometry.Block(b.From, b.To));
                 line.Row = geometry.Row(spacing, rule.FromEnd, rule.FromFitting);
+                line.InTheWay = line.Row.Why == null ? null : hosts.Text(line.Overhead.Behind(line.Row.Places));
                 line.Spacing = spacing;
                 line.Hangers.AddRange(line.Row.Places.Select(p => new Hanger(geometry.PieceAt(p), geometry.Point(p))));
             }
@@ -156,6 +163,7 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 var row = new Line(chain.Holder ?? chain.Lines[0]) { Chain = chain, Spacing = spacing, Row = members[0].Row, NeedsMore = chain.NeedsMore(spacing, rule.FromEnd) };
+                (row.Overhead, row.InTheWay) = (bare[row.Geometry].Overhead, members.Select(m => m.InTheWay).FirstOrDefault(w => w != null));
                 if (chain.Holder is { } holder)
                 {
                     var hanger = new Hanger(holder.PieceAt(chain.At), holder.Point(chain.At));
@@ -215,53 +223,39 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        /// <summary>The underside of the slab or beam above every hanger, in the model or in a link.</summary>
-        private static void FindStructure(CreateItem item, RunScope scope, HangerRule rule, List<Hanger> hangers)
+        /// <summary>The underside of the slab or beam above every hanger, in the model or in a link, with a free way up to it.</summary>
+        private static void FindStructure(CreateItem item, RunScope scope, HangerRule rule, HostsAbove hosts, List<Line> lines)
         {
-            if (hangers.Count == 0)
-            {
-                return;
-            }
-
-            var around = Box.Around(hangers.Select(h => h.At))!.Value;
-            around = new Box(around.Min, new P3(around.Max.X, around.Max.Y, around.Max.Z + rule.Reach));
-            var categories = scope.Check.AgainstOr(Structure.Select(c => new ElementId(c)));
-            if (!scope.Check.AgainstGiven)
+            if (!scope.Check.AgainstGiven && lines.Any(l => l.Hangers.Any(h => h.Why == null)))
             {
                 item.Notes.Add("hosts not given: hung from floors, beams and roofs, also in links.");
             }
 
-            var own = scope.Check.Sources[0];
-            var hosts = (categories.Count == 0 ? new List<ModelSource>() : scope.Check.Sources).SelectMany(s => s.Near(categories, around).Select(e => (Source: s, Element: e, Box: s.BoxOf(e))))
-                .Concat(scope.NamedHosts().Select(e => (Source: own, Element: e, Box: own.BoxOf(e)))).Where(h => h.Box != null).ToList();
-            var faces = new Dictionary<int, List<HostFace>>();
-            foreach (var hanger in hangers)
+            foreach (var line in lines)
             {
-                scope.StopWhenLate();
-                var up = hanger.At + new P3(0, 0, rule.Reach);
-                var above = Enumerable.Range(0, hosts.Count).Where(i => hosts[i].Box!.Value.Grown(Penetrations.Touch).Touches(hanger.At, up)).ToList();
-                var shapes = above.Select(i => faces.TryGetValue(i, out var known) ? known : faces[i] = HostSolids.Faces(hosts[i].Source, hosts[i].Element)).ToList();
-                if (StructureAbove.Underside(hanger.At, shapes, rule.Reach, out var inside) is { } found)
+                foreach (var hanger in line.Hangers.Where(h => h.Why == null))
                 {
-                    var host = hosts[above[found.Host]];
-                    (hanger.Underside, hanger.Host, hanger.HostSource) = (found.Z, host.Element, host.Source);
-                }
-                else
-                {
-                    hanger.Why = inside ? "the run is inside a slab or beam here" : "no slab or beam within " + scope.Unit.Text(rule.Reach) + " above (rule.reach, hosts)";
+                    scope.StopWhenLate();
+                    if (hosts.Underside(hanger.At, out var inside) is { } found)
+                    {
+                        (hanger.Underside, hanger.Host, hanger.HostSource) = found;
+                        hanger.Why = hosts.Text(line.Overhead!.Obstacle(line.Geometry.At(hanger.At)));
+                    }
+                    else
+                    {
+                        hanger.Why = inside ? "the run is inside a slab or beam here" : "no slab or beam within " + scope.Unit.Text(rule.Reach) + " above (rule.reach, hosts)";
+                    }
                 }
             }
         }
 
         // ---- making them ----
 
-        private static List<Element> Families(CreateItem item, RunScope scope, HangerRule rule, FamilyPlacer placer, List<Hanger> hangers)
+        /// <summary>What a probe of the family tells: how it holds a run, and the parameters for its sizes.</summary>
+        private static Fit FitOf(CreateItem item, RunScope scope, HangerRule rule, FamilyPlacer placer, HangerRun run)
         {
-            var doc = item.Doc;
-            var unit = scope.Unit;
             var names = rule.Names.Values.ToList();
-            var at = CreateSleeveKind.ToXyz(hangers[0].At);
-            var level = scope.LevelOf(hangers[0].Run.Id);
+            var (at, level) = (CreateSleeveKind.ToXyz(run.Body.From), scope.LevelOf(run.Id));
             var (body, tries) = placer.Probe(at, level, names, true, hanger: true);
             var turnedOver = placer.OnPlane && HangerShape.Of(body)!.IsUpsideDown;
             if (turnedOver)
@@ -277,6 +271,14 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("'" + placer.TypeName + "': " + string.Join("; ", problems) + ".");
             }
 
+            return new Fit(shape, turnedOver, rod, diameter, width);
+        }
+
+        private static List<Element> Families(CreateItem item, RunScope scope, Fit fit, FamilyPlacer placer, List<Hanger> hangers)
+        {
+            var doc = item.Doc;
+            var unit = scope.Unit;
+            var (shape, turnedOver, rod, diameter, width) = (fit.Shape, fit.TurnedOver, fit.Rod, fit.Diameter, fit.Width);
             item.Notes.Add("the family holds the run " + (shape.HasRing ? "in its ring" : "on its largest upper face") + "; parameters used: "
                 + string.Join(", ", new[] { ("rod", rod), ("diameter", diameter), ("width", width) }.Where(p => p.Item2 != null).Select(p => p.Item1 + " = '" + p.Item2!.Name + "'").DefaultIfEmpty("none")) + ".");
             if (rod == null || rod.OnType)
@@ -404,7 +406,7 @@ namespace RevitAgent.Bridge.Tools
                 double N(double feet) => item.Unit!.FromFeet(feet);
                 WireObject Rod(double side) => new WireObject
                 {
-                    { "shape", "cylinder" }, { "radius", N(rod) }, { "height", N(height + thick) }, { "base", new List<object?> { 0.0, N(side * ((bar / 2) - (3 * rod))), N(-thick) } },
+                    { "shape", "cylinder" }, { "radius", N(rod) }, { "height", N(height + thick) }, { "base", new List<object?> { 0.0, N(side * HangerShape.RodsFor(run)), N(-thick) } },
                 };
                 var solid = new CreateItem(item.Context, item.Doc, new WireObject
                 {
@@ -448,7 +450,7 @@ namespace RevitAgent.Bridge.Tools
                     row["spacing_asked"] = unit.Length(line.Spacing);
                     if (line.Hangers.Count == 0)
                     {
-                        row["why_not"] = "fittings or hosts leave no free part for a hanger";
+                        row["why_not"] = line.InTheWay ?? "fittings or hosts leave no free part for a hanger";
                     }
                     else if (line.NeedsMore)
                     {
@@ -464,7 +466,7 @@ namespace RevitAgent.Bridge.Tools
                     row["largest_gap"] = unit.Length(Gap(stand, line.Geometry.Length));
                     if (line.Row!.Why != null)
                     {
-                        row["why_not"] = line.Row.Why;
+                        row["why_not"] = line.Row.Why + (line.InTheWay == null ? string.Empty : ": " + line.InTheWay);
                     }
 
                     row["hangers"] = line.Hangers.Select(h => Wire(h, unit)).ToList();
@@ -540,6 +542,12 @@ namespace RevitAgent.Bridge.Tools
 
             public string? Why { get; set; }
 
+            /// <summary>What the rods must keep out of.</summary>
+            public Overhead? Overhead { get; set; }
+
+            /// <summary>The host that leaves no place where the rule wants a hanger, in words.</summary>
+            public string? InTheWay { get; set; }
+
             /// <summary>For the row of a whole chain: all its lines; <see cref="Geometry"/> is the one that holds the hanger.</summary>
             public HangerChain? Chain { get; set; }
 
@@ -558,6 +566,22 @@ namespace RevitAgent.Bridge.Tools
             public List<Hanger> Hangers { get; } = new List<Hanger>();
 
             private bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.HasOne ? h.OneFits : h.Why == null && h.Notes.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
+        }
+
+        private sealed class Fit
+        {
+            public Fit(HangerShape shape, bool turnedOver, FoundParameter? rod, FoundParameter? diameter, FoundParameter? width) =>
+                (Shape, TurnedOver, Rod, Diameter, Width) = (shape, turnedOver, rod, diameter, width);
+
+            public HangerShape Shape { get; }
+
+            public bool TurnedOver { get; }
+
+            public FoundParameter? Rod { get; }
+
+            public FoundParameter? Diameter { get; }
+
+            public FoundParameter? Width { get; }
         }
 
         private sealed class Hanger
