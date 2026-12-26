@@ -291,7 +291,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             BuiltInParameter.FAMILY_LEVEL_PARAM, BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM, BuiltInParameter.INSTANCE_SCHEDULE_ONLY_LEVEL_PARAM,
             BuiltInParameter.SCHEDULE_LEVEL_PARAM, BuiltInParameter.RBS_START_LEVEL_PARAM, BuiltInParameter.WALL_BASE_CONSTRAINT, BuiltInParameter.ROOF_BASE_LEVEL_PARAM,
-            BuiltInParameter.ROOF_CONSTRAINT_LEVEL_PARAM, BuiltInParameter.STAIRS_BASE_LEVEL_PARAM, BuiltInParameter.LEVEL_PARAM,
+            BuiltInParameter.ROOF_CONSTRAINT_LEVEL_PARAM, BuiltInParameter.STAIRS_BASE_LEVEL_PARAM, BuiltInParameter.STAIRS_RAILING_BASE_LEVEL_PARAM, BuiltInParameter.LEVEL_PARAM,
         };
 
         public static Level? LevelOf(Element e) =>

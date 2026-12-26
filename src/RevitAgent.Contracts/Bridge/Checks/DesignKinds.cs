@@ -30,6 +30,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "space", new[] { "OST_MEPSpaces" } },
             { "level", new[] { "OST_Levels" } },
             { "grid", new[] { "OST_Grids" } },
+            { "railing", new[] { "OST_StairsRailing" } },
+            { "room_separation", new[] { "OST_RoomSeparationLines" } },
         };
 
         /// <summary>Kinds that no element can be compared with, and what to ask instead.</summary>
@@ -69,6 +71,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "solid", With("parts", "rotation", "category", "name") },
             { "room", With("top_level", "top_offset", "name", "number") },
             { "space", With("top_level", "top_offset", "name", "number") },
+            { "railing", With("element", "element_items") },
+            { "room_separation", new[] { "points", "level", "set" } }, // its lines lie on the level, whatever height the points have
             { "inline_part", With("element", "element_items") },
             { "insulation", new[] { "element", "element_items", "thickness", "type" } },
             { "material", new[] { "name", "color", "transparency", "set" } },
@@ -93,6 +97,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             new[] { "OST_PipeCurves", "OST_FlexPipeCurves", "OST_DuctCurves", "OST_FlexDuctCurves", "OST_Conduit", "OST_CableTray" },
             new[] { "OST_PipeAccessory", "OST_PipeFitting", "OST_DuctAccessory", "OST_DuctFitting", "OST_MechanicalEquipment" },
             new[] { "OST_Rooms", "OST_MEPSpaces" },
+            new[] { "OST_RoomSeparationLines", "OST_Walls" },
             Furnishing(),
         };
 
@@ -119,7 +124,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public static List<string> Related(IEnumerable<string> categories)
         {
             var own = new HashSet<string>(categories);
-            var rooms = own.Count > 0 && own.All(c => c is "OST_Rooms" or "OST_MEPSpaces");
+            var rooms = own.Count > 0 && own.All(c => c is "OST_Rooms" or "OST_MEPSpaces" or "OST_RoomSeparationLines");
             return Groups.Where(g => g.Any(own.Contains)).SelectMany(g => g).Concat(rooms ? new string[0] : Shapeless).Where(c => !own.Contains(c)).Distinct().ToList();
         }
 

@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.ShopDrawing;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -319,6 +320,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case "family_instance":
                 case "inline_part":
                 case "family_type": return typeof(FamilySymbol);
+                case CreateRailingKind.Kind: return typeof(Autodesk.Revit.DB.Architecture.RailingType);
                 case "layered_type": return typeof(HostObjAttributes);
                 default: return null;
             }
@@ -424,6 +426,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case CreateRoomKind.Space:
                     (place.Level, place.Points) = (CreateRoomKind.LevelOf(item), item.Points(1, 1));
                     break;
+                case CreateRailingKind.Kind:
+                    Railing(item, design);
+                    break;
+                case CreateRoomLineKind.Kind:
+                    CreateModelKinds.Place(item, 2);
+                    design.HasHeight = false; // they lie on their level
+                    break;
                 case "inline_part":
                     place.Points = item.Points(1, 1, CreateModelKinds.NoZ);
                     break;
@@ -431,6 +440,24 @@ namespace RevitAgent.Bridge.Tools.Checks
                     Family(item, design, type as FamilySymbol);
                     break;
             }
+        }
+
+        /// <summary>Without points it is what stands on the sides of its host, which has no place of its own to look at.</summary>
+        private static void Railing(CreateItem item, DesignItem design)
+        {
+            if (!item.Has("points"))
+            {
+                return;
+            }
+
+            var hosted = design.Raw["element"] != null || design.Raw["element_items"] != null;
+            var (_, points) = CreateModelKinds.Place(item, 2, host: CreateModelKinds.HostOf(item));
+            if (new RailingPath(points.Select(ModelSource.Of).ToList()).Problem(CheckUnit.Of(item.Unit!.Name)!) is { } problem)
+            {
+                throw ToolArgs.Invalid(problem + ".");
+            }
+
+            design.HasHeight &= !hosted; // the host carries it up and down
         }
 
         private void Family(CreateItem item, DesignItem design, FamilySymbol? symbol)
@@ -524,6 +551,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                     {
                         var run = Add(DesignForm.Line, MepElements.P(corners[i - 1]), MepElements.P(corners[i]), null);
                         (run.InPlan, run.InPieces) = (!z, true);
+                    }
+
+                    break;
+                case CreateRailingKind.Kind when place.Points != null:
+                    var path = place.Points.Select(ModelSource.Of).ToList();
+                    var rail = path.Count == 2 ? Add(DesignForm.Line, place.Points[0], place.Points[1], place.Points[0].Z) : Area(place.Points, place.Points[0].Z);
+                    (rail.Path, rail.InPlan, rail.InPieces) = (path, path.Count == 2, true);
+                    break;
+                case CreateRailingKind.Kind:
+                    break; // looked for by its host
+                case CreateRoomLineKind.Kind:
+                    for (var i = 1; i < place.Points!.Count; i++)
+                    {
+                        var border = Add(DesignForm.Line, place.Points[i - 1], place.Points[i], null);
+                        (border.InPlan, border.InPieces, border.Level) = (true, true, place.Level!.Name);
                     }
 
                     break;
