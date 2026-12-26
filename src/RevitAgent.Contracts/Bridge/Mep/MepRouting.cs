@@ -5,7 +5,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
     using System.Linq;
 
     /// <summary>One part of the routing preferences of a pipe, duct, tray or conduit type, by the word used for it in the property routing of kind mep_type.</summary>
-    internal sealed class MepRoutingWord
+    public sealed class MepRoutingWord
     {
         public MepRoutingWord(string word, string group, string parameters, params string[] partTypes)
         {
@@ -28,7 +28,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
     }
 
     /// <summary>The routing preferences of a type, and what to do when they lack the fitting that a joint needs.</summary>
-    internal static class MepRouting
+    public static class MepRouting
     {
         public const string Segment = "segment";
         public const string Cap = "cap";

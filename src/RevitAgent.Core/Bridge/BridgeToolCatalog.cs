@@ -215,10 +215,12 @@ public static class BridgeToolCatalog
             BridgeToolNames.ModelCreateElements,
             ToolPermission.Write,
             "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns the new ids and notes on defaults it chose. " +
-            "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP segments are joined with elbows); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
+            "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP segments get elbows and transitions); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
             "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
             "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers; family (loads one found by family_search): path; " +
-            "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point.",
+            "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point; " +
+            "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element; inline_part (valve, damper): type, element, 1 point; " +
+            "insulation: element, thickness; cap (open ends): element; mep_type (pipe or duct type with its fittings): name, type to copy, routing. connections = fittings, open ends.",
             s => s
                 .String("document", EditDocArg)
                 .Units("points, elevation and other lengths")

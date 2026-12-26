@@ -135,6 +135,13 @@ public class EditToolsTests
         { "model_create_elements", """{"items":[{"kind":"solid","parts":[{"shape":"box","size":[600,400,750]}]}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"sheet"},{"kind":"solid","parts":[{"shape":"box","size":[600,400,750]},{"shape":"cylinder","radius":20}]}]}""", "items[1] (solid): parts[1] (cylinder): needs height" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"solid","parts":"none"}]}""", "items[0] (solid): 'parts' must list 1 to 200 shapes" },
+        { "model_create_elements", """{"items":[{"kind":"fitting"},{"kind":"inline_part","type":"Valve","element":7}]}""", "items[0] (fitting) needs element; items[1] (inline_part) needs points" },
+        { "model_create_elements", """{"items":[{"kind":"insulation","element":[7]},{"kind":"mep_type","type":"Standard"}]}""", "items[0] (insulation) needs thickness; items[1] (mep_type) needs name" },
+        { "model_create_elements", """{"items":[{"kind":"insulation","element":[7],"thickness":25}]}""", "units must say" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"tolerance":25}]}""", "units must say" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"junction":"wye"}]}""", "items[0] (fitting).junction must be one of tee, takeoff" },
+        { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":{"bend":"Elbow: Standard"}}]}""", "routing has unknown bend; it is {part: type name or id} with the parts segment, elbow, tee" },
+        { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":"Elbow"}]}""", "items[0] (mep_type): routing must be an object" },
         { "model_transform_elements", """{"action":"scale","ids":[1]}""", "'action' must be one of move, copy, rotate, delete" },
         { "model_transform_elements", """{"action":"delete","ids":[]}""", "ids must list" },
         { "model_transform_elements", """{"action":"move","ids":[1]}""", "move needs vector" },
@@ -225,6 +232,30 @@ public class EditToolsTests
         Assert.Equal("cable_tray", items[0].GetProperty("kind").GetString());
         Assert.Equal(1000, items[0].GetProperty("points")[1][0].GetDouble());
         Assert.Equal("floor_plan", items[1].GetProperty("view_type").GetString());
+    }
+
+    [Fact]
+    public async Task Create_ForwardsAPipeSystem_WithEarlierItemsByIndex_AndListsSentAsText()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"mep type","type":"Standard","name":"Steel","junction":"Takeoff","routing":"{\"elbow\":\"Elbow: Standard\",\"tee\":[11,12]}"},
+              {"kind":"pipe","type":"Steel","points":[[0,0,3000],[4000,0,3000],[8000,0,3000]],"sizes":"[[100],[80]]","slope":1,"any_size":true},
+              {"kind":"pipe","type":"Steel","points":[[2000,0,3000],[2000,3000,3000]],"element":"[77]"},
+              {"kind":"fitting","element_items":"[1,2]","tolerance":20},
+              {"kind":"inline_part","type":"Valve: 100","element_items":1,"points":[[1000,0]],"rotation":90},
+              {"kind":"insulation","element_items":[1,2],"thickness":25},
+              {"kind":"cap","element_items":[2]}]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal("mep_type", items[0].GetProperty("kind").GetString());
+        Assert.Equal("takeoff", items[0].GetProperty("junction").GetString());
+        Assert.Equal(12, items[0].GetProperty("routing").GetProperty("tee")[1].GetInt32());
+        Assert.Equal(80, items[1].GetProperty("sizes")[1][0].GetInt32());
+        Assert.Equal(77, items[2].GetProperty("element")[0].GetInt32());
+        Assert.Equal(2, items[3].GetProperty("element_items")[1].GetInt32());
+        Assert.Equal(1, items[4].GetProperty("element_items").GetInt32());
     }
 
     [Fact]
