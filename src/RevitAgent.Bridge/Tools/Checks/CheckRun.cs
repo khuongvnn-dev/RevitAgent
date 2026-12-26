@@ -1,0 +1,207 @@
+namespace RevitAgent.Bridge.Tools.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Wire;
+    using RevitAgent.Contracts.Protocol;
+
+    /// <summary>One call of model_check: what is in its scope and what the caller asked for. The checks share what is slow to read.</summary>
+    internal sealed class CheckRun
+    {
+        private readonly bool _scopeGiven;
+        private readonly WireObject _leftOut = new WireObject();
+        private List<ModelSource>? _sources;
+        private RunGraph? _graph;
+
+        public CheckRun(ToolContext ctx)
+        {
+            var args = ctx.Args;
+            Doc = ctx.Document();
+            var unit = args.Str(LengthUnit.Argument);
+            Unit = CheckUnit.Of(unit ?? "mm") ?? throw ToolArgs.Invalid("Unknown units '" + unit + "'. Use one of: " + string.Join(", ", Contracts.Bridge.EditVocabulary.LengthUnits) + ".");
+            Clearance = Length(args, "clearance");
+            var against = args.List("against");
+            Against = against.Where(a => !IsId(a)).Select(a => ModelTools.ResolveCategory(Doc, WireValues.AsString(a) ?? string.Empty).Id).ToList();
+            AgainstIds = new HashSet<long>(against.Where(IsId).Select(a => WireValues.AsLong(a)!.Value));
+            Sleeves = args.List("sleeves").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).ToList();
+            Clock = new CheckClock(Math.Max(1, Math.Min(args.Long("max_seconds") ?? CheckVocabulary.DefaultSeconds, CheckVocabulary.MaxSeconds)));
+            Elements = Scope(args, out _scopeGiven);
+        }
+
+        public Document Doc { get; }
+
+        public CheckUnit Unit { get; }
+
+        public CheckClock Clock { get; }
+
+        /// <summary>In feet; 0 when the caller asked for none.</summary>
+        public double Clearance { get; }
+
+        /// <summary>The categories of the other side; empty when the caller named none.</summary>
+        public List<ElementId> Against { get; }
+
+        public HashSet<long> AgainstIds { get; }
+
+        /// <summary>Families or categories that count as sleeves; empty: whatever stands around the run.</summary>
+        public List<string> Sleeves { get; }
+
+        /// <summary>The elements of the model in the scope of the call: what is built, without annotation, links and what belongs to a view.</summary>
+        public List<Element> Elements { get; }
+
+        /// <summary>The caller limited the scope himself.</summary>
+        public bool ScopeGiven => _scopeGiven;
+
+        public List<RevitLinkInstance> LinksNotLoaded { get; } = new List<RevitLinkInstance>();
+
+        /// <summary>The model first, then its loaded links.</summary>
+        public List<ModelSource> Sources => _sources ??= ModelSource.All(Doc, LinksNotLoaded);
+
+        /// <summary>The runs of the whole model, so that a scope that holds only a part of a run does not cut it.</summary>
+        public RunGraph Graph => _graph ??= MepReader.Graph(new FilteredElementCollector(Doc).WhereElementIsNotElementType()
+            .WherePasses(new LogicalOrFilter(new ElementClassFilter(typeof(MEPCurve)), new LogicalOrFilter(new ElementClassFilter(typeof(FamilyInstance)), new ElementClassFilter(typeof(FabricationPart))))));
+
+        public WireObject ScopeInfo()
+        {
+            var o = new WireObject { { "elements", Elements.Count } };
+            if (_leftOut.Count > 0)
+            {
+                o["left_out"] = _leftOut;
+            }
+
+            return o;
+        }
+
+        /// <summary>id, category and type of an element, and the link it is in.</summary>
+        public WireObject Describe(Element e, ModelSource? source = null)
+        {
+            var o = new WireObject { { "id", Ids.Of(e.Id) }, { "category", e.Category?.Name }, { "type", TypeName(e) } };
+            if (source?.Link is { } link)
+            {
+                o["link"] = source.Doc.Title;
+                o["link_id"] = Ids.Of(link.Id);
+            }
+
+            return o;
+        }
+
+        public static string? TypeName(Element e) => e.Document.GetElement(e.GetTypeId()) is ElementType t ? Find.TypeName(t) : Tools.Describe.SafeName(e);
+
+        public static bool Is(Element e, BuiltInCategory category) => e.Category is { } c && Ids.Of(c.Id) == (long)category;
+
+        /// <summary>Names the links whose content nobody can see now.</summary>
+        public void NameMissingLinks(CheckResult result)
+        {
+            _ = Sources;
+            foreach (var link in LinksNotLoaded)
+            {
+                result.NotChecked("a link that is not loaded: what is in it was not looked at", Ids.Of(link.Id));
+            }
+        }
+
+        private static bool IsId(object? value) => value is long || (value is string s && long.TryParse(s, out _));
+
+        private double Length(ToolArgs args, string name)
+        {
+            try
+            {
+                return WireValues.AsDouble(args.Raw[name]) is { } value
+                    ? value >= 0 ? Unit.ToFeet(value) : throw ToolArgs.Invalid("'" + name + "' must not be negative.")
+                    : 0;
+            }
+            catch (FormatException)
+            {
+                throw ToolArgs.Invalid("'" + name + "' must be a number in units.");
+            }
+        }
+
+        private List<Element> Scope(ToolArgs args, out bool given)
+        {
+            var ids = args.IdList("ids");
+            var categories = args.List("categories").Select(c => ModelTools.ResolveCategory(Doc, WireValues.AsString(c) ?? string.Empty).Id).ToList();
+            var view = args.Long("view_id");
+            var level = args.Has("level") ? Find.Level(Doc, args.Raw["level"]) : null;
+            given = ids.Count > 0 || categories.Count > 0 || view.HasValue || level != null;
+
+            IEnumerable<Element> elements;
+            if (ids.Count > 0)
+            {
+                var missing = ids.Where(i => Doc.GetElement(Ids.Make(i)) == null).ToList();
+                if (missing.Count > 0)
+                {
+                    throw new BridgeToolException(GatewayErrorCodes.NotFound, "No element with id " + string.Join(", ", missing.Take(20)) + " in '" + Doc.Title + "'.");
+                }
+
+                elements = ids.Distinct().Select(i => Doc.GetElement(Ids.Make(i)));
+                if (categories.Count > 0)
+                {
+                    elements = elements.Where(e => e.Category != null && categories.Contains(e.Category.Id));
+                }
+            }
+            else
+            {
+                var collector = view.HasValue ? new FilteredElementCollector(Doc, Find.ById(Doc, view.Value, "view_id").Id) : new FilteredElementCollector(Doc);
+                collector = collector.WhereElementIsNotElementType();
+                elements = categories.Count > 0 ? collector.WherePasses(new ElementMulticategoryFilter(categories)) : collector;
+            }
+
+            var result = new List<Element>();
+            int options = 0, demolished = 0;
+            foreach (var e in elements)
+            {
+                if (e is ElementType || e.ViewSpecific || e is RevitLinkInstance || !(e.Category is { CategoryType: CategoryType.Model }))
+                {
+                    continue;
+                }
+
+                if (level != null && LevelReader.LevelOf(e)?.Id != level.Id)
+                {
+                    continue;
+                }
+
+                if (e.DesignOption is { IsPrimary: false })
+                {
+                    options++;
+                }
+                else if (!ModelSource.IsBuilt(e))
+                {
+                    demolished++;
+                }
+                else
+                {
+                    result.Add(e);
+                }
+            }
+
+            if (options > 0)
+            {
+                _leftOut["in_other_design_options"] = options;
+            }
+
+            if (demolished > 0)
+            {
+                _leftOut["demolished"] = demolished;
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>The level an element belongs to, wherever Revit keeps it for that kind of element.</summary>
+    internal static class LevelReader
+    {
+        private static readonly BuiltInParameter[] Names =
+        {
+            BuiltInParameter.FAMILY_LEVEL_PARAM, BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM, BuiltInParameter.INSTANCE_SCHEDULE_ONLY_LEVEL_PARAM,
+            BuiltInParameter.SCHEDULE_LEVEL_PARAM, BuiltInParameter.RBS_START_LEVEL_PARAM, BuiltInParameter.WALL_BASE_CONSTRAINT, BuiltInParameter.ROOF_BASE_LEVEL_PARAM,
+            BuiltInParameter.ROOF_CONSTRAINT_LEVEL_PARAM, BuiltInParameter.STAIRS_BASE_LEVEL_PARAM, BuiltInParameter.LEVEL_PARAM,
+        };
+
+        public static Level? LevelOf(Element e) =>
+            e.Document.GetElement(e.LevelId ?? ElementId.InvalidElementId) as Level
+            ?? (MepReader.IsRun(e) ? ((MEPCurve)e).ReferenceLevel : null)
+            ?? Names.Select(n => e.get_Parameter(n)).Where(p => p is { StorageType: StorageType.ElementId }).Select(p => e.Document.GetElement(p!.AsElementId()) as Level).FirstOrDefault(l => l != null);
+    }
+}

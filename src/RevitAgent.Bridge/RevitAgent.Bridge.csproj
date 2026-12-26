@@ -94,6 +94,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\ToolInput.cs" Link="Shared\ToolInput.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WallOutline.cs" Link="Shared\WallOutline.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WindowClasses.cs" Link="Shared\WindowClasses.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Checks\*.cs" LinkBase="Shared\Checks" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireJson.cs" Link="Shared\WireJson.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireFraming.cs" Link="Shared\WireFraming.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\BridgeServerCore.cs" Link="Shared\BridgeServerCore.cs" />

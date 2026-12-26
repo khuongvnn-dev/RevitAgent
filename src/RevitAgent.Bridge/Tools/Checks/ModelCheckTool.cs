@@ -1,0 +1,50 @@
+namespace RevitAgent.Bridge.Tools.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Wire;
+
+    /// <summary>
+    /// model_check: measures a model and reports what it finds; it never changes anything and needs no transaction. The decisions are plain
+    /// C# in Contracts/Bridge/Checks, where they are unit-tested; the classes here only read Revit.
+    /// </summary>
+    internal static class ModelCheckTool
+    {
+        private static readonly Dictionary<string, Func<CheckRun, CheckResult>> Checks = new Dictionary<string, Func<CheckRun, CheckResult>>
+        {
+            { CheckVocabulary.Penetrations, PenetrationCheck.Run },
+        };
+
+        public static object? Run(ToolContext ctx)
+        {
+            var asked = ctx.Args.List("checks").Select(WireValues.AsString).ToList();
+            var unknown = asked.Where(c => CheckVocabulary.Check(c) == null).ToList();
+            if (asked.Count == 0 || unknown.Count > 0)
+            {
+                throw ToolArgs.Invalid((unknown.Count > 0 ? "Unknown check '" + unknown[0] + "'. " : string.Empty) + "'checks' must list one or more of: " + string.Join(", ", CheckVocabulary.All) + ".");
+            }
+
+            var run = new CheckRun(ctx);
+            var (offset, limit) = (ctx.Args.Offset(), ctx.Args.Limit("limit", CheckVocabulary.DefaultLimit, CheckVocabulary.MaxLimit));
+            var names = CheckVocabulary.All.Where(c => asked.Any(a => CheckVocabulary.Check(a) == c)).ToList();
+            var results = new List<CheckResult>();
+            foreach (var name in names)
+            {
+                run.Clock.Next(names.Count - results.Count);
+                results.Add(Checks[name](run));
+            }
+
+            return new WireObject
+            {
+                { "document", run.Doc.Title },
+                { "units", run.Unit.Name },
+                { "scope", run.ScopeInfo() },
+                { "complete", results.All(r => r.Complete) },
+                { "elapsed_ms", (long)(run.Clock.Elapsed * 1000) },
+                { "checks", results.Select(r => r.ToWire(run.Clock, offset, limit)).ToList() },
+            };
+        }
+    }
+}

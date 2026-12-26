@@ -1,0 +1,129 @@
+namespace RevitAgent.Contracts.Bridge.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+
+    /// <summary>
+    /// The fixed words and limits of model_check: the gateway writes them into the schema and the Bridge accepts exactly them. Shared
+    /// (linked source) by the gateway and the Bridge. Plain C# for net48 and net8+.
+    /// </summary>
+    public static class CheckVocabulary
+    {
+        public const string OpenEnds = "open_ends";
+        public const string Joints = "joints";
+        public const string Duplicates = "duplicates";
+        public const string Clash = "clash";
+        public const string Penetrations = "penetrations";
+        public const string HostsLevels = "hosts_levels";
+        public const string Rules = "rules";
+        public const string Lod = "lod";
+
+        public const int DefaultLimit = 20;
+        public const int MaxLimit = 500;
+        public const int DefaultSeconds = 120;
+
+        /// <summary>Below the timeout of the tool, so that the answer still arrives.</summary>
+        public const int MaxSeconds = 270;
+
+        /// <summary>Values of <c>checks</c>, in the order in which they run.</summary>
+        public static readonly string[] All = { OpenEnds, Joints, Duplicates, Clash, Penetrations, HostsLevels, Rules, Lod };
+
+        /// <summary>What a run is expected to go through, when the caller names nothing.</summary>
+        public static readonly string[] HostCategories = { "OST_Walls", "OST_Floors", "OST_Roofs", "OST_StructuralFraming" };
+
+        /// <summary>Pipes, ducts, trays and conduits with everything in them; the first side of a clash when the caller names no scope.</summary>
+        public static readonly string[] MepCategories =
+        {
+            "OST_PipeCurves", "OST_FlexPipeCurves", "OST_PipeFitting", "OST_PipeAccessory", "OST_DuctCurves", "OST_FlexDuctCurves", "OST_DuctFitting", "OST_DuctAccessory",
+            "OST_DuctTerminal", "OST_CableTray", "OST_CableTrayFitting", "OST_Conduit", "OST_ConduitFitting", "OST_MechanicalEquipment", "OST_PlumbingFixtures",
+            "OST_Sprinklers", "OST_ElectricalEquipment", "OST_FabricationPipework", "OST_FabricationDuctwork", "OST_FabricationContainment",
+        };
+
+        /// <summary>What MEP must not touch at all; walls and floors are left to penetrations, because a run has to go through them.</summary>
+        public static readonly string[] StructureCategories = { "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFoundation", "OST_Stairs" };
+
+        /// <summary>The name of a check as the schema spells it ("Open ends" and "open-ends" are open_ends); null when there is none.</summary>
+        public static string? Check(string? word)
+        {
+            var plain = (word ?? string.Empty).Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_');
+            return Array.IndexOf(All, plain) >= 0 ? plain : null;
+        }
+    }
+
+    /// <summary>
+    /// The time a call may take. Revit's main thread cannot be interrupted, so every loop of a check asks here and stops by itself. Each
+    /// check gets an equal share of what is left; what it does not use goes to the next one.
+    /// </summary>
+    public sealed class CheckClock
+    {
+        private readonly Func<double> _elapsed;
+        private double _end;
+
+        /// <param name="elapsed">Seconds since the start of the call (tests give their own).</param>
+        public CheckClock(double seconds, Func<double>? elapsed = null)
+        {
+            Seconds = seconds;
+            if (elapsed == null)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                elapsed = () => watch.Elapsed.TotalSeconds;
+            }
+
+            _elapsed = elapsed;
+            _end = seconds;
+        }
+
+        public double Seconds { get; }
+
+        public double Elapsed => _elapsed();
+
+        public bool IsOver => _elapsed() >= _end;
+
+        /// <summary>Starts the next of <paramref name="left"/> checks.</summary>
+        public void Next(int left)
+        {
+            var now = _elapsed();
+            _end = now + (Math.Max(0, Seconds - now) / Math.Max(1, left));
+        }
+    }
+
+    /// <summary>Turns feet into the unit of the call, rounded to what a measurement in a model is worth (0.1 mm).</summary>
+    public sealed class CheckUnit
+    {
+        private readonly double _feet;
+        private readonly int _digits;
+
+        private CheckUnit(string name, double feet, int digits)
+        {
+            Name = name;
+            _feet = feet;
+            _digits = digits;
+        }
+
+        public string Name { get; }
+
+        /// <summary>One of <see cref="EditVocabulary.LengthUnits"/>; null for another word.</summary>
+        public static CheckUnit? Of(string? name)
+        {
+            var plain = name?.Trim().ToLowerInvariant();
+            return EditVocabulary.FeetPer(plain) is { } feet ? new CheckUnit(plain!, feet, plain == "mm" ? 1 : plain == "cm" ? 2 : plain == "in" ? 3 : 4) : null;
+        }
+
+        public double ToFeet(double value) => value * _feet;
+
+        public double Length(double feet) => Math.Round(feet / _feet, _digits);
+
+        /// <summary>In the cube of the unit.</summary>
+        public double Volume(double cubicFeet) => Math.Round(cubicFeet / (_feet * _feet * _feet), Name == "mm" ? 0 : Name == "cm" ? 1 : 6);
+
+        public List<object?> Point(P3 p) => new List<object?> { Length(p.X), Length(p.Y), Length(p.Z) };
+
+        /// <summary>"12.5 mm", for messages.</summary>
+        public string Text(double feet) => Length(feet).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Name;
+
+        /// <summary>"100 mm" or "300 x 200 mm": the outside of a run or the free opening of a sleeve.</summary>
+        public string Size(bool round, double width, double height) =>
+            (round ? string.Empty : Length(width).ToString(System.Globalization.CultureInfo.InvariantCulture) + " x ") + Text(round ? width : height);
+    }
+}
