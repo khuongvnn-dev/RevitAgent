@@ -52,6 +52,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private const string Drawing = "it belongs to a drawing, not to the building";
 
+        private static readonly string[] Room = { "points", "level", "elevation", "set", "top_level", "top_offset", "name", "number" };
+
         /// <summary>The properties of an item that are compared, for every kind that is.</summary>
         public static readonly IReadOnlyDictionary<string, string[]> Judged = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
@@ -68,12 +70,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "ground", With("holes") },
             { "roof", With("holes", "slope", "slope_edges", "overhang") },
             { "stair", With("top_level", "width", "risers") },
-            { "solid", With("parts", "rotation", "category", "name") },
-            { "room", With("top_level", "top_offset", "name", "number") },
-            { "space", With("top_level", "top_offset", "name", "number") },
+            { "solid", new[] { "points", "level", "elevation", "set", "parts", "rotation", "category", "name", "material" } },
+            { "room", Room },
+            { "space", Room },
             { "railing", With("element", "element_items") },
             { "room_separation", new[] { "points", "level", "set" } }, // its lines lie on the level, whatever height the points have
-            { "inline_part", With("element", "element_items") },
+            { "inline_part", new[] { "points", "type", "set", "element", "element_items" } }, // the run it sits in gives the height
             { "insulation", new[] { "element", "element_items", "thickness", "type" } },
             { "material", new[] { "name", "color", "transparency", "set" } },
             { "layered_type", new[] { "name", "type", "layers", "set" } },

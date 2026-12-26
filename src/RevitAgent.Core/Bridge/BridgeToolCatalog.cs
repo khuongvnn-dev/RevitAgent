@@ -28,6 +28,8 @@ public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, 
 /// SANDBOX_VIOLATION unless that file is inside the sandbox, and forwards <c>document</c> pinned to that full path.</param>
 /// <param name="Picture">The PNG that goes with an answer, for the agent to see; null when the answer has none.</param>
 /// <param name="SandboxWhen">The same as <paramref name="SandboxDocument"/>, for the calls (prepared arguments) for which it is true.</param>
+/// <param name="TellCopy">For the calls for which it is true the gateway looks in the same way whether the document is a sandbox copy, and tells the
+/// Bridge (<see cref="Contracts.Bridge.Checks.CheckVocabulary.OnCopy"/>), which can do more there. Another document is no error: the call goes on without.</param>
 public sealed record BridgeToolDefinition(
     string Name,
     ToolPermission Permission,
@@ -39,7 +41,8 @@ public sealed record BridgeToolDefinition(
     bool WatchDialogs = false,
     bool SandboxDocument = false,
     Func<JsonElement, byte[]?>? Picture = null,
-    Func<JsonObject, bool>? SandboxWhen = null);
+    Func<JsonObject, bool>? SandboxWhen = null,
+    Func<JsonObject, bool>? TellCopy = null);
 
 /// <summary>The Bridge-backed gateway tools (doc_*, model_*, schedule_*, ribbon/command/view/selection/dialog).</summary>
 public static class BridgeToolCatalog
@@ -225,7 +228,7 @@ public static class BridgeToolCatalog
             "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns the new ids, notes on defaults it chose and what 'differs' there. " +
             "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP segments get elbows and transitions); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
             "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
-            "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers; family (loads one found by family_search): path; " +
+            "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers (none = its own); family (loads one found by family_search): path; " +
             "family_type (of any family or system family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point; " +
             "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element (type); inline_part (valve, damper): type, element, 1 point; " +
             "insulation: element, thickness; cap (open ends): element; mep_type (pipe or duct type with its fittings): name, type to copy, routing. connections = fittings, open ends. " +
@@ -280,7 +283,8 @@ public static class BridgeToolCatalog
             ModelCheckSupport.Description,
             ModelCheckSupport.Arguments,
             TimeoutSeconds: ModelCheckSupport.TimeoutSeconds,
-            Prepare: ModelCheckSupport.Prepare),
+            Prepare: ModelCheckSupport.Prepare,
+            TellCopy: ModelCheckSupport.AsksForASwing),
 
         new BridgeToolDefinition(
             BridgeToolNames.ScheduleListSchedulableCategories,

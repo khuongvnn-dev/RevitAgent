@@ -46,7 +46,7 @@ public static class EditToolSupport
         ["roof"] = ["points"],
         ["stair"] = ["points", "top_level"],
         ["material"] = ["name"],
-        ["layered_type"] = ["name", "type", "layers"],
+        ["layered_type"] = ["name", "type"],
         ["family"] = ["path"],
         ["family_type"] = ["name", "type"],
         ["solid"] = ["parts"],

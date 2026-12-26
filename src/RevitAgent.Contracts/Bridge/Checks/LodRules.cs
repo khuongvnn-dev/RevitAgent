@@ -134,6 +134,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public const string NoDesign = "These grades do not say whether the model matches the design: ask the check design with the items.";
 
+        public const string DesignInPart = "as_designed holds only as far as it was compared: the item of this element asks for more, see the notes of the check design";
+
         public const string Run = "run";
         public const string Fitting = "fitting";
         public const string Equipment = "equipment";

@@ -190,6 +190,10 @@ namespace RevitAgent.Bridge.Tools
             {
                 check.Length("outer face from the points", line.Depth, (face[0].Origin - from).DotProduct(outside));
             }
+            else
+            {
+                c.Gaps?.Add("Revit gives this wall no flat outer face to measure from", "location_line");
+            }
         }
 
         /// <summary>A wall made from the corners of its face.</summary>
@@ -233,6 +237,7 @@ namespace RevitAgent.Bridge.Tools
             if (faces.Count == 0)
             {
                 CompareBox(check, slab, loops[0]);
+                c.Gaps?.Add("Revit gives this " + c.Kind + " no level face to measure", "holes");
             }
             else
             {
@@ -273,9 +278,15 @@ namespace RevitAgent.Bridge.Tools
             {
                 var outline = c.Place.Loops![0];
                 CompareBox(c.Check(ground), ground, outline.Select(Flat).ToList());
+                c.Gaps?.Add("only the outline and the height of a ground are measured", "holes");
                 if (!c.SetMovesIt)
                 {
                     c.Check(ground).Length("highest z", outline.Max(p => p.Z), HeightByBox(ground, bottom: false));
+                }
+
+                if (c.Design != null)
+                {
+                    LevelOf(c, c.Design, ground);
                 }
             }
         }
@@ -312,20 +323,33 @@ namespace RevitAgent.Bridge.Tools
             if (c.Place.Z is { } z && !c.SetMovesIt)
             {
                 check.Length("eave (z)", z, Above(roof, roof.LevelId, BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM));
-                var slopes = roof.GetProfiles().Cast<ModelCurveArray>().SelectMany(l => l.Cast<ModelCurve>()).Where(l => roof.get_DefinesSlope(l))
-                    .Select(l => Math.Atan(roof.get_SlopeAngle(l)) * 180 / Math.PI).ToList(); // Revit keeps rise over run
-                if (c.Names("slope_edges"))
-                {
-                    check.Quantity("sloping edges", c.Place.Count!.Value, slopes.Count, 0, null);
-                }
+            }
 
-                if (slopes.Count > 0 && c.Names("slope"))
-                {
-                    check.Angle("slope", c.Place.Degrees, slopes.OrderByDescending(s => Math.Abs(s - c.Place.Degrees)).First());
-                }
+            if (c.Design != null || !c.SetMovesIt)
+            {
+                Slopes(c, check, roof);
             }
 
             LevelOf(c, check, roof);
+        }
+
+        private static void Slopes(Case c, Comparison check, FootPrintRoof roof)
+        {
+            var slopes = roof.GetProfiles().Cast<ModelCurveArray>().SelectMany(l => l.Cast<ModelCurve>()).Where(l => roof.get_DefinesSlope(l))
+                .Select(l => Math.Atan(roof.get_SlopeAngle(l)) * 180 / Math.PI).ToList(); // Revit keeps rise over run
+            if (c.Names("slope_edges"))
+            {
+                check.Quantity("sloping edges", c.Place.Count!.Value, slopes.Count, 0, null);
+            }
+
+            if (slopes.Count > 0 && c.Names("slope"))
+            {
+                check.Angle("slope", c.Place.Degrees, slopes.OrderByDescending(s => Math.Abs(s - c.Place.Degrees)).First());
+            }
+            else if (c.Place.Count > 0)
+            {
+                c.Gaps?.Add("no edge of this roof defines a slope (it is flat, or has a slope arrow)", "slope");
+            }
         }
 
         private static void Stair(Case c)
@@ -378,7 +402,11 @@ namespace RevitAgent.Bridge.Tools
                     ? line.Origin + line.Direction.Multiply((p - line.Origin).DotProduct(line.Direction))
                     : axis.Project(CreateModelKinds.At(p, axis.GetEndPoint(0).Z)).XYZPoint;
                 check.Point("place along the wall", Flat(OnAxis(points[0])), at.Count == 0 ? null : Flat(OnAxis(at[0])));
-                if (!c.SetMovesIt && f.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) != null)
+                if (f.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) == null)
+                {
+                    c.Gaps?.Add("this family has no sill height", "elevation", DesignGaps.Z);
+                }
+                else if (!c.SetMovesIt)
                 {
                     check.Length("sill (z)", points[0].Z, Above(f, f.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM));
                 }
@@ -390,7 +418,8 @@ namespace RevitAgent.Bridge.Tools
             }
             else if (kind == FamilyPlacementType.OneLevelBasedHosted)
             {
-                check.Point("point", Flat(points[0]), at.Count == 0 ? null : Flat(at[0])); // a floor or ceiling decides the height
+                check.Point("point", Flat(points[0]), at.Count == 0 ? null : Flat(at[0]));
+                c.Gaps?.Add("its floor or ceiling decides the height of this family", "elevation", DesignGaps.Z);
             }
             else if (kind == FamilyPlacementType.TwoLevelsBased)
             {
@@ -417,10 +446,15 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            if (c.Item.Has("element") && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased && c.Item.IdList("element") is { Count: > 0 } hosts)
+            var isNamed = c.Item.Has("element") || c.Item.Has("element_items");
+            if (isNamed && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased && c.Item.IdList("element") is { Count: > 0 } hosts)
             {
                 var host = f.Host == null ? default(long?) : Ids.Of(f.Host.Id);
                 check.Text("host", WireValues.AsString(host != null && hosts.Contains(host.Value) ? host.Value : hosts[0]), host == null ? null : WireValues.AsString(host.Value));
+            }
+            else if (isNamed)
+            {
+                c.Gaps?.Add("this family stands without a host, or what is named is not in the model", "element", "element_items");
             }
 
             LevelOf(c, check, f);
@@ -461,6 +495,10 @@ namespace RevitAgent.Bridge.Tools
             {
                 check.Point("lowest corner", asked.Low, Full(box.Min));
                 check.Point("highest corner", asked.High, Full(box.Max));
+            }
+            else
+            {
+                c.Gaps?.Add("a solid with a round part has no corners to measure", "points", DesignGaps.Z, "elevation", "rotation");
             }
         }
 
@@ -513,10 +551,10 @@ namespace RevitAgent.Bridge.Tools
         private static void LayeredType(Case c)
         {
             Named(c);
-            if (c.Elements.FirstOrDefault() is HostObjAttributes type)
+            if (c.Elements.FirstOrDefault() is HostObjAttributes type && c.Place.Width is { } width) // null: the copied type has no layers either
             {
                 var layers = type.GetCompoundStructure();
-                c.Check(type).Length("thickness", c.Place.Width!.Value, layers?.GetWidth());
+                c.Check(type).Length("thickness", width, layers?.GetWidth());
                 c.Check(type).Quantity("layers", c.Place.Count!.Value, layers?.LayerCount, 0, null);
             }
         }
@@ -591,12 +629,24 @@ namespace RevitAgent.Bridge.Tools
             check.Point("largest x, y", high, got?.High);
         }
 
-        /// <summary>Only for a level the caller named: a chosen one is in the notes.</summary>
+        /// <summary>
+        /// Only for a level the caller named: a chosen one is in the notes. For an element that has none of its own the level only says from where
+        /// its height counts, so it is compared with the height.
+        /// </summary>
         internal static void LevelOf(Case c, Comparison check, Element e)
         {
-            if (c.Item.Has("level") && c.Place.Level is { } asked && ((e as MEPCurve)?.ReferenceLevel ?? c.Doc.GetElement(e.LevelId) as Level) is { } level)
+            if (!c.Item.Has("level") || !(c.Place.Level is { } asked))
+            {
+                return;
+            }
+
+            if (((e as MEPCurve)?.ReferenceLevel ?? c.Doc.GetElement(e.LevelId) as Level ?? (c.Design == null ? null : LevelReader.LevelOf(e))) is { } level)
             {
                 check.Text("level", asked.Name, level.Name);
+            }
+            else if (c.SetMovesIt)
+            {
+                c.Gaps?.Add("Revit gives this element no level, and its height was not compared either", "level");
             }
         }
 
@@ -648,6 +698,9 @@ namespace RevitAgent.Bridge.Tools
 
             /// <summary>With <see cref="Design"/>: the API names of the parameters in 'set', which nobody has written here.</summary>
             public IReadOnlyList<string?> SetNames { get; set; } = new string?[0];
+
+            /// <summary>With <see cref="Design"/>: takes what the item asks for and nothing is compared with.</summary>
+            public DesignGaps? Gaps { get; set; }
 
             /// <summary>With <see cref="Design"/>: false when the item says nothing about the height.</summary>
             public bool HasHeight { get; set; } = true;

@@ -35,6 +35,7 @@ namespace RevitAgent.Bridge.Tools
         internal const double Millimeter = 1 / 304.8;
         internal const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
         private const double DefaultHeight = 3000 * Millimeter;
+        private const double NearHeight = 1500 * Millimeter; // a wall this much over or under a point is told as near
         private const double GridMargin = 10; // feet above the highest and below the lowest level
         internal const double NoZ = -1e9; // marks a point that was given without z
         private const double Parallel = 1 - 1e-6; // cosine of the angle up to which two directions count as the same
@@ -325,7 +326,7 @@ namespace RevitAgent.Bridge.Tools
                 var inWall = IsCategory(symbol, BuiltInCategory.OST_Doors) || IsCategory(symbol, BuiltInCategory.OST_Windows)
                     || symbol.Family.get_Parameter(BuiltInParameter.FAMILY_HOSTING_BEHAVIOR)?.AsInteger() == (int)FamilyHostingBehavior.Wall;
                 host = (inWall ? WallAt(doc, points[0]) : null) ?? throw ToolArgs.Invalid(
-                    "'" + Find.TypeName(symbol) + "' needs a host" + (inWall ? " and no wall contains points[0]" : string.Empty) + ": pass the id of the host as 'element'.");
+                    "'" + Find.TypeName(symbol) + "' needs a host" + (inWall ? " and no wall contains points[0]" + OverOrUnder(item, points[0]) : string.Empty) + ": pass the id of the host as 'element'.");
                 item.Notes.Add("element not given: used the wall " + Ids.Of(host.Id) + " at the point.");
             }
 
@@ -674,18 +675,32 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The wall whose thickness contains the point, or null.</summary>
         private static Wall? WallAt(Document doc, XYZ point)
         {
+            doc.Regenerate(); // a wall made by an earlier item has no bounding box before
+            return WallsAt(doc, point, 0.1, 1).FirstOrDefault(); // from 30 mm up: not the wall of the storey below
+        }
+
+        /// <summary>The walls whose thickness contains the point in plan, between two heights over it; the nearest axis first.</summary>
+        private static IEnumerable<Wall> WallsAt(Document doc, XYZ point, double from, double to)
+        {
             double ToAxis(Wall w)
             {
                 var axis = ((LocationCurve)w.Location).Curve;
                 return axis.Distance(At(point, axis.GetEndPoint(0).Z));
             }
 
-            doc.Regenerate(); // a wall made by an earlier item has no bounding box before
-            var box = new Outline(point + new XYZ(-1, -1, 0.1), point + new XYZ(1, 1, 1)); // from 30 mm up: not the wall of the storey below
+            var box = new Outline(point + new XYZ(-1, -1, from), point + new XYZ(1, 1, to));
             return new FilteredElementCollector(doc).OfClass(typeof(Wall)).WherePasses(new BoundingBoxIntersectsFilter(box)).Cast<Wall>()
                 .Where(w => !w.IsStackedWallMember && w.WallType.Kind != WallKind.Curtain && ToAxis(w) < (w.Width / 2) + Millimeter)
-                .OrderBy(ToAxis)
-                .FirstOrDefault();
+                .OrderBy(ToAxis);
+        }
+
+        /// <summary>The wall that is there in plan, but higher or lower: a sill or a level that is off is found by this.</summary>
+        private static string OverOrUnder(CreateItem item, XYZ point)
+        {
+            var near = WallsAt(item.Doc, point, -NearHeight, NearHeight).Select(w => (Id: Ids.Of(w.Id), Box: w.get_BoundingBox(null)))
+                .Select(w => (w.Id, IsBelow: point.Z < w.Box.Min.Z, By: Math.Max(w.Box.Min.Z - point.Z, point.Z - w.Box.Max.Z))).Where(w => w.By > Millimeter).OrderBy(w => w.By).FirstOrDefault();
+            return near.Id == 0 ? string.Empty
+                : " (wall " + near.Id + " is at this place in plan, but the point lies " + Num(item, near.By) + (near.IsBelow ? " below its base" : " above its top") + ")";
         }
 
         /// <summary>The face of <paramref name="host"/> nearest to the points, with the points projected onto it.</summary>

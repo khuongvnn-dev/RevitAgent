@@ -36,7 +36,6 @@ namespace RevitAgent.Bridge.Tools.Checks
             var compare = new DesignCompare(run, reader, match);
             foreach (var item in items)
             {
-                var name = "items[" + item.Index + "] (" + item.Kind + ")";
                 if (item.NotJudged != null || result.StopIfOver(run.Clock))
                 {
                     report.NotJudged(item.Index, item.Kind, item.NotJudged ?? "the time was over before it was compared");
@@ -45,12 +44,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 try
                 {
-                    report.Item(item.Index, item.Label, item.Key, compare.Judge(item));
-                    report.Ignored(item.Index, DesignKinds.NotLookedAt(item.Kind, item.Raw.Keys.Where(k => item.Raw[k] != null)));
-                    foreach (var why in item.NotSeen)
-                    {
-                        result.NotChecked(why, name);
-                    }
+                    report.Item(item.Index, item.Label, item.Key, compare.Judge(item), item.Gaps);
                 }
                 catch (System.Exception ex) // one element that Revit cannot read does not hide what became of the others
                 {
@@ -68,6 +62,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             report.Finish();
+            if (compare.Note is { } note)
+            {
+                result.Notes.Add(note);
+            }
+
             run.Design = report;
             return result;
         }

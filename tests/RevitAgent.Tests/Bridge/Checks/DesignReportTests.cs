@@ -112,16 +112,15 @@ public class DesignReportTests
         var width = Design();
         width.Length("Width", 650 * Mm, 700 * Mm);
         report.Item(0, "wall", "a", [Right(11)]);
-        report.Item(1, "door", "b", [DesignVerdict.Of(width, 0, [12])]);
+        report.Item(1, "door", "b", [DesignVerdict.Of(width, 0, [12])], new DesignGaps("family_instance", ["kind", "type", "points", "rotation"]));
         report.Item(2, "door", "c", [new DesignVerdict(DesignReport.WrongKind) { Design = "door", Model = "window", Ids = { 13 } }]);
-        report.Item(3, "room", "d", [new DesignVerdict(DesignReport.Missing)]);
+        report.Item(3, "room", "d", [new DesignVerdict(DesignReport.Missing)], new DesignGaps("room", ["kind", "points", "rotation"])); // nobody misses it of a room that is not there
         report.Item(4, "pipe", "e", [Right(14), new DesignVerdict(DesignReport.Missing, 1), DesignVerdict.Of(width, 2, [15])]);
         report.NotJudged(5, "opening", "a hole");
-        report.Ignored(1, ["rotation"]);
         report.ExtraElement(16, "Walls", () => new WireObject { { "id", 16L } }, "stands where element 11 is");
         report.Finish();
 
-        Assert.Equal("""{"items":6,"right":1,"differs":1,"differs_only_in_constraint":0,"wrong_kind":1,"missing":2,"extra":1,"not_checked":1}""", WireJson.Serialize(result.Summary["summary"]));
+        Assert.Equal("""{"items":6,"right":1,"right_as_far_as_compared":0,"differs":1,"differs_only_in_constraint":0,"wrong_kind":1,"missing":2,"extra":1,"not_checked":1}""", WireJson.Serialize(result.Summary["summary"]));
         Assert.Equal([11, 12, 13, 14, 15], report.Compared.Order());
         Assert.Equal([12, 13, 15], report.Differing.Order());
         Assert.False(result.Complete);
@@ -167,7 +166,63 @@ public class DesignReportTests
         report.Item(0, "wall", "a", [verdict]);
         report.Finish();
         Assert.Empty(report.Differing); // the grade of the wall stays
-        Assert.Equal("""{"items":1,"right":0,"differs":0,"differs_only_in_constraint":1,"wrong_kind":0,"missing":0,"extra":0,"not_checked":0}""", WireJson.Serialize(result.Summary["summary"]));
+        Assert.Equal("""{"items":1,"right":0,"right_as_far_as_compared":0,"differs":0,"differs_only_in_constraint":1,"wrong_kind":0,"missing":0,"extra":0,"not_checked":0}""", WireJson.Serialize(result.Summary["summary"]));
+    }
+
+    /// <summary>Three windows with a wrong hinge_at that nothing could be compared with were "right", and the reason stood beside the summary only.</summary>
+    [Fact]
+    public void AnItemOfWhichSomethingAskedWasNotCompared_IsNotRight_AndTheResultNotClean()
+    {
+        var result = new CheckResult(CheckVocabulary.Design) { InScope = 5, Of = "items" };
+        var report = new DesignReport(result);
+        string[] window = ["kind", "type", "points", "opens_to", "hinge_at"];
+        foreach (var i in new[] { 0, 1, 2 })
+        {
+            var gaps = new DesignGaps("family_instance", window);
+            gaps.Add(DoorSwing.NoPlanShowsIt("Floor 2"), "opens_to", "hinge_at");
+            report.Item(i, "window", "w" + i, [Right(30 + i)], gaps);
+        }
+
+        report.Item(3, "wall", "a", [Right(40)], new DesignGaps("wall", ["kind", "points", "flip", "units"]));
+        var nobodyAsked = new DesignGaps("family_instance", ["kind", "type", "points"]);
+        nobodyAsked.Add("no parameter says its width", "sizes");
+        report.Item(4, "door", "d", [Right(41)], nobodyAsked);
+        report.Finish();
+
+        Assert.Equal("""{"items":5,"right":2,"right_as_far_as_compared":3,"differs":0,"differs_only_in_constraint":0,"wrong_kind":0,"missing":0,"extra":0,"not_checked":0}""", WireJson.Serialize(result.Summary["summary"]));
+        Assert.Equal((CheckResult.Incomplete, false, 5), (result.Result, result.Complete, result.Checked));
+        Assert.Equal([30, 31, 32], report.ComparedInPart.Order());
+        Assert.Empty(report.Differing); // lod keeps its grade and tells
+        Assert.Contains("'hinge_at' (items 0, 1, 2); 'opens_to' (items 0, 1, 2)", Assert.Single(result.Notes));
+        var reasons = WireJson.Serialize(result.ToWire(new CheckClock(10), 0, 20)["not_checked"]);
+        Assert.Contains("'opens_to' and 'hinge_at' not compared: no plan of level 'Floor 2' shows a swing", reasons);
+        Assert.Contains("items[2] (family_instance)", reasons);
+        Assert.DoesNotContain("width", reasons);
+    }
+
+    [Theory]
+    [InlineData("family_instance", "kind,type,points,rotation", "rotation")] // nothing in this check looks at it
+    [InlineData("room", "kind,points,level,type", "type")]
+    [InlineData("inline_part", "kind,type,points,element,level", "level")]
+    [InlineData("wall", "kind,points,level,location_line,flip,source,tolerance", "")]
+    [InlineData("solid", "kind,parts,points,level,material", "")]
+    public void AnAskedPropertyThatNothingLooksAt_IsAGap(string kind, string asked, string open)
+    {
+        var gaps = new DesignGaps(kind, asked.Split(','));
+        Assert.Equal(open, string.Join(",", gaps.Properties));
+        Assert.Equal(gaps.Properties.Count, gaps.Reasons.Count);
+    }
+
+    [Fact]
+    public void AReasonNamesOnlyWhatTheItemHas_AndOneAboutNothingAskedIsOnlyTold()
+    {
+        var gaps = new DesignGaps("roof", ["kind", "points", "slope", DesignGaps.Z]);
+        gaps.Add("a slope arrow", "slope", "slope_edges");
+        gaps.Add("a value in 'set' decides the height", "elevation", DesignGaps.Z);
+        gaps.Add("no level", "level");
+        gaps.Add("the railing 5 has no top rail");
+        Assert.Equal(["slope", DesignGaps.Z], gaps.Properties);
+        Assert.Equal(["'slope' not compared: a slope arrow", "'z of points' not compared: a value in 'set' decides the height", "the railing 5 has no top rail"], gaps.Reasons);
     }
 
     [Fact]

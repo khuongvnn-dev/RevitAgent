@@ -91,19 +91,37 @@ namespace RevitAgent.Contracts.Bridge
             _along);
 
         /// <summary>
-        /// Why a door that is in the model cannot be compared with the asked sides; null when it can. Where nothing is drawn, the side that the
-        /// family faces is no answer: there are families that open to the other one.
+        /// Which of the two sides that an item can ask cannot be compared with a door that is in the model, and why; empty when both can. Where nothing
+        /// is drawn, the side that the family faces is no answer: there are families that open to the other one.
         /// </summary>
-        /// <param name="level">Its name; the swing shows only in a plan.</param>
-        public string? NotSeen(bool opensTo, bool hingeAt, string level)
+        /// <param name="noSwing">Why no swing was found, as <see cref="NoPlanShowsIt"/>.</param>
+        public IEnumerable<(string Why, string[] Properties)> NotSeen(string noSwing)
         {
-            var asked = string.Join(" and ", new[] { opensTo ? "opens_to" : null, hingeAt ? "hinge_at" : null }.Where(a => a != null));
-            return asked.Length == 0 ? null
-                : Leaves == 0 ? asked + " cannot be compared: no plan of level '" + level + "' shows a swing of this family. Make one (kind view, view_type floor_plan) and check again, or look at it"
-                : hingeAt && Hinge == 0 ? "hinge_at cannot be compared: the family has hinges at both ends"
-                : opensTo && Side == 0 ? "opens_to cannot be compared: the family opens to both sides"
-                : null;
+            if (Leaves == 0)
+            {
+                yield return (noSwing, new[] { OpensTo, HingeAt });
+                yield break;
+            }
+
+            if (Hinge == 0)
+            {
+                yield return ("the family has hinges at both ends", new[] { HingeAt });
+            }
+
+            if (Side == 0)
+            {
+                yield return ("the family opens to both sides", new[] { OpensTo });
+            }
         }
+
+        public const string OpensTo = "opens_to";
+        public const string HingeAt = "hinge_at";
+
+        /// <summary>Many families draw their swing at detail level Fine alone, and the plans of a project are mostly coarser.</summary>
+        public static string NoPlanShowsIt(string level) =>
+            "no plan of level '" + level + "' shows a swing of this family. Look at it with view_export_image (ids, from plan), or make a floor plan with detail level Fine and check again";
+
+        public const string DrawsNone = "this family draws no swing, also not in a plan made for it at detail level Fine: a fixed or sliding one, or one that turns around a level axis";
 
         /// <summary>
         /// On which side of a line through <paramref name="at"/> the point lies: 1 where <paramref name="direction"/> points, -1 on the other

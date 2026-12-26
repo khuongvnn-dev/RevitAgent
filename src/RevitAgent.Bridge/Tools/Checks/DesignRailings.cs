@@ -47,16 +47,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                     var asked = "element " + hosts[0];
                     check.Text("host", asked, !railing.HasHost ? "none" : hosts.Contains(Ids.Of(railing.HostId)) ? asked : "element " + Ids.Of(railing.HostId));
                 }
-                else if (!c.SetMovesIt && !railing.HasHost)
+                else
+                {
+                    item.Gaps.Add("what it names is not in the model", "element_items");
+                }
+
+                if (hosts.Count > 0 || railing.HasHost)
+                {
+                    item.Gaps.Add("its host carries it up and down", "elevation", DesignGaps.Z);
+                }
+                else if (!c.SetMovesIt)
                 {
                     check.Length("base (z)", points[0].Z, DesignThings.HeightOf(railing));
                 }
 
-                if (c.Item.Has("level") && c.Place.Level is { } level && LevelReader.LevelOf(railing) is { } own)
-                {
-                    check.Text("level", level.Name, own.Name);
-                }
-
+                ReadBack.LevelOf(c, check, railing);
                 TopRail(check, item, railing, topRail);
             }
         }
@@ -72,6 +77,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             check.Quantity("sides with a railing", Sides, Math.Min(Sides, railings.Count), 0, null); // one side can have several
+            item.Gaps.Add("a railing on the sides of its host stands where the host does", "level", "elevation");
             railings.ForEach(compare);
             return DesignVerdict.Of(check, 0, railings.Select(r => Ids.Of(r.Id)));
         }
@@ -95,7 +101,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
             else
             {
-                item.NotSeen.Add("railing " + Ids.Of(railing.Id) + " has no top rail that could be measured");
+                item.Gaps.Add("railing " + Ids.Of(railing.Id) + " has no top rail that could be measured");
             }
         }
     }

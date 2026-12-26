@@ -31,8 +31,16 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly DesignMatch _match;
         private readonly Dictionary<ElementId, IReadOnlyList<ViewPlan>> _plans = new Dictionary<ElementId, IReadOnlyList<ViewPlan>>();
         private readonly Dictionary<ElementId, DoorSwing> _swings = new Dictionary<ElementId, DoorSwing>();
+        private readonly SwingPlans _swingPlans;
 
-        public DesignCompare(CheckRun run, DesignReader reader, DesignMatch match) => (_run, _reader, _match) = (run, reader, match);
+        public DesignCompare(CheckRun run, DesignReader reader, DesignMatch match)
+        {
+            (_run, _reader, _match) = (run, reader, match);
+            _swingPlans = new SwingPlans(run, _swings);
+        }
+
+        /// <summary>What was made and undone for the comparison; null when nothing was.</summary>
+        public string? Note => _swingPlans.Note;
 
         private Document Doc => _run.Doc;
 
@@ -87,6 +95,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Design = check,
                 HasHeight = item.HasHeight,
                 SetNames = SetNames(item, elements[0]),
+                Gaps = item.Gaps,
             };
             foreach (var e in elements)
             {
@@ -97,7 +106,14 @@ namespace RevitAgent.Bridge.Tools.Checks
             Place(c, item, part, elements);
             if (check.Count == known)
             {
-                item.NotSeen.Add("found at its place, but Revit does not say its outline, height or slope (an extrusion roof, a stair of another kind), so they are not compared");
+                item.Gaps.Add(
+                    "found at its place, but Revit does not say its outline, height or slope (an extrusion roof, a stair of another kind)",
+                    "points", DesignGaps.Z, "elevation", "level", "top_level", "slope", "slope_edges", "overhang", "holes", "width", "risers", "parts", "rotation");
+            }
+
+            if (item.HasHeight && c.SetMovesIt && !(item.Kind is "wall" or "solid"))
+            {
+                item.Gaps.Add("a value in 'set' decides the height", "elevation", DesignGaps.Z);
             }
 
             if (item.Raw["level"] != null && item.Prepared["level"] == null)
@@ -171,6 +187,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case "solid":
                     ReadBack.Compare(c);
                     ReadBack.Named(c);
+                    DesignDetails.Materials(c, item, elements[0]);
+                    break;
+                case "roof":
+                    ReadBack.Compare(c);
+                    DesignDetails.RoofHoles(c, elements[0] as FootPrintRoof);
+                    break;
+                case CreateRoofStairKinds.Stair:
+                    ReadBack.Compare(c);
+                    DesignDetails.StairLevels(c, (Autodesk.Revit.DB.Architecture.Stairs)elements[0]);
                     break;
                 case CreateRoomKind.Room:
                 case CreateRoomKind.Space:
@@ -234,19 +259,24 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Gable(c, walls[0], face, pieces.Max(p => Math.Max(p.GiveFrom, p.GiveTo)));
                 if (c.Item.Has("flip"))
                 {
-                    item.NotSeen.Add("'flip' of a wall that is given by the corners of its face is not compared");
+                    item.Gaps.Add("for a wall that is given by the corners of its face the outer side is not read", "flip");
                 }
             }
 
             if (line.Top == null && c.Item.Has("top_offset"))
             {
-                item.NotSeen.Add("'top_offset' without 'top_level' is not compared: name the level");
+                item.Gaps.Add("it counts from 'top_level': name that level", "top_offset");
             }
 
             foreach (var wall in walls)
             {
                 var foot = ReadBack.Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET);
-                if (face == null && c.HasHeight && !c.SetNames.Any(n => n != null && n.StartsWith("WALL_BASE", StringComparison.Ordinal)))
+                var isBaseSet = c.SetNames.Any(n => n != null && n.StartsWith("WALL_BASE", StringComparison.Ordinal));
+                if (isBaseSet)
+                {
+                    item.Gaps.Add("a value in 'set' decides the height", "elevation", DesignGaps.Z);
+                }
+                else if (face == null && c.HasHeight)
                 {
                     check.Length("base (z)", from.Z, foot);
                 }
@@ -358,6 +388,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 DesignLine.Uncovered(check, from, to, pieces.Select(p => (At(p.Start), At(p.End), p.StartJoined, p.EndJoined)), fitting);
             }
 
+            if (!heights)
+            {
+                item.Gaps.Add("its height was not compared", "slope");
+            }
+
             foreach (var run in runs)
             {
                 MepReadBack.System(c, run);
@@ -451,16 +486,20 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (OpeningSizer.NotSeen(c.Item, f) is { } unsaid)
             {
-                item.NotSeen.Add(unsaid);
+                item.Gaps.Add(unsaid, "sizes");
             }
 
-            if ((c.Item.Has("opens_to") || c.Item.Has("hinge_at")) && (Doc.GetElement(f.LevelId) as Level ?? c.Place.Level) is { } level)
+            if (c.Item.Has(DoorSwing.OpensTo) || c.Item.Has(DoorSwing.HingeAt))
             {
-                var leaf = DoorLeaf.Look(c.Item, f, level, f.Host as Wall, PlansOf, _swings);
-                c.Item.Door = leaf.CanCompare ? leaf : null;
-                if (leaf.NotSeen is { } why)
+                if ((Doc.GetElement(f.LevelId) as Level ?? c.Place.Level) is { } level)
                 {
-                    item.NotSeen.Add(why);
+                    var leaf = DoorLeaf.Look(c.Item, f, level, f.Host as Wall, PlansOf, _swings, _swingPlans.Look);
+                    c.Item.Door = leaf.CanCompare ? leaf : null;
+                    leaf.Tell(item.Gaps);
+                }
+                else
+                {
+                    item.Gaps.Add("it has no level, so there is no plan to see it in", DoorSwing.OpensTo, DoorSwing.HingeAt);
                 }
             }
 
@@ -469,11 +508,22 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var (asked, got) = (c.Place.Points![0], DesignThings.PlaceOf(f));
                 OpeningSizer.Compare(c, f);
                 check.Point("place along the wall", Flat(line.Project(CreateModelKinds.At(asked, line.GetEndPoint(0).Z))?.XYZPoint ?? asked), got == null ? null : Flat(got));
-                if (c.HasHeight && !c.SetMovesIt)
+                if (c.SetMovesIt)
+                {
+                    item.Gaps.Add("a panel of a curtain wall has no level of its own, and its height was not compared", "level");
+                }
+                else
                 {
                     check.Length("sill (z)", asked.Z, got?.Z);
                 }
 
+                var wallId = Ids.Of(DesignThings.CurtainOf(f)!.Id);
+                if (!c.Item.IdList("element").Contains(wallId))
+                {
+                    item.Gaps.Add("it is a panel of the curtain wall " + wallId + ", which is not what was named", "element", "element_items");
+                }
+
+                c.Item.Door?.Compare(check);
                 return;
             }
 
@@ -490,7 +540,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>
-        /// The plans of a level, to see how its doors open; none is made for this. One can hide what another shows (a category, the cut height,
+        /// The plans of a level, to see how its doors open. One can hide what another shows (a category, the cut height,
         /// the crop), so there are several, floor plans first.
         /// </summary>
         private IReadOnlyList<ViewPlan> PlansOf(ElementId level)
@@ -541,6 +591,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Layers(check, item, layered);
             }
 
+            if (e is ElementType type)
+            {
+                DesignDetails.CopyOf(check, item, type, _reader.Unit ?? LengthUnit.Millimeters);
+            }
+
             if (e is Material material)
             {
                 ReadBack.Compare(new ReadBack.Case(Doc, new CreateTools.Made(item.Index, item.Kind, new List<ElementId> { e.Id }, item.Asked), NoItems, NothingMade) { Design = check });
@@ -573,7 +628,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     all = CreateResourceKinds.LayeredClasses.SelectMany(t => Find.Types(Doc, typeClass: t)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);
                     break;
                 case "mep_type":
-                    all = new FilteredElementCollector(Doc).OfClass(typeof(MEPCurveType));
+                    all = Find.Types(Doc, typeClass: typeof(MEPCurveType)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);
                     break;
                 default:
                     throw new BridgeToolException(GatewayErrorCodes.ValidationFailed, "the check design does not know this kind yet: look with model_query_elements");
@@ -593,9 +648,15 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             for (var i = 0; i < asked.Count; i++)
             {
-                if (WireValues.AsDouble(asked[i]["thickness"]) is { } thickness && _reader.Unit is { } unit)
+                if (WireValues.AsDouble(asked[i]["thickness"]) is { } thickness)
                 {
-                    check.Length("layers[" + i + "] thickness", unit.ToFeet(thickness), layers![i].Width);
+                    var feet = thickness == 0 ? 0 : (_reader.Unit ?? throw LengthUnit.Missing("the thickness of 'layers'")).ToFeet(thickness);
+                    check.Length("layers[" + i + "] thickness", feet, layers![i].Width);
+                }
+
+                if (WireValues.AsString(asked[i]["function"]) is { } function)
+                {
+                    check.Text("layers[" + i + "] function", function, CreateResourceKinds.IsFunction(function, layers![i].Function) ? function : layers[i].Function.ToString().ToLowerInvariant());
                 }
 
                 if (asked[i]["material"] is { } material)

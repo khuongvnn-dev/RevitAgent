@@ -212,6 +212,7 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "ground", "level": "Level 1", "elevation": -300, "points": [[-5000,-5000],[13000,-5000],[13000,11000],[-5000,11000]] }
    ] } }
    ```
+   - `layered_type` without `layers` is an exact copy of `type` with all its layers; `notes` list them. With `layers` the copy has only those, and `notes` name the ones that are gone. Never invent layers to get a type of another name: a drawing that says "PH WT-01" mostly means the type "WT-01 Outside wall" of the model. The refusal of an unknown type name says which one is nearest.
    - The first layer of a wall type is on the left of the direction of `points`: draw outside walls clockwise, or pass `"flip": true`.
    - `points` of a wall are its middle line. For dimensions to a face or to the core pass `location_line` (`exterior`, `interior`, `core_exterior`...): the corners of a route are cut to fit. `top_level` with `top_offset` ends it at a level (`top_offset` alone is refused); a height of its own: `"set": { "WALL_USER_HEIGHT_PARAM": 3000 }`; a bearing wall: `"set": { "WALL_STRUCTURAL_SIGNIFICANT": true }`.
    - A door as the plan shows it: `{ "kind": "family_instance", "type": "Single-Flush", "sizes": [[900,2100]], "level": "Level 1", "points": [[2000,0]], "opens_to": [2000,900], "hinge_at": [1550,0], "source": "door schedule row 4" }`. `opens_to` is any point in the room the leaf swings into, `hinge_at` one at the jamb with the hinge. Without them the row in `elements` says how it opens (`opens_toward`, `hinge_at`).
@@ -487,7 +488,7 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "room", "level": "Level 1", "points": [[4000, 3000]], "name": "Kitchen" }
    ] } }
    ```
-   `summary` must say `right` for every item. A grade of 300 alone only says that an element is a proper wall or door, not that it is the one that was asked. The list of the drawing is worth more here than the list you corrected while building.
+   `summary` must say `right` for every item. `right_as_far_as_compared` is not that: `not_checked` names the values nobody has compared, look at them with `view_export_image` or `model_get_element`. A grade of 300 alone only says that an element is a proper wall or door, not that it is the one that was asked. The list of the drawing is worth more here than the list you corrected while building.
 6. **Look at it** where numbers do not help: recipe (i).
 7. **Report** the numbers: how many items are `right`, how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).
 

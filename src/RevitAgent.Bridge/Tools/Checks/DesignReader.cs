@@ -23,6 +23,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             Key = WireJson.Serialize(sorted);
+            var asked = raw.Keys.Where(k => raw[k] != null);
+            Gaps = new DesignGaps(kind, DesignReader.HasZ(raw["points"]) ? asked.Concat(new[] { DesignGaps.Z }) : asked);
         }
 
         public int Index { get; }
@@ -51,8 +53,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>What the model lacks, so that the item cannot be there.</summary>
         public string? Lacks { get; set; }
 
-        /// <summary>Named, but not in this model: it can only be told.</summary>
-        public List<string> NotSeen { get; } = new List<string>();
+        /// <summary>What the item asks for and nothing is compared with.</summary>
+        public DesignGaps Gaps { get; }
 
         /// <summary>The item says how high it is.</summary>
         public bool HasHeight { get; set; }
@@ -249,7 +251,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 if (gone.Count > 0)
                 {
                     raw["element"] = null;
-                    item.NotSeen.Add("'element' names " + string.Join(", ", gone.Take(5)) + ", which this model does not have");
+                    item.Gaps.Add("this model does not have " + string.Join(", ", gone.Take(5)), "element");
                 }
             }
         }
@@ -291,7 +293,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             return points is List<object?> { Count: > 0 } list && list[0] is List<object?> ? list.Select(One).ToList() : One(points);
         }
 
-        private static bool HasZ(object? points) => points is List<object?> { Count: > 0 } list && (list[0] is List<object?> { Count: 3 } || list[0] is WireObject { } p && p["z"] != null || (list.Count == 3 && !(list[0] is List<object?> || list[0] is WireObject)));
+        internal static bool HasZ(object? points) => points is List<object?> { Count: > 0 } list && (list[0] is List<object?> { Count: 3 } || list[0] is WireObject { } p && p["z"] != null || (list.Count == 3 && !(list[0] is List<object?> || list[0] is WireObject)));
 
         /// <summary>Where the levels of the design are in this model: by name, else by height.</summary>
         private void PlanLevels(List<DesignItem> items)
@@ -323,6 +325,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case "family_type": return typeof(FamilySymbol);
                 case CreateRailingKind.Kind: return typeof(Autodesk.Revit.DB.Architecture.RailingType);
                 case "layered_type": return typeof(HostObjAttributes);
+                case "mep_type": return typeof(MEPCurveType);
                 default: return null;
             }
         }
