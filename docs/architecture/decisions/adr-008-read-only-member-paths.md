@@ -40,6 +40,7 @@
    - `filters`, `group_by` and `totals` take member paths through the same reader and the same policy; `@*` is refused there. A refused member fails the call instead of one field, and so does a spent time budget: a total of a part would look like the whole.
    - `Connector` has a converter (state, shape, sizes in mm). Sets of the API that are no `ICollection` (`ConnectorSet`) are counted.
    - A plain decimal number carries `unit: "internal (ft, ft2, ft3, rad)"`, because the API gives no unit with it.
+   - A path goes through a list of plain API objects (`GetLayers.Width`): each item is read with the same policy, limits and time budget. Lists of elements are left out, so a path cannot fan out over the model.
    - The policy did not change. `RevitApiMembersTests` holds it against the metadata of Revit 2022 to 2026: every readable method is a `Get`/`Is`/`Has`/`Can` question, the ones with a write verb later in the name were reviewed one by one, and a new one fails the test until it is reviewed.
 
 ## Consequences

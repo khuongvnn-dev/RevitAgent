@@ -180,7 +180,7 @@ namespace RevitAgent.Bridge.Tools
             var read = paths.Read(e, name);
             if (!(read["error"] is WireObject error))
             {
-                return QueryValue.OfMember(read["value"]);
+                return QueryValue.OfRead(read);
             }
 
             var (code, message) = (error["code"] as string, error["message"] as string ?? string.Empty);
