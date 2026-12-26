@@ -267,6 +267,19 @@ public static class ViewExportImageSupport
             }
         }
 
+        if (answer["area"] is JsonObject area)
+        {
+            if (found is not null && (area["box"] as JsonArray)?.Select(v => v!.GetValue<double>()).ToArray() is { Length: 4 } place)
+            {
+                area.Remove("box");
+                area["at"] = Ints(found.Pixels(place, width, height, map));
+            }
+            else
+            {
+                answer.Remove("area");
+            }
+        }
+
         if (behind.Count > 0)
         {
             var hidden = answer["not_visible"] as JsonArray ?? [];
