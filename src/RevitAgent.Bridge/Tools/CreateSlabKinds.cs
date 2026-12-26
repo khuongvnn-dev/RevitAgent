@@ -171,7 +171,7 @@ namespace RevitAgent.Bridge.Tools
             value is WireObject || (value is List<object?> list && list.Count > 0 && !(list[0] is List<object?> || list[0] is WireObject));
 
         /// <summary>The one height of a floor or ceiling.</summary>
-        private static double SameZ(CreateItem item, List<List<XYZ>> loops)
+        internal static double SameZ(CreateItem item, List<List<XYZ>> loops)
         {
             var z = loops[0][0].Z;
             return loops.SelectMany(l => l).All(p => p.Z == NoZ || Math.Abs(p.Z - z) < Millimeter)

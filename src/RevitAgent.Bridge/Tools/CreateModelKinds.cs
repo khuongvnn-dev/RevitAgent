@@ -44,15 +44,13 @@ namespace RevitAgent.Bridge.Tools
         {
             var doc = item.Doc;
             var type = TypeOf<WallType>(item, ElementTypeGroup.WallType);
-            var (level, points) = Place(item, 2);
-            var corners = points.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
-            var placement = item.Place.Wall = new WallPlacement(item, type);
-            if (WallOutline.IsOne(corners))
+            var outside = ReadWall(item, type);
+            var (level, points, placement) = (item.Place.Level!, item.Place.Points!, item.Place.Wall!);
+            if (outside != null)
             {
-                return new[] { MakeWallFace(item, type, level, new WallOutline(corners), placement) };
+                return new[] { MakeWallFace(item, type, level, outside, placement) };
             }
 
-            NeedSameZ(points, "The base of a wall is level, and the outline of its face needs 3 points");
             var z = points[0].Z;
             var heightIsSet = Sets(item, BuiltInParameter.WALL_USER_HEIGHT_PARAM); // read-only on a wall that ends at a level
             var (top, height) = placement.HeightFrom(z, () => LevelAbove(item, level, z), heightIsSet, DefaultHeight);
@@ -83,8 +81,25 @@ namespace RevitAgent.Bridge.Tools
             return walls;
         }
 
-        /// <summary>One wall from the corners of its face: a gable, or a wall under a sloped roof or a stair.</summary>
-        private static Wall MakeWallFace(CreateItem item, WallType type, Level level, WallOutline outline, WallPlacement placement)
+        /// <summary>
+        /// What an item says about its walls, without making them: level, points and location line are in its Place then. Returns the outer side of a
+        /// wall that is given by the corners of its face, which are in Place.Loops; null for a route.
+        /// </summary>
+        internal static XYZ? ReadWall(CreateItem item, WallType type)
+        {
+            var (_, points) = Place(item, 2);
+            var corners = points.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
+            item.Place.Wall = new WallPlacement(item, type);
+            if (WallOutline.IsOne(corners))
+            {
+                return ReadWallFace(item, new WallOutline(corners), item.Place.Wall);
+            }
+
+            NeedSameZ(points, "The base of a wall is level, and the outline of its face needs 3 points");
+            return null;
+        }
+
+        private static XYZ ReadWallFace(CreateItem item, WallOutline outline, WallPlacement placement)
         {
             if (item.Has("top_level") || item.Has("top_offset"))
             {
@@ -109,6 +124,13 @@ namespace RevitAgent.Bridge.Tools
             var outside = new XYZ(outline.Outside[0], outline.Outside[1], 0).Multiply(placement.Flip ? -1 : 1);
             var corners = outline.Corners.Select(p => placement.CenterOf(new XYZ(p[0], p[1], p[2]), outside)).ToList();
             item.Place.Loops = new List<List<XYZ>> { corners };
+            return outside;
+        }
+
+        /// <summary>One wall from the corners of its face: a gable, or a wall under a sloped roof or a stair.</summary>
+        private static Wall MakeWallFace(CreateItem item, WallType type, Level level, XYZ outside, WallPlacement placement)
+        {
+            var corners = item.Place.Loops![0];
             var wall = Wall.Create(item.Doc, corners.Select((p, i) => (Curve)Line.CreateBound(p, corners[(i + 1) % corners.Count])).ToList(), type.Id, level.Id, false, outside.Negate());
 
             // Revit keeps the shape but not its height: the wall starts at the base offset it has in store for this type, and may end at a level below its base.
@@ -163,7 +185,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static IEnumerable<Element> MakeLevel(CreateItem item)
         {
-            var z = item.Length("elevation") ?? throw ToolArgs.Invalid("Missing 'elevation' of the level.");
+            var z = ElevationOf(item);
             var name = FreeName(item, typeof(Level));
             var level = Level.Create(item.Doc, z);
             if (name != null)
@@ -182,10 +204,18 @@ namespace RevitAgent.Bridge.Tools
             return new[] { level };
         }
 
-        private static IEnumerable<Element> MakeGrid(CreateItem item)
+        internal static double ElevationOf(CreateItem item) => item.Length("elevation") ?? throw ToolArgs.Invalid("Missing 'elevation' of the level.");
+
+        internal static List<XYZ> GridLine(CreateItem item)
         {
             var ends = item.Points(2, 2).Select(p => At(p, 0)).ToList();
             NeedLength(ends);
+            return ends;
+        }
+
+        private static IEnumerable<Element> MakeGrid(CreateItem item)
+        {
+            var ends = GridLine(item);
             var name = FreeName(item, typeof(Grid));
             var grid = Grid.Create(item.Doc, Line.CreateBound(ends[0], ends[1]));
             if (name != null)
@@ -631,7 +661,7 @@ namespace RevitAgent.Bridge.Tools
                 : throw new BridgeToolException(GatewayErrorCodes.Conflict, "The " + item.ReqStr("kind") + " name '" + name + "' is in use (id " + Ids.Of(owner.Id) + "). Pass another 'name'.");
         }
 
-        private static Element? HostOf(CreateItem item)
+        internal static Element? HostOf(CreateItem item)
         {
             var ids = item.IdList("element");
             return ids.Count > 1
@@ -657,7 +687,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The face of <paramref name="host"/> nearest to the points, with the points projected onto it.</summary>
-        private static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points)
+        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points)
         {
             var geometry = host.get_Geometry(new Options { ComputeReferences = true }) ?? Enumerable.Empty<GeometryObject>();
             var nearest = geometry.OfType<Solid>().SelectMany(s => s.Faces.Cast<Face>())

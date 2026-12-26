@@ -1,0 +1,214 @@
+namespace RevitAgent.Contracts.Bridge.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using RevitAgent.Contracts.Bridge.Wire;
+
+    /// <summary>What became of one part of a design item; most items have one, a route has one for each of its segments.</summary>
+    internal sealed class DesignVerdict
+    {
+        public DesignVerdict(string problem, int segment = 0) => (Problem, Segment) = (problem, segment);
+
+        /// <summary>One of the words of <see cref="DesignReport"/>.</summary>
+        public string Problem { get; }
+
+        public int Segment { get; }
+
+        public List<long> Ids { get; } = new List<long>();
+
+        /// <summary>{what, design, model, by, unit}</summary>
+        public List<WireObject> Differences { get; } = new List<WireObject>();
+
+        public object? MovedBy { get; set; }
+
+        /// <summary>For another kind: what was asked and what is there.</summary>
+        public string? Design { get; set; }
+
+        public string? Model { get; set; }
+
+        public string? Because { get; set; }
+
+        /// <summary>The verdict on an element of the right kind: right when nothing differs.</summary>
+        public static DesignVerdict Of(Comparison check, int segment, IEnumerable<long> ids)
+        {
+            var differences = check.AsDesign();
+            var verdict = new DesignVerdict(differences.Count == 0 ? DesignReport.Right : DesignReport.Differs, segment) { MovedBy = differences.Count == 0 ? null : check.MovedBy() };
+            verdict.Ids.AddRange(ids);
+            var told = new HashSet<string>(StringComparer.Ordinal);
+            verdict.Differences.AddRange(differences.Where(d => told.Add(WireJson.Serialize(d)))); // several pieces can have the same one
+            return verdict;
+        }
+    }
+
+    /// <summary>
+    /// Counts what became of the items of a design and writes it into the answer of the check: one finding for every item that is not right, and
+    /// one for every element that no item asked for. An item that could not be judged is never counted as right.
+    /// </summary>
+    internal sealed class DesignReport
+    {
+        public const string Right = "right";
+        public const string Differs = "differs";
+        public const string WrongKind = "wrong_kind";
+        public const string Missing = "missing";
+        public const string Extra = "extra";
+
+        private static readonly string[] Worst = { Missing, WrongKind, Differs, Right };
+
+        private readonly Dictionary<string, int> _counts = new[] { Right, Differs, WrongKind, Missing }.ToDictionary(p => p, _ => 0);
+        private readonly SortedDictionary<string, int> _extras = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        private readonly SortedDictionary<string, List<int>> _ignored = new SortedDictionary<string, List<int>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _keys = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly CheckResult _result;
+        private int _notChecked;
+
+        public DesignReport(CheckResult result) => _result = result;
+
+        /// <summary>The elements that were compared with an item, and those of them that are not as it asks.</summary>
+        public HashSet<long> Compared { get; } = new HashSet<long>();
+
+        public HashSet<long> Differing { get; } = new HashSet<long>();
+
+        /// <param name="asked">The item in a few words: "wall 'Basic Wall: 200 mm' at [0, 0]".</param>
+        /// <param name="key">The text of the item, the same in every call and at every place of the list.</param>
+        public void Item(int index, string asked, string key, IReadOnlyList<DesignVerdict> verdicts)
+        {
+            var problem = Worst.First(w => verdicts.Any(v => v.Problem == w));
+            _counts[problem]++;
+            _result.Checked++;
+            foreach (var verdict in verdicts)
+            {
+                Compared.UnionWith(verdict.Ids);
+                if (verdict.Problem != Right)
+                {
+                    Differing.UnionWith(verdict.Ids);
+                }
+            }
+
+            if (problem != Right)
+            {
+                var wrong = verdicts.Where(v => v.Problem != Right).ToList();
+                _result.Add((Array.IndexOf(Worst, problem) * 1e6) + index, Key(problem + "|" + key + "|" + string.Join(";", wrong.Select(Text))), () => ToWire(index, asked, problem, verdicts.Count, wrong));
+            }
+        }
+
+        public void NotJudged(int index, string kind, string reason)
+        {
+            _notChecked++;
+            _result.NotChecked(reason, "items[" + index + "] (" + kind + ")");
+        }
+
+        /// <summary>Values that an item names and that this check does not look at.</summary>
+        public void Ignored(int index, IEnumerable<string> names)
+        {
+            foreach (var name in names)
+            {
+                if (!_ignored.TryGetValue(name, out var items))
+                {
+                    _ignored[name] = items = new List<int>();
+                }
+
+                items.Add(index);
+            }
+        }
+
+        /// <param name="category">The category as Revit shows it.</param>
+        public void ExtraElement(long id, string category, Func<WireObject> describe, string? because)
+        {
+            _extras[category] = _extras.TryGetValue(category, out var count) ? count + 1 : 1;
+            _result.Add((Worst.Length * 1e6) + _extras.Values.Sum(), Extra + "|" + id, () =>
+            {
+                var o = new WireObject { { "problem", Extra } };
+                foreach (var entry in describe())
+                {
+                    o[entry.Key] = entry.Value;
+                }
+
+                if (because != null)
+                {
+                    o["because"] = because;
+                }
+
+                return o;
+            });
+        }
+
+        public void Finish()
+        {
+            var summary = new WireObject { { "items", _result.InScope } };
+            foreach (var problem in new[] { Right, Differs, WrongKind, Missing })
+            {
+                summary[problem] = _counts[problem];
+            }
+
+            summary[Extra] = _extras.Values.Sum();
+            summary["not_checked"] = _notChecked;
+            _result.Summary["summary"] = summary;
+            if (_extras.Count > 0)
+            {
+                var categories = new WireObject();
+                foreach (var entry in _extras)
+                {
+                    categories[entry.Key] = entry.Value;
+                }
+
+                _result.Summary["extra_by_category"] = categories;
+            }
+
+            const int Most = 10;
+            if (_ignored.Count > 0)
+            {
+                _result.Notes.Add("Named in the items but not compared: " + string.Join("; ", _ignored.Select(i => "'" + i.Key + "' (items " + string.Join(", ", i.Value.Take(Most)) + (i.Value.Count > Most ? " and " + (i.Value.Count - Most) + " more" : string.Empty) + ")")) + ".");
+            }
+        }
+
+        private string Key(string key)
+        {
+            _keys[key] = _keys.TryGetValue(key, out var count) ? count + 1 : 1;
+            return count == 0 ? key : key + "#" + (count + 1); // the same item twice in the list
+        }
+
+        private static string Text(DesignVerdict v) => v.Segment + ":" + v.Problem + ":" + v.Model + ":" + string.Join(",", v.Differences.Select(d => WireValues.AsString(d["what"]) + "=" + (d["model"] is List<object?> || d["model"] is WireObject ? WireJson.Serialize(d["model"]) : WireValues.AsString(d["model"]))));
+
+        private static WireObject ToWire(int index, string asked, string problem, int segments, List<DesignVerdict> wrong)
+        {
+            var o = new WireObject { { "problem", problem }, { "item", index }, { "asked", asked } };
+            if (segments == 1)
+            {
+                Describe(o, wrong[0]);
+                return o;
+            }
+
+            o["segments"] = segments;
+            o["not_right"] = wrong.Select(v =>
+            {
+                var part = new WireObject { { "segment", v.Segment }, { "problem", v.Problem } };
+                Describe(part, v);
+                return (object?)part;
+            }).ToList();
+            return o;
+        }
+
+        private static void Describe(WireObject o, DesignVerdict v)
+        {
+            if (v.Ids.Count > 0)
+            {
+                o["ids"] = v.Ids.Select(i => (object?)i).ToList();
+            }
+
+            void Tell(string name, object? value)
+            {
+                if (value != null)
+                {
+                    o[name] = value;
+                }
+            }
+
+            Tell("design", v.Design);
+            Tell("model", v.Model);
+            Tell("moved_by", v.MovedBy);
+            Tell("differences", v.Differences.Count > 0 ? v.Differences : null);
+            Tell("because", v.Because);
+        }
+    }
+}

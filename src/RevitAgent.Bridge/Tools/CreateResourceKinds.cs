@@ -33,7 +33,7 @@ namespace RevitAgent.Bridge.Tools
             { "membrane", MaterialFunctionAssignment.Membrane },
         };
 
-        private static readonly Type[] LayeredClasses =
+        internal static readonly Type[] LayeredClasses =
         {
             typeof(WallType),
             typeof(FloorType),

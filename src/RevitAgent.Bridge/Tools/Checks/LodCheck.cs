@@ -58,6 +58,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Summary["lod_" + level] = count;
             }
 
+            if (run.Design is { } design)
+            {
+                var compared = groups.Values.SelectMany(g => g.Ids).Count(design.Compared.Contains);
+                (result.Summary["compared_with_design"], result.Summary["not_compared_with_design"]) = (compared, result.Checked - compared);
+            }
+            else
+            {
+                result.Notes.Add(LodRules.NoDesign);
+            }
+
             result.Summary["categories"] = groups.Values.GroupBy(g => g.First.Category?.Name ?? string.Empty).OrderBy(g => g.Key).Select(g =>
             {
                 var o = new WireObject { { "category", g.Key } };
@@ -130,6 +140,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var joints = MepCheck.JointsOf(e, out _, out var unread);
                 facts.JointsAgree = joints.Count == 0 && unread == 0 ? (bool?)null : unread == 0 && joints.All(j => j.Differences.Count == 0);
                 facts.SizeInTable = MepReader.IsRun(e) ? run.Sizes.Has(e, out _) : null;
+            }
+
+            if (run.Design is { } design && design.Compared.Contains(Ids.Of(e.Id)))
+            {
+                facts.AsDesigned = design.Differing.Contains(Ids.Of(e.Id)) ? LodAnswer.No : LodAnswer.Yes;
             }
 
             if (run.Rules.Count > 0)

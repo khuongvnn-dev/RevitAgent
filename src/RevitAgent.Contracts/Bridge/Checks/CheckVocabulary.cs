@@ -17,17 +17,21 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Penetrations = "penetrations";
         public const string HostsLevels = "hosts_levels";
         public const string Rules = "rules";
+        public const string Design = "design";
         public const string Lod = "lod";
 
         public const int DefaultLimit = 20;
         public const int MaxLimit = 500;
+
+        /// <summary>Items of a design in one call.</summary>
+        public const int MaxItems = 2000;
         public const int DefaultSeconds = 120;
 
         /// <summary>Below the timeout of the tool, so that the answer still arrives.</summary>
         public const int MaxSeconds = 270;
 
-        /// <summary>Values of <c>checks</c>, in the order in which they run.</summary>
-        public static readonly string[] All = { OpenEnds, Joints, Duplicates, Clash, Penetrations, HostsLevels, Rules, Lod };
+        /// <summary>Values of <c>checks</c>, in the order in which they run: lod after design, because it uses what that one found.</summary>
+        public static readonly string[] All = { OpenEnds, Joints, Duplicates, Clash, Penetrations, HostsLevels, Rules, Design, Lod };
 
         /// <summary>What a run is expected to go through, when the caller names nothing.</summary>
         public static readonly string[] HostCategories = { "OST_Walls", "OST_Floors", "OST_Roofs", "OST_StructuralFraming" };

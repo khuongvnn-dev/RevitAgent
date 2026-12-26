@@ -69,6 +69,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public List<string> RequirementsFailed { get; } = new List<string>();
 
         public int RequirementsMet { get; set; }
+
+        /// <summary>The element is as its item of the design asks (check design in the same call); NotForThis when it was not compared with one.</summary>
+        public LodAnswer AsDesigned { get; set; }
     }
 
     /// <summary>One row of the grading table.</summary>
@@ -129,6 +132,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
     {
         public const string Basis = "The grades follow model_check's own machine-checkable rules (tool-catalog.md, model_check). They are no certificate and do not replace the LOD specification of a contract.";
 
+        public const string NoDesign = "These grades do not say whether the model matches the design: ask the check design with the items.";
+
         public const string Run = "run";
         public const string Fitting = "fitting";
         public const string Equipment = "equipment";
@@ -146,6 +151,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             new LodRule("material", 300, "has no material, or a layer without one", Material),
             new LodRule("size_in_table", 300, "has a size that its size table does not have", f => f.Group != Run ? LodAnswer.NotForThis : f.SizeInTable == null ? LodAnswer.Unknown : f.SizeInTable.Value ? LodAnswer.Yes : LodAnswer.No),
             new LodRule("level", 300, "belongs to no level and no host", f => f.HasLevelOrHost ? LodAnswer.Yes : LodAnswer.No),
+            new LodRule("as_designed", 300, "differs from its item of the design", f => f.AsDesigned),
 
             // "Size has a source" belongs HERE once elements store where their size comes from: add SizeSource to LodFacts, read it in
             // LodCheck.FactsOf (Bridge), add the row

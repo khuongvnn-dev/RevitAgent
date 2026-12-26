@@ -24,15 +24,10 @@ namespace RevitAgent.Bridge.Tools
         private static IEnumerable<Element> MakeSolid(CreateItem item)
         {
             var doc = item.Doc;
-            var unit = item.Unit ?? throw LengthUnit.Missing("'parts'");
-            var shortest = doc.Application.ShortCurveTolerance;
+            var category = Read(item);
+            var (parts, at, turn) = (item.Place.Parts!, item.Place.Points![0], item.Place.Degrees);
+            var (unit, shortest) = (item.Unit!, doc.Application.ShortCurveTolerance);
             var problems = new List<string>();
-            var parts = SolidPart.Read(item.ReqKey("parts"), unit.ToFeet(1), shortest, problems);
-            NeedNone(problems);
-            var category = CategoryOf(item);
-            var at = PointOf(item);
-            var turn = CreateRoofStairKinds.Number(item, "rotation") ?? 0;
-            (item.Place.Parts, item.Place.Points, item.Place.Degrees) = (parts, new List<XYZ> { at }, turn);
             var materials = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().ToList();
             var shapes = new List<GeometryObject>();
             for (var i = 0; i < parts.Count; i++)
@@ -64,6 +59,18 @@ namespace RevitAgent.Bridge.Tools
 
             solid.SetShape(shapes);
             return new[] { solid };
+        }
+
+        /// <summary>Reads parts, point and turn of an item into its Place and returns its category. Nothing is made.</summary>
+        internal static ElementId Read(CreateItem item)
+        {
+            var unit = item.Unit ?? throw LengthUnit.Missing("'parts'");
+            var problems = new List<string>();
+            var parts = SolidPart.Read(item.ReqKey("parts"), unit.ToFeet(1), item.Doc.Application.ShortCurveTolerance, problems);
+            NeedNone(problems);
+            var category = CategoryOf(item);
+            (item.Place.Parts, item.Place.Points, item.Place.Degrees) = (parts, new List<XYZ> { PointOf(item) }, CreateRoofStairKinds.Number(item, "rotation") ?? 0);
+            return category;
         }
 
         private static void NeedNone(List<string> problems)

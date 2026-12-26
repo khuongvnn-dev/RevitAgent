@@ -26,10 +26,15 @@ public class ModelCheckToolTests
     }
 
     [Theory]
-    [InlineData("""{}""", "checks must name one or more of: open_ends, joints, duplicates, clash, penetrations, hosts_levels, rules, lod")]
+    [InlineData("""{}""", "checks must name one or more of: open_ends, joints, duplicates, clash, penetrations, hosts_levels, rules, design, lod")]
     [InlineData("""{"checks":["all"]}""", "open_ends")]
     [InlineData("""{"checks":["rules"]}""", "needs 'rules'")]
     [InlineData("""{"checks":["rules"],"rules":[{"parameter":"Mark","op":"like","value":1}]}""", "rules[0].op must be one of equals")]
+    [InlineData("""{"checks":["design"]}""", "the check design needs 'items'")]
+    [InlineData("""{"checks":["lod"],"items":[{"kind":"wall","points":[[0,0],[1,0]]}]}""", "'items' is only used by the checks design")]
+    [InlineData("""{"checks":["design"],"items":[{"kind":"wall","points":[[0,0],[8000,0]]}]}""", "units must say the unit of points")]
+    [InlineData("""{"checks":["design"],"units":"mm","items":[{"kind":"wall","points":[[0,0],[8000,0]]},{"kind":"door","points":[[0,0]]},{"kind":"family_instance","points":[[0,0]],"size":5}]}""", "items[1].kind must be one of wall")]
+    [InlineData("""{"checks":["design"],"units":"mm","items":[{"kind":"family_instance","points":[[0,0]],"size":5}]}""", "items[0] (family_instance) has unknown size")]
     [InlineData("""{"checks":["clash"],"clearance":50}""", "units is required with clearance")]
     [InlineData("""{"checks":["clash"],"units":"yard"}""", "units must be one of mm, cm, m, in, ft")]
     [InlineData("""{"checks":["joints"],"against":["OST_Walls"]}""", "'against' is only used by the checks clash and penetrations")]
@@ -63,6 +68,27 @@ public class ModelCheckToolTests
         Assert.Equal("""["OST_PipeCurves"]""", args.GetProperty("categories").GetRawText());
         stop.Cancel();
         await server.WaitAsync(TimeSpan.FromSeconds(5)).ContinueWith(_ => { }, TaskScheduler.Default);
+    }
+
+    /// <summary>The same list, wrong in the same way, gets the same words from both tools: an agent corrects it once.</summary>
+    [Theory]
+    [InlineData("""[{"kind":"stair","points":[[0,0],[3000,0]]}]""")]
+    [InlineData("""[{"kind":"pipe","points":[[0,0],[3000,0]],"junction":"weld","colour":1}]""")]
+    [InlineData("""[5]""")]
+    public async Task AnInvalidItem_GetsTheErrorOfModelCreateElements(string items)
+    {
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out _);
+        async Task<string> Message(string tool, string arguments)
+        {
+            var args = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(arguments)!;
+            args["pid"] = JsonSerializer.SerializeToElement(Pid);
+            var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None);
+            Assert.Equal(GatewayErrorCodes.ValidationFailed, r.ErrorCode);
+            return r.Structured!.Value.GetProperty("message").GetString()!;
+        }
+
+        var sent = "\"units\":\"mm\",\"items\":" + items + "}";
+        Assert.Equal(await Message("model_create_elements", "{" + sent), await Message("model_check", "{\"checks\":[\"design\"]," + sent));
     }
 
     /// <summary>The grading table in the docs is the one the tool grades by.</summary>

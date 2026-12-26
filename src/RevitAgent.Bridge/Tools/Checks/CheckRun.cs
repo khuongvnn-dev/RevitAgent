@@ -22,6 +22,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         public CheckRun(ToolContext ctx)
         {
+            Context = ctx;
             var args = ctx.Args;
             Doc = ctx.Document();
             var unit = args.Str(LengthUnit.Argument);
@@ -35,10 +36,15 @@ namespace RevitAgent.Bridge.Tools.Checks
             Rules = ReadRules(args);
             Clock = new CheckClock(Math.Max(1, Math.Min(args.Long("max_seconds") ?? CheckVocabulary.DefaultSeconds, CheckVocabulary.MaxSeconds)));
             Elements = Scope(args, out _scopeGiven);
-            Question = string.Join("|", new[] { "ids", "categories", "view_id", "level", "against", "sleeves", "rules" }.Select(n => WireJson.Serialize(args.Raw[n])).Concat(new[] { Doc.PathName, Doc.Title, Clearance.ToString("R", System.Globalization.CultureInfo.InvariantCulture) }));
+            Question = string.Join("|", new[] { "ids", "categories", "view_id", "level", "against", "sleeves", "rules", "items", LengthUnit.Argument }.Select(n => WireJson.Serialize(args.Raw[n])).Concat(new[] { Doc.PathName, Doc.Title, Clearance.ToString("R", System.Globalization.CultureInfo.InvariantCulture) }));
         }
 
+        public ToolContext Context { get; }
+
         public Document Doc { get; }
+
+        /// <summary>What the check design found in this call; null when it was not asked or did not end.</summary>
+        public DesignReport? Design { get; set; }
 
         /// <summary>Everything that decides what is found, to compare only calls that asked the same.</summary>
         public string Question { get; }

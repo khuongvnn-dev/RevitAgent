@@ -82,6 +82,29 @@ namespace RevitAgent.Bridge.Tools
             return problems;
         }
 
+        /// <summary>Reads how a door that is in the model opens, without changing anything: in a plan that exists, else among everything the family contains.</summary>
+        public static DoorLeaf Look(CreateItem item, FamilyInstance door, Level level, Wall? wall, ViewPlan? plan)
+        {
+            var leaf = new DoorLeaf(item, door, level, wall);
+            if (door.Location is LocationPoint && !(plan != null && leaf.ReadIn(new Options { View = plan })))
+            {
+                leaf.ReadIn(new Options { IncludeNonVisibleObjects = true });
+            }
+
+            return leaf;
+        }
+
+        /// <summary>The points of the item say a side, and the model has one.</summary>
+        public bool CanCompare => _swing != null && Problem() == null;
+
+        /// <summary>Why something that the item asks about the opening side cannot be seen in the model; null when all of it can.</summary>
+        public string? NotSeen =>
+            _swing == null ? "Revit gives this family no point, so opens_to and hinge_at cannot be compared"
+            : Problem() is { } problem ? problem
+            : _hingeAt != null && _swing.Hinge == 0 ? "hinge_at cannot be compared: " + (_swing.Leaves == 0 ? "the family draws no swing in plan" : "the family has hinges at both ends")
+            : _opensTo != null && _swing.Leaves > 0 && _swing.Side == 0 ? "opens_to cannot be compared: the family opens to both sides"
+            : null;
+
         /// <summary>Adds to the row of the door in the answer how it stands and opens.</summary>
         public void Describe(WireObject row)
         {

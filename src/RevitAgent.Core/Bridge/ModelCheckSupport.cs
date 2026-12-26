@@ -35,6 +35,7 @@ public static class ModelCheckSupport
         .Raw("clearance", Plain("number"))
         .Raw("sleeves", Names("Families."))
         .Raw("rules", List("{category, filters, parameter, op, value, unit, name}; op as in model_query_elements, one_of, between.", Plain("object")))
+        .Raw("items", List("For design: as in model_create_elements.", Plain("object")))
         .Raw("units", Plain("string"))
         .Raw("limit", Plain("integer"))
         .Raw("offset", Plain("integer"))
@@ -81,6 +82,12 @@ public static class ModelCheckSupport
         }
 
         OnlyFor("rules", CheckVocabulary.Rules, CheckVocabulary.Lod);
+        OnlyFor("items", CheckVocabulary.Design);
+        if (checks.Contains(CheckVocabulary.Design) && !Given("items"))
+        {
+            problems.Add("the check design needs 'items', the list that model_create_elements takes, e.g. [{\"kind\":\"wall\",\"level\":\"Level 1\",\"points\":[[0,0],[8000,0]]}] with units");
+        }
+
         OnlyFor("against", CheckVocabulary.Clash, CheckVocabulary.Penetrations);
         OnlyFor("clearance", CheckVocabulary.Clash, CheckVocabulary.Penetrations);
         OnlyFor("sleeves", CheckVocabulary.Clash, CheckVocabulary.Penetrations);
@@ -99,7 +106,21 @@ public static class ModelCheckSupport
             problems.Add($"max_seconds must be 1 to {CheckVocabulary.MaxSeconds}");
         }
 
-        return problems.Count == 0 ? args : throw GatewayException.Validation($"{string.Join("; ", problems.Distinct().Take(10))}. Nothing was checked. Example: {Example}");
+        if (problems.Count > 0)
+        {
+            throw GatewayException.Validation($"{string.Join("; ", problems.Distinct().Take(10))}. Nothing was checked. Example: {Example}");
+        }
+
+        if (checks.Contains(CheckVocabulary.Design))
+        {
+            args = EditToolSupport.PrepareCreate(call, args, services); // an item that could not be made cannot be compared either
+            if (args["items"] is JsonArray { Count: > CheckVocabulary.MaxItems } many)
+            {
+                throw GatewayException.Validation($"'items' has {many.Count} entries; pass at most {CheckVocabulary.MaxItems} in one call, for example level by level.");
+            }
+        }
+
+        return args;
 
         bool Given(string name) => args[name] is { } node && node is not JsonArray { Count: 0 } && node.ToString().Length > 0;
 
