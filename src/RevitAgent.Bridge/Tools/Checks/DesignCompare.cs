@@ -447,6 +447,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return;
             }
 
+            if (OpeningSizer.NotSeen(c.Item, f) is { } unsaid)
+            {
+                item.NotSeen.Add(unsaid);
+            }
+
             if ((c.Item.Has("opens_to") || c.Item.Has("hinge_at")) && (Doc.GetElement(f.LevelId) as Level ?? c.Place.Level) is { } level)
             {
                 var leaf = DoorLeaf.Look(c.Item, f, level, f.Host as Wall, PlanOf(level));

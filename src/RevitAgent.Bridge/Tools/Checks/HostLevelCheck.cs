@@ -189,8 +189,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             measured = true;
-            var type = e.Symbol;
-            var width = new[] { MepReader.Number(e, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM), MepReader.Number(type, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM) }.Max();
+            var width = OpeningSizer.SizeOf(e, isWidth: true) ?? 0;
             return Placing.OutsideWall(ModelSource.Of(at), width, b.Min.Z, b.Max.Z, ModelSource.Of(line.GetEndPoint(0)), ModelSource.Of(line.GetEndPoint(1)), wall.Width, w.Min.Z, w.Max.Z);
         }
 

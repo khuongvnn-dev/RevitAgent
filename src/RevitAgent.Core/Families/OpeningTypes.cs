@@ -13,18 +13,19 @@ public static class OpeningTypes
 
     public static bool Is(FamilyEntry family) => (family.Builtin ?? family.Category) is { } category && Categories.Contains(SizeWords.Plain(category));
 
-    /// <summary>"900 x 2100" for each of the first types; null when they have neither width nor height.</summary>
+    /// <summary>"900 x 2100" for each of the first types, "?" for what the type does not decide; null when that is both for all of them.</summary>
     public static List<string>? Sizes(FamilyEntry family, SizeUnit unit, int max)
     {
         FamilyParameter? Find(string name) => SizeNames.Find(family.Details?.Parameters ?? [], name, k => k == FamilyFacts.Length);
         var (width, height) = (Find("Width"), Find("Height"));
-        if (width is null && height is null)
+        bool Has(FamilyParameter? p) => p?.Numbers?.Any(n => n > 0) == true; // 0 on the type: the family keeps its size on the instance
+        if (!Has(width) && !Has(height))
         {
             return null;
         }
 
         string Show(FamilyParameter? p, int type) =>
-            p?.Numbers is { } numbers && type < numbers.Count && numbers[type] is { } value ? Convert.ToString(unit.Show(value, FamilyFacts.Length), CultureInfo.InvariantCulture)! : "?";
+            p?.Numbers is { } numbers && type < numbers.Count && numbers[type] is > 0 and { } value ? Convert.ToString(unit.Show(value, FamilyFacts.Length), CultureInfo.InvariantCulture)! : "?";
         return family.Types.Take(max).Select((_, i) => $"{Show(width, i)} x {Show(height, i)}").ToList();
     }
 }

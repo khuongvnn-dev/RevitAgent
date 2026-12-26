@@ -9,6 +9,7 @@ namespace RevitAgent.Bridge.Tools
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
     using Box = RevitAgent.Contracts.Bridge.Checks.Box;
+    using HostHole = RevitAgent.Contracts.Bridge.Checks.HostHole;
     using P3 = RevitAgent.Contracts.Bridge.Checks.P3;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
@@ -22,6 +23,8 @@ namespace RevitAgent.Bridge.Tools
         // For Revit the width of a door, a window, furniture and any other family is one and the same parameter.
         private const BuiltInParameter Width = BuiltInParameter.FAMILY_WIDTH_PARAM;
         private const BuiltInParameter Height = BuiltInParameter.FAMILY_HEIGHT_PARAM;
+
+        private static readonly bool[] Both = { true, false }; // the width, the height
 
         private readonly CreateItem _item;
         private readonly Document _doc;
@@ -56,19 +59,19 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public void Settle(FamilyInstance instance)
         {
-            var steps = _source == null ? new List<(bool IsWidth, double Before)>() : Open(_source).Select(w => (w, Slot(_source, w)!.AsDouble())).ToList();
-
-            var sill = instance.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) is { IsReadOnly: false, HasValue: true } p ? p.AsDouble() : (double?)null;
-            var own = new List<(bool IsWidth, double Before)>();
-            foreach (var isWidth in new[] { true, false }.Where(w => Slot(Type, w) == null))
+            var slots = Both.Select(w => (IsWidth: w, Slot: Holder(w, instance, Type))).ToList();
+            if (slots.Any(s => s.Slot == null))
             {
-                var slot = Slot(instance, isWidth) ?? throw Refused("neither its types nor its instances have a parameter for the " + Word(isWidth));
-                if (!OpeningSizes.Same(slot.AsDouble(), Asked(isWidth)))
-                {
-                    own.Add((isWidth, slot.AsDouble()));
-                    Set(slot, isWidth);
-                }
+                _doc.Regenerate(); // a calculated value comes with it
+                slots = Both.Select(w => (IsWidth: w, Slot: Holder(w, instance, Type))).ToList();
             }
+
+            var onInstance = slots.Where(s => s.Slot?.OnInstance == true).ToList();
+            var steps = _source == null ? new List<(bool IsWidth, double Before)>()
+                : Open(_source).Where(w => onInstance.All(s => s.IsWidth != w)).Select(w => (w, Holder(w, _source)!.Value)).ToList();
+            var sill = instance.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) is { IsReadOnly: false, HasValue: true } p ? p.AsDouble() : (double?)null;
+            var own = onInstance.Where(s => !OpeningSizes.Same(s.Slot!.Value, Asked(s.IsWidth))).Select(s => (s.IsWidth, Slot: s.Slot!)).ToList();
+            own.ForEach(o => Set(o.Slot.Parameter, o.IsWidth));
 
             if (own.Count > 0)
             {
@@ -79,13 +82,14 @@ namespace RevitAgent.Bridge.Tools
                     _doc.Regenerate();
                 }
 
-                own.ForEach(o => Check(Slot(instance, o.IsWidth), o.IsWidth));
-                steps.AddRange(own);
+                own.ForEach(o => Check(Again(instance, o.IsWidth, o.Slot), o.IsWidth));
+                steps.AddRange(own.Select(o => (o.IsWidth, o.Slot.Value)));
             }
 
-            if (steps.Count > 0)
+            var unsaid = slots.Where(s => s.Slot == null).Select(s => s.IsWidth).ToList();
+            if (steps.Count > 0 || unsaid.Count > 0)
             {
-                Measure(instance, steps, own);
+                Measure(instance, steps, own, unsaid);
             }
         }
 
@@ -94,18 +98,29 @@ namespace RevitAgent.Bridge.Tools
         {
             if (c.Item.Has("sizes") && c.Item.Unit is { } unit && OpeningSizes.Read(c.Item.Key("sizes")) is { } asked)
             {
-                var check = c.Check(f);
-                check.Length("width", unit.ToFeet(asked.Width), SizeOf(f, isWidth: true));
-                check.Length("height", unit.ToFeet(asked.Height), SizeOf(f, isWidth: false));
+                foreach (var isWidth in Both)
+                {
+                    if (SizeOf(f, isWidth) is { } size)
+                    {
+                        c.Check(f).Length(Word(isWidth), unit.ToFeet(isWidth ? asked.Width : asked.Height), size);
+                    }
+                }
             }
         }
 
-        /// <summary>Of a panel of a curtain wall what the grid gives it, else what its type says, else the instance itself. Null when nothing says it.</summary>
+        /// <summary>What <see cref="Compare"/> had to leave out; null when nothing.</summary>
+        public static string? NotSeen(CreateItem item, FamilyInstance f) =>
+            item.Has("sizes") && Both.Where(w => SizeOf(f, w) == null).Select(Word).ToList() is { Count: > 0 } unsaid
+                ? "its " + string.Join(" and ", unsaid) + ": no parameter of '" + Find.TypeName(f.Symbol) + "' says it, neither of the instance nor of the type"
+                : null;
+
+        /// <summary>Of a panel of a curtain wall what the grid gives it, else what the instance says, else its type. Null when nothing says it.</summary>
         public static double? SizeOf(FamilyInstance f, bool isWidth) =>
-            (f.get_Parameter(isWidth ? BuiltInParameter.CURTAIN_WALL_PANELS_WIDTH : BuiltInParameter.CURTAIN_WALL_PANELS_HEIGHT) is { HasValue: true } panel ? panel : Slot(f.Symbol, isWidth) ?? Slot(f, isWidth))?.AsDouble();
+            f.get_Parameter(isWidth ? BuiltInParameter.CURTAIN_WALL_PANELS_WIDTH : BuiltInParameter.CURTAIN_WALL_PANELS_HEIGHT) is { HasValue: true } panel && panel.AsDouble() > OpeningSizes.Tolerance
+                ? panel.AsDouble() : Holder(isWidth, f, f.Symbol)?.Value;
 
         /// <summary>Of a type of a family; null when it does not decide it.</summary>
-        public static double? SizeOf(ElementType type, bool isWidth) => type is FamilySymbol && Slot(type, isWidth) is { HasValue: true } slot ? slot.AsDouble() : null;
+        public static double? SizeOf(ElementType type, bool isWidth) => type is FamilySymbol ? Holder(isWidth, type)?.Value : null;
 
         /// <summary>What to tell when a door or window was made without a size: the one it got. Null for other families, and when 'set' has a size.</summary>
         public static string? Untold(CreateItem item, FamilyInstance f)
@@ -157,11 +172,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var source = ById(choice.CopyOf ?? throw ToolArgs.Invalid(choice.Refusal + "."));
-            return Copy(new[] { source }.Concat(types).FirstOrDefault(t => !Open(t).Any(w => Slot(t, w)!.IsReadOnly)) ?? source, types); // a fixed width can be right in another type
+            return Copy(new[] { source }.Concat(types).FirstOrDefault(t => !Open(t).Any(w => Holder(w, t)!.IsReadOnly)) ?? source, types); // a fixed width can be right in another type
         }
 
         /// <summary>What the type decides and has otherwise than asked: true the width, false the height.</summary>
-        private List<bool> Open(FamilySymbol type) => new[] { true, false }.Where(w => Slot(type, w) is { } slot && !OpeningSizes.Same(slot.AsDouble(), Asked(w))).ToList();
+        private List<bool> Open(FamilySymbol type) => Both.Where(w => Holder(w, type) is { } slot && !OpeningSizes.Same(slot.Value, Asked(w))).ToList();
 
         private FamilySymbol OfCategory()
         {
@@ -177,14 +192,14 @@ namespace RevitAgent.Bridge.Tools
 
         private FamilySymbol Copy(FamilySymbol source, List<FamilySymbol> types)
         {
-            var open = Open(source);
-            foreach (var isWidth in open.Where(w => Slot(source, w)!.IsReadOnly))
+            var open = Open(source).Select(w => (IsWidth: w, Slot: Holder(w, source)!)).ToList();
+            foreach (var (isWidth, slot) in open.Where(o => o.Slot.IsReadOnly))
             {
-                throw Refused("its " + Word(isWidth) + " ('" + Slot(source, isWidth)!.Definition.Name + "') is fixed or calculated in the family", types);
+                throw Refused("its " + Word(isWidth) + " ('" + slot.Name + "') is fixed or calculated in the family", types);
             }
 
             var type = (FamilySymbol)source.Duplicate(OpeningSizes.NameFor(Sized(source), _width, _height, _unit.Name, types.Select(t => t.Name)));
-            open.ForEach(w => Set(Slot(type, w)!, w, types));
+            open.ForEach(o => Set(Again(type, o.IsWidth, o.Slot)!, o.IsWidth, types));
             try
             {
                 _doc.Regenerate();
@@ -194,7 +209,7 @@ namespace RevitAgent.Bridge.Tools
                 throw Refused(ModelEdit.Reason(ex), types);
             }
 
-            open.ForEach(w => Check(Slot(type, w), w, types));
+            open.ForEach(o => Check(Again(type, o.IsWidth, o.Slot), o.IsWidth, types));
             _source = source;
             _item.Notes.Add("type '" + Find.TypeName(type) + "' made from '" + source.Name + "'.");
             return type;
@@ -230,16 +245,40 @@ namespace RevitAgent.Bridge.Tools
         {
             var family = (types?[0] ?? Type).Family;
             var there = types ?? Of(family).Where(t => _source == null || t.Id != Type.Id).ToList(); // without the one that is given up
-            return new BridgeToolException(GatewayErrorCodes.Conflict, "'" + family.Name + "' cannot be " + Number(_width) + " x " + Number(_height) + " " + _unit.Name + ": " + why + ". Its types are "
+            return new BridgeToolException(GatewayErrorCodes.Conflict, "'" + family.Name + "' cannot be " + Number(_width) + " x " + Number(_height) + " " + _unit.Name + ": " + why + ". Its types: "
                 + OpeningSizes.SizesOf(there.Select(Sized), Number) + ". Pass one of them without 'sizes', or another family (family_search).");
         }
 
         // ---- the body ----
 
         /// <summary>Compares the body with the one it has with the old values, which are put back for a moment.</summary>
-        private void Measure(FamilyInstance instance, List<(bool IsWidth, double Before)> steps, List<(bool IsWidth, double Before)> own)
+        /// <param name="unsaid">What no parameter says: there the body itself must have the asked size.</param>
+        private void Measure(FamilyInstance instance, List<(bool IsWidth, double Before)> steps, List<(bool IsWidth, Slot Slot)> own, List<bool> unsaid)
         {
+            _doc.Regenerate(); // a new instance has no body before
             var after = Bodies(instance);
+            foreach (var isWidth in unsaid)
+            {
+                var lengths = after.Concat(Hole(instance, _width)).Select(b => Along(b, isWidth, OnFace)).ToList();
+                if (!OpeningSizes.Shows(Asked(isWidth), lengths))
+                {
+                    throw Refused("no parameter of the family says its " + Word(isWidth) + ", and " + (lengths.Count == 0 ? "it has no body to measure" : "its body has " + Num(lengths[0])));
+                }
+
+                _item.Notes.Add("no parameter of '" + Find.TypeName(Type) + "' says its " + Word(isWidth) + "; its body or its opening has the asked one.");
+            }
+
+            if (steps.Count == 0)
+            {
+                return;
+            }
+
+            var byHole = after.Count == 0;
+            if (byHole)
+            {
+                after = Hole(instance, _width);
+            }
+
             List<Box>? before = null;
             using (var attempt = ModelEdit.Attempt(_doc))
             {
@@ -255,9 +294,9 @@ namespace RevitAgent.Bridge.Tools
                         instance.Symbol = _source;
                     }
 
-                    own.ForEach(o => Slot(instance, o.IsWidth)?.Set(o.Before));
+                    own.ForEach(o => Again(instance, o.IsWidth, o.Slot)?.Set(o.Slot.Value));
                     _doc.Regenerate();
-                    before = Bodies(instance);
+                    before = byHole ? Hole(instance, steps.Where(s => s.IsWidth).Select(s => s.Before).DefaultIfEmpty(_width).First()) : Bodies(instance);
                 }
                 catch (RevitException)
                 {
@@ -269,7 +308,7 @@ namespace RevitAgent.Bridge.Tools
 
             if (before == null || before.Count == 0 || after.Count == 0)
             {
-                _item.Notes.Add("the new size was read back from the parameters, but not measured: " + (after.Count == 0 ? "the family has no solid body." : "Revit does not show the old size at this place."));
+                _item.Notes.Add("the new size was read back from the parameters, but not measured: " + (after.Count == 0 ? "the family has no solid body, and no opening of this size was found in its host." : "Revit does not show the old size at this place."));
                 return;
             }
 
@@ -286,49 +325,81 @@ namespace RevitAgent.Bridge.Tools
                 var best = effects.OrderBy(e => e.Effect == SizeEffect.Follows ? 0 : e.Effect == SizeEffect.Ignores ? 2 : 1).First();
                 if (best.Effect is SizeEffect.Ignores or SizeEffect.Less)
                 {
-                    throw Refused("its body does not follow the " + Word(isWidth) + ": changed by " + Num(asked) + " it " + (best.Effect == SizeEffect.Ignores ? "stays as it is" : "changes by " + Num(best.Got)));
+                    throw Refused((byHole ? "the opening in its wall" : "its body") + " does not follow the " + Word(isWidth) + ": changed by " + Num(asked) + " it " + (best.Effect == SizeEffect.Ignores ? "stays as it is" : "changes by " + Num(best.Got)));
                 }
 
                 if (best.Effect == SizeEffect.More)
                 {
-                    _item.Notes.Add("the " + Word(isWidth) + " of '" + Find.TypeName(Type) + "' was changed by " + Num(asked) + ", its body by " + Num(best.Got) + ": look whether this is the size you mean.");
+                    _item.Notes.Add("the " + Word(isWidth) + " of '" + Find.TypeName(Type) + "' was changed by " + Num(asked) + (byHole ? ", the opening in its wall by " : ", its body by ") + Num(best.Got) + ": look whether this is the size you mean.");
                 }
             }
 
             var row = new WireObject { { "type", Find.TypeName(Type) }, { "made_from", _source == null ? null : Find.TypeName(_source) } };
-            var (size, onFace) = (after[0].Max - after[0].Min, Type.Family.FamilyPlacementType is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased);
-            row["body"] = new List<object?> { Math.Round(_unit.FromFeet(size.X), 3), Math.Round(_unit.FromFeet(onFace ? size.Y : size.Z), 3) }; // with its frame and trim
+            row[byHole ? "opening_in_wall" : "body"] = Both.Select(w => (object?)Math.Round(_unit.FromFeet(Along(after[0], w, OnFace)), 3)).ToList(); // a body with its frame and trim
             _item.Rows.Add(row);
         }
+
+        private bool OnFace => Type.Family.FamilyPlacementType is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased;
+
+        private static double Along(Box b, bool isWidth, bool onFace) => isWidth ? b.Max.X - b.Min.X : onFace ? b.Max.Y - b.Min.Y : b.Max.Z - b.Min.Z;
+
+        /// <summary>The opening that the instance cuts into its wall, in the coordinates of the family; empty when none of about this width is there.</summary>
+        private List<Box> Hole(FamilyInstance instance, double width)
+        {
+            if (!(instance.Host is Wall wall))
+            {
+                return new List<Box>();
+            }
+
+            var place = instance.GetTransform();
+            var toFamily = place.Inverse;
+            var sill = _doc.GetElement(instance.LevelId) is Level level && instance.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) is { HasValue: true } p ? level.ProjectElevation + p.AsDouble() - place.Origin.Z : 0;
+            var edges = HostSolids.Solids(wall).SelectMany(s => s.Edges.Cast<Edge>()).Select(e => e.AsCurve()).OfType<Line>()
+                .Select(l => (ModelSource.Of(toFamily.OfPoint(l.GetEndPoint(0))), ModelSource.Of(toFamily.OfPoint(l.GetEndPoint(1)))));
+            return HostHole.Around(edges, sill, width) is { } hole ? new List<Box> { hole } : new List<Box>();
+        }
+
+        /// <summary>The instance and its shared nested families, which are elements of their own.</summary>
+        private static IEnumerable<FamilyInstance> Whole(FamilyInstance f) =>
+            new[] { f }.Concat(f.GetSubComponentIds().Select(id => f.Document.GetElement(id)).OfType<FamilyInstance>().SelectMany(Whole));
 
         /// <summary>The box of the whole body and then those of its solids, in the coordinates of the family: x is along the wall.</summary>
         private static List<Box> Bodies(FamilyInstance instance)
         {
             var toFamily = instance.GetTransform().Inverse;
-            var solids = HostSolids.Solids(instance).Select(s => Box.Around(s.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(p => ModelSource.Of(toFamily.OfPoint(p))))).Where(b => b != null).Select(b => b!.Value).ToList();
+            var solids = Whole(instance).SelectMany(HostSolids.Solids).Select(s => Box.Around(s.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(p => ModelSource.Of(toFamily.OfPoint(p))))).Where(b => b != null).Select(b => b!.Value).ToList();
             return solids.Count == 0 ? solids : new[] { Box.Around(solids.SelectMany(b => new[] { b.Min, b.Max }))!.Value }.Concat(solids).ToList();
         }
 
         // ---- values ----
 
-        /// <summary>
-        /// The parameter for the width or height: the one that Revit has for it in every language, else one with a name that means it.
-        /// </summary>
-        private static Parameter? Slot(Element owner, bool isWidth)
+        /// <summary>A parameter for the width or height with the value it had when it was looked up.</summary>
+        private sealed class Slot : SizeSlot
+        {
+            public Slot(Parameter p, bool onInstance, bool isBuiltIn)
+                : base(p.Definition.Name, p.HasValue ? p.AsDouble() : 0, onInstance, isBuiltIn, p.IsReadOnly) => Parameter = p;
+
+            public Parameter Parameter { get; }
+        }
+
+        /// <summary>Where the size really is, on the instance or on its type; null when none of them has a value.</summary>
+        private static Slot? Holder(bool isWidth, params Element[] owners) => OpeningSizes.Holder(owners.SelectMany(o => Slots(o, isWidth)));
+
+        /// <summary>The parameter that Revit has for it in every language, and those with a name that means it.</summary>
+        private static IEnumerable<Slot> Slots(Element owner, bool isWidth)
         {
             bool Fits(Parameter p) => p.StorageType == StorageType.Double && ParameterWriter.IsLength(p);
-            if (owner.get_Parameter(isWidth ? Width : Height) is { } known && Fits(known))
-            {
-                return known;
-            }
-
-            return owner.Parameters.Cast<Parameter>().Where(p => Fits(p) && (isWidth ? SizeWords.IsWidth(p.Definition.Name) : SizeWords.IsHeight(p.Definition.Name)))
-                .OrderBy(p => p.IsReadOnly).ThenBy(p => p.Definition.Name, StringComparer.Ordinal).FirstOrDefault();
+            var known = owner.get_Parameter(isWidth ? Width : Height);
+            var named = owner.Parameters.Cast<Parameter>().Where(p => p.Id != known?.Id && (isWidth ? SizeWords.IsWidth(p.Definition.Name) : SizeWords.IsHeight(p.Definition.Name)));
+            return (known == null ? named : new[] { known }.Concat(named)).Where(Fits).Select(p => new Slot(p, owner is FamilyInstance, p.Id == known?.Id));
         }
+
+        /// <summary>The same parameter with its value of now, also of a copy of the type.</summary>
+        private static Parameter? Again(Element owner, bool isWidth, Slot slot) => Slots(owner, isWidth).FirstOrDefault(s => s.Parameter.Id == slot.Parameter.Id)?.Parameter;
 
         private static bool IsSize(string key) => SizeWords.IsWidth(key) || SizeWords.IsHeight(key) || (Enum.TryParse(key.Trim(), ignoreCase: true, out BuiltInParameter known) && known is Width or Height);
 
-        private static SizedType Sized(FamilySymbol t) => new SizedType(Ids.Of(t.Id), t.FamilyName, t.Name, Slot(t, isWidth: true)?.AsDouble(), Slot(t, isWidth: false)?.AsDouble());
+        private static SizedType Sized(FamilySymbol t) => new SizedType(Ids.Of(t.Id), t.FamilyName, t.Name, SizeOf(t, isWidth: true), SizeOf(t, isWidth: false));
 
         private List<FamilySymbol> Of(Family family) => family.GetFamilySymbolIds().Select(id => (FamilySymbol)_doc.GetElement(id)).ToList();
 
