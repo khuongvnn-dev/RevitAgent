@@ -133,7 +133,38 @@ namespace RevitAgent.Bridge.Tools
                 line.Hangers.AddRange(line.Row.Places.Select(p => new Hanger(geometry.PieceAt(p), geometry.Point(p))));
             }
 
+            HangChains(scope, rule, lines);
             return lines;
+        }
+
+        /// <summary>
+        /// Lines that are too short for a hanger by the rule: right for one piece between two fittings, but a chain of them that is longer than
+        /// the spacing gets one hanger, and one row of its own.
+        /// </summary>
+        private static void HangChains(RunScope scope, HangerRule rule, List<Line> lines)
+        {
+            var bare = lines.Where(l => l.Why == null && l.Row!.Places.Count == 0).ToDictionary(l => l.Geometry);
+            foreach (var chain in HangerChain.Of(bare.Keys, scope.Check.Graph.AreJoined))
+            {
+                var members = chain.Lines.Select(l => bare[l]).ToList();
+                var spacing = members.Min(m => m.Spacing);
+                if (!chain.NeedsHanger(spacing, rule.FromEnd))
+                {
+                    members.ForEach(m => m.Between = chain);
+                    continue;
+                }
+
+                var row = new Line(chain.Holder ?? chain.Lines[0]) { Chain = chain, Spacing = spacing, Row = members[0].Row, NeedsMore = chain.NeedsMore(spacing, rule.FromEnd) };
+                if (chain.Holder is { } holder)
+                {
+                    var hanger = new Hanger(holder.PieceAt(chain.At), holder.Point(chain.At));
+                    hanger.Notes.Add("closer to a fitting than rule.from_fitting: the pieces here are short, and without it " + scope.Unit.Text(chain.Length) + " would hang nowhere");
+                    row.Hangers.Add(hanger);
+                }
+
+                lines.RemoveAll(members.Contains);
+                lines.Add(row);
+            }
         }
 
         /// <summary>The branches that go off the side of a run, without a fitting that cuts it.</summary>
@@ -356,12 +387,33 @@ namespace RevitAgent.Bridge.Tools
         private static void Report(CreateItem item, RunScope scope, List<Line> lines, bool standIn)
         {
             var unit = scope.Unit;
-            foreach (var line in lines.OrderBy(l => l.IsRight).ThenByDescending(l => l.Geometry.Length))
+            foreach (var line in lines.OrderBy(l => l.Order).ThenByDescending(l => l.Length))
             {
-                var row = new WireObject { { "runs", line.Geometry.Pieces.Select(p => (object?)p.Id).ToList() }, { "length", unit.Length(line.Geometry.Length) } };
+                var row = new WireObject { { "runs", line.Lines.SelectMany(l => l.Pieces).Select(p => (object?)p.Id).ToList() }, { "length", unit.Length(line.Length) } };
                 if (line.Why != null)
                 {
                     row["why_not"] = line.Why;
+                }
+                else if (line.Between is { } between)
+                {
+                    row["why_not"] = line.Row!.Why + "; needs none: "
+                        + (between.Lines.Count == 1 ? string.Empty : "with the pieces next to it it is " + unit.Text(between.Length) + " long, and ") + "from the hanger before it to the one behind it is less than the spacing";
+                }
+                else if (line.Chain is { } chain)
+                {
+                    row["chain_of"] = chain.Lines.Count; // short pieces between fittings
+                    row["ends"] = new List<object?> { unit.Point(chain.Ends.From), unit.Point(chain.Ends.To) };
+                    row["spacing_asked"] = unit.Length(line.Spacing);
+                    if (line.Hangers.Count == 0)
+                    {
+                        row["why_not"] = "fittings or hosts leave no free part for a hanger";
+                    }
+                    else if (line.NeedsMore)
+                    {
+                        row["why_not"] = "one hanger is too few for this length: place more by hand (family_instance)";
+                    }
+
+                    row["hangers"] = line.Hangers.Select(h => Wire(h, unit)).ToList();
                 }
                 else
                 {
@@ -385,8 +437,15 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var all = lines.SelectMany(l => l.Hangers).ToList();
-            item.Notes.Add(all.Count(h => h.Why == null) + " hanger(s) along " + lines.Count(l => l.Hangers.Any(h => h.Why == null)) + " of " + lines.Count + " straight line(s); " + all.Count(h => h.Why != null)
-                + " place(s) got none, " + lines.Count(l => !l.IsRight) + " line(s) need a look (first in 'rows').");
+            int Lines(Func<Line, bool> which) => lines.Where(which).Sum(l => l.Lines.Count());
+            item.Notes.Add(all.Count(h => h.Why == null) + " hanger(s) along " + lines.Count(l => l.Hangers.Any(h => h.Why == null)) + " of " + Lines(_ => true) + " straight line(s); " + all.Count(h => h.Why != null)
+                + " place(s) got none; " + Lines(l => l.Geometry.IsRiser) + " line(s) rise and need supports instead; " + Lines(l => l.Between != null) + " are so short that they need none; "
+                + lines.Count(l => l.Order < 2) + " row(s) need a look (first in 'rows').");
+            if (lines.Count(l => l.Chain != null) is var chains && chains > 0)
+            {
+                item.Notes.Add(chains + " chain(s) of short pieces between fittings are longer than the spacing: each got one hanger at the middle of its longest free part, closer to a fitting than rule.from_fitting ('chain_of' in 'rows').");
+            }
+
             scope.NoteNotChecked();
         }
 
@@ -439,9 +498,24 @@ namespace RevitAgent.Bridge.Tools
 
             public string? Why { get; set; }
 
+            /// <summary>For the row of a whole chain: all its lines; <see cref="Geometry"/> is the one that holds the hanger.</summary>
+            public HangerChain? Chain { get; set; }
+
+            /// <summary>The chain this line belongs to, when that is short enough to hang from its neighbours.</summary>
+            public HangerChain? Between { get; set; }
+
+            public bool NeedsMore { get; set; }
+
+            public IEnumerable<HangerLine> Lines => Chain?.Lines ?? new List<HangerLine> { Geometry };
+
+            public double Length => Chain?.Length ?? Geometry.Length;
+
+            /// <summary>Of the rows: chains and what is not by the rule first, then the good lines, then those that need no hanger.</summary>
+            public int Order => Chain != null ? 0 : Geometry.IsRiser ? 3 : Between != null ? 4 : IsRight ? 2 : 1;
+
             public List<Hanger> Hangers { get; } = new List<Hanger>();
 
-            public bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.Why == null && h.Notes.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
+            private bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.Why == null && h.Notes.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
         }
 
         private sealed class Hanger

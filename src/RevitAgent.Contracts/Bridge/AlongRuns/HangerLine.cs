@@ -104,6 +104,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         public HangerRow Row(double spacing, double fromEnd, double fromFitting) =>
             HangerRow.Along(Length, _blocked.Concat(Fittings.Select(f => (f.From - fromFitting, f.To + fromFitting))), spacing, fromEnd, fromFitting);
 
+        /// <summary>The middle of the longest part without a fitting, tap or host, and how long that part is; null when there is none.</summary>
+        public (double At, double Length)? LongestFree() => new HangerRow.FreeParts(0, Length, _blocked.Concat(Fittings)).Longest;
+
         private static bool GoesOn(HangerRun a, HangerRun b) =>
             Math.Abs(a.Size - b.Size) < UpToTable.Same
             && a.Body.Along.Cross(b.Body.Along).Length < Math.Sin(SameDirection * Math.PI / 180)
@@ -202,7 +205,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private static double Widest(List<double> places) => places.Count < 2 ? 0 : places.Skip(1).Zip(places, (b, a) => b - a).Max();
 
         /// <summary>The parts of a line where a hanger may stand.</summary>
-        private sealed class FreeParts
+        internal sealed class FreeParts
         {
             private readonly List<(double From, double To)> _parts = new List<(double From, double To)>();
 
@@ -226,6 +229,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
 
             public bool IsEmpty => _parts.Count == 0;
+
+            public (double At, double Length)? Longest =>
+                _parts.OrderByDescending(p => p.To - p.From).Select(p => ((double At, double Length)?)((p.From + p.To) / 2, p.To - p.From)).FirstOrDefault();
 
             public double Nearest(double at) => _parts.Select(p => Math.Max(p.From, Math.Min(p.To, at))).OrderBy(p => Math.Abs(p - at)).First();
 
