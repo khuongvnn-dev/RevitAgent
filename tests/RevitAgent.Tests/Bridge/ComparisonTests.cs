@@ -122,6 +122,45 @@ public class ComparisonTests
         Assert.Equal(moves, Comparison.MovesUpOrDown(parameter));
 
     [Fact]
+    public void AnElevationInSet_LeavesOutTheHeight_AndNothingElse()
+    {
+        var ways = Comparison.WaysOf(["INSTANCE_ELEVATION_PARAM", "ALL_MODEL_INSTANCE_COMMENTS"], [0, 0, 1]);
+        var check = new Comparison("mm");
+
+        Assert.True(check.Point("point", [1000 * Mm, 2000 * Mm, 0], [1000 * Mm, 2000 * Mm, 750 * Mm], ways));
+        Assert.False(check.Point("point", [1000 * Mm, 2000 * Mm, 0], [1040 * Mm, 2030 * Mm, 750 * Mm], ways));
+        Assert.Equal("""{"what":"point","asked":[1000,2000],"got":[1040,2030],"unit":"mm","off_by":50}""", WireJson.Serialize(check.Differs[0]));
+    }
+
+    [Fact]
+    public void WithoutAHeightInSet_TheWholePointIsCompared()
+    {
+        var ways = Comparison.WaysOf(["ALL_MODEL_INSTANCE_COMMENTS", null], [0, 0, 1]);
+
+        Assert.Empty(ways);
+        Assert.False(new Comparison("mm").Point("point", [0, 0, 0], [0, 0, 750 * Mm], ways));
+    }
+
+    [Fact]
+    public void AnOffsetInSet_OnTheFaceOfAWall_GoesSidewaysAndNotUp()
+    {
+        var check = new Comparison("mm");
+        var ways = Comparison.WaysOf(["INSTANCE_FREE_HOST_OFFSET_PARAM"], [0, -1, 0]);
+        Assert.True(check.Point("point", [1000 * Mm, 0, 1500 * Mm], [1000 * Mm, -100 * Mm, 1500 * Mm], ways));
+        Assert.False(check.Point("point", [1000 * Mm, 0, 1500 * Mm], [1000 * Mm, -100 * Mm, 1200 * Mm], ways)); // nobody asked it to go down
+        Assert.Equal(300.0, check.Differs[0]["off_by"]);
+
+        // A wall at 45 degrees: 100 mm off its face is as asked, 50 mm along it is not. With an elevation in 'set' too the height is free.
+        var slant = Math.Sqrt(0.5);
+        ways = Comparison.WaysOf(["INSTANCE_FREE_HOST_OFFSET_PARAM", "INSTANCE_ELEVATION_PARAM"], [slant, slant, 0]);
+        double[] At(double off, double along, double up) => [((off * slant) - (along * slant)) * Mm, ((off * slant) + (along * slant)) * Mm, up * Mm];
+        Assert.True(check.Point("point", At(0, 0, 0), At(100, 0, 900), ways));
+        Assert.Equal(50, Comparison.Distance(At(0, 0, 0), At(100, 50, 900), ways) / Mm, 6);
+        Assert.False(check.Point("point", At(0, 0, 0), At(100, 50, 900), ways));
+        Assert.Equal(50.0, check.Differs[1]["off_by"]);
+    }
+
+    [Fact]
     public void AsChanges_TellsWasAndNow()
     {
         var check = new Comparison("mm");

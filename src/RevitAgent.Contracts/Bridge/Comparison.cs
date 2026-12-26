@@ -42,11 +42,17 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>
         /// A point in feet with 2 or 3 numbers. A number that is not known (NaN) or that only one of both points has is not compared.
         /// </summary>
-        public bool Point(string what, double[] asked, double[]? got)
+        /// <param name="ways">Unit vectors along which another value of the call moved the element on purpose (<see cref="WaysOf"/>): how far it went there does not count, the rest does.</param>
+        public bool Point(string what, double[] asked, double[]? got, IReadOnlyList<double[]>? ways = null)
         {
             if (got == null)
             {
                 return Judge(what, false, Show(asked), null, _unit);
+            }
+
+            if (ways?.Count > 0)
+            {
+                (asked, got) = Without(ways, asked, got);
             }
 
             var known = Enumerable.Range(0, Math.Min(asked.Length, got.Length)).Where(i => !double.IsNaN(asked[i]) && !double.IsNaN(got[i])).ToArray();
@@ -141,6 +147,43 @@ namespace RevitAgent.Contracts.Bridge
         /// </summary>
         internal static bool MovesUpOrDown(string? parameter) =>
             parameter != null && HeightWords.Any(w => parameter.IndexOf(w, StringComparison.Ordinal) >= 0);
+
+        /// <summary>
+        /// The ways in which these parameters move an element: an offset square to what it stands on, such as the face of a wall, everything
+        /// else up or down. <paramref name="normal"/> is that direction; for an element on a level it is up as well.
+        /// </summary>
+        internal static List<double[]> WaysOf(IEnumerable<string?> parameters, double[] normal) =>
+            parameters.Where(MovesUpOrDown).Select(p => p!.IndexOf("OFFSET", StringComparison.Ordinal) >= 0 ? normal : new[] { 0.0, 0, 1 }).ToList();
+
+        /// <summary>How far apart two points are when the way along <paramref name="ways"/> does not count.</summary>
+        internal static double Distance(double[] asked, double[] got, IReadOnlyList<double[]> ways)
+        {
+            var (a, b) = Without(ways, asked, got);
+            return Math.Sqrt(a.Zip(b, (p, q) => double.IsNaN(p - q) ? 0 : (p - q) * (p - q)).Sum());
+        }
+
+        /// <summary>Both points, the second one moved back along the ways. A number that only depends on the ways is NaN in both: nobody asked for it.</summary>
+        private static (double[] Asked, double[] Got) Without(IReadOnlyList<double[]> ways, double[] asked, double[] got)
+        {
+            var size = Math.Min(asked.Length, got.Length);
+            double Dot(double[] a, double[] b) => Enumerable.Range(0, size).Sum(i => a[i] * b[i]);
+            double[] Less(double[] a, double[] way) => Enumerable.Range(0, size).Select(i => a[i] - (way[i] * Dot(a, way))).ToArray();
+            var rest = Enumerable.Range(0, size).Select(i => double.IsNaN(got[i] - asked[i]) ? 0 : got[i] - asked[i]).ToArray();
+            var square = new List<double[]>(); // the ways, each without its share in those before it
+            foreach (var way in ways)
+            {
+                var own = square.Aggregate(way, Less);
+                var length = Math.Sqrt(Dot(own, own));
+                if (length > 1e-6)
+                {
+                    square.Add(own.Take(size).Select(v => v / length).ToArray());
+                    rest = Less(rest, square[square.Count - 1]);
+                }
+            }
+
+            var kept = Enumerable.Range(0, size).Select(i => square.Sum(w => w[i] * w[i]) > 1 - 1e-9 ? double.NaN : asked[i]).ToArray();
+            return (kept, kept.Zip(rest, (a, r) => a + r).ToArray());
+        }
 
         private static readonly string[] HeightWords =
         {
