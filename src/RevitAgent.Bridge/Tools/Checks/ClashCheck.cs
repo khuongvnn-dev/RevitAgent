@@ -10,7 +10,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
     /// <summary>
     /// model_check clash: the scope against other categories, in the model and in its links. Boxes choose the pairs, solids decide. What is
-    /// connected, joined or hosted does not clash; the insulation belongs to its run; a sleeve does not clash with the run in it.
+    /// connected, joined or hosted does not clash; the insulation belongs to its run; a sleeve does not clash with the run in it and the wall around it.
     /// </summary>
     internal static class ClashCheck
     {
@@ -66,13 +66,14 @@ namespace RevitAgent.Bridge.Tools.Checks
             });
 
             var sleeves = Sleeves(run, first.Concat(second), result);
+            var standing = new List<(string Sleeve, string Host, bool? Uncut)>();
             var found = new List<((string A, string B) Keys, ClashPlace Place)>();
             var tested = 0;
             for (var i = 0; i < first.Count && !result.Stopped; i++)
             {
                 var a = first[i];
                 var finished = true;
-                foreach (var b in sleeves.Contains(a.Key) ? Enumerable.Empty<Thing>() : pairs[i].Select(j => second[j]).Where(b => !sleeves.Contains(b.Key) && !Belong(run, a, b)))
+                foreach (var b in pairs[i].Select(j => second[j]).Where(b => !IsOwn(a, b) && !IsOwn(b, a) && !Belong(run, a, b)))
                 {
                     if (result.StopIfOver(run.Clock))
                     {
@@ -81,7 +82,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
 
                     tested++;
-                    if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place)
+                    if (sleeves.IsInItsPlace(a.Key, CategoryOf(b)) || sleeves.IsInItsPlace(b.Key, CategoryOf(a)))
+                    {
+                        var (sleeve, host) = sleeves.IsInItsPlace(a.Key, CategoryOf(b)) ? (a, b) : (b, a);
+                        if (Compare(a, b, 0, new List<Box>(), result) is { FreeZone: null } fill)
+                        {
+                            standing.Add((sleeve.Name, host.Name, fill.CommonBox is { } box ? SleeveSet.IsUncut(box, host.Mesh) : (bool?)null));
+                        }
+                    }
+                    else if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place)
                     {
                         found.Add(((RunKey(run, a), RunKey(run, b)), place));
                         place.Sides = (a, b);
@@ -105,7 +114,13 @@ namespace RevitAgent.Bridge.Tools.Checks
             result.Summary["places"] = found.Count;
             if (sleeves.Count > 0)
             {
-                result.Summary["sleeves_left_out"] = sleeves.Count;
+                result.Summary["sleeves"] = sleeves.Count;
+                result.Summary["sleeves_in_structure"] = standing.Select(s => s.Sleeve).Distinct().Count();
+            }
+
+            if (sleeves.Note(standing) is { } note)
+            {
+                result.Notes.Add(note);
             }
 
             var (blocked, shared) = (groups.Count(g => g.Worst.FreeZone == FreeZones.Blocked), groups.Count(g => g.Worst.FreeZone == FreeZones.Overlap));
@@ -119,6 +134,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             result.Notes.Add("One finding is one pair of runs with all its places. Connected, joined and hosted elements are not compared"
                 + (run.AgainstGiven ? "." : "; walls and floors are for the check penetrations unless 'against' names them."));
             return result;
+
+            bool IsOwn(Thing sleeve, Thing other) => other.Source.Link == null && sleeves.IsItsOwn(sleeve.Key, Ids.Of(other.Element.Id), run.Graph);
+
+            static string? CategoryOf(Thing thing) => Ids.BuiltInCategoryName(thing.Element.Category.Id);
         }
 
         /// <param name="nozzles">Where the two may touch, because they are connected to the same equipment there.</param>
@@ -175,7 +194,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var (first, second) = (Ids.Of(a.Element.Id), Ids.Of(b.Element.Id));
             if (hard.Volume > Clashes.NoVolume)
             {
-                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, Pieces = hard.Pieces };
+                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, CommonBox = hard.Around, Pieces = hard.Pieces };
             }
 
             var inZone = zone.Volume <= Clashes.NoVolume ? null : new Hit(first, second, zone.At, zone.Volume, 0, null, false)
@@ -200,30 +219,53 @@ namespace RevitAgent.Bridge.Tools.Checks
                 : inZone;
         }
 
-        /// <summary>The sleeves on both sides: named by the caller, or without a connector and close around a run.</summary>
-        private static HashSet<string> Sleeves(CheckRun run, IEnumerable<Thing> all, CheckResult result)
+        /// <summary>
+        /// The sleeves on both sides: named by the caller, or without a connector and close around a run of the model, in the scope or not; and all
+        /// others of the same family, because many are made before their run is drawn.
+        /// </summary>
+        private static SleeveSet Sleeves(CheckRun run, IEnumerable<Thing> all, CheckResult result)
         {
-            var candidates = all.Where(t => t.Element is FamilyInstance && !MepReader.IsMep(t.Element)).GroupBy(t => t.Key).Select(g => g.First()).ToList();
-            var sleeves = new HashSet<string>();
-            if (run.Sleeves.Count > 0)
+            var named = run.Sleeves.Count > 0;
+            var bodies = all.Where(t => t.Element is FamilyInstance && !MepReader.IsMep(t.Element) && (named ? PenetrationCheck.IsNamed(t.Element, run.Sleeves) : PenetrationCheck.MayBeSleeve(t.Element)))
+                .GroupBy(t => t.Key).Select(g => g.First()).ToList();
+            if (bodies.Count == 0)
             {
-                sleeves.UnionWith(candidates.Where(c => PenetrationCheck.IsNamed(c.Element, run.Sleeves)).Select(c => c.Key));
-                return sleeves;
+                return new SleeveSet(new List<(string, string)>(), new List<(string, long)>());
             }
 
-            // Any run of the model makes a sleeve of what stands around it, not only those of the scope: so a beam with a hole must not be asked.
-            candidates.RemoveAll(c => !PenetrationCheck.MayBeSleeve(c.Element));
-            var runs = run.MepElements.Where(MepReader.IsRun).Select(e => MepReader.Body(e, out _)).Where(b => b != null).Select(b => b!).ToList();
-            BoxPairs.Between(candidates.Select(c => c.Box).ToList(), runs.Select(r => r.Box).ToList(), 0, (c, r) =>
+            var runs = run.MepElements.Where(MepReader.IsRun).Select(e => (Id: Ids.Of(e.Id), Body: MepReader.Body(e, out _))).Where(r => r.Body != null).Select(r => (r.Id, Body: r.Body!)).ToList();
+            var around = Around(bodies);
+            var families = new HashSet<string>(bodies.Select(b => FamilyOf(b.Element)), StringComparer.Ordinal);
+            if (!named)
             {
-                if (!sleeves.Contains(candidates[c].Key) && Clashes.IsSleeve(runs[r], candidates[c].Mesh))
-                {
-                    sleeves.Add(candidates[c].Key);
-                }
+                // The scope may hold only empty ones; the rest of their family in the model tells what they are.
+                var known = new HashSet<string>(around.Select(a => a.Key), StringComparer.Ordinal);
+                families.ExceptWith(bodies.Where(b => known.Contains(b.Key)).Select(b => FamilyOf(b.Element)));
+                var keys = new HashSet<string>(bodies.Select(b => b.Key), StringComparer.Ordinal);
+                var others = families.Count == 0 ? new List<Thing>() : new FilteredElementCollector(run.Doc).OfClass(typeof(FamilyInstance))
+                    .Where(e => families.Contains(FamilyOf(e)) && CheckRun.IsPart(e) && !keys.Contains(run.Sources[0].Key(e))).Select(e => Thing.Of(run.Sources[0], e)).Where(t => t != null).Select(t => t!).ToList();
+                var proof = new HashSet<string>(Around(others).Select(a => a.Key), StringComparer.Ordinal);
+                families = new HashSet<string>(others.Where(o => proof.Contains(o.Key)).Select(o => FamilyOf(o.Element)), StringComparer.Ordinal);
+            }
 
-                return !result.StopIfOver(run.Clock);
-            });
-            return sleeves;
+            return new SleeveSet(bodies.Select(b => (b.Key, FamilyOf(b.Element))), around, families);
+
+            static string FamilyOf(Element e) => (e as FamilyInstance)?.Symbol?.FamilyName ?? string.Empty;
+
+            List<(string Key, long Run)> Around(List<Thing> things)
+            {
+                var found = new List<(string Key, long Run)>();
+                BoxPairs.Between(things.Select(t => t.Box).ToList(), runs.Select(r => r.Body.Box).ToList(), 0, (t, r) =>
+                {
+                    if (Clashes.IsSleeve(runs[r].Body, things[t].Mesh, named))
+                    {
+                        found.Add((things[t].Key, runs[r].Id));
+                    }
+
+                    return !result.StopIfOver(run.Clock);
+                });
+                return found;
+            }
         }
 
         /// <summary>The space at the nozzles of the equipment that both are connected to. Farther away they can clash like any other two.</summary>
@@ -398,8 +440,11 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public P3 At { get; private set; }
 
+            /// <summary>The box around the biggest part.</summary>
+            public Box? Around { get; private set; }
+
             /// <summary>The extent of the biggest part along x, y and z of the model.</summary>
-            public P3? Size { get; private set; }
+            public P3? Size => Around is { } around ? around.Max - around.Min : (P3?)null;
 
             public (Piece? A, Piece? B) Pieces { get; private set; }
 
@@ -409,7 +454,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 if (common.Volume > _biggest)
                 {
                     (_biggest, At, Pieces) = (common.Volume, ModelSource.Of(common.ComputeCentroid()), (a, b));
-                    Size = BoxOf(common) is { } around ? around.Max - around.Min : (P3?)null;
+                    Around = BoxOf(common);
                 }
             }
 
@@ -429,6 +474,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             public (Thing A, Thing B) Sides { get; set; }
+
+            public Box? CommonBox { get; set; }
 
             /// <summary>The two solids with the biggest common body.</summary>
             public (Piece? A, Piece? B) Pieces { get; set; }
@@ -453,6 +500,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             public Element Element { get; }
 
             public string Key { get; }
+
+            /// <summary>The id, and the link it is in, for a note.</summary>
+            public string Name => Ids.Of(Element.Id) + (Source.Link == null ? string.Empty : " (" + Source.Doc.Title + ")");
 
             /// <summary>With insulation.</summary>
             public Box Box { get; }

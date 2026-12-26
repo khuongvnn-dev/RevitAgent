@@ -311,9 +311,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                     problems.Add("the sleeve lies on the axis of the run but does not stand around it");
                 }
 
-                if (Clearance is { } free && (free < 0 || free < run.Clearance))
+                if (Clearance is { } free && Penetrations.FitProblem(free, run.Clearance, Sleeve != null ? "sleeve" : "hole", run.Unit) is { } misfit)
                 {
-                    problems.Add(free < 0 ? "the run does not fit: it is " + run.Unit.Text(-free) + " too big" : "clearance " + run.Unit.Text(free) + ", asked: " + run.Unit.Text(run.Clearance));
+                    problems.Add(misfit);
                 }
 
                 if (Sleeve != null && Sleeve.Missing > ShortSleeve)

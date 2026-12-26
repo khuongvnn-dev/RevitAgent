@@ -203,6 +203,9 @@ public class MepRulesTests
         Assert.False(Clashes.IsSleeve(pipe, CheckGeometryTests.Cube(At(400, 20, -75), At(600, 175, 75)))); // beside it
         Assert.False(Clashes.IsSleeve(pipe, CheckGeometryTests.Cube(At(1400, -75, -75), At(1600, 75, 75)))); // past its end
         Assert.False(Clashes.IsSleeve(pipe, new TriMesh()));
+
+        Assert.True(Clashes.IsSleeve(pipe, CheckGeometryTests.Cube(At(400, -800, -800), At(600, 800, 800)), named: true)); // the caller says that it is one
+        Assert.False(Clashes.IsSleeve(pipe, CheckGeometryTests.Cube(At(400, 20, -75), At(600, 175, 75)), named: true)); // not around this run
     }
 
     [Fact]

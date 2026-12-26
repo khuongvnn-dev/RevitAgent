@@ -156,7 +156,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>The body stands around the run like a sleeve: on every side, close to it, and the run goes in or through along it.</summary>
-        public static bool IsSleeve(RunBody run, TriMesh body)
+        /// <param name="named">The caller says that it is a sleeve: then it may be of any size.</param>
+        public static bool IsSleeve(RunBody run, TriMesh body, bool named = false)
         {
             if (body.Points.Count == 0)
             {
@@ -165,7 +166,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             var (from, to) = (body.Points.Min(run.At), body.Points.Max(run.At));
             var middle = (from + to) / 2;
-            return !IsTooBigForASleeve(run, body) && middle > 0 && middle < run.Length && Surround.OfMesh(body, run, run.From + (run.Along * middle)).Clearance(run) is { } free && free >= -Penetrations.Touch && free <= SleeveRoom;
+            return (named || !IsTooBigForASleeve(run, body)) && middle > 0 && middle < run.Length && Surround.OfMesh(body, run, run.From + (run.Along * middle)).Clearance(run) is { } free && free >= -Penetrations.Touch && (named || free <= SleeveRoom);
         }
     }
 }

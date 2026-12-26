@@ -54,6 +54,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", // as families: modelled in place
         };
 
+        /// <summary>What sleeves are put into. To stand in it is their purpose, not a clash.</summary>
+        public static readonly string[] SleeveHosts =
+        {
+            "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFoundation", "OST_Stairs",
+        };
+
         /// <summary>
         /// The kinds a check looks at on the other side: those the caller named. The usual ones only when he named nothing at all; with
         /// <paramref name="elements"/> named by their ids it is only these.

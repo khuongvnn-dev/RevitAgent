@@ -123,6 +123,21 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Places closer than this are the same place.</summary>
         public const double Touch = 1 / 304.8;
 
+        /// <summary>A run that is less than this too big only touches the edge: a hole cut to the size of the pipe, or a size that was rounded.</summary>
+        public const double Grazes = 0.5 / 304.8;
+
+        /// <summary>What is wrong with the free distance around a run; null when nothing is. Never "0 mm too big", and never less than asked by nothing that shows.</summary>
+        /// <param name="asked">The clearance the caller wants; 0 when he named none.</param>
+        /// <param name="opening">"hole" or "sleeve".</param>
+        public static string? FitProblem(double free, double asked, string opening, CheckUnit unit)
+        {
+            const double Noise = 1e-6;
+            return free < -Grazes ? "the run does not fit: it is " + unit.Text(-free) + " too big"
+                : free < Noise ? "the run touches the edge of the " + opening + (asked > 0 ? ", clearance asked: " + unit.Text(asked) : string.Empty)
+                : unit.Length(free) < unit.Length(asked) ? "clearance " + unit.Text(free) + ", asked: " + unit.Text(asked)
+                : null;
+        }
+
         /// <summary>
         /// Where <paramref name="run"/> goes through or into a host. <paramref name="unclear"/>: the run goes into the host and never comes out of it, or the
         /// other way round, so some face could not be read.
