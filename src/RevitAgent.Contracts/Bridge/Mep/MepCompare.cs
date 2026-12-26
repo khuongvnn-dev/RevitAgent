@@ -153,7 +153,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
                 return; // an end that is told already makes another slope too
             }
 
-            if (!check.Quantity("slope", percent, -way.Z / plan * 100, Math.Max(SlopeTolerance, 200 * Comparison.LengthTolerance / plan), "%") && (piece.StartJoined || piece.EndJoined))
+            if (!check.Quantity("slope", percent, -way.Z / plan * 100, Math.Max(SlopeTolerance * check.Angles / Comparison.AngleTolerance, 200 * check.Places / plan), "%") && (piece.StartJoined || piece.EndJoined))
             {
                 check.Because("an end was moved to what it is connected to, within the tolerance of the call");
             }

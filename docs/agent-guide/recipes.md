@@ -453,6 +453,7 @@ Format details and checks: [scenarios.md](scenarios.md).
 | `real_type`: generic or placeholder type | Look for a real one in the model (`include_types`), else make it: `layered_type` for walls and floors, `family_type` for a new size of a family, `mep_type` for pipes and ducts with their fittings. |
 | `layers`, `material` | `material`, then `layered_type` with thicknesses from the section drawing. |
 | `size_in_table` | Take a size that the segment has; the refusal names the nearest ones. |
+| `as_designed`: it is not what was asked | Read its finding in `design`: `wrong_kind` = delete it and make the right one; `differs` = `model_set_values` or `model_transform_elements`. |
 | `connected`, `joints` (350) | `fitting` with the ids of the runs that meet, `cap` for real ends, `inline_part` for valves. |
 | `reaches_top` (350) | `top_level` on the wall, or attach it to the roof with `model_transform_elements`. |
 
@@ -465,5 +466,14 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "clash", "hosts_levels", "lod"], "ids": [1001, 1002] } }
    ```
-5. **Look at it** where numbers do not help: recipe (i).
-6. **Report** the numbers: how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).
+5. **Check it against the list you built from**, without `ids`, so that doubled and forgotten elements show up. Pass the same `items` once more, all calls together:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["design", "lod"], "units": "mm", "items": [
+     { "kind": "wall", "type": "Generic - 200mm", "level": "Level 1", "top_level": "Level 2", "points": [[0, 0], [8000, 0]] },
+     { "kind": "family_instance", "type": "Single-Flush: 0915 x 2134mm", "level": "Level 1", "points": [[2000, 0]], "opens_to": [2000, 1000] },
+     { "kind": "room", "level": "Level 1", "points": [[4000, 3000]], "name": "Kitchen" }
+   ] } }
+   ```
+   `summary` must say `right` for every item. A grade of 300 alone only says that an element is a proper wall or door, not that it is the one that was asked. The list of the drawing is worth more here than the list you corrected while building.
+6. **Look at it** where numbers do not help: recipe (i).
+7. **Report** the numbers: how many items are `right`, how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).

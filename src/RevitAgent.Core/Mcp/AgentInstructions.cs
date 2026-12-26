@@ -23,7 +23,7 @@ Check the model and view_export_image; the UI can lie.
 4. Close or kill only a Revit the gateway launched. Another Revit may be read; actions return PERMISSION_DENIED until the owner presses "Let AI act" on the dashboard: stop, ask, retry.
 5. Doors, furniture, lamps are families: family_search first; kind solid only when nothing fits, named in your report.
 6. Build from data: take levels, types and sizes from the model or the drawing (name it in source), never a guess; a default or a stand-in goes into your report. Connect runs with fittings, never leave ends that only look joined.
-7. Before you say done: model_check with ids = what you made (open_ends, joints, duplicates, clash, hosts_levels, lod). Fix or report every finding and everything it did not check.
+7. Before you say done: model_check, ids = what you made (open_ends, joints, duplicates, clash, hosts_levels, lod); built from a list: model_check design with the same items. Fix or report every finding and what it did not check.
 8. Level Safe (default) refuses Dynamo, macros, scripts. No tool for the job: stop, tell the user. Only the owner sets level Auto.
 Selector: key=value pairs joined by ; or spaces: id= (AutomationId, best), name=, type= (Button, Edit, ListItem...), class=, index= (0-based), in=ref|selector; ~= contains, /x/ regex, plain text = name contains. Ribbon: tabs are Buttons id=TabName, commands id=ID_... Add-in dialogs are windows of the same pid.
 Errors: TARGET_NOT_READY / MODAL_BLOCKED: observe, fix the state. BUSY: wait, retry. TIMEOUT: may still run, check first. DEPENDENCY_FAILED: no Bridge in that Revit (bridge_install, restart Revit).

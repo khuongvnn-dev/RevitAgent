@@ -77,7 +77,7 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `model_check` | yes | Read | `pid`*, `document`, `checks`*, `ids`, `categories`, `view_id`, `level`, `against`, `clearance`, `sleeves`, `rules`, `units`, `limit`, `offset`, `max_seconds` | Measure a model instead of judging by eye, links included: counts, worst findings first, what could not be checked. Details below. |
+| `model_check` | yes | Read | `pid`*, `document`, `checks`*, `ids`, `categories`, `view_id`, `level`, `against`, `clearance`, `sleeves`, `rules`, `items`, `units`, `limit`, `offset`, `max_seconds` | Measure a model instead of judging by eye, links included: counts, worst findings first, what could not be checked. Details below. |
 | `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Kinds `sleeve` and `hanger` find their places along runs by a rule, `opening` cuts holes at a point or around runs, `dimension` returns what Revit measures between elements, `room` and `space` fill closed regions (recipes, (e) step 3). |
 | `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location, bounding box (feet) and all parameters. |
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
@@ -100,13 +100,24 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 | `penetrations` | Where runs go through walls, floors, roofs and beams (or `against`), also in links: point, angle, thickness, hole or sleeve and the free distance around the run with its insulation. A hole counts too when it is open at the edge of the face (it cuts into the flange of a beam). A sleeve is any family instance around the run, whatever its category or parameter names, but never the host itself or a full body more than 600 mm bigger than the run; `sleeves` limits it to families or categories of any size. `by_host` counts per kind of host (beam, structural_wall, ... wall) and link; missing openings in beams and structural walls come first, partitions last. |
 | `hosts_levels` | No level or host, far from the level, walls that do not reach the constraint they name, doors and windows outside their wall, rooms not placed or not enclosed. Runs and their fittings far from their level are no problem: one listed entry per level (`runs_far_from_level`). |
 | `rules` | `rules` = `[{category, filters, parameter, op, value, unit, name}]`: per rule passed, failed, not checked, and the failing elements with their value. Without `unit` numbers are in the project's unit. The number decides, never the rounded text: 374.5 is not 375. |
+| `design` | `items` = the list of `model_create_elements`: what is missing, of another kind, different, or extra beside that list. Details below. |
 | `lod` | A grade for every element by the table below; equal results of one family are one finding. Families for which no rule of 350 exists are named once in `no_rule_for_350`. |
 
 `against` takes categories (also in links) and ids of this model. With ids alone only these elements are looked at. An id that does not exist is `NOT_FOUND`; one without a body is in `not_checked`.
 
 An element that Revit cannot read or mesh ("Faceting failed") does not end a check: it is in `not_checked` with its id, and the name of its link when it is in one ("123456 (Architecture)"), and everything else is checked.
 
-**Before and after a change.** Ask twice with the same arguments. The second answer has `since_last_call` `{seconds_ago, new, gone}` for each check; new problems come first and have `new: true`. The Bridge remembers this until Revit is closed. Only equal questions are compared (same model, scope, `against`, `clearance`, `sleeves`, `rules`), and only calls that were not `stopped`. A connection that is made or broken can change which pieces count as one run, so such a finding may appear as gone and new.
+**Before and after a change.** Ask twice with the same arguments. The second answer has `since_last_call` `{seconds_ago, new, gone}` for each check; new problems come first and have `new: true`. The Bridge remembers this until Revit is closed. Only equal questions are compared (same model, scope, `against`, `clearance`, `sleeves`, `rules`, `items`), and only calls that were not `stopped`. A connection that is made or broken can change which pieces count as one run, so such a finding may appear as gone and new.
+
+**`design`: is it what was asked?** The other checks know only what the model says about itself: a window where a door was drawn is a perfect window to them. `design` takes the list an agent builds from, in the words of `model_create_elements` (kind, type, level, points, sizes, set ...), before, after or long after the build, also for a model that somebody else made. Nothing is changed.
+
+- **Which element is meant** is decided by kind and place, never by an id: category, level and height, then the point, line or outline. One element answers for one item, the nearest first; the order of the items does not matter. Two walls on one line (one split by another wall) and the pieces of a pipe with a valve in it answer together. The scope (`ids`, `categories`, `level`) only limits which elements can be `extra`; an item is looked for in the whole model.
+- **Tolerances**: place 5 mm, sizes 1 mm, angles 0.1 degree. An element up to 500 mm away (or half its size, at most 1,500 mm) is the same one: `moved_by` says how far.
+- **`problem`** of an item: `missing`; `wrong_kind` (`design` "door", `model` "window": something of a related category or a plain solid stands there); `differs` with `differences` `[{what, design, model, by, unit}]`. A route has one result for each segment in `not_right`. Only what the item names is compared: a wall without `top_level` is not asked for its height. A parameter in `set` is read from the element, else from its type.
+- **`extra`**: an element of a category that the items have, on their levels (of runs: in the box around them), that no item asks for: doubled, forgotten, or missing in the list. `extra_by_category` counts them.
+- **`summary`**: `items`, `right`, `differs`, `wrong_kind`, `missing`, `extra`, `not_checked`. What cannot be compared (`opening`, `sleeve`, `hanger`, `fitting`, `cap`, rooms with `all`, everything on drawings) is in `not_checked` with the reason and never counts as right.
+- An end that Revit joined to another wall may lie inside that wall. A type or level that the model does not have is a difference, not an error, so the list can be checked before the build.
+- With `lod` in the same call an element that differs from its item gets no 300 (`as_designed`), and `lod` says how many elements were compared.
 
 **Grading table.** This is the tool's own rule set, not a certificate, and it does not replace the LOD specification of a contract. An element has 300 when no rule of 300 fails, and 350 when besides that at least one rule of 350 is met and none fails. What could not be measured holds the grade back. Kinds without a rule of 350 (furniture) stay at 300.
 
@@ -119,6 +130,7 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 | `material` | 300 | it has no material, or a layer without one (runs, fittings and equipment are not asked) |
 | `size_in_table` | 300 | the size of a run is not in its segment or size list |
 | `level` | 300 | it has neither level nor host |
+| `as_designed` | 300 | it differs from its item of the design (only with `design` in the same call; an element without an item is not asked) |
 | `connected` | 350 | an end is not connected |
 | `joints` | 350 | a joint does not agree in shape, size, position or direction |
 | `in_wall` | 350 | a door or window has no wall or is not inside it |

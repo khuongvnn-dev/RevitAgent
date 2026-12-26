@@ -22,6 +22,7 @@ namespace RevitAgent.Contracts.Bridge
         private readonly string _unit;
         private readonly double _feet;
         private readonly int _digits;
+        private readonly List<double[]> _moves = new List<double[]>();
 
         /// <param name="unit">The unit of the call; null when it has none: feet, as model_get_element tells coordinates.</param>
         public Comparison(string? unit)
@@ -31,13 +32,20 @@ namespace RevitAgent.Contracts.Bridge
             _digits = _unit switch { "mm" => 2, "cm" => 3, "in" => 3, _ => 5 }; // finer than the tolerance, without the noise of feet
         }
 
+        /// <summary>How far a length, a place (both feet) and an angle (degrees) may be off: a model made by somebody else is not as exact as what Revit just made.</summary>
+        public double Lengths { get; set; } = LengthTolerance;
+
+        public double Places { get; set; } = LengthTolerance;
+
+        public double Angles { get; set; } = AngleTolerance;
+
         /// <summary>How many things were compared.</summary>
         public int Count { get; private set; }
 
         public List<WireObject> Differs { get; } = new List<WireObject>();
 
         /// <summary>A length in feet; null for what Revit does not have.</summary>
-        public bool Length(string what, double asked, double? got) => Judge(what, got.HasValue && Math.Abs(asked - got.Value) <= LengthTolerance, Show(asked), Show(got), _unit);
+        public bool Length(string what, double asked, double? got) => Judge(what, got.HasValue && Math.Abs(asked - got.Value) <= Lengths, Show(asked), Show(got), _unit);
 
         /// <summary>
         /// A point in feet with 2 or 3 numbers. A number that is not known (NaN) or that only one of both points has is not compared.
@@ -57,7 +65,8 @@ namespace RevitAgent.Contracts.Bridge
 
             var known = Enumerable.Range(0, Math.Min(asked.Length, got.Length)).Where(i => !double.IsNaN(asked[i]) && !double.IsNaN(got[i])).ToArray();
             var off = Math.Sqrt(known.Sum(i => (asked[i] - got[i]) * (asked[i] - got[i])));
-            var same = Judge(what, off <= LengthTolerance, Show(known.Select(i => asked[i])), Show(known.Select(i => got[i])), _unit);
+            _moves.Add(Enumerable.Range(0, Math.Min(asked.Length, got.Length)).Select(i => known.Contains(i) ? got[i] - asked[i] : 0).ToArray());
+            var same = Judge(what, off <= Places, Show(known.Select(i => asked[i])), Show(known.Select(i => got[i])), _unit);
             if (!same)
             {
                 Differs[Differs.Count - 1]["off_by"] = Show(off);
@@ -75,7 +84,7 @@ namespace RevitAgent.Contracts.Bridge
             }
 
             var off = Math.Abs(asked - got.Value) % period;
-            return Judge(what, Math.Min(off, period - off) <= AngleTolerance, Turn(asked), Turn(got.Value), "degrees");
+            return Judge(what, Math.Min(off, period - off) <= Angles, Turn(asked), Turn(got.Value), "degrees");
         }
 
         /// <summary>An area in square feet. All edges may be off by the tolerance of a length, so <paramref name="perimeter"/> (feet) decides how far.</summary>
@@ -83,7 +92,7 @@ namespace RevitAgent.Contracts.Bridge
         {
             var metric = _unit is "mm" or "cm" or "m";
             double Shown(double value) => Math.Round(metric ? value / SquareMeter : value, 3);
-            var same = got.HasValue && Math.Abs(asked - got.Value) <= Math.Max(perimeter * LengthTolerance, Math.Abs(asked) * PartTolerance);
+            var same = got.HasValue && Math.Abs(asked - got.Value) <= Math.Max(perimeter * Places, Math.Abs(asked) * PartTolerance);
             return Judge(what, same, Shown(asked), got.HasValue ? Shown(got.Value) : null, metric ? "m2" : "ft2");
         }
 
@@ -129,6 +138,39 @@ namespace RevitAgent.Contracts.Bridge
 
             return change;
         }).ToList();
+
+        /// <summary>The differences of an element of the model from its item in a design, with how much more it has: {what, design, model, by, unit}.</summary>
+        public List<WireObject> AsDesign() => Differs.Select(d =>
+        {
+            var difference = new WireObject { { "what", d["what"] }, { "design", d["asked"] }, { "model", d["got"] } };
+            if (d["off_by"] is { } off)
+            {
+                difference["by"] = off;
+            }
+            else if (d["asked"] is double || d["asked"] is int)
+            {
+                difference["by"] = d["got"] == null ? null : (object)Math.Round(Convert.ToDouble(d["got"]) - Convert.ToDouble(d["asked"]), 6);
+            }
+
+            foreach (var name in new[] { "unit", "because" })
+            {
+                if (d[name] is { } value)
+                {
+                    difference[name] = value;
+                }
+            }
+
+            return difference;
+        }).ToList();
+
+        /// <summary>How far the whole element is from its place, in the unit of the call: all its points are off by the same way. Null when they are not.</summary>
+        public object? MovedBy()
+        {
+            double Length(double[] v) => Math.Sqrt(v.Sum(n => n * n));
+            return _moves.Count > 0 && Length(_moves[0]) > Places && _moves.All(m => m.Length == _moves[0].Length && Length(m.Zip(_moves[0], (a, b) => a - b).ToArray()) <= Places)
+                ? Show(Length(_moves[0]))
+                : null;
+        }
 
         internal static bool Same(string? a, string? b)
         {

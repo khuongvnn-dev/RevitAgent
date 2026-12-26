@@ -32,6 +32,22 @@ namespace RevitAgent.Contracts.Bridge
 
         public static double Distance(double[] a, double[] b) => Math.Sqrt(((a[0] - b[0]) * (a[0] - b[0])) + ((a[1] - b[1]) * (a[1] - b[1])));
 
+        /// <summary>Whether a point lies inside a closed outline.</summary>
+        public static bool Contains(IReadOnlyList<double[]> loop, double[] p)
+        {
+            var inside = false;
+            for (var i = 0; i < loop.Count; i++)
+            {
+                var (a, b) = (loop[i], loop[(i + 1) % loop.Count]);
+                if (a[1] > p[1] != b[1] > p[1] && p[0] < a[0] + ((b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1])))
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
         /// <summary>The direction from a to b in degrees, counter-clockwise from +x; null when the points are one above the other.</summary>
         public static double? Heading(double[] a, double[] b) => Distance(a, b) < 1e-6 ? (double?)null : Heading(new[] { b[0] - a[0], b[1] - a[1] });
 
