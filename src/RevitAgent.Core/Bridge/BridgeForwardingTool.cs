@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.Checks;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Composition;
 using RevitAgent.Core.Install;
@@ -60,7 +61,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     {
         var pid = call.RequireInt("pid");
         var args = BridgeToolCatalog.ForwardedArgs(call.Arguments);
-        var stillAllowed = StillAllowed(pid, () => NeedsCopy(args));
+        var stillAllowed = StillAllowed(pid, () => NeedsCopy(args) || args[CheckVocabulary.OnCopy] is not null);
         if (_definition.Prepare is not null)
         {
             args = _definition.Prepare(call, args, _services);
@@ -143,6 +144,10 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 if (NeedsCopy(args))
                 {
                     args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
+                }
+                else if (_definition.TellCopy?.Invoke(args) == true)
+                {
+                    args = await TellCopyAsync(pid, args, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (_families is not null)
@@ -262,6 +267,23 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         }
 
         args["document"] = Path.GetFullPath(file);
+        return args;
+    }
+
+    /// <summary>Adds <see cref="CheckVocabulary.OnCopy"/> when the document passes the same check as that of a tool that changes it; else the call goes on without.</summary>
+    private async Task<JsonObject> TellCopyAsync(int pid, JsonObject args, CancellationToken cancellationToken)
+    {
+        args.Remove(CheckVocabulary.OnCopy); // the limits may have changed since the first try
+        try
+        {
+            args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
+        }
+        catch (GatewayException ex) when (ex.Code == GatewayErrorCodes.SandboxViolation)
+        {
+            return args;
+        }
+
+        args[CheckVocabulary.OnCopy] = true;
         return args;
     }
 

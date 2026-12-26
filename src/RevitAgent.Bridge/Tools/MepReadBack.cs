@@ -93,6 +93,7 @@ namespace RevitAgent.Bridge.Tools
             var parameter = run.get_Parameter(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM) ?? run.get_Parameter(BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM);
             if (parameter == null || !c.Item.Has("system"))
             {
+                c.Gaps?.Add("this run has no system type", "system");
                 return;
             }
 

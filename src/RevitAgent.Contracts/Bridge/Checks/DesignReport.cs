@@ -44,11 +44,15 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
     /// <summary>
     /// Counts what became of the items of a design and writes it into the answer of the check: one finding for every item that is not right, and
-    /// one for every element that no item asked for. An item that could not be judged is never counted as right.
+    /// one for every element that no item asked for. An item that could not be judged is never counted as right, and one of which something was
+    /// left out only as <see cref="RightSoFar"/>.
     /// </summary>
     internal sealed class DesignReport
     {
         public const string Right = "right";
+
+        /// <summary>Nothing differs, but the item also asks for something that nothing was compared with (<see cref="DesignGaps"/>).</summary>
+        public const string RightSoFar = "right_as_far_as_compared";
         public const string Differs = "differs";
 
         /// <summary>It stands and ends where it was asked, but hangs on another level or on none.</summary>
@@ -61,10 +65,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private readonly Dictionary<string, int> _counts = Worst.ToDictionary(p => p, _ => 0);
         private readonly SortedDictionary<string, int> _extras = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        private readonly SortedDictionary<string, List<int>> _ignored = new SortedDictionary<string, List<int>>(StringComparer.Ordinal);
+        private readonly SortedDictionary<string, List<int>> _open = new SortedDictionary<string, List<int>>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _keys = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly CheckResult _result;
         private int _notChecked;
+        private int _rightSoFar;
 
         public DesignReport(CheckResult result) => _result = result;
 
@@ -73,12 +78,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public HashSet<long> Differing { get; } = new HashSet<long>();
 
+        /// <summary>Those that are as asked in all that was compared, but not all was.</summary>
+        public HashSet<long> ComparedInPart { get; } = new HashSet<long>();
+
         /// <param name="asked">The item in a few words: "wall 'Basic Wall: 200 mm' at [0, 0]".</param>
         /// <param name="key">The text of the item, the same in every call and at every place of the list.</param>
-        public void Item(int index, string asked, string key, IReadOnlyList<DesignVerdict> verdicts)
+        /// <param name="gaps">What of it was not compared.</param>
+        public void Item(int index, string asked, string key, IReadOnlyList<DesignVerdict> verdicts, DesignGaps? gaps = null)
         {
             var problem = Worst.First(w => verdicts.Any(v => v.Problem == w));
-            _counts[problem]++;
+            var isPartly = Tell(index, problem, gaps);
+            if (problem == Right && isPartly)
+            {
+                _rightSoFar++;
+            }
+            else
+            {
+                _counts[problem]++;
+            }
+
             _result.Checked++;
             foreach (var verdict in verdicts)
             {
@@ -86,6 +104,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 if (verdict.Problem != Right && verdict.Problem != OnlyConstraint) // place, size and height are as asked then
                 {
                     Differing.UnionWith(verdict.Ids);
+                }
+                else if (isPartly)
+                {
+                    ComparedInPart.UnionWith(verdict.Ids);
                 }
             }
 
@@ -99,22 +121,32 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public void NotJudged(int index, string kind, string reason)
         {
             _notChecked++;
-            _result.NotChecked(reason, "items[" + index + "] (" + kind + ")");
+            _result.NotChecked(reason, Name(index, kind));
         }
 
-        /// <summary>Values that an item names and that this check does not look at.</summary>
-        public void Ignored(int index, IEnumerable<string> names)
+        /// <summary>Names what of an item was not compared; true when the caller asked for some of it. Of a missing or wrong element nobody asks.</summary>
+        private bool Tell(int index, string problem, DesignGaps? gaps)
         {
-            foreach (var name in names)
+            if (gaps == null || problem is Missing or WrongKind)
             {
-                if (!_ignored.TryGetValue(name, out var items))
+                return false;
+            }
+
+            gaps.Reasons.ForEach(r => _result.NotChecked(r, Name(index, gaps.Kind)));
+            foreach (var name in gaps.Properties)
+            {
+                if (!_open.TryGetValue(name, out var items))
                 {
-                    _ignored[name] = items = new List<int>();
+                    _open[name] = items = new List<int>();
                 }
 
                 items.Add(index);
             }
+
+            return gaps.Properties.Count > 0;
         }
+
+        private static string Name(int index, string kind) => "items[" + index + "] (" + kind + ")";
 
         /// <param name="category">The category as Revit shows it.</param>
         public void ExtraElement(long id, string category, Func<WireObject> describe, string? because)
@@ -143,6 +175,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
             foreach (var problem in new[] { Right, Differs, OnlyConstraint, WrongKind, Missing })
             {
                 summary[problem] = _counts[problem];
+                if (problem == Right)
+                {
+                    summary[RightSoFar] = _rightSoFar;
+                }
             }
 
             summary[Extra] = _extras.Values.Sum();
@@ -160,9 +196,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             const int Most = 10;
-            if (_ignored.Count > 0)
+            if (_open.Count > 0)
             {
-                _result.Notes.Add("Named in the items but not compared: " + string.Join("; ", _ignored.Select(i => "'" + i.Key + "' (items " + string.Join(", ", i.Value.Take(Most)) + (i.Value.Count > Most ? " and " + (i.Value.Count - Most) + " more" : string.Empty) + ")")) + ".");
+                _result.Notes.Add("Asked in the items but NOT compared: " + string.Join("; ", _open.Select(i => "'" + i.Key + "' (items " + string.Join(", ", i.Value.Take(Most)) + (i.Value.Count > Most ? " and " + (i.Value.Count - Most) + " more" : string.Empty) + ")"))
+                    + ". not_checked says why. Such an item without a difference counts as " + RightSoFar + ", not as right: look at these values another way.");
             }
         }
 

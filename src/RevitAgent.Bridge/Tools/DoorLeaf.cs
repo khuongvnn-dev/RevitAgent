@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
@@ -14,6 +15,8 @@ namespace RevitAgent.Bridge.Tools
     internal sealed class DoorLeaf
     {
         private const int MaxOthers = 6; // instances of the same type to look at
+        private const int MaxCuts = 6; // heights at which one plan is cut
+        private const double AboveSill = 100 * CreateModelKinds.Millimeter;
 
         private const double OnTheLine = CreateModelKinds.Millimeter; // a point nearer to the wall line or to the middle of the door says nothing
 
@@ -25,6 +28,7 @@ namespace RevitAgent.Bridge.Tools
         private readonly double[]? _hingeAt;
         private DoorSwing? _swing;
         private bool _onlyLooked; // nothing is made for it, so a swing can be there that no plan shows
+        private string? _noSwing; // why none was found
 
         public DoorLeaf(CreateItem item, FamilyInstance door, Level level, Wall? wall)
         {
@@ -87,11 +91,12 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>
         /// Reads how a door that is in the model opens, without changing anything: in the plans of its level, else as another instance of its type
-        /// is drawn in one, else among everything the family contains.
+        /// is drawn in one, else in a plan made for it and undone again, else among everything the family contains.
         /// </summary>
         /// <param name="plans">The plans of a level.</param>
         /// <param name="known">The swings found so far, by type.</param>
-        public static DoorLeaf Look(CreateItem item, FamilyInstance door, Level level, Wall? wall, Func<ElementId, IReadOnlyList<ViewPlan>> plans, Dictionary<ElementId, DoorSwing> known)
+        /// <param name="ownPlan">Adds to <paramref name="known"/> what a plan made for this door shows, and says why there is no swing when there is none.</param>
+        public static DoorLeaf Look(CreateItem item, FamilyInstance door, Level level, Wall? wall, Func<ElementId, IReadOnlyList<ViewPlan>> plans, Dictionary<ElementId, DoorSwing> known, Func<DoorLeaf, string> ownPlan)
         {
             var leaf = new DoorLeaf(item, door, level, wall) { _onlyLooked = true };
             if (!(door.Location is LocationPoint) || leaf.ReadIn(plans(level.Id)))
@@ -104,6 +109,12 @@ namespace RevitAgent.Bridge.Tools
                 known[door.Symbol.Id] = swing = new FilteredElementCollector(door.Document).WherePasses(new FamilyInstanceFilter(door.Document, door.Symbol.Id)).Cast<FamilyInstance>()
                     .Where(d => d.Id != door.Id && d.Location is LocationPoint).GroupBy(d => d.LevelId).Where(g => plans(g.Key).Count > 0).SelectMany(g => g.Take(2)).Take(MaxOthers)
                     .Select(d => new DoorLeaf(item, d, level, d.Host as Wall)).FirstOrDefault(l => l.ReadIn(plans(l._door.LevelId)))?._swing ?? Nothing;
+            }
+
+            if (swing.Leaves == 0)
+            {
+                leaf._noSwing = ownPlan(leaf);
+                swing = known[door.Symbol.Id];
             }
 
             if (swing.Leaves > 0)
@@ -121,10 +132,29 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The points of the item say a side, and the model has one.</summary>
         public bool CanCompare => _swing != null && Problem() == null;
 
-        /// <summary>Why something that the item asks about the opening side cannot be seen in the model; null when all of it can.</summary>
-        public string? NotSeen =>
-            _swing == null ? "Revit gives this family no point, so opens_to and hinge_at cannot be compared"
-            : Problem() ?? _swing.NotSeen(_opensTo != null, _hingeAt != null, _level.Name);
+        /// <summary>Tells what the item asks about the opening side and cannot be seen in the model.</summary>
+        public void Tell(DesignGaps gaps)
+        {
+            if (_swing == null || Problem() != null)
+            {
+                gaps.Add(_swing == null ? "Revit gives this family no point" : Problem()!, DoorSwing.OpensTo, DoorSwing.HingeAt);
+                return;
+            }
+
+            foreach (var (why, properties) in _swing.NotSeen(_noSwing ?? DoorSwing.NoPlanShowsIt(_level.Name)))
+            {
+                gaps.Add(why, properties);
+            }
+        }
+
+        public FamilyInstance Door => _door;
+
+        public Level Level => _level;
+
+        /// <summary>One more instance, of any type, to see how it opens.</summary>
+        public DoorLeaf Like(FamilyInstance door) => new DoorLeaf(_item, door, _level, door.Host as Wall);
+
+        public DoorSwing? Swing => _swing;
 
         /// <summary>Adds to the row of the door in the answer how it stands and opens.</summary>
         public void Describe(WireObject row)
@@ -249,16 +279,13 @@ namespace RevitAgent.Bridge.Tools
                     .FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel?.Id == level.Key);
                 open = open.Where(l => !(plan != null && l.ReadIn(new Options { View = plan })) && l.Matters).ToList();
 
-                var type = open.Count == 0 ? null : Find.Types(doc, typeClass: typeof(ViewFamilyType)).Cast<ViewFamilyType>().FirstOrDefault(t => t.ViewFamily == ViewFamily.FloorPlan);
-                if (type != null)
+                if (open.Count > 0)
                 {
                     using (var attempt = ModelEdit.Attempt(doc))
                     {
                         try
                         {
-                            var own = ViewPlan.Create(doc, type.Id, level.Key);
-                            doc.Regenerate();
-                            open = open.Where(l => !l.ReadIn(new Options { View = own })).ToList();
+                            open = ReadInNewPlan(doc, open[0]._level, open);
                         }
                         catch (Autodesk.Revit.Exceptions.ApplicationException)
                         {
@@ -280,6 +307,42 @@ namespace RevitAgent.Bridge.Tools
                 leaf._swing = Nothing;
             }
         }
+
+        /// <summary>
+        /// Reads swings in a new plan of the level that shows every one of them: detail level Fine, doors and windows on, no crop, and cut through the
+        /// openings that the usual height misses. The caller undoes the plan. Returns the leaves that are drawn without a swing.
+        /// </summary>
+        internal static List<DoorLeaf> ReadInNewPlan(Document doc, Level level, List<DoorLeaf> leaves)
+        {
+            var type = TemporaryView.TypeOf(doc, ViewFamily.FloorPlan, ElementTypeGroup.ViewTypeFloorPlan);
+            if (type == null)
+            {
+                return leaves;
+            }
+
+            var plan = ViewPlan.Create(doc, type, level.Id);
+            TemporaryView.Plain(plan, ViewDetailLevel.Fine);
+            TemporaryView.Try(() => plan.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Doors), false));
+            TemporaryView.Try(() => plan.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Windows), false));
+            TemporaryView.Try(() => plan.CropBoxActive = false);
+            doc.Regenerate();
+            List<DoorLeaf> Without() => leaves.Where(l => !l.ReadIn(new Options { View = plan })).ToList();
+            leaves = Without();
+            foreach (var cut in leaves.Select(l => l.JustAboveSill()).Where(z => z != null).Select(z => Math.Round(z!.Value, 1)).Distinct().Take(MaxCuts).ToList())
+            {
+                if (leaves.Count > 0)
+                {
+                    TemporaryView.SetRange(plan, level, cut + 1, cut, Math.Min(level.ProjectElevation, cut));
+                    doc.Regenerate();
+                    leaves = Without();
+                }
+            }
+
+            return leaves;
+        }
+
+        private double? JustAboveSill() =>
+            ReadBack.Above(_door, _door.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) is { } sill ? sill + AboveSill : (double?)null;
 
         private static DoorSwing Nothing => DoorSwing.Read(new double[2], new double[] { 0, 1 }, new double[] { 1, 0 }, 0, Enumerable.Empty<DoorSwing.Arc>());
 

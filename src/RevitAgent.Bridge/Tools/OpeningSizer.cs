@@ -111,7 +111,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What <see cref="Compare"/> had to leave out; null when nothing.</summary>
         public static string? NotSeen(CreateItem item, FamilyInstance f) =>
             item.Has("sizes") && Both.Where(w => SizeOf(f, w) == null).Select(Word).ToList() is { Count: > 0 } unsaid
-                ? "its " + string.Join(" and ", unsaid) + ": no parameter of '" + Find.TypeName(f.Symbol) + "' says it, neither of the instance nor of the type"
+                ? "no parameter of '" + Find.TypeName(f.Symbol) + "' says its " + string.Join(" and ", unsaid) + ", neither of the instance nor of the type"
                 : null;
 
         /// <summary>Of a panel of a curtain wall what the grid gives it, else what the instance says, else its type. Null when nothing says it.</summary>

@@ -41,9 +41,18 @@ public static class ModelCheckSupport
         .Raw("offset", Plain("integer"))
         .Raw("max_seconds", Plain("integer"));
 
+    /// <summary>
+    /// Whether an item asks to which side a door or window opens. Mostly no plan of the project shows it, so the check may have to make one for a
+    /// moment; that is allowed in a sandbox copy only, as for the close look of view_export_image.
+    /// </summary>
+    internal static bool AsksForASwing(JsonObject args) =>
+        args["checks"] is JsonArray checks && checks.Any(c => c?.ToString() == CheckVocabulary.Design)
+        && args["items"] is JsonArray items && items.OfType<JsonObject>().Any(i => i["opens_to"] is not null || i["hinge_at"] is not null);
+
     public static JsonObject Prepare(ToolCall call, JsonObject args, BridgeToolServices services)
     {
         var problems = new List<string>();
+        args.Remove(CheckVocabulary.OnCopy); // only the gateway says so
         foreach (var name in Lists)
         {
             if (EditToolSupport.Parsed(args[name]) is { } given)

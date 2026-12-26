@@ -73,7 +73,7 @@ public class DoorSwingTests
         var swing = DoorSwing.Read([6825 * Mm, 15470 * Mm], [0, -1], [1, 0], 150 * Mm, [arc]);
 
         Assert.Equal((-1, -1, 1), (swing.Side, swing.Hinge, swing.Leaves));
-        Assert.Null(swing.NotSeen(true, true, "Level 1"));
+        Assert.Empty(swing.NotSeen("no plan"));
     }
 
     [Theory]
@@ -94,11 +94,24 @@ public class DoorSwingTests
     [Fact]
     public void WhatIsNotDrawn_IsNotCompared()
     {
-        Assert.StartsWith("opens_to and hinge_at cannot be compared: no plan of level 'L1' shows a swing", Read().NotSeen(true, true, "L1"));
-        Assert.StartsWith("hinge_at cannot be compared: no plan of level 'L1' shows a swing", Read().NotSeen(false, true, "L1"));
-        Assert.Null(Read().NotSeen(false, false, "L1"));
-        Assert.Equal("hinge_at cannot be compared: the family has hinges at both ends", Read(Leaf(-Width, 1), Leaf(Width, 1)).NotSeen(true, true, "L1"));
-        Assert.Equal("opens_to cannot be compared: the family opens to both sides", Read(Leaf(Width / 2, 1), Leaf(Width / 2, -1)).NotSeen(true, true, "L1"));
+        string Told(DoorSwing swing) => string.Join("; ", swing.NotSeen("no plan shows it").Select(n => string.Join(",", n.Properties) + ": " + n.Why));
+        Assert.Equal("opens_to,hinge_at: no plan shows it", Told(Read()));
+        Assert.Equal("hinge_at: the family has hinges at both ends", Told(Read(Leaf(-Width, 1), Leaf(Width, 1))));
+        Assert.Equal("opens_to: the family opens to both sides", Told(Read(Leaf(Width / 2, 1), Leaf(Width / 2, -1))));
+        Assert.Equal("hinge_at: the family has hinges at both ends; opens_to: the family opens to both sides", Told(Read(Leaf(-Width, 1), Leaf(Width, -1)))); // both are told, not only the first
+    }
+
+    /// <summary>A window at (6825, 15470) whose arc is drawn at detail level Fine only: it opens away from its facing, with the hinge against its hand.</summary>
+    [Fact]
+    public void TheArcOfACasement_ReadInAPlanAtDetailFine_GivesItsSideAndItsHinge()
+    {
+        const double Mm = 1 / 304.8;
+        double[] hinge = [6525 * Mm, 15470 * Mm];
+        var arc = new DoorSwing.Arc(hinge, 600 * Mm, 90, [hinge[0] + (600 * Mm), hinge[1]], [hinge[0] + (424 * Mm), hinge[1] + (424 * Mm)], [hinge[0], hinge[1] + (600 * Mm)]);
+        var swing = DoorSwing.Read([6825 * Mm, 15470 * Mm], [0, -1], [1, 0], 150 * Mm, [arc]);
+        Assert.Equal((-1, -1), (swing.Side, swing.Hinge));
+        Assert.Equal([6525, 15470], swing.HingePoint!.Select(v => Math.Round(v / Mm, 3)));
+        Assert.Equal(-1, DoorSwing.SideOf([6825 * Mm, 16000 * Mm], [6825 * Mm, 15470 * Mm], [0, -1], 0.003)); // asked [x, 16000]: opens to [0, 1]
     }
 
     [Theory]

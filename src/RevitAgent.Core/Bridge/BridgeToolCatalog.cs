@@ -28,6 +28,8 @@ public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, 
 /// SANDBOX_VIOLATION unless that file is inside the sandbox, and forwards <c>document</c> pinned to that full path.</param>
 /// <param name="Picture">The PNG that goes with an answer, for the agent to see; null when the answer has none.</param>
 /// <param name="SandboxWhen">The same as <paramref name="SandboxDocument"/>, for the calls (prepared arguments) for which it is true.</param>
+/// <param name="TellCopy">For the calls for which it is true the gateway looks in the same way whether the document is a sandbox copy, and tells the
+/// Bridge (<see cref="Contracts.Bridge.Checks.CheckVocabulary.OnCopy"/>), which can do more there. Another document is no error: the call goes on without.</param>
 public sealed record BridgeToolDefinition(
     string Name,
     ToolPermission Permission,
@@ -39,7 +41,8 @@ public sealed record BridgeToolDefinition(
     bool WatchDialogs = false,
     bool SandboxDocument = false,
     Func<JsonElement, byte[]?>? Picture = null,
-    Func<JsonObject, bool>? SandboxWhen = null);
+    Func<JsonObject, bool>? SandboxWhen = null,
+    Func<JsonObject, bool>? TellCopy = null);
 
 /// <summary>The Bridge-backed gateway tools (doc_*, model_*, schedule_*, ribbon/command/view/selection/dialog).</summary>
 public static class BridgeToolCatalog
@@ -280,7 +283,8 @@ public static class BridgeToolCatalog
             ModelCheckSupport.Description,
             ModelCheckSupport.Arguments,
             TimeoutSeconds: ModelCheckSupport.TimeoutSeconds,
-            Prepare: ModelCheckSupport.Prepare),
+            Prepare: ModelCheckSupport.Prepare,
+            TellCopy: ModelCheckSupport.AsksForASwing),
 
         new BridgeToolDefinition(
             BridgeToolNames.ScheduleListSchedulableCategories,

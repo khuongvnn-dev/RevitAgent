@@ -62,6 +62,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 var compared = groups.Values.SelectMany(g => g.Ids).Count(design.Compared.Contains);
                 (result.Summary["compared_with_design"], result.Summary["not_compared_with_design"]) = (compared, result.Checked - compared);
+                foreach (var id in groups.Values.SelectMany(g => g.Ids).Where(design.ComparedInPart.Contains))
+                {
+                    result.NotChecked(LodRules.DesignInPart, id);
+                }
             }
             else
             {
