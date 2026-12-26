@@ -1,6 +1,6 @@
 # RevitAgent tool catalog (generated from `tools/list`)
 
-76 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (28 tools); other tools need `--profile full` or a macro.
+76 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (29 tools); other tools need `--profile full` or a macro.
 
 ## `addin_*`
 
@@ -79,7 +79,7 @@
 |---|---|---|---|---|
 | `model_check` | yes | Read | `pid`*, `document`, `checks`*, `ids`, `categories`, `view_id`, `level`, `against`, `clearance`, `sleeves`, `rules`, `units`, `limit`, `offset`, `max_seconds` | Measure a model instead of judging by eye, links included: counts, worst findings first, what could not be checked. Details below. |
 | `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Kinds `sleeve` and `hanger` find their places along runs by a rule (recipes, (e) step 3). |
-| `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location and bounding box (feet) and all parameters (name, value, display, read_only, builtin...). |
+| `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location, bounding box (feet) and all parameters. |
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
 | `model_list_categories` |  | Read | `pid`*, `document`, `name_contains`, `type`, `limit` | List the categories of a model: name (localized), id, builtin (OST_* name, use it in model_query_elements), type (model/annotation/...), schedulable, subcategory_count. |
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
@@ -212,7 +212,7 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 | `ui_list_windows` |  | Read | `pid`, `title`, `include_untitled`, `limit` | List visible top-level windows (z-order, topmost first): hwnd, title, class, pid, owner, is_modal_dialog (#32770 or an owned window whose owner is disabled), enabled, bounds, is_main. |
 | `ui_read_table` |  | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `limit` | Read a grid/table/list element as headers + rows of cell text (GridPattern/TablePattern, else row-like children: DataItem/ListItem rows, WinForms DataGridView). |
 | `ui_run_script` |  | Interact | `pid`*, `script_path`, `script`, `out_dir`, `vars`, `screenshots`, `validate_only`, `timeout_s` | Run a UI script against one process: {name, timeout (s per step, default 10), screenshots: fail\|each\|none, vars, dialogs (rules file(s) or array), steps: [{action, name, optional, window, ref\|selector, timeout_s, ...t |
-| `ui_screenshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `save_path`, `max_width`, `include_image` | PNG of a window or element (ref/selector), scaled to max_width: {path, scale, method, captured_window}. |
+| `ui_screenshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `save_path`, `max_width`, `include_image` | PNG of a window or element (ref/selector), scaled to max_width; for the model use view_export_image. |
 | `ui_scroll` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `direction`, `amount` | Scroll a list / grid / pane (the target or its nearest scrollable ancestor; Scroll pattern, mouse wheel as fallback): direction down\|up\|pagedown\|pageup\|left\|right with amount steps, or direction=into to scroll the t |
 | `ui_select` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `item`, `index` | Select an item: with 'item' (name, exact first then contains) or 'index' (0-based), picks it inside a combo box / list / tab control / tree (a combo is expanded and collapsed again); without them, selects the target itse |
 | `ui_snapshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `interactive_only`, `max_depth`, `max_nodes`, `bounds`, `include_offscreen`, `raw` | UI Automation tree of a window as text, one element per line with a ref (e12) for actions. |
@@ -224,8 +224,8 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id, or name plus optional type). |
-| `view_export_image` |  | Read | `pid`*, `document`, `view_id`, `name`, `pixel_width`, `save_path` | Render a view to PNG with the Revit API (ExportImage): independent of the screen, so it works when Revit is covered, minimized, or the session is locked or RDP-disconnected. |
+| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule the active view (view_id or name). |
+| `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale (sandbox copies only). See [Close look](#close-look-view_export_image). |
 
 <!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->
 
@@ -270,3 +270,20 @@ What `model_query_elements` returns for a parameter, and which key to use:
 - `summary`: `{elements, totals: {<name>: {sum, min, max, unit, metric: {sum, min, max, unit}, min_id, max_id, with_value, without_value}}, groups_total, groups_truncated, groups: [{key, elements, totals}]}`. At most 500 groups are listed; the totals above them count all.
 - Elements without the value are in `without_value` and never count as 0; texts are in `not_a_number` (with an example), also a room area that Revit shows as "Not Enclosed". Numbers of different units give `error` and one total each in `by_unit`. Temperatures and slopes have no `sum`. The sum of a yes/no parameter is the number of yes.
 - Read `notes`: names that no element has, parameters that share a name, elements of other design options, demolished elements and stacked walls inside a total.
+
+### Close look (`view_export_image`)
+
+It renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected. Without `ids` and `points` it exports a view as it is (`view_id`, `name`, default: the active view; 1600 pixels wide) and answers with the path. With them it is a **close look**: a temporary view around the elements, exported and rolled back; the picture comes with the answer. A close look works on **sandbox copies only**, by the same rule as the tools that change a model (else `SANDBOX_VIOLATION`): an original gets no transaction, not even one that is rolled back. Use `sandbox_copy_model`, or export an existing view of the original.
+
+| Argument | Meaning |
+|---|---|
+| `ids` | Up to 200 elements of the open model. An element of a link has no id here: use `points`. |
+| `points` | Corners of an area, `[x,y,z]` with `units`. Without `ids` a z is needed: the floor of the storey; one height counts as 3 m. |
+| `from` | `plan` (default): cut like a floor plan through doors, windows, walls and columns, just above everything else. `top`: from above, what lies higher is cut away. `front` looks north, `back` south, `left` east, `right` west; what stands before the elements is cut away. `3d`: from the south-east above. `section`: a vertical cut through the middle of the first id. |
+| `look` | Section only: `across` (default; square to the first element that has a direction, a door: its wall), `along`, or a direction as text, `"[0,1]"` = north. |
+| `margin` | Around the elements, with `units`; default a tenth of their size, at least 500 mm. |
+| `detail`, `style` | `coarse`, `medium`, `fine` (default); the visual styles of Revit's interface, default Hidden Line, for `3d` Shaded with Edges. |
+| `links`, `highlight`, `annotations` | Default true, true, false. Highlight: the asked elements in magenta, all others grey. |
+| `pixel_width` | The longer side of the picture; default 1200, at most 4096. |
+
+The answer: `frame` (`left_bottom` and `right_top` in model coordinates, the directions `right` and `up`, `width`, `height`, `mm_per_pixel`, and `pixels` `[x0,y0,x1,y1]` of the frame in the picture), `visible` (each asked element with `at` = its pixels), `not_visible` (`ids` with the `reason`), `model_unchanged`. A distance in the picture is pixels x `mm_per_pixel`, square to the look. Without `mm_per_pixel` the frame was not found in the picture: do not measure.

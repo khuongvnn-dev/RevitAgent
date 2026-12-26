@@ -389,3 +389,28 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```
 
 **Read the answer**: only `clean` means that everything was looked at and nothing was found. With `incomplete`, report `not_checked` and `stopped` too, and call again with a smaller scope (`categories`, `level`) or more `max_seconds` (default 120, at most 270; Revit does not react meanwhile). Quote a `lod` grade with its rules: they are the tool's own (table in [tool-catalog.md](tool-catalog.md)), not a certificate.
+
+---
+
+## (i) Look closely at what you made
+
+> **Not yet verified on a live Revit** (2026-12-27).
+
+**Goal**: see with your own eyes that a door opens the right way or that a sleeve sits in its beam, before you report it. In the picture of a whole floor a door is a few pixels. On sandbox copies only; of an original you can export the views it has (`view_id` or `name`).
+
+1. **Doors in plan**: the swing is part of the picture.
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "ids": [1001, 1002, 1003, 1004] } }
+   ```
+2. **A sleeve in a beam**, cut through the sleeve. Name the sleeve first: the cut goes through the first id.
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "ids": [2001, 2002], "from": "section", "look": "across" } }
+   ```
+3. **What is around a place**, links included:
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "points": [[0, 0, 3000], [6000, 4000, 6000]], "units": "mm", "from": "3d" } }
+   ```
+
+**Read the answer**: `at` tells where each element is in the picture, `mm_per_pixel` what a distance is. An id under `not_visible` is **not checked**: follow its reason (another `from`, a larger `margin`) before you say that it is right.
+
+**Traps**: few elements per picture; twenty doors of a floor are too small again. `plan` shows a duct only when no door or wall is asked for with it: use `top`. An existing view with its own filters and templates is exported with `view_id`, not with `ids`.

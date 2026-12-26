@@ -110,7 +110,7 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 3. `screen`: the image is black and (2) does not apply. Screen pixels of the window rectangle only, and only if the session renders (not locked, not a disconnected Remote Desktop session), the window is not minimized, and a grid of points across the rectangle all hit the target window (checked again after the copy).
 4. Otherwise `TARGET_NOT_READY` with `details.reason` = `covered`, `minimized`, `session_locked` or `desktop_not_rendered`, and a hint to use `view_export_image`. Other windows' titles are never reported.
 
-The `from_screen` parameter no longer exists. To check the Revit model view, call `view_export_image` directly: it renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected, and returns `{path, width, height, view_id, view_name, document}`. Check `method` and `captured_window` before treating an image as evidence.
+The `from_screen` parameter no longer exists. To check the Revit model view, call `view_export_image` directly: it renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected, and returns `{path, width, height, view_id, view_name, document}`; with `ids` it shows those elements closely (see [tool-catalog.md](tool-catalog.md)). Check `method` and `captured_window` before treating an image as evidence.
 
 An action on a window that a modal window has disabled is refused with `MODAL_BLOCKED`, naming the window to
 act on first; the read tools still work on it. A window that is disabled for a moment only (its dialog is closing) is waited for: up to 3 s, within `timeout_s`.

@@ -247,6 +247,8 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Revit's internal unit: for results when the call named no unit.</summary>
         public static readonly LengthUnit Feet = new LengthUnit("ft", 1);
 
+        public static readonly LengthUnit Millimeters = new LengthUnit("mm", 1 / 304.8);
+
         private readonly double _feet;
 
         private LengthUnit(string name, double feet)

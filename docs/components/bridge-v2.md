@@ -109,6 +109,7 @@ Permissions: Read unless noted.
 | `command_list_postable` | `PostableCommand` names. |
 | `command_post` (Interact) | PostableCommand name or command id (`ID_…`, `CustomCtrl_%…`); returns immediately, the command runs afterwards. |
 | `view_activate` (Interact) | by `view_id` or `name` (+`type`). |
+| `view_export_image` | `ExportImage` of a view (`view_id`, `name`, active). With `ids` or `points` (sandbox copies only: `SandboxWhen`): `LookTool` makes a plan, section or 3D view inside a transaction that is always rolled back (if Revit refuses to export it uncommitted: committed inside a group that is rolled back) and compares "modified" and the number of views before and after. Directions, frame, plan cut and scale are plain C# in `Contracts/Bridge/Look`; the gateway finds the crop border in the PNG (`PictureFrame`) for `mm_per_pixel` and looks for the colour of the highlight. |
 | `selection_get` / `selection_set` (Interact) | ids; `selection_set` is all-or-nothing. |
 | `dialog_list_events` | DialogBoxShowing records (`seq, time, kind, dialog_id, message, during_tool`, `answered` when the Bridge pressed a button itself); poll with `after_seq`. |
 | `bridge_status` | per Revit pid: pipe_present, reachable, ping (version, protocol, busy). No pid → every Revit. |
@@ -156,7 +157,7 @@ Coordinates and lengths need `units` (mm, cm, m, in, ft): there is no default, b
 at 1/304.8 of its place. Numbers in `set` are in the project's display unit, except lengths of kind `family_type`: these are in `units`. The words of the schema (kinds, actions, formats, units) are in `Contracts/Bridge/EditVocabulary.cs`,
 compiled into both sides.
 
-A tool that changes the model or saves it sets `SandboxDocument: true`. The Bridge does not know the
+A tool that changes the model or saves it sets `SandboxDocument: true`; one that does so for some calls only sets `SandboxWhen` (`view_export_image` with `ids` or `points`, which in a Revit launched by the gateway also asks `SandboxSaveGuard`). The Bridge does not know the
 sandbox root, so `BridgeForwardingTool` first calls `doc_info` with the agent's `document` key, takes `path` (or
 `opened_from` for a detached copy), refuses with SANDBOX_VIOLATION unless `GatewayPolicy.IsInSandbox` accepts it, and
 forwards `document` pinned to that full path; the Bridge resolves a path key exactly (never by title, because a sandbox
