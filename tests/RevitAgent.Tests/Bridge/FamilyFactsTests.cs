@@ -43,8 +43,27 @@ public class FamilyFactsTests
     }
 
     [Fact]
-    public void SizeTable_WithoutNumbers_OrRows_HasNoKeys()
+    public void SizeTable_EmptyRowsAndTextsInFront_DoNotHideTheSizes()
     {
+        var table = FamilyFacts.SizeTable(
+            "Reducing tee", Columns("", "Code", "ND1", "ND2", "ND3", "CtE"),
+            [[1, null, 100, 100, 40, 90], [2, null, 100, 100, 50, 95], [3, null, 100, 80, 50, 95], [null, null, null, null, null, null], [5, null, 125, 125, null, 99]], 755);
+        Assert.Equal(["ND1", "ND2", "ND3"], ((List<object?>)table["keys"]!).Select(k => ((WireObject)k!)["name"]));
+        Assert.Equal("[[100,100,40],[100,100,50],[100,80,50]]", WireJson.Serialize(table["rows"]));
+        Assert.Null(table["columns"]);
+    }
+
+    [Fact]
+    public void InUse_KeepsTheValuesOfMostInstances_InTheirOrder()
+    {
+        var values = Enumerable.Range(1, 10).SelectMany(v => Enumerable.Repeat(v * 50.0, v == 1 ? 1 : v == 2 ? 2 : 20 - v));
+        Assert.Equal("""{"name":"スリーブ径","kind":"length","values":[150,200,250,300,350,400,450,500],"distinct":10}""", WireJson.Serialize(FamilyFacts.InUse("スリーブ径", "length", values)));
+    }
+
+    [Fact]
+    public void SizeTable_WithoutNumbers_OrRows_HasNoKeys_ButItsHeadings()
+    {
+        Assert.Equal("""["","Code"]""", WireJson.Serialize(FamilyFacts.SizeTable("Texts", Columns("", "Code"), [[null, null]], 1)["columns"]));
         Assert.Equal("[]", WireJson.Serialize(FamilyFacts.SizeTable("Texts", Columns("", "Code"), [[null, null]], 1)["keys"]));
         Assert.Equal("[]", WireJson.Serialize(FamilyFacts.SizeTable("Empty", Columns("", "ND"), [], 0)["rows"]));
     }
