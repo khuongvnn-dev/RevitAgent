@@ -513,10 +513,10 @@ namespace RevitAgent.Bridge.Tools
         private static void LayeredType(Case c)
         {
             Named(c);
-            if (c.Elements.FirstOrDefault() is HostObjAttributes type)
+            if (c.Elements.FirstOrDefault() is HostObjAttributes type && c.Place.Width is { } width) // null: the copied type has no layers either
             {
                 var layers = type.GetCompoundStructure();
-                c.Check(type).Length("thickness", c.Place.Width!.Value, layers?.GetWidth());
+                c.Check(type).Length("thickness", width, layers?.GetWidth());
                 c.Check(type).Quantity("layers", c.Place.Count!.Value, layers?.LayerCount, 0, null);
             }
         }

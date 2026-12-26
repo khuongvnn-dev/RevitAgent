@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.IO;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -110,6 +111,16 @@ namespace RevitAgent.Bridge.Tools
         {
             var source = SourceType(item);
             var name = NewName(item, source.GetType());
+            if (!NamesLayers(item))
+            {
+                var own = source.GetCompoundStructure();
+                (item.Place.Width, item.Place.Count) = (own?.GetWidth(), own?.LayerCount);
+                var copy = source.Duplicate(name);
+                item.Doc.Regenerate(); // later items of the same call build with this type
+                item.Notes.Add(Copied(item, source));
+                return new[] { copy };
+            }
+
             var layers = Layers(item);
             var first = layers.FindIndex(l => l.Function == MaterialFunctionAssignment.Structure);
             var last = layers.FindLastIndex(l => l.Function == MaterialFunctionAssignment.Structure);
@@ -134,6 +145,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             NeedValid(item, structure);
+            if (LayerWords.Replaced(Find.TypeName(source), Words(item, source.GetCompoundStructure().GetLayers()), Words(item, layers)) is { } replaced)
+            {
+                item.Notes.Add(replaced);
+            }
+
             (item.Place.Width, item.Place.Count) = (layers.Sum(l => l.Width), layers.Count);
             var type = (HostObjAttributes)source.Duplicate(name);
             type.SetCompoundStructure(structure);
@@ -148,7 +164,7 @@ namespace RevitAgent.Bridge.Tools
         {
             var types = LayeredClasses.SelectMany(c => Find.Types(item.Doc, typeClass: c)).ToList();
             var type = Find.OneType(types, item.ReqKey("type"), "layered type");
-            if (HasLayers(type))
+            if (HasLayers(type) || !NamesLayers(item))
             {
                 return (HostObjAttributes)type;
             }
@@ -164,6 +180,23 @@ namespace RevitAgent.Bridge.Tools
             throw ToolArgs.Invalid("'" + Find.TypeName(type) + "' is " + what + " and cannot get 'layers'. "
                 + (other == null ? "The model has no type of this category with layers." : "Pass a type with layers, e.g. '" + Find.TypeName(other) + "'."));
         }
+
+        private static string Copied(CreateItem item, ElementType source) => (source as HostObjAttributes)?.GetCompoundStructure() is { } structure
+            ? LayerWords.Copied(Find.TypeName(source), Words(item, structure.GetLayers()))
+            : "copied '" + Find.TypeName(source) + "'.";
+
+        /// <summary>"Cedar 18 mm" for every layer, in the unit of the call.</summary>
+        private static List<string> Words(CreateItem item, IEnumerable<CompoundStructureLayer> layers) => LayersOf(item.Doc, layers, item.Unit ?? LengthUnit.Millimeters);
+
+        internal static List<string> LayersOf(Document doc, IEnumerable<CompoundStructureLayer> layers, LengthUnit unit) =>
+            layers.Select(l => (doc.GetElement(l.MaterialId)?.Name ?? "by category") + " " + WireValues.AsString(unit.FromFeet(l.Width)) + " " + unit.Name).ToList();
+
+        internal static bool IsFunction(string word, MaterialFunctionAssignment function) => Functions.TryGetValue(Plain(word), out var known) && known == function;
+
+        private static string Plain(string word) => word.Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty);
+
+        /// <summary>Without layers of its own the new type gets those of the copied one.</summary>
+        private static bool NamesLayers(CreateItem item) => item.Has("layers") && !(item.Key("layers") is List<object?> { Count: 0 });
 
         private static bool HasLayers(ElementType type) =>
             !(type is WallType { Kind: WallKind.Curtain or WallKind.Stacked }) && ((HostObjAttributes)type).GetCompoundStructure() != null;
@@ -186,7 +219,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var word = new ToolArgs(raw).Str("function") ?? "structure";
-            if (!Functions.TryGetValue(word.Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty), out var function))
+            if (!Functions.TryGetValue(Plain(word), out var function))
             {
                 throw ToolArgs.Invalid("Unknown function '" + word + "' in " + what + ". Use one of: " + string.Join(", ", Functions.Keys) + ".");
             }
@@ -329,7 +362,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 type = source.Duplicate(name);
                 doc.Regenerate(); // later items of the same call place this type
-                item.Notes.Add("copied '" + Find.TypeName(source) + "'.");
+                item.Notes.Add(Copied(item, source));
                 return new[] { type };
             }
 

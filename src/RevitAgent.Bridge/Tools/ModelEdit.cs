@@ -498,19 +498,22 @@ namespace RevitAgent.Bridge.Tools
                     matches.Count + " " + what + "s match '" + text + "'; pass the id: " + string.Join(", ", matches.Take(MaxNames).Select(e => Ids.Of(e.Id) + " (" + show(e) + ")")) + ".");
             }
 
-            throw NoMatch(what, text!, all.Select(show));
+            throw NoMatch(what, text!, all.Select(show), typeof(ElementType).IsAssignableFrom(typeof(T)));
         }
 
         /// <summary>NOT_FOUND with the valid names; names that contain a word of <paramref name="key"/> come first.</summary>
-        public static BridgeToolException NoMatch(string what, string key, IEnumerable<string?> names)
+        /// <param name="ofTypes">Also says which type may be meant: who does not see it makes a new one, with values he has to invent.</param>
+        public static BridgeToolException NoMatch(string what, string key, IEnumerable<string?> names, bool ofTypes = false)
         {
             var words = key.Split(new[] { ' ', ':', '-', '_', ',', '\'' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length > 1).ToArray();
             var all = names.Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(n => words.Count(w => n.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             var shown = all.Take(MaxNames).ToList();
+            var near = ofTypes ? NearestNames.Of(key, all) : new List<string>();
             return new BridgeToolException(
                 GatewayErrorCodes.NotFound,
-                "No " + what + " '" + key + "'. " + (all.Count == 0
+                "No " + what + " '" + key + "'. " + (near.Count == 0 ? string.Empty
+                    : "Nearest by its words: '" + string.Join("', '", near) + "'. If " + (near.Count == 1 ? "it" : "one of them") + " is meant, use it and make no new type. ") + (all.Count == 0
                     ? "The model has none."
                     : "Valid: " + string.Join("; ", shown) + (all.Count > shown.Count ? " (+" + (all.Count - shown.Count) + " more)" : string.Empty) + "."));
         }
