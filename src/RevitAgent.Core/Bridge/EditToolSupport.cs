@@ -160,8 +160,8 @@ public static class EditToolSupport
                 ["description"] = "Categories sleeves go through or hangers hang from, also in links.",
                 ["items"] = new JsonObject { ["type"] = "string" },
             },
-            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
-                              "params: {diameter|width|height|length|rod: name in the family}, else found by trying."),
+            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
+                              "params: {diameter|width|height|length|rod: its name}, else found."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },

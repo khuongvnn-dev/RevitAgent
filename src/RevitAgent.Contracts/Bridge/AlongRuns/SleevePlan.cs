@@ -50,6 +50,15 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>Why there is no sleeve here; null when one is to be placed.</summary>
         public string? Why { get; set; }
 
+        /// <summary>It has a sleeve or a door already.</summary>
+        public bool HasOne { get; internal set; }
+
+        /// <summary>The only reason against a sleeve is that this family cannot take the direction of the run.</summary>
+        public bool CannotTurn { get; internal set; }
+
+        /// <summary>One of the notes tells of something that has to be looked at.</summary>
+        public bool NeedsLook { get; internal set; }
+
         public List<string> Notes { get; } = new List<string>();
 
         /// <summary>The sleeves that are closer than the rule allows, with the free distance; below 0 they overlap.</summary>
@@ -87,10 +96,12 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             var places = Merged(crossings, rule.Join);
             foreach (var place in places)
             {
-                place.Why = place.Parts.Select(taken).FirstOrDefault(t => t != null) ?? WhyNot(place, unit) ?? Shape(place, rule, round, pose, unit);
+                place.Why = place.Parts.Select(taken).FirstOrDefault(t => t != null);
+                place.HasOne = place.Why != null;
+                place.Why ??= WhyNot(place, unit) ?? Shape(place, rule, round, pose, unit);
             }
 
-            FindClose(places.Where(p => p.Why == null).ToList(), rule.Gap, round);
+            FindClose(places.Where(p => p.Why == null).ToList(), rule.Gap, round, unit);
             return places;
         }
 
@@ -199,6 +210,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 var off = pose == SleevePose.Level ? rise : 90 - rise;
                 if (off > MaxOff)
                 {
+                    place.CannotTurn = true;
                     return "the run rises at " + Degrees(rise) + " and this family always " + (pose == SleevePose.Level ? "lies level" : "stands upright") + ": pass a type that is placed on a work plane or face";
                 }
 
@@ -226,7 +238,31 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
 
             (place.Width, place.Height) = size;
-            place.Length = rule.LengthFor(place.Thickness, place.Angle, round ? size.Width : Math.Sqrt((size.Width * size.Width) + (size.Height * size.Height)));
+            var needed = rule.LengthFor(place.Thickness, place.Angle, round ? size.Width : Math.Sqrt((size.Width * size.Width) + (size.Height * size.Height)));
+            if (!(rule.StockLength(needed, unit, out why) is { } length))
+            {
+                return why;
+            }
+
+            place.Length = length;
+            if (length < needed - UpToTable.Same)
+            {
+                place.NeedsLook = true;
+                place.Notes.Add("the fixed length of rule.lengths is " + unit.Text(needed - length) + " shorter than the way through the host");
+            }
+
+            if (rule.InsulationNote(run, round, size, unit) is { } insulated)
+            {
+                place.Notes.Add(insulated);
+            }
+
+            var beyond = (length / 2) + Math.Max(-(place.From + place.To) / 2, ((place.From + place.To) / 2) - run.Length);
+            if (beyond > Penetrations.Touch && place.Parts[0].Runs.Count == 1)
+            {
+                place.NeedsLook = true;
+                place.Notes.Add("the sleeve reaches " + unit.Text(beyond) + " beyond the end of the run: check that the fitting there fits into it");
+            }
+
             if (place.Angle > SleeveRule.SquareWithin)
             {
                 place.Notes.Add("the run slants at " + Degrees(place.Angle) + ": the sleeve is longer than the host is thick");
@@ -240,14 +276,25 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return null;
         }
 
-        private static void FindClose(List<SleevePlace> places, double gap, bool round)
+        private static void FindClose(List<SleevePlace> places, double gap, bool round, CheckUnit unit)
         {
             var bodies = places.Select(p => p.Body(round)).ToList();
             var group = 0;
             BoxPairs.Within(bodies.Select(b => b.Box).ToList(), gap, (i, j) =>
             {
                 var (a, b) = (places[i], places[j]);
-                if (a.Parts[0].Chain != b.Parts[0].Chain && GapBetween(bodies[i], bodies[j]) is var free && free < gap - UpToTable.Same)
+                if (a.Parts[0].Chain == b.Parts[0].Chain)
+                {
+                    if (Apart(a, b) is { } apart && ((a.Length + b.Length) / 2) - a.Middle.DistanceTo(b.Middle) is var common && common > UpToTable.Same)
+                    {
+                        foreach (var p in new[] { a, b })
+                        {
+                            p.NeedsLook = true;
+                            p.Notes.Add("overlaps the next sleeve of the same run by " + unit.Text(common) + ": rule.join " + unit.Text(Math.Max(0, apart)) + " gives both hosts one sleeve");
+                        }
+                    }
+                }
+                else if (GapBetween(bodies[i], bodies[j]) is var free && free < gap - UpToTable.Same)
                 {
                     a.Close.Add((b, free));
                     b.Close.Add((a, free));

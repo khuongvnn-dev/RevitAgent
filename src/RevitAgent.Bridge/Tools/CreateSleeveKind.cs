@@ -73,6 +73,9 @@ namespace RevitAgent.Bridge.Tools
             PutRight(doc, made, scope);
             var kept = made.Where(m => m.Place.Why == null).ToList();
             Report(item, scope, places, kept.ToDictionary(m => m.Place), byCrossing, parameters.IsRound);
+            item.Notes.AddRange(SleeveReport.Notes(places, rule, pose, scope.Unit, p => byCrossing[p.Parts[0]].Host.Category?.Name ?? "other"));
+            NoteOverlaps(item, scope, places);
+            scope.NoteNotChecked();
             return kept.Select(m => (Element)m.Instance).ToList();
         }
 
@@ -85,9 +88,9 @@ namespace RevitAgent.Bridge.Tools
                 return null;
             }
 
-            var wrong = place.Sleeve == null ? new List<string>() : place.Problems(scope.Check);
-            return (place.Sleeve == null ? "goes through the door or window " : "has the sleeve ") + Ids.Of(body.Id)
-                + (place.SleeveSource?.Link == null ? string.Empty : " in the link") + " already" + (wrong.Count == 0 ? string.Empty : ", but " + string.Join("; ", wrong));
+            var source = place.Sleeve == null ? place.HostSource : place.SleeveSource;
+            return SleeveReport.Taken(place.Sleeve != null, Ids.Of(body.Id), CheckRun.TypeName(body), source?.Link == null ? null : source.Doc.Title,
+                place.Sleeve == null ? new List<string>() : place.Problems(scope.Check));
         }
 
         /// <summary>Moves the sleeves to their places, measured by their bodies, and takes away those that are still not as asked.</summary>
@@ -129,7 +132,7 @@ namespace RevitAgent.Bridge.Tools
             CreateItem item, RunScope scope, List<SleevePlace> places, Dictionary<SleevePlace, Sleeve> made, Dictionary<RunCrossing, PenetrationCheck.Place> byCrossing, bool round)
         {
             var unit = scope.Unit;
-            foreach (var place in places.OrderBy(p => p.Why == null).ThenBy(p => p.Close.Count == 0)) // what needs attention first: a long list is cut at its end
+            foreach (var place in places.OrderBy(SleeveReport.Order))
             {
                 var hosts = place.Parts.Select(p => byCrossing[p]).ToList();
                 var row = new WireObject { { "run", place.Runs.First() }, { "host", Ids.Of(hosts[0].Host.Id) } };
@@ -155,6 +158,10 @@ namespace RevitAgent.Bridge.Tools
                     row["size"] = round ? (object)unit.Length(place.Width) : new List<object?> { unit.Length(place.Width), unit.Length(place.Height) };
                     row["length"] = unit.Length(place.Length);
                     row["clearance"] = unit.Length(sleeve.Clearance);
+                    if (Math.Abs(place.Length - place.Thickness) > SleeveCheck.Tolerance)
+                    {
+                        row["host_thickness"] = unit.Length(place.Thickness);
+                    }
                 }
                 else
                 {
@@ -173,19 +180,18 @@ namespace RevitAgent.Bridge.Tools
 
                 item.Rows.Add(row);
             }
+        }
 
-            var had = places.Count(p => p.Parts.Any(c => Taken(byCrossing[c], scope) != null));
-            item.Notes.Add(made.Count + " sleeve(s) placed and measured at " + places.Count + " place(s); " + had + " had one or a door already, " + (places.Count - made.Count - had) + " got none (why_not in 'rows').");
+        private static void NoteOverlaps(CreateItem item, RunScope scope, List<SleevePlace> places)
+        {
             foreach (var (members, width, height) in SleevePlan.Groups(places.Where(p => p.Why == null)))
             {
                 if (members.Any(m => m.Close.Any(c => c.Gap < 0)))
                 {
                     item.Notes.Add("the sleeves of the runs " + string.Join(", ", members.Select(m => m.Runs.First())) + " overlap: move the runs apart or make one opening of "
-                        + unit.Size(false, width, height) + " for all of them.");
+                        + scope.Unit.Size(false, width, height) + " for all of them.");
                 }
             }
-
-            scope.NoteNotChecked();
         }
 
         internal static XYZ ToXyz(P3 p) => new XYZ(p.X, p.Y, p.Z);

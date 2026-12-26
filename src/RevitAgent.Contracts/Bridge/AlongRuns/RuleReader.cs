@@ -58,6 +58,8 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return null;
         }
 
+        public bool IsNumber(string key) => Number(_raw[key]) != null;
+
         /// <summary>Standard sizes in feet, ascending; null when the key holds something else.</summary>
         public List<double>? Sizes(string key)
         {
