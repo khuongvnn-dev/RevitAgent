@@ -104,6 +104,7 @@ namespace RevitAgent.Bridge.Tools
             var includeTypes = args.Bool("include_types", false);
             var fields = args.List("fields").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList();
             var filters = ParseFilters(args);
+            var memberPaths = fields.Any(MemberPath.IsMemberPath) ? MemberReader.ForCall(ctx, doc) : null;
 
             var viewIdArg = args.Long("view_id");
             var collector = viewIdArg.HasValue ? new FilteredElementCollector(doc, Ids.Make(viewIdArg.Value)) : new FilteredElementCollector(doc);
@@ -171,7 +172,7 @@ namespace RevitAgent.Bridge.Tools
                     var values = new WireObject();
                     foreach (var f in fields)
                     {
-                        values[f] = FieldValue(e, f, doc);
+                        values[f] = FieldValue(e, f, doc, memberPaths);
                     }
 
                     o["fields"] = values;
@@ -196,6 +197,11 @@ namespace RevitAgent.Bridge.Tools
             if (fields.Count > 0)
             {
                 result["units_note"] = "fields.*.value doubles are Revit internal units (feet); display/display_number use project units.";
+            }
+
+            if (memberPaths != null)
+            {
+                result["member_paths_note"] = MemberReader.UnitsNote;
             }
 
             return result;
@@ -447,8 +453,17 @@ namespace RevitAgent.Bridge.Tools
             return "other";
         }
 
-        private static object? FieldValue(Element e, string name, Document doc)
+        /// <summary>
+        /// One <c>fields</c> entry: an '@' member path (read-only reflection under the allowlist policy, see MemberReader),
+        /// else a parameter by name or BuiltInParameter, else "Name"; null when nothing matches.
+        /// </summary>
+        private static object? FieldValue(Element e, string name, Document doc, MemberPathReader? memberPaths)
         {
+            if (memberPaths != null && MemberPath.IsMemberPath(name))
+            {
+                return memberPaths.Read(e, name);
+            }
+
             var p = ParameterReader.Lookup(e, name);
             if (p != null)
             {

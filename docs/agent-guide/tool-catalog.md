@@ -82,7 +82,7 @@
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
 | `model_list_categories` |  | Read | `pid`*, `document`, `name_contains`, `type`, `limit` | List the categories of a model: name (localized), id, builtin (OST_* name, use it in model_query_elements), type (model/annotation/...), schedulable, subcategory_count. |
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
-| `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `view_id`, `include_types`, `offset`, `limit` | Query model elements by category and/or class with parameter filters (name = parameter or BuiltInParameter; numbers in display units) and return fields: value (raw, lengths in feet), display, display_number/unit. |
+| `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `view_id`, `include_types`, `offset`, `limit` | Query elements by category and/or class with filters (parameter or BuiltInParameter name; numbers in display units); fields return value (raw, feet), display, display_number/unit. |
 | `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
 | `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
 
@@ -191,3 +191,26 @@
 |---|---|---|---|---|
 | `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id, or name plus optional type). |
 | `view_export_image` |  | Read | `pid`*, `document`, `view_id`, `name`, `pixel_width`, `save_path` | Render a view to PNG with the Revit API (ExportImage): independent of the screen, so it works when Revit is covered, minimized, or the session is locked or RDP-disconnected. |
+
+<!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->
+
+## Notes
+
+### Member paths (`@`)
+
+`model_query_elements` `fields` entries that start with `@` read Revit API members of each element, read-only. Plain entries (parameter names, BuiltInParameter names, `Name`) work as before. Design and safety policy: [ADR-008](../architecture/decisions/adr-008-read-only-member-paths.md). Worked example: [recipe (f)](recipes.md#f-measure-viewport-and-view-placement-on-sheets).
+
+| Entry | Returns |
+|---|---|
+| `@*` | The element's readable members, no values: `{class, members:[{name, kind, type}], total, truncated}`; `kind` = `property`, `method` or `descriptor`; at most 200. |
+| `@A.B.C` | The value at that path, e.g. `@Location.Point`, `@Position` (base point), `@Curve` (grid), `@GetBoxCenter`, `@ViewId.CropBox`, `@ViewId.Scale`. At most 6 member segments. |
+| `@A.B.*` | The members of a nested object, e.g. `@ViewId.*`. |
+| `@BoundingBox` | `get_BoundingBox(null)`: model extents. |
+| `@BoundingBox(owner)` | The bounding box in the element's owner view, e.g. a titleblock or viewport on its sheet. |
+| `@BoundingBox(active)` | The bounding box in the active view (active document only). |
+
+- An ElementId inside a path resolves to its element (`@ViewId.CropBox` reads the placed view's crop box); at the end of a path it is returned as `{id, name}`. Names match case-insensitively (exact case preferred).
+- Readable: public instance properties (getter, no index) and zero-argument methods named `Get…`, `Is…`, `Has…`, `Can…` on `Autodesk.Revit.DB` types. Always refused (`member_not_allowed`): names that start with a write verb such as Set, Delete, Create, Start, Close or Save (so `StartPoint` too), geometry (`Solid`, `Face`, `GeometryElement`, ...), members of `System.Object` and of non-DB types. Only the `BoundingBox` entries take an argument.
+- Each field returns `{value, type}` (`type` = .NET type name) or `{error: {code, message}}`; one failed field never fails the call. Codes: `invalid_path` (syntax), `not_found` (no such member, or id not in the document), `member_not_allowed`, `threw` (the Revit call threw; the message carries the exception), `null` (a value on the path is null, an invalid id, or not visible in that view), `budget_exceeded` (the 30 s per-call budget for member paths is used up).
+- Values: `XYZ` → `{x, y, z}` in feet plus `mm`; `UV`, `Outline`, `BoundingBoxUV` and `BoundingBoxXYZ` (`min`, `max`, `enabled`, `transform`) likewise; `Transform` → `origin`, `basis_x/y/z`, `rotation_deg`, `scale`, `is_identity`; lines and arcs → `{class, start, end, length, length_mm}` (+ `center`, `radius` for arcs); Element → `{id, name, class, category}`; Category → `{id, name, builtin}`; Parameter → like a plain field; enums by name; collections → `{items (first 50), count, truncated}`; other objects → `{class, hint}` (append `.*` to list their members).
+- Units: the result includes `member_paths_note`. Viewport and sheet values (`GetBoxCenter`, `GetBoxOutline`, `GetLabelOutline`, `BoundingBox(owner)` of a titleblock) are sheet paper space, so `mm` is paper mm; a view `CropBox` is model space; `Scale` is an integer (`100` = 1:100).
