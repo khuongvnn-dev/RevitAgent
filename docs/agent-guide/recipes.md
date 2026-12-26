@@ -220,6 +220,21 @@ Format details and checks: [scenarios.md](scenarios.md).
    - Size: `size` [x, y, z] for a box, a cylinder (also oval) or a sphere (also flattened); or `radius`, and `height` along `axis` (z by default). A cylinder with `size` and no `axis` lies along the direction in which it is round.
    - `tilt` lifts the end at +x, then `rotation` turns counter-clockwise seen from above, both in degrees around the middle of the part.
    - 1 to 200 parts, every size at least 0.8 mm. `category` is any that Revit allows for such an element; the error for another one lists them.
+   **Sleeves and hangers** stand where a rule says, not at points you work out. The runs are `element` (ids) or `category`, with `level` or `view` for a part of the model; all lengths are in `units`:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "sleeve", "type": "Pipe Sleeve: Standard", "category": "OST_PipeCurves", "level": "Level 1", "hosts": ["OST_Walls", "OST_StructuralFraming"],
+       "rule": { "clearance": 25, "sizes": [100, 150, 200, 250, 300] } },
+     { "kind": "hanger", "type": "Clevis Hanger: Standard", "category": "OST_PipeCurves", "level": "Level 1",
+       "rule": { "spacing": [[25, 2000], [80, 3000], [300, 4000]], "from_end": 300, "from_fitting": 150 } }
+   ] } }
+   ```
+   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run with its insulation; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The length is the way through the host, plus `extend` at each end. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
+   - Hanger spacing: one number or `[[size up to, spacing], ...]` by nominal size. `reach` is how far up to look for a slab or beam (`hosts`; default floors, beams and roofs).
+   - Hosts count in loaded links too. A place that has a sleeve or a door gets none.
+   - The tool tries the parameters of the family on a probe and says in `notes` which it used. It names all it found when it cannot tell: then pass `"params": { "diameter": "D", "length": "L" }` (hanger: `rod`, `diameter`, `width`).
+   - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
+   - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
