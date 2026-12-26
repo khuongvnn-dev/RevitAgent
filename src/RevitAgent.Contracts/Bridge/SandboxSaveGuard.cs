@@ -96,6 +96,12 @@ namespace RevitAgent.Contracts.Bridge
                 ? null
                 : "save target '" + (path ?? string.Empty) + "' is outside the gateway sandbox (" + string.Join(", ", _roots) + "); the original model is never saved over";
 
+        /// <summary>Why the model of the file <paramref name="path"/> gets no transaction, or null when it is a sandbox copy.</summary>
+        public string? ChangeRefusal(string? path) =>
+            IsInside(path)
+                ? null
+                : (string.IsNullOrWhiteSpace(path) ? "it has no file path" : "'" + path + "' is outside the gateway sandbox (" + string.Join(", ", _roots) + ")");
+
         private static string? FullDirectory(string root)
         {
             try

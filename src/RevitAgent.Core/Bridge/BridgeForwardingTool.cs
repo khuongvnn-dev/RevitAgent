@@ -59,8 +59,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var pid = call.RequireInt("pid");
-        var stillAllowed = StillAllowed(pid);
         var args = BridgeToolCatalog.ForwardedArgs(call.Arguments);
+        var stillAllowed = StillAllowed(pid, () => NeedsCopy(args));
         if (_definition.Prepare is not null)
         {
             args = _definition.Prepare(call, args, _services);
@@ -119,7 +119,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             result = JsonSerializer.SerializeToElement(obj);
         }
 
-        return ToolResult.Json(result);
+        var answer = ToolResult.Json(result);
+        return _definition.Picture?.Invoke(result) is { } png ? answer.AddImage(png) : answer;
 
         void GiveBack(WindowInfo dialog)
         {
@@ -139,7 +140,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         {
             try
             {
-                if (_definition.SandboxDocument)
+                if (NeedsCopy(args))
                 {
                     args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
                 }
@@ -174,19 +175,23 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// The checks of the start of the call once more, for the moment it is sent: it may have waited for another call or a progress
     /// window, and the owner may have lowered the limits, ended level Auto or taken "Let AI act" back meanwhile.
     /// </summary>
-    private Action StillAllowed(int pid)
+    private Action StillAllowed(int pid, Func<bool> needsCopy)
     {
         var policy = _services.Policy;
         var (level, copiesOnly) = (policy.Level, policy.CopiesOnly);
         return () =>
         {
             policy.EnsureAllowed(this);
-            if (Permission < ToolPermission.Interact)
+            if (Permission < ToolPermission.Interact && !needsCopy())
             {
                 return;
             }
 
-            _services.Actions?.EnsureGrant(Name, pid);
+            if (Permission >= ToolPermission.Interact)
+            {
+                _services.Actions?.EnsureGrant(Name, pid);
+            }
+
             if (Permission == ToolPermission.Interact)
             {
                 _services.Input?.EnsureSaveGuard(pid, Name);
@@ -205,6 +210,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     private static bool WasGivenBackForADialog(GatewayException ex) =>
         ex.Code == GatewayErrorCodes.ModalBlocked && ex.Details is JsonElement { ValueKind: JsonValueKind.Object } details &&
         details.TryGetProperty("started", out var started) && started.ValueKind == JsonValueKind.False;
+
+    private bool NeedsCopy(JsonObject args) => _definition.SandboxDocument || _definition.SandboxWhen?.Invoke(args) == true;
 
     /// <summary>
     /// Model-changing tools work on sandbox copies only. The Bridge does not know the sandbox root, so the gateway asks it
@@ -229,12 +236,14 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         var info = await _client.CallAsync(pid, BridgeToolNames.DocInfo, JsonSerializer.SerializeToElement(probe), DocumentProbeBudget, cancellationToken).ConfigureAwait(false);
         var title = Text(info, "title") ?? "(untitled)";
         var file = Text(info, "path") ?? Text(info, "opened_from");
+        var isLook = Name == BridgeToolNames.ViewExportImage;
+        var rule = isLook ? "with ids or points makes a temporary view and works on sandbox copies only" : "changes the model and works on sandbox copies only";
+        var wayOut = isLook ? Contracts.Bridge.Look.LookWords.WayOut : "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.";
         if (file is null)
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} changes the model and works on sandbox copies only. '{title}' has no file path (never saved, or not opened by doc_open), so it cannot be verified as a sandbox copy. " +
-                "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.",
+                $"{Name} {rule}. '{title}' has no file path (never saved, or not opened by doc_open), so it cannot be verified as a sandbox copy. {wayOut}",
                 new { document = title });
         }
 
@@ -242,8 +251,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} {(Name == BridgeToolNames.CommandPost ? "works on the active document, which must be a sandbox copy" : "changes the model and works on sandbox copies only")}: '{file}' is outside the gateway sandbox. " +
-                "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.",
+                $"{Name} {(Name == BridgeToolNames.CommandPost ? "works on the active document, which must be a sandbox copy" : rule)}: '{file}' is outside the gateway sandbox. {wayOut}",
                 new { document = title, path = file });
         }
 

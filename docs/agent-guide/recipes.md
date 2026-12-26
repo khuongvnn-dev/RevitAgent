@@ -271,6 +271,22 @@ Format details and checks: [scenarios.md](scenarios.md).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
    - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
+   **Openings, dimensions, rooms.** Their `rows` are measured in Revit after the element is made:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "opening", "element": [1001], "points": [[4000,0,2700]], "sizes": [[600,300]] },
+     { "kind": "opening", "for": [7001,7002], "rule": { "clearance": 50, "step": 50, "gap": 100 } },
+     { "kind": "opening", "level": "Level 1", "top_level": "Level 3", "points": [[8000,3000]], "sizes": [[1200,800]] },
+     { "kind": "dimension", "view": "Level 1", "refs": ["501", "1001:exterior", "1002:center", "502"], "points": [[0,-1500]] },
+     { "kind": "room", "level": "Level 1", "points": [[2000,2000]], "name": "Office", "number": "101", "top_offset": 2700 },
+     { "kind": "room", "level": "Level 2", "all": true }
+   ] } }
+   ```
+   - `opening` at one point (its middle, with z in a wall or beam): `sizes` is `[[diameter]]` or `[[width, height]]`. `element` is the host; without it the host is what is solid at the point. Three and more points are the outline of an opening in a floor, roof or ceiling. With `top_level` it is a shaft from `level` (plus `elevation`) up; a row per slab says if it was cut.
+   - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
+   - A round hole in a wall changes the profile of the wall, because Revit has no round wall opening. Prefer `rect` there.
+   - `dimension`: `refs` are ids of walls, grids, levels, reference planes, lines, family instances, pipes and ducts (centre line), openings, floors; a wall without a face means `exterior`. All must be parallel. Read `value` in the rows (units of the call): it comes from Revit, so compare it with the drawing; `by_coordinates` appears only where the coordinates of the elements say something else. The line of the dimension goes through the point.
+   - `room`: refused when no walls close around the point, with the gap it found, or when the region has a room. `top_level` + `top_offset` is its upper limit, `elevation` its base. Tag it with kind `tag`.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
@@ -389,3 +405,28 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```
 
 **Read the answer**: only `clean` means that everything was looked at and nothing was found. With `incomplete`, report `not_checked` and `stopped` too, and call again with a smaller scope (`categories`, `level`) or more `max_seconds` (default 120, at most 270; Revit does not react meanwhile). Quote a `lod` grade with its rules: they are the tool's own (table in [tool-catalog.md](tool-catalog.md)), not a certificate.
+
+---
+
+## (i) Look closely at what you made
+
+> **Not yet verified on a live Revit** (2026-12-27).
+
+**Goal**: see with your own eyes that a door opens the right way or that a sleeve sits in its beam, before you report it. In the picture of a whole floor a door is a few pixels. On sandbox copies only; of an original you can export the views it has (`view_id` or `name`).
+
+1. **Doors in plan**: the swing is part of the picture.
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "ids": [1001, 1002, 1003, 1004] } }
+   ```
+2. **A sleeve in a beam**, cut through the sleeve. Name the sleeve first: the cut goes through the first id.
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "ids": [2001, 2002], "from": "section", "look": "across" } }
+   ```
+3. **What is around a place**, links included:
+   ```json
+   { "tool": "view_export_image", "args": { "pid": 12345, "points": [[0, 0, 3000], [6000, 4000, 6000]], "units": "mm", "from": "3d" } }
+   ```
+
+**Read the answer**: `at` tells where each element is in the picture, `mm_per_pixel` what a distance is. An id under `not_visible` is **not checked**: follow its reason (another `from`, a larger `margin`) before you say that it is right.
+
+**Traps**: few elements per picture; twenty doors of a floor are too small again. `plan` shows a duct only when no door or wall is asked for with it: use `top`. An existing view with its own filters and templates is exported with `view_id`, not with `ids`.

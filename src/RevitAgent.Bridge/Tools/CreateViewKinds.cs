@@ -340,7 +340,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The ones of <paramref name="ids"/> the view shows. Revit accepts a tag on a hidden element, but the tag stays invisible.</summary>
-        private static HashSet<ElementId> Visible(View view, ICollection<ElementId> ids) =>
+        internal static HashSet<ElementId> Visible(View view, ICollection<ElementId> ids) =>
             ids.Count == 0 ? new HashSet<ElementId>() : new HashSet<ElementId>(new FilteredElementCollector(view.Document, view.Id).WherePasses(new ElementIdSetFilter(ids)).ToElementIds());
 
         /// <summary>The tag type named by <c>type</c>. Every annotation symbol is accepted (Revit checks if it fits), but an error lists the tags first.</summary>
@@ -472,7 +472,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The type named by the item's <c>type</c>, else <paramref name="preferred"/>, else the first one (noted).</summary>
-        private static ElementType Choose(CreateItem item, string what, IEnumerable<ElementType> types, ElementId? preferred)
+        internal static ElementType Choose(CreateItem item, string what, IEnumerable<ElementType> types, ElementId? preferred)
         {
             var all = types.ToList();
             if (item.Has("type"))
@@ -508,7 +508,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The middle in plan or on a sheet, at z 0.</summary>
         private static XYZ Center(XYZ a, XYZ b) => new XYZ((a.X + b.X) / 2, (a.Y + b.Y) / 2, 0);
 
-        private static string Label(View view) => ModelTools.KindOf(view.ViewType) + " '" + view.Name + "'";
+        internal static string Label(View view) => ModelTools.KindOf(view.ViewType) + " '" + view.Name + "'";
 
         private static string Range(CreateItem item, XYZ min, XYZ max) => Corner(item, min) + " to " + Corner(item, max) + " " + UnitName(item);
 

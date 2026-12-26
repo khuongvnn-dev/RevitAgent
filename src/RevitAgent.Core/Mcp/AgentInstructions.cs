@@ -16,7 +16,7 @@ Use the first that can do the job:
 A. A tool: model_query_elements / model_get_element read; model_set_values / model_create_elements / model_transform_elements change; doc_save, doc_export; macro_list / macro_run.
 B. A Revit or add-in command: macro_run run-revit-command / run-addin-command.
 C. The UI, only when A, B cannot: ui_snapshot (refs like e12 live until its next snapshot) or ui_screenshot, then ui_click / ui_type.
-Verify every action in the model, the UI can lie.
+Check the model and view_export_image; the UI can lie.
 1. revit_list_instances: pick the pid (state ready|busy|modal|not_responding). revit_launch only if asked.
 2. A modal dialog blocks all: revit_list_dialogs, then revit_handle_dialog for informational ones only. NEVER answer security, unsigned add-in, license, sign-in, recovery, delete, overwrite or replace dialogs: they are refused, a human decides. To wait for the owner: human_ask.
 3. Open only sandbox copies: sandbox_copy_model, then doc_open the copy. Never save over an original.

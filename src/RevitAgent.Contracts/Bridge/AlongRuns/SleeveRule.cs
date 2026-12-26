@@ -22,7 +22,13 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         public static readonly string[] Meanings = { "diameter", "width", "height", "length" };
 
+        public const string OpeningExample = "{\"clearance\":50,\"step\":50}";
+
+        /// <summary>Values of <c>shape</c> in the rule of an opening.</summary>
+        public static readonly string[] Shapes = { "rect", "round" };
+
         private static readonly string[] Keys = { "clearance", "sizes", "step", "lengths", "extend", "gap", "join", "link", "params" };
+        private static readonly string[] OpeningKeys = { "clearance", "step", "sizes", "gap", "shape" };
 
         private readonly List<double>? _sizes;
         private readonly UpToTable? _table;
@@ -30,7 +36,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private readonly List<double>? _lengths;
         private readonly double? _fixed;
 
-        private SleeveRule(RuleReader raw, List<string> problems)
+        private SleeveRule(RuleReader raw, List<string> problems, bool opening)
         {
             Clearance = raw.Length("clearance") ?? 0;
             Extend = raw.Length("extend") ?? 0;
@@ -48,7 +54,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                     problems.Add("rule.sizes must list the standard sizes of the sleeve, [100,150,200], or rows [outside of the run up to, sleeve], [[90,100],[130,150]]");
                 }
             }
-            else if (!raw.Has("step"))
+            else if (!raw.Has("step") && !opening)
             {
                 problems.Add("rule needs sizes (standard sizes of the sleeve, the next larger one is taken) or step (round up to a multiple), e.g. " + Example);
             }
@@ -70,6 +76,12 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             {
                 problems.Add("rule needs clearance: the free space around the run on each side");
             }
+
+            Shape = raw.Text("shape")?.ToLowerInvariant();
+            if (Shape != null && Array.IndexOf(Shapes, Shape) < 0)
+            {
+                problems.Add("rule.shape must be one of " + string.Join(", ", Shapes));
+            }
         }
 
         /// <summary>Between the outside of the run, with its insulation, and the sleeve, on each side.</summary>
@@ -90,24 +102,35 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>Only hosts in links whose name contains this.</summary>
         public string? Link { get; }
 
+        /// <summary>Of an opening: one of <see cref="Shapes"/>; null when the caller leaves it to the host.</summary>
+        public string? Shape { get; }
+
         /// <summary>The parameters the caller named, by what they mean.</summary>
         public IReadOnlyDictionary<string, string> Names { get; }
 
         /// <summary>For the gateway: what is wrong with the rule in <paramref name="json"/>.</summary>
-        public static List<string> Problems(string json, string? unit)
+        public static List<string> Problems(string json, string? unit, bool opening = false)
         {
             var problems = new List<string>();
-            Read(WireJson.Parse(json), EditVocabulary.FeetPer(unit) ?? 1, problems);
+            Read(WireJson.Parse(json), EditVocabulary.FeetPer(unit) ?? 1, problems, opening);
             return problems;
         }
 
         /// <summary>The rule, or null with at least one problem.</summary>
-        public static SleeveRule? Read(object? value, double feet, List<string> problems)
+        /// <param name="opening">The rule of an opening: without sizes and step the hole is exactly as large as the run and the clearance need.</param>
+        public static SleeveRule? Read(object? value, double feet, List<string> problems, bool opening = false)
         {
             var before = problems.Count;
-            var rule = RuleReader.Open(value, feet, Keys, Example, problems) is { } raw ? new SleeveRule(raw, problems) : null;
+            var rule = RuleReader.Open(value, feet, opening ? OpeningKeys : Keys, opening ? OpeningExample : Example, problems) is { } raw ? new SleeveRule(raw, problems, opening) : null;
             return problems.Count == before ? rule : null;
         }
+
+        /// <summary>The rule names sizes; otherwise an opening is exactly as large as it has to be.</summary>
+        internal bool HasSizes => _step != null || _sizes != null || _table != null;
+
+        /// <summary>The next size of the rule from <paramref name="size"/> up, for something that holds several runs; null when the rule has none.</summary>
+        internal double? Larger(double size) =>
+            _step is { } step ? Math.Ceiling((size - UpToTable.Same) / step) * step : _sizes?.Where(s => s >= size - UpToTable.Same).Select(s => (double?)s).FirstOrDefault();
 
         /// <summary>
         /// The size of the sleeve around <paramref name="run"/>; <paramref name="why"/> when the rule has none. A round sleeve around a rectangular
@@ -195,7 +218,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             var needed = outside + (2 * Clearance) - UpToTable.Same;
             if (_sizes == null)
             {
-                return Math.Max(1, Math.Ceiling(needed / _step!.Value)) * _step.Value;
+                return _step is { } step ? Math.Max(1, Math.Ceiling(needed / step)) * step : outside + (2 * Clearance);
             }
 
             var fits = _sizes.Where(s => s >= needed).ToList();

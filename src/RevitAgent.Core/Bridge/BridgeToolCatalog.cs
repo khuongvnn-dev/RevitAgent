@@ -26,6 +26,8 @@ public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, 
 /// <param name="SandboxDocument">The tool changes the target document, so it must be a sandbox copy: while sandbox enforcement
 /// is on, the gateway first asks the Bridge (doc_info) which file the <c>document</c> argument resolves to, refuses with
 /// SANDBOX_VIOLATION unless that file is inside the sandbox, and forwards <c>document</c> pinned to that full path.</param>
+/// <param name="Picture">The PNG that goes with an answer, for the agent to see; null when the answer has none.</param>
+/// <param name="SandboxWhen">The same as <paramref name="SandboxDocument"/>, for the calls (prepared arguments) for which it is true.</param>
 public sealed record BridgeToolDefinition(
     string Name,
     ToolPermission Permission,
@@ -35,7 +37,9 @@ public sealed record BridgeToolDefinition(
     Func<ToolCall, JsonObject, BridgeToolServices, JsonObject>? Prepare = null,
     Func<int, JsonElement, JsonElement>? After = null,
     bool WatchDialogs = false,
-    bool SandboxDocument = false);
+    bool SandboxDocument = false,
+    Func<JsonElement, byte[]?>? Picture = null,
+    Func<JsonObject, bool>? SandboxWhen = null);
 
 /// <summary>The Bridge-backed gateway tools (doc_*, model_*, schedule_*, ribbon/command/view/selection/dialog).</summary>
 public static class BridgeToolCatalog
@@ -67,7 +71,7 @@ public static class BridgeToolCatalog
             ToolPermission.Write,
             "Open a model COPY in Revit pid: the path must be in the sandbox (sandbox_copy_model); originals get SANDBOX_VIOLATION. " +
             "Can take minutes; rule-matched info dialogs are answered and, in a gateway-launched Revit, " +
-            "harmless ones get Close/Cancel/Later (handled_dialogs); forbidden ones never: if slow, check revit_list_dialogs and ask the user. An open path is activated." + Requires,
+            "harmless ones get Close/Cancel/Later (handled_dialogs); forbidden ones never: if slow, check revit_list_dialogs and ask the user. An open path is activated.",
             s => s
                 .String("path", "Absolute path of the copy in the sandbox.", required: true)
                 .Boolean("detach_from_central", "Workshared: detach from central (worksets kept).", defaultValue: true)
@@ -139,10 +143,9 @@ public static class BridgeToolCatalog
             ToolPermission.Read,
             "Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). " +
             "Fields: use display_number in unit_id (value is raw feet, display is rounded). Quantities: totals and group_by give sum, min, max and count " +
-            "over ALL matches, not the page, in project and metric units; elements without a value are counted apart. " +
-            "Returns id, unique_id, name, category, class, type_id, total, truncated." + Requires,
+            "over ALL matches, not the page, in project and metric units; elements without a value are counted apart.",
             s => s
-                .String("document", DocArg)
+                .String("document", EditDocArg)
                 .String("category", "OST_ name (OST_Levels) or display name.")
                 .String("class", "API class (Wall, Level...).")
                 .Raw("filters", new JsonObject
@@ -178,10 +181,9 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelGetElement,
             ToolPermission.Read,
-            "Read one element: name, category, class, type, level, workset, location and bounding box (feet) and all parameters " +
-            "(name, value, display, read_only, builtin...)." + Requires,
+            "Read one element: name, category, class, type, level, workset, location, bounding box (feet) and all parameters.",
             s => s
-                .String("document", DocArg)
+                .String("document", EditDocArg)
                 .Integer("id", "Element id.")
                 .String("unique_id", "Or its UniqueId.")
                 .Boolean("include_type_parameters", "Add the parameters of its type.", defaultValue: false)),
@@ -200,9 +202,9 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelGetWarnings,
             ToolPermission.Read,
-            "List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. Read-only: warnings are never deleted or resolved." + Requires,
+            "List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids.",
             s => s
-                .String("document", DocArg)
+                .String("document", EditDocArg)
                 .Integer("limit", LimitText, defaultValue: 100, minimum: 1, maximum: 1000)),
 
         new BridgeToolDefinition(
@@ -226,7 +228,8 @@ public static class BridgeToolCatalog
             "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point; " +
             "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element (type); inline_part (valve, damper): type, element, 1 point; " +
             "insulation: element, thickness; cap (open ends): element; mep_type (pipe or duct type with its fittings): name, type to copy, routing. connections = fittings, open ends. " +
-            "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not.",
+            "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not. " +
+            "opening: 1 point, sizes (element = host), or for, rule; shaft: level, top_level; dimension (rows = what Revit measures): view, refs, 1 point; room, space: 1 point or all.",
             s => s
                 .String("document", EditDocArg)
                 .Units("points, elevation and other lengths")
@@ -359,26 +362,23 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ViewActivate,
             ToolPermission.Interact,
-            "Make a view, sheet or schedule of the active document the active view (view_id, or name plus optional type). Find views with model_query_elements (class View3D, ViewPlan, ViewSheet...)." + Requires,
+            "Make a view, sheet or schedule the active view (view_id or name). Find views with model_query_elements (class View3D, ViewPlan, ViewSheet...).",
             s => s
                 .String("document", "Must be the active document.")
-                .Integer("view_id", "View id.")
-                .String("name", "View name or sheet number (any case).")
-                .String("type", "View kind to disambiguate a name, e.g. floor_plan, 3d, schedule, sheet.")),
+                .Raw("view_id", new JsonObject { ["type"] = "integer" })
+                .String("name", "Or its name or sheet number.")
+                .String("type", "If a name is not unique: floor_plan, 3d, schedule, sheet...")),
 
         new BridgeToolDefinition(
             BridgeToolNames.ViewExportImage,
             ToolPermission.Read,
-            "Render a view to PNG with the Revit API (ExportImage): independent of the screen, so it works when Revit is covered, minimized, or the session is locked or RDP-disconnected. " +
-            "Default: the active view of the document. Returns {path, width, height, view_id, view_name, document}; in the run's evidence folder or save_path; cite the returned path. Shows the model view only, not the UI." + Requires,
-            s => s
-                .String("document", DocArg)
-                .Integer("view_id", "View id.")
-                .String("name", "View name or sheet number (default: the active view).")
-                .Integer("pixel_width", "Image width in pixels (default 1600, max 4096).", defaultValue: 1600, minimum: 64, maximum: 4096)
-                .String("save_path", "PNG path inside the gateway captures or runs folder."),
-            TimeoutSeconds: 90,
-            Prepare: ViewExportImageSupport.Prepare),
+            ViewExportImageSupport.Description,
+            ViewExportImageSupport.Arguments,
+            TimeoutSeconds: 180,
+            Prepare: ViewExportImageSupport.Prepare,
+            After: ViewExportImageSupport.After,
+            Picture: ViewExportImageSupport.Picture,
+            SandboxWhen: ViewExportImageSupport.IsLook),
 
         new BridgeToolDefinition(
             BridgeToolNames.SelectionGet,

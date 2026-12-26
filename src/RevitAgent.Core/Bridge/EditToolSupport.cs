@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.AlongRuns;
 using RevitAgent.Contracts.Bridge.Mep;
+using RevitAgent.Contracts.Bridge.ShopDrawing;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
@@ -56,6 +57,10 @@ public static class EditToolSupport
         ["mep_type"] = ["type", "name"],
         ["sleeve"] = ["type", "rule"],
         ["hanger"] = ["type", "rule"],
+        ["opening"] = [],
+        ["dimension"] = ["view", "refs", "points"],
+        ["room"] = [],
+        ["space"] = [],
     };
 
     // ---- schemas ----
@@ -106,6 +111,14 @@ public static class EditToolSupport
             ["sheet"] = Text("Number or id."),
             ["element"] = IdsSchema("Ids to tag, join, insulate, cap; the host or runs; what the ends of a route connect to."),
             ["element_items"] = IdsSchema("Same, by index of earlier items (from 0)."),
+            ["for"] = IdsSchema("Opening: runs it is made around."),
+            ["refs"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "Dimension: id or id:face, face: " + string.Join(", ", DimensionWords.Faces) + ".",
+                ["items"] = new JsonObject { ["type"] = "string" },
+            },
+            ["all"] = Flag("Room: every closed region of level."),
             ["view_type"] = Enum(EditVocabulary.CreateViewTypes),
             ["text"] = Text(null),
             ["holes"] = new JsonObject
@@ -129,8 +142,8 @@ public static class EditToolSupport
             ["routing"] = Values("{segment|elbow|tee|takeoff|cross|transition|union|cap: type}."),
             ["slope_edges"] = NumbersSchema("Roof: 0 = points[0] to [1]; default all, [] = flat."),
             ["overhang"] = Number("Roof."),
-            ["top_level"] = Text("Stair, wall."),
-            ["top_offset"] = Number("Wall."),
+            ["top_level"] = Text("Stair, wall, room, shaft."),
+            ["top_offset"] = Number("Not stair."),
             ["location_line"] = Enum(EditVocabulary.LocationLines),
             ["flip"] = Flag("Wall: outer face right of its route."),
             ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
@@ -163,7 +176,7 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "string" },
             },
             ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
-                              "params: {diameter|width|height|length|rod: its name}, else found."),
+                              "params: {diameter|width|height|length|rod: its name}, else found. Opening: {clearance, step or sizes, shape: rect|round, gap}."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
@@ -282,7 +295,7 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward", "for", "refs" })
             {
                 if (item[list] is { } sent)
                 {
@@ -317,6 +330,12 @@ public static class EditToolSupport
             if (kind is "sleeve" or "hanger")
             {
                 problems.AddRange(RunKindProblems(kind, item, Word(args["units"])).Select(p => $"{what}: {p}"));
+            }
+
+            if (ShopDrawingItems.Has(kind))
+            {
+                problems.AddRange(ShopDrawingItems.Problems(kind, item, Word(args["units"])).Select(p => $"{what}: {p}"));
+                lengths = true; // the rows are in the units of the call
             }
 
             if (!NormalizeValues(item, "set"))

@@ -27,6 +27,9 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         public Transform ToModel { get; }
 
+        /// <summary>The model itself, without looking for links.</summary>
+        public static ModelSource Own(Document doc) => new ModelSource(doc, null);
+
         /// <summary>The model and its loaded links. A link that is not loaded is added to <paramref name="notLoaded"/>.</summary>
         public static List<ModelSource> All(Document doc, List<RevitLinkInstance> notLoaded)
         {
