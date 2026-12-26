@@ -23,7 +23,7 @@ public static class ViewExportImageSupport
 
     // The tool is in the core profile, where every character counts: the answer explains itself, the rest is in tool-catalog.md.
     internal const string Description =
-        "PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale in a temporary view. Tells what is not visible and why.";
+        "PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale (sandbox copies only). Tells what is not visible and why.";
 
     internal static Schema Arguments(Schema s) => s
         .Raw("document", Plain("string"))
@@ -75,6 +75,12 @@ public static class ViewExportImageSupport
             throw new GatewayException(Contracts.Protocol.GatewayErrorCodes.SandboxViolation, ex.Message, ex.Details);
         }
     }
+
+    /// <summary>
+    /// The call makes a temporary view, so its document must be a sandbox copy like that of a changing tool. A view as it is only gets
+    /// exported, from any model.
+    /// </summary>
+    internal static bool IsLook(JsonObject prepared) => prepared.ContainsKey("ids") || prepared.ContainsKey("points");
 
     /// <summary>Checks the arguments of a close look. False when the call has none of them: it exports a view as it is.</summary>
     private static bool PrepareLook(JsonObject args)

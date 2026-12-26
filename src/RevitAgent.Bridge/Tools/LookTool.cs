@@ -4,13 +4,14 @@ namespace RevitAgent.Bridge.Tools
     using System.Diagnostics;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Look;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
     /// view_export_image with <c>ids</c> or <c>points</c>: a close look at elements in a view made for the purpose. The view exists only
     /// inside a transaction that is always rolled back, so the model, its undo list and its state "modified" stay as they were; the answer
-    /// tells whether that is so.
+    /// tells whether that is so. Sandbox copies only: an original gets no transaction at all.
     /// </summary>
     internal static class LookTool
     {
@@ -23,6 +24,14 @@ namespace RevitAgent.Bridge.Tools
 
         public static WireObject Run(ToolContext ctx, Document doc, string target, int pixels)
         {
+            // The gateway has checked the document and named it by its full path, which Document() matches exactly. In a Revit that the
+            // gateway launched the sandbox is known here too, so it is checked once more before anything is started.
+            var file = string.IsNullOrEmpty(doc.PathName) ? DocumentOrigins.Of(doc) : doc.PathName;
+            if (SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.ChangeRefusal(file) is { } refusal)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.SandboxViolation, Tool + " with ids or points makes a temporary view and works on sandbox copies only. '" + doc.Title + "': " + refusal + ". " + LookWords.WayOut);
+            }
+
             if (doc.IsReadOnly)
             {
                 throw new BridgeToolException(GatewayErrorCodes.TargetNotReady, "'" + doc.Title + "' is read-only now (opened read-only, or an edit mode such as a sketch is active), so Revit makes no temporary view in it. Export an existing view (view_id or name) instead.");

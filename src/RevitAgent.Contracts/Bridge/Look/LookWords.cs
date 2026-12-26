@@ -28,6 +28,12 @@ namespace RevitAgent.Contracts.Bridge.Look
         /// <summary>Arguments that only a close look has.</summary>
         public static readonly string[] Arguments = { "ids", "points", "from", "look", "margin", "units", "detail", "style", "links", "highlight", "annotations" };
 
+        /// <summary>
+        /// The way out for a model that is not a sandbox copy: an original never gets a transaction, not even one that is rolled back.
+        /// Said by the gateway and by the Bridge.
+        /// </summary>
+        public const string WayOut = "Copy the model with sandbox_copy_model and open the copy with doc_open, or export an existing view (view_id or name, without ids and points).";
+
         /// <summary>The visual styles that draw the edges of the elements; without edges nothing shows the colour of the highlight.</summary>
         private static readonly string[] WithEdges = { "Wireframe", "HLR", "ShadingWithEdges", "RealisticWithEdges" };
 

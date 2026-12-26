@@ -27,6 +27,7 @@ public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, 
 /// is on, the gateway first asks the Bridge (doc_info) which file the <c>document</c> argument resolves to, refuses with
 /// SANDBOX_VIOLATION unless that file is inside the sandbox, and forwards <c>document</c> pinned to that full path.</param>
 /// <param name="Picture">The PNG that goes with an answer, for the agent to see; null when the answer has none.</param>
+/// <param name="SandboxWhen">The same as <paramref name="SandboxDocument"/>, for the calls (prepared arguments) for which it is true.</param>
 public sealed record BridgeToolDefinition(
     string Name,
     ToolPermission Permission,
@@ -37,7 +38,8 @@ public sealed record BridgeToolDefinition(
     Func<int, JsonElement, JsonElement>? After = null,
     bool WatchDialogs = false,
     bool SandboxDocument = false,
-    Func<JsonElement, byte[]?>? Picture = null);
+    Func<JsonElement, byte[]?>? Picture = null,
+    Func<JsonObject, bool>? SandboxWhen = null);
 
 /// <summary>The Bridge-backed gateway tools (doc_*, model_*, schedule_*, ribbon/command/view/selection/dialog).</summary>
 public static class BridgeToolCatalog
@@ -374,7 +376,8 @@ public static class BridgeToolCatalog
             TimeoutSeconds: 180,
             Prepare: ViewExportImageSupport.Prepare,
             After: ViewExportImageSupport.After,
-            Picture: ViewExportImageSupport.Picture),
+            Picture: ViewExportImageSupport.Picture,
+            SandboxWhen: ViewExportImageSupport.IsLook),
 
         new BridgeToolDefinition(
             BridgeToolNames.SelectionGet,

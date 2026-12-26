@@ -384,7 +384,7 @@ Format details and checks: [scenarios.md](scenarios.md).
 
 > **Not yet verified on a live Revit** (2026-12-27).
 
-**Goal**: see with your own eyes that a door opens the right way or that a sleeve sits in its beam, before you report it. In the picture of a whole floor a door is a few pixels.
+**Goal**: see with your own eyes that a door opens the right way or that a sleeve sits in its beam, before you report it. In the picture of a whole floor a door is a few pixels. On sandbox copies only; of an original you can export the views it has (`view_id` or `name`).
 
 1. **Doors in plan**: the swing is part of the picture.
    ```json

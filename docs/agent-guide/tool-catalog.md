@@ -223,7 +223,7 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id or name). |
-| `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale in a temporary view. See [Close look](#close-look-view_export_image). |
+| `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale (sandbox copies only). See [Close look](#close-look-view_export_image). |
 
 <!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->
 
@@ -271,7 +271,7 @@ What `model_query_elements` returns for a parameter, and which key to use:
 
 ### Close look (`view_export_image`)
 
-It renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected. Without `ids` and `points` it exports a view as it is (`view_id`, `name`, default: the active view; 1600 pixels wide) and answers with the path. With them it is a **close look**: a temporary view around the elements, exported and rolled back; the picture comes with the answer.
+It renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected. Without `ids` and `points` it exports a view as it is (`view_id`, `name`, default: the active view; 1600 pixels wide) and answers with the path. With them it is a **close look**: a temporary view around the elements, exported and rolled back; the picture comes with the answer. A close look works on **sandbox copies only**, by the same rule as the tools that change a model (else `SANDBOX_VIOLATION`): an original gets no transaction, not even one that is rolled back. Use `sandbox_copy_model`, or export an existing view of the original.
 
 | Argument | Meaning |
 |---|---|

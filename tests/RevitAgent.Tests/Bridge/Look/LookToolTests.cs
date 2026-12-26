@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.IO;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.Look;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core;
@@ -54,7 +56,7 @@ public class LookToolTests
     public async Task AViewAsItIs_GoesToTheBridgeAndComesBackAsBefore()
     {
         var (args, r, _) = await Export("""{"view_id":7}""", (g, _) => PictureFrameTests.Border(g, 0, 0, 100, 100, 2), "\"view_id\":7,\"view_name\":\"Level 1\"");
-        Assert.Equal(["document", "pixel_width", "save_path", "view_id"], args.EnumerateObject().Select(p => p.Name).Where(n => n != "document").Prepend("document").Order());
+        Assert.Equal(["pixel_width", "save_path", "view_id"], args.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(1600, args.GetProperty("pixel_width").GetInt32());
         Assert.False(r.IsError);
         Assert.Empty(r.Content.OfType<ImageContent>());
@@ -116,30 +118,111 @@ public class LookToolTests
         Assert.Equal(5, Assert.Single(answer.GetProperty("visible").EnumerateArray()).GetProperty("id").GetInt32());
     }
 
-    /// <summary>Runs the tool against a Bridge that writes a picture of 1040 x 560 pixels to save_path and answers with the path and <paramref name="answer"/>.</summary>
+    // ---- which models ----
+
+    /// <summary>An original gets no transaction, not even one that is rolled back: the call ends at the gateway, after it asked which file it is.</summary>
+    [Theory]
+    [InlineData("""{"ids":[5],"document":"model"}""", """{"title":"model","path":"C:\\Projects\\model.rvt","is_active":true}""")]
+    [InlineData("""{"points":[[0,0,0],[4000,3000,0]],"units":"mm","document":"model"}""", """{"title":"model","path":"\\\\server\\share\\model.rvt"}""")]
+    [InlineData("""{"ids":[5],"from":"3d","document":"model"}""", """{"title":"Project1","path":""}""")] // never saved
+    public async Task ACloseLook_AtAnOriginal_IsRefused_AndNeverReachesRevit(string arguments, string docInfo)
+    {
+        var (r, calls) = await Ask(arguments, _ => docInfo);
+        Assert.Equal(GatewayErrorCodes.SandboxViolation, r.ErrorCode);
+        var message = r.Structured!.Value.GetProperty("message").GetString();
+        Assert.Contains("sandbox copies only", message, StringComparison.Ordinal);
+        Assert.EndsWith(LookWords.WayOut, message, StringComparison.Ordinal);
+        var call = Assert.Single(calls);
+        Assert.Equal("doc_info", call.Tool);
+        Assert.Equal("model", call.Args.GetProperty("document").GetString());
+    }
+
+    [Fact]
+    public async Task ACloseLook_AtACopy_IsPinnedToTheFileThatWasChecked()
+    {
+        string? copy = null;
+        var (r, calls) = await Ask("""{"ids":[5],"document":"model"}""", paths => JsonSerializer.Serialize(new { title = "model", path = copy = Path.Combine(paths.RunsDir, "r1", "model.rvt") }));
+        Assert.False(r.IsError, r.Structured?.GetRawText());
+        Assert.Equal(["doc_info", "view_export_image"], calls.Select(c => c.Tool));
+        Assert.Equal(copy, calls[1].Args.GetProperty("document").GetString());
+    }
+
+    /// <summary>Exporting a view that exists only reads, so every model may be looked at, without asking which file it is.</summary>
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{"view_id":7,"document":"model"}""")]
+    [InlineData("""{"name":"Level 1","ids":[],"points":null}""")]
+    public async Task AViewAsItIs_IsExportedFromEveryModel(string arguments)
+    {
+        var (r, calls) = await Ask(arguments, _ => """{"title":"model","path":"C:\\Projects\\model.rvt"}""");
+        Assert.False(r.IsError, r.Structured?.GetRawText());
+        Assert.Equal("view_export_image", Assert.Single(calls).Tool);
+    }
+
+    /// <summary>The same rule as for the changing tools: only the owner's switch in level Auto lifts it.</summary>
+    [Fact]
+    public async Task TheOwnersSwitch_CountsAsForTheChangingTools()
+    {
+        var (r, calls) = await Ask("""{"ids":[5]}""", _ => """{"title":"model","path":"C:\\Projects\\model.rvt"}""", sp =>
+        {
+            var policy = sp.GetRequiredService<RevitAgent.Core.Policy.GatewayPolicy>();
+            policy.EnforceSandbox = false;
+            policy.AllowAuto(TimeSpan.FromHours(1));
+        });
+        Assert.False(r.IsError, r.Structured?.GetRawText());
+        Assert.Equal("view_export_image", Assert.Single(calls).Tool);
+    }
+
+    /// <summary>What the Bridge checks once more in a Revit that the gateway launched.</summary>
+    [Theory]
+    [InlineData(@"C:\Data\runs\r1\copy.rvt", null)]
+    [InlineData(@"C:\Projects\Tower\central.rvt", "outside the gateway sandbox")]
+    [InlineData(@"C:\Data\runs\..\original.rvt", "outside the gateway sandbox")]
+    [InlineData("", "no file path")]
+    [InlineData(null, "no file path")]
+    public void TheBridge_KnowsTheSandboxToo(string? file, string? refusal)
+    {
+        var guard = SandboxSaveGuard.FromEnvironment(n => n == SandboxSaveGuard.LaunchedVariable ? "1" : @"C:\Data\runs")!;
+        if (refusal is null)
+        {
+            Assert.Null(guard.ChangeRefusal(file));
+        }
+        else
+        {
+            Assert.Contains(refusal, guard.ChangeRefusal(file), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Calls the tool with a Bridge that has the document <paramref name="docInfo"/> open, and returns every request it got.</summary>
+    private static async Task<(ToolResult Result, List<(string Tool, JsonElement Args)> Calls)> Ask(string arguments, Func<AgentPaths, string> docInfo, Action<IServiceProvider>? setUp = null, Func<JsonElement, string>? export = null)
+    {
+        var pipe = BridgeClientProtocolTests.NewPipeName();
+        var requests = new ConcurrentQueue<(string Tool, JsonElement Args)>();
+        AgentPaths? paths = null;
+        using var stop = new CancellationTokenSource();
+        var server = ScheduleCreateToolTests.RunScriptedBridge(pipe, 2, (tool, args) => tool == "doc_info" ? docInfo(paths!) : export?.Invoke(args) ?? """{"x":1}""", requests, stop.Token);
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out paths, pipe);
+        setUp?.Invoke(sp);
+        var result = await Call(sp, arguments);
+        stop.Cancel();
+        await Task.WhenAny(server, Task.Delay(2000));
+        return (result, requests.ToList());
+    }
+
+    /// <summary>Runs the tool on a sandbox copy with a Bridge that writes a picture of 1040 x 560 pixels to save_path and answers with the path and <paramref name="answer"/>.</summary>
     private static async Task<(JsonElement Args, ToolResult Result, byte[] Png)> Export(string arguments, Action<Graphics, Pen> draw, string answer)
     {
         using var ink = new Pen(Color.FromArgb(230, 0, 150), 2);
         var png = PictureFrameTests.Png(1040, 560, g => draw(g, ink));
-        var pipe = BridgeClientProtocolTests.NewPipeName();
-        var sent = new TaskCompletionSource<JsonElement>();
-        using var stop = new CancellationTokenSource();
-        var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, request) =>
+        var (result, calls) = await Ask(arguments, paths => JsonSerializer.Serialize(new { title = "model", path = Path.Combine(paths.RunsDir, "r1", "model.rvt") }), export: args =>
         {
-            var root = JsonDocument.Parse(request).RootElement;
-            var args = root.GetProperty("args");
             var path = args.GetProperty("save_path").GetString()!;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path, png);
-            sent.TrySetResult(args.Clone());
-            return "{\"id\":\"" + root.GetProperty("id").GetString() + "\",\"ok\":true,\"result\":{\"path\":" + JsonSerializer.Serialize(path) + "," + answer.ReplaceLineEndings(string.Empty) + "}}";
-        }, stop.Token);
-        await using var sp = BridgeGatewayToolsTests.BuildGateway(out _, pipe);
-        var result = await Call(sp, arguments);
-        Assert.True(sent.Task.IsCompleted, result.Structured?.GetRawText());
-        stop.Cancel();
-        await server.WaitAsync(TimeSpan.FromSeconds(5)).ContinueWith(_ => { }, TaskScheduler.Default);
-        return (await sent.Task, result, png);
+            return "{\"path\":" + JsonSerializer.Serialize(path) + "," + answer.ReplaceLineEndings(string.Empty) + "}";
+        });
+        Assert.True(calls.Count > 0 && calls[^1].Tool == "view_export_image", result.Structured?.GetRawText());
+        return (calls[^1].Args, result, png);
     }
 
     private static Task<ToolResult> Call(IServiceProvider sp, string arguments)
