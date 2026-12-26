@@ -21,7 +21,7 @@ public sealed record OpenModelFamilies(IReadOnlyList<FamilyEntry> Families, stri
 /// <param name="Detailed">With part types, values, lookup tables and connectors.</param>
 public sealed record FamilyIndex(int Version, bool Detailed, IReadOnlyList<FamilyEntry> Families)
 {
-    public const int Current = 3;
+    public const int Current = 4;
 }
 
 /// <summary>
