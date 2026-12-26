@@ -15,9 +15,10 @@ namespace RevitAgent.Bridge.Tools
     /// </summary>
     internal static class FamilyDetails
     {
-        private const int MaxParameters = 40;
-        private const int MaxTables = 3;
-        private const int MaxRows = 2000;
+        // What is over these limits is named in not_all: the gateway must not say that a size is missing when it was only not read.
+        private const int MaxParameters = 200;
+        private const int MaxTables = 10;
+        private const int MaxRows = 5000;
         private const int MaxInstances = 300;
         private const int MaxInstanceParameters = 20;
 
@@ -53,16 +54,18 @@ namespace RevitAgent.Bridge.Tools
             public List<FamilyInstance> Instances { get; } = new List<FamilyInstance>();
         }
 
-        /// <summary>Adds parameters, tables and what the instances tell to the row of a family. A part Revit does not give is named in <c>details_error</c>.</summary>
+        /// <summary>Adds parameters, tables and what the instances tell to the row of a family. A part Revit does not give is named in <c>details_error</c>, what was left out in <c>not_all</c>.</summary>
         public static void Add(WireObject row, Document doc, Family family, IReadOnlyList<FamilySymbol> types, IReadOnlyDictionary<ElementId, Placed> instances)
         {
             instances.TryGetValue(family.Id, out var placed);
             row["instances"] = placed?.Count ?? 0;
             row["parameters"] = new List<object?>();
+            var cut = new List<object?>();
+            row["not_all"] = cut;
             try
             {
-                row["parameters"] = Parameters(types);
-                row["tables"] = Tables(doc, family);
+                row["parameters"] = Parameters(types, cut);
+                row["tables"] = Tables(doc, family, cut);
                 if (placed != null)
                 {
                     row["on_instances"] = OnInstances(placed.Instances);
@@ -135,8 +138,9 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The type parameters that hold a size, a switch or the maker, with one value for each of <paramref name="types"/>.</summary>
-        private static List<object?> Parameters(IReadOnlyList<FamilySymbol> types)
+        private static List<object?> Parameters(IReadOnlyList<FamilySymbol> types, List<object?> cut)
         {
+            var over = new HashSet<ElementId>();
             var found = new Dictionary<ElementId, (WireObject Row, List<object?> Values)>();
             var rows = new List<object?>();
             for (var i = 0; i < types.Count; i++)
@@ -153,6 +157,7 @@ namespace RevitAgent.Bridge.Tools
                     {
                         if (found.Count == MaxParameters)
                         {
+                            over.Add(p.Id);
                             continue;
                         }
 
@@ -171,6 +176,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
+            AddCut(cut, "parameters", found.Count, found.Count + over.Count);
             return rows;
         }
 
@@ -204,14 +210,30 @@ namespace RevitAgent.Bridge.Tools
                 : (FamilyFacts.Number, (ForgeTypeId?)null);
         }
 
-        private static List<object?> Tables(Document doc, Family family)
+        private static void AddCut(List<object?> cut, string what, int read, int all)
+        {
+            if (FamilyFacts.Cut(what, read, all) is { } text)
+            {
+                cut.Add(text);
+            }
+        }
+
+        private static List<object?> Tables(Document doc, Family family, List<object?> cut)
         {
             using (var manager = FamilySizeTableManager.GetFamilySizeTableManager(doc, family.Id))
             {
-                return manager == null ? new List<object?>() : manager.GetAllSizeTableNames().Take(MaxTables).Select(name =>
+                if (manager == null)
+                {
+                    return new List<object?>();
+                }
+
+                var names = manager.GetAllSizeTableNames().ToList();
+                AddCut(cut, "lookup tables", Math.Min(names.Count, MaxTables), names.Count);
+                return names.Take(MaxTables).Select(name =>
                 {
                     using (var table = manager.GetSizeTable(name))
                     {
+                        AddCut(cut, "rows of table " + name, Math.Min(table.NumberOfRows, MaxRows), table.NumberOfRows);
                         return (object?)Table(name, table);
                     }
                 }).ToList();

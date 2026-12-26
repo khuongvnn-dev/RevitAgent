@@ -265,6 +265,28 @@ public class FamilySizeTests
     public void Needs_ThatAreNoSizes_AreRefused(string json, string expected) =>
         Assert.Contains(expected, Assert.Throws<GatewayException>(() => Needs(json)).Message);
 
+    [Fact]
+    public void Gaps_AreTypesTablesAndErrors_AndAFamilyThatWasNotRead()
+    {
+        var whole = Door(("A", 900, 2100));
+        Assert.Empty(SizeGaps.Of(whole));
+        Assert.Null(SizeGaps.Describe([whole]));
+        Assert.Equal(["1 of 280 types read"], SizeGaps.Of(whole with { TypeCount = 280 }));
+        Assert.Equal(["x", "5000 of 7200 rows of table T read"], SizeGaps.Of(whole with { Details = whole.Details! with { Error = "x", NotAll = [FamilyFacts.Cut("rows of table T", 5000, 7200)!] } }));
+        Assert.NotEmpty(SizeGaps.Of(whole with { Details = null }));
+        Assert.EndsWith("; and 2 more families", SizeGaps.Describe(Enumerable.Repeat(whole with { TypeCount = 2 }, 7).ToList()));
+        Assert.Null(FamilyFacts.Cut("types", 280, 280));
+    }
+
+    [Fact]
+    public void ReadDetails_OfAFileWithATypeCatalogue_SaysThatItHasMoreTypes()
+    {
+        var file = WriteFamily("Teiletyp", "Normal", ("A", Length("Breite", "885.00")));
+        Assert.Empty(SizeGaps.Of(FamilyFolders.Read(file, 2024)! with { Details = FamilyFolders.ReadDetails(file) }));
+        File.WriteAllText(Path.ChangeExtension(file, ".txt"), ",Breite##LENGTH##MILLIMETERS");
+        Assert.Contains("catalogue", Assert.Single(SizeGaps.Of(FamilyFolders.Read(file, 2024)! with { Details = FamilyFolders.ReadDetails(file) })));
+    }
+
     private static FamilyEntry Fitting(string? part) => FamilyCatalogTests.Family("F", null, null, "標準") with { Part = part };
 
     private static FamilyDetails Placed(FamilyDetails details) => details with { Instances = 1 };
