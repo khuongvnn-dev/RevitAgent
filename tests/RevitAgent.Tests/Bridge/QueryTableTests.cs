@@ -112,6 +112,19 @@ public class QueryTableTests
         Assert.Contains("'f0'", Assert.Single(table.Notes(0))); // empty is not missing
     }
 
+    [Theory]
+    [InlineData("general", 0.8, "Factor")]
+    [InlineData("fixed", 0.8, "Factor")]
+    [InlineData("percentage", 80, "Factor [percentage]")] // the project shows Number as a percentage
+    public void APlainNumber_KeepsItsValue(string projectUnit, double number, string column)
+    {
+        var table = Table("Factor");
+        table.Add(1, "W", _ => QueryValue.OfNumber(0.8, number, projectUnit), NoPath);
+
+        Assert.Equal(column, ((List<object?>)Wire(table)["columns"]!)[2]);
+        Assert.Equal(number, ((List<object?>)((List<object?>)Wire(table)["rows"]!)[0]!)[2]);
+    }
+
     [Fact]
     public void Connectors_AreAListOfPositionSizeAndState()
     {
