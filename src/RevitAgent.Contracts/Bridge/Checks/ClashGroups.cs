@@ -87,6 +87,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>A body drawn as a full cylinder is a sleeve when no more than this is free around the run; a tank the run goes through is not.</summary>
         public const double SleeveRoom = 150 / 304.8;
 
+        /// <summary>A body that is this much wider or higher than the run is no sleeve, though the run may go through a hole in it.</summary>
+        public const double SleeveSize = 600 / 304.8;
+
         /// <summary>The free distance between two round runs with their insulation; below 0 they are this deep in each other.</summary>
         public static double RoundGap(RunBody a, RunBody b) => Lines.Nearest(a.From, a.To, b.From, b.To).Distance - ((a.Width + b.Width) / 2);
 
@@ -100,6 +103,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             var (from, to) = (body.Points.Min(run.At), body.Points.Max(run.At));
             var middle = (from + to) / 2;
+            double Extent(P3 along) => body.Points.Max(p => p.Dot(along)) - body.Points.Min(p => p.Dot(along));
+            if (Extent(run.Across) > run.Width + SleeveSize || Extent(run.Up) > run.Height + SleeveSize)
+            {
+                return false;
+            }
+
             return middle > 0 && middle < run.Length && Surround.OfMesh(body, run, run.From + (run.Along * middle)).Clearance(run) is { } free && free >= -Penetrations.Touch && free <= SleeveRoom;
         }
     }

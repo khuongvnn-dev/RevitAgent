@@ -18,11 +18,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private const double ShortSleeve = 10 * Contracts.Bridge.Checks.Penetrations.Touch;
 
         /// <summary>They enclose a run now and then, but are never its sleeve; fittings of the run itself are left out by their connection.</summary>
-        private static readonly HashSet<long> NoSleeves = new HashSet<long>(new[]
-        {
-            BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_ConduitFitting, BuiltInCategory.OST_StructuralFraming,
-            BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Columns, BuiltInCategory.OST_CurtainWallPanels, BuiltInCategory.OST_CurtainWallMullions,
-        }.Select(c => (long)c));
+        private static readonly HashSet<long> NoSleeves = new HashSet<long>(CheckVocabulary.NeverSleeves.Select(c => (long)(BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c)));
 
         private static readonly HashSet<long> DoorsAndWindows = new HashSet<long> { (long)BuiltInCategory.OST_Doors, (long)BuiltInCategory.OST_Windows };
 
@@ -156,10 +152,11 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 var key = source.Key(host);
                 hostOf[key] = (source, host);
+                TriMesh? mesh = null;
                 foreach (var r in pair.Value)
                 {
                     var id = Ids.Of(runs[r].Id);
-                    crossings.AddRange(Penetrations.Find(bodies[r], faces, out var unclear).Select(c => new RunCrossing(id, run.Graph.RunOf(id), key, bodies[r], c)));
+                    crossings.AddRange(Penetrations.Find(bodies[r], faces, out var unclear, () => mesh ??= HostSolids.Mesh(source, host)).Select(c => new RunCrossing(id, run.Graph.RunOf(id), key, bodies[r], c)));
                     if (unclear)
                     {
                         result.NotChecked("goes into a host whose faces are neither flat nor round, so the way through could not be followed", id);
@@ -205,7 +202,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     var (place, body) = (places[w], bodies[b].Body);
                     if (DoorsAndWindows.Contains(Ids.Of(body.Category.Id)))
                     {
-                        if (source == place.HostSource && bodies[b].Box.Contains(place.Passing.Crossing.Middle) && place.Passing.Crossing.Holes.Count > 0)
+                        if (source == place.HostSource && bodies[b].Box.Contains(place.Passing.Crossing.Middle) && place.Hole != null)
                         {
                             place.DoorOrWindow = body;
                         }
@@ -237,6 +234,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Notes.Add("No family instance near the runs belongs to '" + string.Join("', '", run.Sleeves) + "' (family or category): leave 'sleeves' out to accept whatever stands around the run.");
             }
         }
+
+        /// <summary>By its category it may be a sleeve.</summary>
+        internal static bool MayBeSleeve(Element e) => e.Category == null || !NoSleeves.Contains(Ids.Of(e.Category.Id));
 
         /// <summary>The family, type or category of the element has one of the names.</summary>
         internal static bool IsNamed(Element e, List<string> names)

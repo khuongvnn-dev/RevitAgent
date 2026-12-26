@@ -198,6 +198,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return sleeves;
             }
 
+            // Any run of the model makes a sleeve of what stands around it, not only those of the scope: so a beam with a hole must not be asked.
+            candidates.RemoveAll(c => !PenetrationCheck.MayBeSleeve(c.Element));
             var runs = run.MepElements.Where(MepReader.IsRun).Select(e => MepReader.Body(e, out _)).Where(b => b != null).Select(b => b!).ToList();
             BoxPairs.Between(candidates.Select(c => c.Box).ToList(), runs.Select(r => r.Box).ToList(), 0, (c, r) =>
             {

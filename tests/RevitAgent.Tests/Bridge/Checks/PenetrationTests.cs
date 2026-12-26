@@ -318,4 +318,98 @@ public class PenetrationTests
         Assert.Equal(150, c.Thickness / Mm, 3);
         Assert.Equal(2925, c.Middle.Z / Mm, 3);
     }
+
+    // A steel beam of a real model, along y in x = 25600: a web of 19 on a bottom flange of 36, and a pipe of 114.3 through a hole of 114 that cuts into the flange.
+    private const double HoleY = 19103.36, HoleZ = 3750, Radius = 57, FlangeTop = 3706.7, FlangeBottom = 3670.7;
+
+    /// <summary>The edge of the hole from one height of the flange to the other: over the top (in the web) or under it (in the flange).</summary>
+    private static (double Y, double Z)[] Arc(bool over)
+    {
+        var right = Math.Asin((FlangeTop - HoleZ) / Radius);
+        var (from, to) = over ? (Math.PI - right, right) : (right, -Math.PI - right);
+        return Enumerable.Range(0, 25).Select(i => from + ((to - from) * i / 24)).Select(a => (HoleY + (Radius * Math.Cos(a)), HoleZ + (Radius * Math.Sin(a)))).ToArray();
+    }
+
+    private static (double Y, double Z)[] Web(double from = 15000, double to = 21000) => [(from, FlangeTop), .. Arc(over: true), (to, FlangeTop), (to, 4534), (from, 4534)];
+
+    private static (double Y, double Z)[] Flange() => [(15000, FlangeBottom), (21000, FlangeBottom), (21000, FlangeTop), .. Arc(over: false), (15000, FlangeTop)];
+
+    private static HostFace[] Ends(double x0, double x1, params (double Y, double Z)[][] loops) =>
+    [
+        HostFace.Flat(P(x0, 0, 0), new P3(-1, 0, 0), loops.Select(l => l.Select(c => P(x0, c.Y, c.Z)).ToArray())),
+        HostFace.Flat(P(x1, 0, 0), new P3(1, 0, 0), loops.Select(l => l.Select(c => P(x1, c.Y, c.Z)).ToArray())),
+    ];
+
+    /// <summary>The sides of bodies that go straight along x; their ends do not matter for a cut square to x.</summary>
+    private static TriMesh Prisms(params (double X0, double X1, (double Y, double Z)[] Ring)[] bodies)
+    {
+        var mesh = new TriMesh();
+        foreach (var (x0, x1, ring) in bodies)
+        {
+            var n = ring.Length;
+            mesh.Add(ring.Select(c => P(x0, c.Y, c.Z)).Concat(ring.Select(c => P(x1, c.Y, c.Z))),
+                Enumerable.Range(0, n).SelectMany(i => new[] { (i, (i + 1) % n, n + i), ((i + 1) % n, n + ((i + 1) % n), n + i) }));
+        }
+
+        return mesh;
+    }
+
+    [Fact]
+    public void AHoleInTheWebThatCutsIntoTheFlange_IsACrossing()
+    {
+        HostFace[] faces = [.. Ends(25590.5, 25609.5, Web()), .. Ends(25450, 25750, Flange())];
+        var run = Pipe(P(26434.479, HoleY, HoleZ), P(25305.525, HoleY, HoleZ), 114.3);
+        Assert.Empty(Penetrations.Find(run, faces, out _)); // no face has a closed edge around the run
+
+        var c = Assert.Single(Penetrations.Find(run, faces, out var unclear, () => Prisms((25590.5, 25609.5, Web()), (25450, 25750, Flange()))));
+        Assert.False(unclear);
+        Assert.Equal((19, 0), (Math.Round(c.Thickness / Mm, 3), Math.Round(c.Angle, 3)));
+        Assert.Equal((25600, 19103.36, 3750), (Math.Round(c.Middle.X / Mm, 2), Math.Round(c.Middle.Y / Mm, 2), Math.Round(c.Middle.Z / Mm, 2)));
+        Assert.True(c.IsThrough(run));
+        var hole = Penetrations.HoleAround(run, c)!;
+        Assert.True(hole.Round);
+        Assert.Equal(114, hole.Width / Mm, 1);
+        Assert.Equal(-0.15, hole.Clearance(run)!.Value / Mm, 2);
+
+        // The next pipe goes through the steel of the same web: nothing to cut.
+        var solid = Pipe(P(25056.248, 19356.756, 3900), P(26640.855, 19356.756, 3900), 139.8);
+        c = Assert.Single(Penetrations.Find(solid, faces, out _, () => throw new InvalidOperationException("the shape is not needed")));
+        Assert.Equal(19, c.Thickness / Mm, 3);
+        Assert.Null(Penetrations.HoleAround(solid, c));
+        Assert.Empty(Penetrations.Find(Pipe(P(26434, HoleY, 3600), P(25305, HoleY, 3600)), faces, out _, () => throw new InvalidOperationException("below the beam")));
+        Assert.Empty(Penetrations.Find(Pipe(P(26434, HoleY, HoleZ), P(25700, HoleY, HoleZ)), faces, out _, () => throw new InvalidOperationException("ends before the web")));
+    }
+
+    [Fact]
+    public void AHoleWhereTwoSolidsMeet_IsOneCrossing()
+    {
+        // Two halves of a web, the hole half in each.
+        static (double Y, double Z)[] Half(int side) =>
+            [(2000 + (side * 2000), 3000), (2000 + (side * 2000), 0), (2000, 0), .. Enumerable.Range(0, 17).Select(i => (2000 + (side * 100 * Math.Sin(Math.PI * i / 16)), 1500 - (100 * Math.Cos(Math.PI * i / 16)))), (2000, 3000)];
+        HostFace[] faces = [.. Ends(0, 20, Half(-1)), .. Ends(0, 20, Half(1))];
+        var run = Pipe(P(-1000, 2010, 1500), P(1000, 2010, 1500));
+        var c = Assert.Single(Penetrations.Find(run, faces, out _, () => Prisms((0, 20, Half(-1)), (0, 20, Half(1)))));
+        Assert.Equal(20, c.Thickness / Mm, 3);
+        Assert.Equal(40, Penetrations.HoleAround(run, c)!.Clearance(run)!.Value / Mm, 1);
+    }
+
+    [Fact]
+    public void ADoorwayDownToTheFloor_IsNoHole()
+    {
+        (double, double)[] wall = [(0, 0), (1500, 0), (1500, 2100), (2400, 2100), (2400, 0), (4000, 0), (4000, 3000), (0, 3000)];
+        Assert.Empty(Penetrations.Find(Pipe(P(-1000, 2000, 1500), P(1000, 2000, 1500)), Ends(0, 200, wall), out _, () => Prisms((0, 200, wall))));
+    }
+
+    [Fact]
+    public void ABeamWithAHoleForOnePipe_IsNoSleeve()
+    {
+        var pipe = Pipe(P(25000, 17020, 4200), P(26200, 17020, 4200), 114.3);
+        (double, double)[] web = [(15000, FlangeTop), (21000, FlangeTop), (21000, 4534), (15000, 4534)];
+        Assert.False(Clashes.IsSleeve(pipe, Prisms((25590.5, 25609.5, web), (25590.5, 25609.5, Circle(17020, 4200, 165.7)))));
+        Assert.False(Clashes.IsSleeve(pipe, Prisms((25590.5, 25609.5, [(16000, 4080), (18000, 4080), (18000, 4320), (16000, 4320)])))); // a flat bar, the pipe close to its edge
+        Assert.True(Clashes.IsSleeve(pipe, Tube(25450, 25750, 17020, 4200, 165.7, 175)));
+        Assert.True(Clashes.IsSleeve(pipe, BoxSleeve(25450, 25750, 16700, 17150, 4100, 4300))); // room for a second pipe
+        Assert.Contains("OST_StructuralFraming", CheckVocabulary.NeverSleeves);
+        Assert.DoesNotContain("OST_MechanicalEquipment", CheckVocabulary.NeverSleeves); // where many offices put their sleeves
+    }
 }
