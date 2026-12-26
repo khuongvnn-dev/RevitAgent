@@ -45,21 +45,23 @@ namespace RevitAgent.Bridge.Tools
             var type = TypeOf<WallType>(item, ElementTypeGroup.WallType);
             var (level, points) = Place(item, 2);
             var corners = points.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
+            var placement = item.Place.Wall = new WallPlacement(item, type);
             if (WallOutline.IsOne(corners))
             {
-                return new[] { MakeWallFace(item, type, level, new WallOutline(corners)) };
+                return new[] { MakeWallFace(item, type, level, new WallOutline(corners), placement) };
             }
 
             NeedSameZ(points, "The base of a wall is level, and the outline of its face needs 3 points");
             var z = points[0].Z;
             var heightIsSet = Sets(item, BuiltInParameter.WALL_USER_HEIGHT_PARAM); // read-only on a wall that ends at a level
-            var top = heightIsSet ? null : LevelAbove(doc, z);
-            var height = top == null ? DefaultHeight : top.ProjectElevation - z;
+            var (top, height) = placement.HeightFrom(z, () => LevelAbove(doc, z), heightIsSet, DefaultHeight);
+            item.Place.Height = height;
+            var middle = placement.Centers(points);
             var walls = new List<Wall>();
-            for (var i = 1; i < points.Count; i++)
+            for (var i = 1; i < middle.Count; i++)
             {
-                var line = Line.CreateBound(At(points[i - 1], level.ProjectElevation), At(points[i], level.ProjectElevation));
-                var wall = Wall.Create(doc, line, type.Id, level.Id, height, z - level.ProjectElevation, false, false);
+                var line = Line.CreateBound(At(middle[i - 1], level.ProjectElevation), At(middle[i], level.ProjectElevation));
+                var wall = Wall.Create(doc, line, type.Id, level.Id, height, z - level.ProjectElevation, placement.Flip, false);
                 TrySet(wall, BuiltInParameter.WALL_HEIGHT_TYPE, top?.Id ?? ElementId.InvalidElementId);
                 walls.Add(wall);
             }
@@ -67,11 +69,12 @@ namespace RevitAgent.Bridge.Tools
             doc.Regenerate(); // the top constraint decides which of the two parameters below can be changed
             foreach (var wall in walls)
             {
-                TrySet(wall, BuiltInParameter.WALL_TOP_OFFSET, 0);
+                TrySet(wall, BuiltInParameter.WALL_TOP_OFFSET, placement.TopOffset);
                 TrySet(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM, height);
             }
 
-            if (!heightIsSet)
+            placement.Show(walls);
+            if (!heightIsSet && placement.Top == null)
             {
                 NoteHeight(item, top, height);
             }
@@ -80,8 +83,13 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>One wall from the corners of its face: a gable, or a wall under a sloped roof or a stair.</summary>
-        private static Wall MakeWallFace(CreateItem item, WallType type, Level level, WallOutline outline)
+        private static Wall MakeWallFace(CreateItem item, WallType type, Level level, WallOutline outline, WallPlacement placement)
         {
+            if (item.Has("top_level") || item.Has("top_offset"))
+            {
+                throw ToolArgs.Invalid("'points' of different z are the face of the wall and give its height: leave out top_level and top_offset.");
+            }
+
             if (outline.Off >= 0)
             {
                 throw ToolArgs.Invalid("'points' of different z are the corners of the face of one wall, in one vertical plane, but points[" + outline.Off + "] is " + Num(item, outline.Distance)
@@ -97,8 +105,9 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid(ex.Message + " Here the two numbers of a point are the distance along the wall and z.");
             }
 
-            var corners = outline.Corners.Select(p => new XYZ(p[0], p[1], p[2])).ToList();
-            var outside = new XYZ(outline.Outside[0], outline.Outside[1], 0);
+            var outside = new XYZ(outline.Outside[0], outline.Outside[1], 0).Multiply(placement.Flip ? -1 : 1);
+            var corners = outline.Corners.Select(p => placement.CenterOf(new XYZ(p[0], p[1], p[2]), outside)).ToList();
+            item.Place.Loops = new List<List<XYZ>> { corners };
             var wall = Wall.Create(item.Doc, corners.Select((p, i) => (Curve)Line.CreateBound(p, corners[(i + 1) % corners.Count])).ToList(), type.Id, level.Id, false, outside.Negate());
 
             // Revit keeps the shape but not its height: the wall starts at the base offset it has in store for this type, and may end at a level below its base.
@@ -110,6 +119,7 @@ namespace RevitAgent.Bridge.Tools
                 wall.Flip();
             }
 
+            placement.Show(new[] { wall });
             item.Notes.Add("'points' have different z: made one wall with them as the corners of its face.");
             var (low, high) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
             if (wall.get_BoundingBox(null) is { } box && (Math.Abs(box.Min.Z - low) > Millimeter || Math.Abs(box.Max.Z - high) > Millimeter))
@@ -268,7 +278,9 @@ namespace RevitAgent.Bridge.Tools
             TrySet(instance, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, (top ?? level).Id);
             TrySet(instance, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, top == null ? offset + DefaultHeight : 0);
             TrySet(instance, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM, offset);
-            NoteHeight(item, top, top == null ? DefaultHeight : top.ProjectElevation - z);
+            var height = top == null ? DefaultHeight : top.ProjectElevation - z;
+            item.Place.Height = height;
+            NoteHeight(item, top, height);
             return instance;
         }
 
@@ -293,6 +305,11 @@ namespace RevitAgent.Bridge.Tools
             var instance = Placed(item, doc.Create.NewFamilyInstance(points[0], symbol, host, level, StructuralType.NonStructural), place, reach);
             if (host is Wall)
             {
+                if (IsCategory(symbol, BuiltInCategory.OST_Doors) || IsCategory(symbol, BuiltInCategory.OST_Windows))
+                {
+                    item.Door = new DoorLeaf(item, instance, level, host as Wall);
+                }
+
                 var sill = points[0].Z - level.ProjectElevation;
                 if (!TrySet(instance, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM, sill))
                 {
@@ -349,6 +366,7 @@ namespace RevitAgent.Bridge.Tools
                         ? create.NewFamilyInstance(face, hits[0].XYZPoint, across.IsZeroLength() ? XYZ.BasisX : across.Normalize(), symbol)
                         : create.NewFamilyInstance(face, Line.CreateBound(hits[0].XYZPoint, hits[1].XYZPoint), symbol),
                     hits[0].XYZPoint);
+                item.Place.Points = hits.Select(h => h.XYZPoint).ToList();
                 item.Notes.Add("placed on the nearest face of element " + Ids.Of(host.Id) + ", " + Num(item, hits[0].Distance) + " from points[0].");
             }
 
@@ -432,6 +450,7 @@ namespace RevitAgent.Bridge.Tools
             var create = item.Doc.Create;
             var view = Find.View(item.Doc, item.Key("view"));
             var points = item.Points(count, count, NoZ).Select(p => InPlaneOf(view, p)).ToList();
+            item.Place.Points = points;
             return Placed(
                 item,
                 count == 1
@@ -495,7 +514,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The points without those in the middle of a straight run, where Revit has no fitting to put.</summary>
-        private static List<XYZ> Corners(List<XYZ> points)
+        internal static List<XYZ> Corners(List<XYZ> points)
         {
             var corners = new List<XYZ> { points[0] };
             var run = new List<XYZ>();
@@ -621,6 +640,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             NeedLength(points);
+            (item.Place.Level, item.Place.Points) = (level, points);
             return (level, points);
         }
 
@@ -860,7 +880,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Where an instance stands: one point, or both ends of a line-based one. Empty when Revit knows no place.</summary>
-        private static List<XYZ> Ends(FamilyInstance instance) => instance.Location switch
+        internal static List<XYZ> Ends(FamilyInstance instance) => instance.Location switch
         {
             LocationCurve line => new List<XYZ> { line.Curve.GetEndPoint(0), line.Curve.GetEndPoint(1) },
             LocationPoint place => new List<XYZ> { place.Point },

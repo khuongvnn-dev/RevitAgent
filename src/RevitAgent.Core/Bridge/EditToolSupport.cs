@@ -71,9 +71,9 @@ public static class EditToolSupport
             ["ids"] = IdsSchema("Element or type ids."),
             ["set"] = Values("{key: value}. Key: parameter (name in Revit or BuiltInParameter), Name, Type, Pinned. Value: number in project units, text with unit (\"2.8 m\"), " +
                              "true/false, choice (\"True North\"), element name or id."),
+            ["source"] = Text("As in model_create_elements."),
         },
-        "ids",
-        "set");
+        "ids");
 
     internal static JsonObject ItemsSchema() => ListOf(
         "Later entries may use earlier ones by name.",
@@ -106,7 +106,12 @@ public static class EditToolSupport
             ["slope"] = Number("Roof, degrees; default 30."),
             ["slope_edges"] = NumbersSchema("Roof: 0 = points[0] to [1]; default all, [] = flat."),
             ["overhang"] = Number("Roof."),
-            ["top_level"] = Text("Stair."),
+            ["top_level"] = Text("Stair, wall."),
+            ["top_offset"] = Number("Wall."),
+            ["location_line"] = Enum(EditVocabulary.LocationLines),
+            ["flip"] = Flag("Wall: outer face right of its route."),
+            ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
+            ["hinge_at"] = NumbersSchema("[x,y] at its hinge."),
             ["width"] = Number("Stair."),
             ["risers"] = Number("Stair: count."),
             ["color"] = NumbersSchema("[r,g,b], 0-255."),
@@ -129,6 +134,7 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
+            ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
         "kind");
 
@@ -150,6 +156,8 @@ public static class EditToolSupport
     private static JsonObject Text(string? description) => description is null ? new() { ["type"] = "string" } : new() { ["type"] = "string", ["description"] = description };
 
     private static JsonObject Number(string description) => new() { ["type"] = "number", ["description"] = description };
+
+    private static JsonObject Flag(string description) => new() { ["type"] = "boolean", ["description"] = description };
 
     private static JsonObject Values(string description) => new() { ["type"] = "object", ["description"] = description, ["additionalProperties"] = true };
 
@@ -174,9 +182,10 @@ public static class EditToolSupport
                 change.Remove("id");
             }
 
-            UnknownKeys(change, ["ids", "set"], $"changes[{i}]", problems);
+            UnknownKeys(change, ["ids", "set", "source"], $"changes[{i}]", problems);
             CheckIds(change, "ids", $"changes[{i}].ids", problems);
-            if (!NormalizeValues(change, "set") || change["set"] is not JsonObject { Count: > 0 })
+            CheckSource(change, $"changes[{i}]", problems);
+            if (!NormalizeValues(change, "set") || (change["set"] is not JsonObject { Count: > 0 } && change["source"] is null))
             {
                 problems.Add($"changes[{i}].set must be an object {{\"parameter\": value}}");
             }
@@ -242,7 +251,7 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "opens_to", "hinge_at" })
             {
                 if (item[list] is { } sent)
                 {
@@ -260,7 +269,17 @@ public static class EditToolSupport
                 problems.Add($"{what}.set must be an object {{\"parameter\": value}}");
             }
 
-            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts" }.Any(p => item[p] is not null);
+            CheckSource(item, what, problems);
+            if (item["location_line"] is { } line)
+            {
+                item["location_line"] = Word(line);
+                if (!EditVocabulary.LocationLines.Contains(Word(line)))
+                {
+                    problems.Add($"{what}.location_line must be one of {string.Join(", ", EditVocabulary.LocationLines)}");
+                }
+            }
+
+            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts", "top_offset", "opens_to", "hinge_at" }.Any(p => item[p] is not null);
         }
 
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);
@@ -459,6 +478,14 @@ public static class EditToolSupport
         }
 
         owner[name] = new JsonArray(ids.Select(i => i!.DeepClone()).ToArray());
+    }
+
+    private static void CheckSource(JsonObject owner, string what, List<string> problems)
+    {
+        if (owner["source"] is { } source && ElementSource.Problem((source as JsonValue)?.TryGetValue<string>(out var text) == true ? text : null) is { } problem)
+        {
+            problems.Add($"{what}: {problem}");
+        }
     }
 
     private static bool IsInteger(JsonNode? node) =>

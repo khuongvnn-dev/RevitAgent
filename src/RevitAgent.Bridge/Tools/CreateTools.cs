@@ -45,6 +45,18 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public Func<string?>? Check { get; set; }
 
+        /// <summary>What the handler understood, for the comparison at the end of the call.</summary>
+        public AskedPlace Place { get; } = new AskedPlace();
+
+        /// <summary>The values of <c>set</c> as they were written, with the element each went to.</summary>
+        public List<(ElementId Id, AskedValue Value)> Values { get; } = new List<(ElementId Id, AskedValue Value)>();
+
+        /// <summary>Set for a new door or window in a wall: its opening side.</summary>
+        public DoorLeaf? Door { get; set; }
+
+        /// <summary>Where the caller says the sizes come from; stored on the new elements.</summary>
+        public string? Source => SourceStore.Asked(Key("source"));
+
         /// <summary>Set by a handler that takes no plain length in <c>set</c> from a call without <c>units</c>.</summary>
         public bool SetNeedsUnits { get; set; }
 
@@ -112,11 +124,16 @@ namespace RevitAgent.Bridge.Tools
 
             _valuesSet = true;
             Doc.Regenerate();
+            Func<double, double>? toFeet = Unit != null || SetNeedsUnits ? SetToFeet : null;
             foreach (var e in elements)
             {
                 foreach (var v in set)
                 {
-                    ParameterWriter.Set(Doc, e, v.Key, v.Value, Unit != null || SetNeedsUnits ? SetToFeet : null);
+                    ParameterWriter.Set(Doc, e, v.Key, v.Value, toFeet);
+                    if (AskedValue.Of(new ParameterWriter(Doc, toFeet), e, v.Key, v.Value) is { } asked)
+                    {
+                        Values.Add((e.Id, asked));
+                    }
                 }
             }
         }
@@ -156,11 +173,14 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var created = new List<Made>();
+            var neighbours = Neighbours.OfItems(doc, items, unit);
             void Change() => CreateAll(ctx, doc, unit, items, created);
-            WireObject ReadBack() => Result(doc, created);
-            return items.Any(IsStair)
+            WireObject ReadBack() => Result(doc, created, neighbours, unit);
+            var result = items.Any(IsStair)
                 ? ModelEdit.RunGroup(doc, Tool, Change, failures => CreateLater(created, failures), ReadBack)
                 : ModelEdit.Run(doc, Tool, Change, ReadBack);
+            ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
+            return result;
         }
 
         private static bool IsStair(object? item) =>
@@ -207,16 +227,19 @@ namespace RevitAgent.Bridge.Tools
                         throw ToolArgs.Invalid("'set' must be an object {parameter: value}.");
                     }
 
+                    var source = item.Source;
                     var elements = handler(item).ToList();
                     item.ApplySet(elements);
+                    SourceStore.Write(elements, source);
                     var unread = item.Unread.ToList();
                     if (unread.Count > 0)
                     {
                         item.Notes.Add("ignored, not used for this item: '" + string.Join("', '", unread) + "'.");
                     }
 
+                    DefaultNotes.Add(item, kind, elements);
                     item.Notes.AddRange(OwnDialogs.TakeNotes());
-                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item.Notes, item.Later, item.Check));
+                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item));
                 }
                 catch (Exception ex)
                 {
@@ -227,6 +250,11 @@ namespace RevitAgent.Bridge.Tools
                         break;
                     }
                 }
+            }
+
+            if (errors.Count == 0)
+            {
+                errors.AddRange(DoorLeaf.Settle(doc, created).Take(MaxErrors));
             }
 
             if (errors.Count == 0 && created.Any(m => m.Check != null))
@@ -244,10 +272,11 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static WireObject Result(Document doc, List<Made> created)
+        private static WireObject Result(Document doc, List<Made> created, Neighbours neighbours, LengthUnit? unit)
         {
+            var checks = ReadBack.Created(doc, created);
             var list = new List<(Made Made, Element Element)>();
-            var notes = new List<string>();
+            var notes = new List<(int Item, string Note)>();
             foreach (var made in created)
             {
                 var kept = made.Ids.Select(id => doc.GetElement(id)).Where(e => e != null).ToList();
@@ -257,10 +286,10 @@ namespace RevitAgent.Bridge.Tools
                     made.Notes.Add("Revit removed " + (made.Ids.Count - kept.Count) + " of its " + made.Ids.Count + " new elements when it finished the call.");
                 }
 
-                notes.AddRange(made.Notes.Select(n => "items[" + made.Item + "]: " + n));
+                notes.AddRange(made.Notes.Select(n => (made.Item, n)));
             }
 
-            return NewElements.Created(
+            var result = NewElements.Created(
                 list,
                 x => new WireObject { { "item", x.Made.Item }, { "id", Ids.Of(x.Element.Id) } },
                 (x, row) =>
@@ -269,8 +298,15 @@ namespace RevitAgent.Bridge.Tools
                     row["category"] = x.Element.Category?.Name ?? x.Made.Kind;
                     row["name"] = Describe.SafeName(x.Element);
                     row["type"] = type == null ? null : Find.TypeName(type);
+                    x.Made.Asked.Door?.Describe(row);
                 },
-                notes);
+                ReadBackReport.Grouped(notes));
+            RevitAgent.Bridge.Tools.ReadBack.Try(result, () =>
+            {
+                ReadBackReport.Attach(result, checks);
+                ReadBackReport.AddOthers(result, neighbours.Changes(unit?.Name));
+            });
+            return result;
         }
 
         private static Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Merge(params IReadOnlyDictionary<string, Func<CreateItem, IEnumerable<Element>>>[] sets)
@@ -284,16 +320,15 @@ namespace RevitAgent.Bridge.Tools
             return all;
         }
 
-        private sealed class Made
+        /// <summary>One item with the ids of its elements.</summary>
+        internal sealed class Made
         {
-            public Made(int item, string kind, List<ElementId> ids, List<string> notes, Func<ModelEdit.FailureCollector, List<ElementId>>? later, Func<string?>? check)
+            public Made(int item, string kind, List<ElementId> ids, CreateItem asked)
             {
                 Item = item;
                 Kind = kind;
                 Ids = ids;
-                Notes = notes;
-                Later = later;
-                Check = check;
+                Asked = asked;
             }
 
             public int Item { get; }
@@ -302,11 +337,13 @@ namespace RevitAgent.Bridge.Tools
 
             public List<ElementId> Ids { get; }
 
-            public List<string> Notes { get; }
+            public CreateItem Asked { get; }
 
-            public Func<ModelEdit.FailureCollector, List<ElementId>>? Later { get; }
+            public List<string> Notes => Asked.Notes;
 
-            public Func<string?>? Check { get; }
+            public Func<ModelEdit.FailureCollector, List<ElementId>>? Later => Asked.Later;
+
+            public Func<string?>? Check => Asked.Check;
         }
     }
 }

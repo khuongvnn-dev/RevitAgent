@@ -32,6 +32,7 @@ namespace RevitAgent.Bridge.Tools
             var category = CategoryOf(item);
             var at = PointOf(item);
             var turn = CreateRoofStairKinds.Number(item, "rotation") ?? 0;
+            (item.Place.Parts, item.Place.Points, item.Place.Degrees) = (parts, new List<XYZ> { at }, turn);
             var materials = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().ToList();
             var shapes = new List<GeometryObject>();
             for (var i = 0; i < parts.Count; i++)

@@ -36,7 +36,8 @@ namespace RevitAgent.Bridge.Tools
             var rise = edges.Count == 0 ? 0 : Math.Tan(Slope(item) * Math.PI / 180);
             var overhang = item.Length("overhang") ?? 0;
             var footprint = new CurveArray();
-            foreach (var ring in new[] { Grow(outline, overhang) }.Concat(Holes(item)))
+            item.Place.Loops = new[] { Grow(outline, overhang) }.Concat(Holes(item)).ToList();
+            foreach (var ring in item.Place.Loops)
             {
                 AddEdges(footprint, ring, level.ProjectElevation);
             }
@@ -54,6 +55,7 @@ namespace RevitAgent.Bridge.Tools
 
             // The slope starts at the eave, so the eave goes down by what the roof rises across the overhang.
             var drop = overhang * rise;
+            (item.Place.Z, item.Place.Count, item.Place.Degrees) = (outline[0].Z - drop, edges.Count, Math.Atan(rise) * 180 / Math.PI);
             if (!TrySet(roof, BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM, outline[0].Z - drop - level.ProjectElevation))
             {
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit does not let the height of this roof be changed.");
@@ -239,6 +241,8 @@ namespace RevitAgent.Bridge.Tools
                     + " long: kept points[0] and the direction, the run ends at " + Text(item, end) + ".");
             }
 
+            var place = item.Place;
+            (place.Points, place.Height, place.Width, place.Count) = (new List<XYZ> { foot, end }, height, width ?? type.MinRunWidth, risers);
             item.Later = failures => BuildStair(item, type, level, top, Line.CreateBound(foot, end), risers, width ?? type.MinRunWidth, failures);
             return Enumerable.Empty<Element>();
         }
@@ -301,9 +305,17 @@ namespace RevitAgent.Bridge.Tools
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit refused the stair. " + failures.ErrorText());
             }
 
-            if (item.Has("set"))
+            if (item.Has("set") || item.Source != null)
             {
-                ModelEdit.InTransaction(doc, "stair values", () => item.ApplySet(new[] { stairs }), failures);
+                ModelEdit.InTransaction(
+                    doc,
+                    "stair values",
+                    () =>
+                    {
+                        item.ApplySet(new[] { stairs });
+                        SourceStore.Write(stairs.GetAssociatedRailings().Append(stairs.Id).Select(e => doc.GetElement(e)), item.Source);
+                    },
+                    failures);
             }
 
             return Report(item, stairs);

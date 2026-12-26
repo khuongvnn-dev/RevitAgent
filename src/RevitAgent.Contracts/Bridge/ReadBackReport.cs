@@ -14,8 +14,8 @@ namespace RevitAgent.Contracts.Bridge
     {
         public const string Line = "read_back";
         public const string Differs = "differs";
-        public const int MaxElements = 60; // whose differences are told: an answer of more than 120,000 characters is cut
-        public const int MaxPerElement = 6;
+        public const int MaxElements = 40; // whose differences are told: an answer of more than 120,000 characters is cut
+        public const int MaxPerElement = 5;
         public const int MaxOthers = 30;
 
         /// <summary>"37 of 37 as asked" or "2 of 37 differ from what was asked".</summary>

@@ -1,5 +1,6 @@
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.Wire;
+using RevitAgent.Core.Tools;
 
 namespace RevitAgent.Tests.Bridge;
 
@@ -106,6 +107,31 @@ public class ReadBackReportTests
         ReadBackReport.AddOthers(result, Enumerable.Range(0, 50).Select(i => new WireObject { { "id", (long)i } }).ToList());
         Assert.Equal(ReadBackReport.MaxOthers, ((List<WireObject>)result["also_changed"]!).Count);
         Assert.Equal(50, result["also_changed_total"]);
+    }
+
+    [Fact]
+    public void TheLongestAnswer_StaysBelowTheLimitOfTheGateway()
+    {
+        var made = Enumerable.Range(0, NewElements.MaxRows + 1).ToList();
+        var result = NewElements.Created(
+            made,
+            i => new WireObject { { "item", 499 }, { "id", 12345678L + i } },
+            (_, row) =>
+            {
+                row["category"] = new string('c', 30);
+                row["name"] = new string('n', 60);
+                row["type"] = new string('t', 80);
+            },
+            ReadBackReport.Grouped(Enumerable.Range(0, 200).Select(i => (i, i + new string('n', 150)))));
+        var length = WireJson.Serialize(result).Length;
+        ReadBackReport.Attach(result, made.Select(i => (12345678L + i, Check(20))));
+        ReadBackReport.AddOthers(result, Enumerable.Range(0, 500).Select(i => new WireObject
+        {
+            { "id", 12345678L + i }, { "name", new string('n', 60) }, { "changes", Check(2).AsChanges() },
+        }).ToList());
+
+        var all = WireJson.Serialize(result).Length;
+        Assert.True(all <= ToolResult.MaxTextChars, $"{length} characters without the read-back, {all} with it");
     }
 
     private static WireObject Rows(params long[] ids) => new() { { "created", ids.Length }, { "elements", ids.Select(i => new WireObject { { "item", 0 }, { "id", i } }).ToList() } };

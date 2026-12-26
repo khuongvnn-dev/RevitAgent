@@ -134,6 +134,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             NeedValid(item, structure);
+            (item.Place.Width, item.Place.Count) = (layers.Sum(l => l.Width), layers.Count);
             var type = (HostObjAttributes)source.Duplicate(name);
             type.SetCompoundStructure(structure);
             item.Doc.Regenerate(); // later items of the same call build with this type
