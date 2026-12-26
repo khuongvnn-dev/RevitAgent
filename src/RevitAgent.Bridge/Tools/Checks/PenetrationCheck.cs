@@ -90,6 +90,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                 hosts.AddRange(source.Near(categories, all).Where(h => !(h is Wall { IsStackedWall: true })).Select(h => (source, h, source.BoxOf(h))).Where(h => h.Item3 != null).Select(h => (h.source, h.h, h.Item3!.Value)));
             }
 
+            if (hosts.Count == 0)
+            {
+                result.InScope = 0; // "clean" would sound as if walls had been looked at
+                result.Notes.Add("There is no " + (run.Against.Count > 0 ? "element of 'against'" : "wall, floor, roof or beam") + " near the runs, neither in the model nor in a loaded link.");
+                return places;
+            }
+
             var pairs = new Dictionary<int, List<int>>(); // host -> runs whose axis meets its box
             BoxPairs.Between(boxes, hosts.Select(h => h.Box).ToList(), 0, (r, h) =>
             {

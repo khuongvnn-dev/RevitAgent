@@ -473,6 +473,7 @@
     <sys:String x:Key="Str_Act_macro_run">ran a macro|run a macro</sys:String>
     <sys:String x:Key="Str_Act_model_create_elements">created elements in the model|create elements in the model</sys:String>
     <sys:String x:Key="Str_Act_model_get_element">read an element|read an element</sys:String>
+    <sys:String x:Key="Str_Act_model_check">checked the model by measuring|check the model by measuring</sys:String>
     <sys:String x:Key="Str_Act_model_get_warnings">read the model warnings|read the model warnings</sys:String>
     <sys:String x:Key="Str_Act_model_list_categories">listed the categories|list the categories</sys:String>
     <sys:String x:Key="Str_Act_model_list_views">listed the views|list the views</sys:String>
