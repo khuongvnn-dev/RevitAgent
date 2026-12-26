@@ -28,7 +28,7 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         public const double Tolerance = 1 / 304.8;
 
         /// <summary>For <c>near</c> in <see cref="Of"/>: the host is known, its height is not.</summary>
-        public const double Anywhere = 300; // feet
+        public const double Anywhere = double.PositiveInfinity;
 
         private HoleMeasure(HoleState state, P3 middle) => (State, Middle) = (state, middle);
 
@@ -51,9 +51,16 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         public double Depth { get; private set; }
 
         /// <summary>What is there on the axis of the opening.</summary>
-        /// <param name="near">How far along the axis the host may be from <paramref name="center"/>, in feet.</param>
+        /// <param name="near">How far along the axis the host may be from <paramref name="center"/>, in feet, or <see cref="Anywhere"/>.</param>
         public static HoleMeasure Of(IReadOnlyList<HostFace> faces, HostFrame frame, P3 center, double near = 1)
         {
+            if (near == Anywhere) // look from the middle of the host: it may be a slab 150 m above the origin
+            {
+                var along = faces.SelectMany(f => f.Corners).Select(c => (c - center).Dot(frame.Cut)).DefaultIfEmpty(0).ToList();
+                var (low, high) = (along.Min(), along.Max());
+                (center, near) = (center + (frame.Cut * ((low + high) / 2)), ((high - low) / 2) + 1);
+            }
+
             var far = near + 100;
             var axis = new RunBody(center - (frame.Cut * far), center + (frame.Cut * far), true, 0, 0, frame.U);
             double Away(Crossing c) => Math.Max(0, Math.Max(c.From - far, far - c.To));

@@ -53,6 +53,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return new HostFace(origin, axis, u.Length < 0.5 ? axis.AnySquare() : u, radius, outward, all);
         }
 
+        /// <summary>The corners of all its edges.</summary>
+        internal IEnumerable<P3> Corners => _loops.SelectMany(l => l);
+
+        /// <summary>The edges of the holes in it; a notch in its outer edge is none.</summary>
+        internal IEnumerable<IReadOnlyList<P3>> Holes =>
+            Enumerable.Range(0, _loops.Count).Where(i => Enumerable.Range(0, _maps.Count).Count(j => j != i && Inside(_maps[i][0], _maps[j])) % 2 == 1).Select(i => _loops[i]);
+
         /// <summary>Where the endless line through <paramref name="from"/> along <paramref name="along"/> (length 1) meets the face.</summary>
         internal IEnumerable<FaceHit> Hits(P3 from, P3 along) => Meetings(from, along).Where(h => !h.Beside);
 
@@ -134,7 +141,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return all.Count > 0 && p.U > all.Min(q => q.U) - Near && p.U < all.Max(q => q.U) + Near && p.V > all.Min(q => q.V) - Near && p.V < all.Max(q => q.V) + Near;
         }
 
-        private static bool Inside((double U, double V) p, List<(double U, double V)> loop)
+        internal static bool Inside((double U, double V) p, IReadOnlyList<(double U, double V)> loop)
         {
             var inside = false;
             for (int i = 0, j = loop.Count - 1; i < loop.Count; j = i++)
