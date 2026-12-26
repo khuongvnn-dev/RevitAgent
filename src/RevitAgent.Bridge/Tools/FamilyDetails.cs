@@ -11,23 +11,26 @@ namespace RevitAgent.Bridge.Tools
 
     /// <summary>
     /// What family_read tells about a loaded family besides its names, without opening the family: part type, the sizes of its types, its
-    /// lookup tables, and its connectors when an instance stands in the model. Lengths in millimetres, angles in degrees.
+    /// lookup tables, and, when instances stand in the model, their connectors and the sizes set on each of them. Lengths in millimetres, angles in degrees.
     /// </summary>
     internal static class FamilyDetails
     {
         private const int MaxParameters = 40;
         private const int MaxTables = 3;
         private const int MaxRows = 2000;
+        private const int MaxInstances = 300;
+        private const int MaxInstanceParameters = 20;
 
         private static readonly HashSet<BuiltInParameter> Texts = new HashSet<BuiltInParameter>
         {
             BuiltInParameter.ALL_MODEL_MANUFACTURER, BuiltInParameter.ALL_MODEL_MODEL, BuiltInParameter.ALL_MODEL_URL, BuiltInParameter.ALL_MODEL_DESCRIPTION,
         };
 
-        /// <summary>"Default Elevation": every family has it, and it is no size.</summary>
+        /// <summary>"Default Elevation", and the place of an instance: nearly every family has them, and they are no size.</summary>
         private static readonly HashSet<BuiltInParameter> Hidden = new HashSet<BuiltInParameter>
         {
             BuiltInParameter.FAMILY_FREEINST_DEFAULT_ELEVATION, BuiltInParameter.FAMILY_WPB_DEFAULT_ELEVATION,
+            BuiltInParameter.INSTANCE_ELEVATION_PARAM, BuiltInParameter.INSTANCE_FREE_HOST_OFFSET_PARAM, BuiltInParameter.INSTANCE_MOVES_WITH_GRID_PARAM,
         };
 
         /// <summary>The name of the PartType, the same in every language; null when the family has none.</summary>
@@ -42,17 +45,31 @@ namespace RevitAgent.Bridge.Tools
             return Enum.IsDefined(typeof(PartType), part) ? part.ToString() : null;
         }
 
-        /// <summary>Adds parameters, tables and connectors to the row of a family. A part Revit does not give is named in <c>details_error</c>.</summary>
-        public static void Add(WireObject row, Document doc, Family family, IReadOnlyList<FamilySymbol> types, IReadOnlyDictionary<ElementId, FamilyInstance> instances)
+        /// <summary>How often a family is placed, and the first of its instances.</summary>
+        public sealed class Placed
         {
+            public int Count { get; set; }
+
+            public List<FamilyInstance> Instances { get; } = new List<FamilyInstance>();
+        }
+
+        /// <summary>Adds parameters, tables and what the instances tell to the row of a family. A part Revit does not give is named in <c>details_error</c>.</summary>
+        public static void Add(WireObject row, Document doc, Family family, IReadOnlyList<FamilySymbol> types, IReadOnlyDictionary<ElementId, Placed> instances)
+        {
+            instances.TryGetValue(family.Id, out var placed);
+            row["instances"] = placed?.Count ?? 0;
             row["parameters"] = new List<object?>();
             try
             {
                 row["parameters"] = Parameters(types);
                 row["tables"] = Tables(doc, family);
-                if (instances.TryGetValue(family.Id, out var instance) && instance.MEPModel?.ConnectorManager?.Connectors is { } connectors)
+                if (placed != null)
                 {
-                    row["connectors"] = FamilyFacts.Connectors(connectors.Cast<Connector>().Select(c => (c.Domain.ToString(), Shape(c)))).Cast<object?>().ToList();
+                    row["on_instances"] = OnInstances(placed.Instances);
+                    if (placed.Instances[0].MEPModel?.ConnectorManager?.Connectors is { } connectors)
+                    {
+                        row["connectors"] = FamilyFacts.Connectors(connectors.Cast<Connector>().Select(c => (c.Domain.ToString(), Shape(c)))).Cast<object?>().ToList();
+                    }
                 }
             }
             catch (RevitException ex)
@@ -61,31 +78,60 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        /// <summary>One instance of each family that has one, found in a single pass through their categories.</summary>
-        public static Dictionary<ElementId, FamilyInstance> Instances(Document doc, IReadOnlyCollection<Family> families)
+        /// <summary>The instances of each family that has some, found in a single pass through their categories.</summary>
+        public static Dictionary<ElementId, Placed> Instances(Document doc, IReadOnlyCollection<Family> families)
         {
-            var found = new Dictionary<ElementId, FamilyInstance>();
+            var found = new Dictionary<ElementId, Placed>();
             var categories = families.Select(f => f.FamilyCategory?.Id).OfType<ElementId>().Distinct().ToList();
             if (categories.Count == 0)
             {
                 return found;
             }
 
-            var wanted = new HashSet<ElementId>(families.Select(f => f.Id));
+            var familyOf = families.SelectMany(f => f.GetFamilySymbolIds().Select(type => (Type: type, Family: f.Id))).ToDictionary(x => x.Type, x => x.Family);
             foreach (var instance in new FilteredElementCollector(doc).WherePasses(new ElementMulticategoryFilter(categories)).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
             {
-                var family = instance.Symbol?.Family?.Id;
-                if (family != null && wanted.Remove(family))
+                if (!familyOf.TryGetValue(instance.GetTypeId(), out var family))
                 {
-                    found[family] = instance;
-                    if (wanted.Count == 0)
-                    {
-                        break;
-                    }
+                    continue;
+                }
+
+                if (!found.TryGetValue(family, out var placed))
+                {
+                    found[family] = placed = new Placed();
+                }
+
+                placed.Count++;
+                if (placed.Instances.Count < MaxInstances)
+                {
+                    placed.Instances.Add(instance);
                 }
             }
 
             return found;
+        }
+
+        /// <summary>The sizes and switches that can be set on each instance, with the values in use.</summary>
+        private static List<object?> OnInstances(IReadOnlyList<FamilyInstance> instances)
+        {
+            var rows = new List<object?>();
+            foreach (var p in instances[0].Parameters.Cast<Parameter>().Where(p => !p.IsReadOnly).OrderBy(p => p.StorageType == StorageType.Double ? 0 : 1))
+            {
+                var builtin = (p.Definition as InternalDefinition)?.BuiltInParameter ?? BuiltInParameter.INVALID;
+                if (Hidden.Contains(builtin) || Texts.Contains(builtin) || !(Value(p, builtin) is var (kind, _)))
+                {
+                    continue;
+                }
+
+                var values = instances.Select(i => i.get_Parameter(p.Definition)).Where(x => x != null && x.HasValue).Select(x => Value(x!, builtin)?.Value);
+                rows.Add(FamilyFacts.InUse(p.Definition!.Name, kind, values.OfType<object>().Select(v => v is bool on ? (on ? 1 : 0) : (double)v)));
+                if (rows.Count == MaxInstanceParameters)
+                {
+                    break;
+                }
+            }
+
+            return rows;
         }
 
         /// <summary>The type parameters that hold a size, a switch or the maker, with one value for each of <paramref name="types"/>.</summary>

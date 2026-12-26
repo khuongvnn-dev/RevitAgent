@@ -178,8 +178,69 @@ public class FamilySizeTests
         Assert.False(SizeFinder.Find(tee, Needs("""{"ND1":80,"ND2":50}"""))!.Fits); // both sizes are in the table, but not together
 
         var dn37 = SizeFinder.Find(tee, Needs("""{"DN":37}"""))!;
-        Assert.Equal("""{"table":"Tee - Generic","has":{"ND1 mm":50},"difference":{"ND1":13}}""", Json(dn37.TableRow!.Show("table", Mm)));
-        Assert.Equal("""[{"table":"Tee - Generic","sizes":{"ND1 mm":[50,65,80],"ND2 mm":[50,65]},"rows":4}]""", Json(SizeView.Tables(tee.Details!, Mm)));
+        Assert.Equal("""{"table":"Tee - Generic","has":{"ND1 mm":50},"difference":{"ND1":13},"row":{"ND1 mm":50,"ND2 mm":50}}""", Json(dn37.TableRow!.Show("table", Mm)));
+        Assert.Equal("""[{"table":"Tee - Generic","sizes":{"ND1 mm":[50,65,80],"ND2 mm":[50,65]},"in_needs":"ND1, ND2; Diameter means ND1, Branch ND2","rows":4}]""", Json(SizeView.Tables(tee.Details!, Mm)));
+    }
+
+    [Theory]
+    [InlineData("""{"Diameter":100,"Branch":40}""", true, "100,100,40")]
+    [InlineData("""{"ND1":100,"ND3":40}""", true, "100,100,40")]
+    [InlineData("""{"呼び径":100,"枝管":50}""", true, "100,100,50")] // not the row with the smaller run
+    [InlineData("""{"ND1":100,"ND2":80,"ND3":50}""", true, null)]
+    [InlineData("""{"Diameter":100,"Branch":65}""", false, "100,100,50")]
+    public void Find_AReducingTee_AnswersWhetherTheRowExists(string needs, bool exists, string? row)
+    {
+        FamilySizeTable table = new("T", [new("ND1", FamilyFacts.Length), new("ND2", FamilyFacts.Length), new("ND3", FamilyFacts.Length)], [[100, 80, 40], [100, 80, 50], [100, 100, 40], [100, 100, 50], [125, 125, 65]], 5);
+        var fit = SizeFinder.Find(Fitting("Tee") with { Details = Placed(new FamilyDetails([], [table], [])) }, Needs(needs))!;
+        Assert.Equal(exists, fit.Fits);
+        Assert.Empty(fit.Unknown);
+        Assert.Empty(fit.Joined);
+        Assert.Equal(row ?? string.Empty, string.Join(",", fit.TableRow!.Row.Select(v => v.Has)));
+    }
+
+    [Fact]
+    public void Find_AFittingWithoutATable_TakesItsSizeFromWhatItJoins()
+    {
+        var bare = Placed(new FamilyDetails([], [], []));
+        var needs = Needs("""{"Diameter":200,"Branch":100}""");
+        var fit = SizeFinder.Find(Fitting("Tee") with { Details = bare }, needs)!;
+        Assert.True(fit.Fits);
+        Assert.Equal(["Diameter", "Branch"], fit.Joined);
+
+        Assert.Null(SizeFinder.Find(Fitting("ValveNormal") with { Details = bare }, needs)); // made in its own sizes
+        Assert.Null(SizeFinder.Find(Fitting("Tee") with { Details = bare with { Instances = null } }, needs)); // an .rfa file does not tell its tables
+        Assert.Null(SizeFinder.Find(Fitting("Tee") with { Details = bare with { Error = "x" } }, needs));
+        Assert.Null(SizeFinder.Find(Fitting("Tee") with { Details = bare }, Needs("""{"Thickness":3}""")));
+        Assert.Equal(["Thickness"], SizeFinder.Find(Fitting("Tee") with { Details = bare }, Needs("""{"Diameter":200,"Thickness":3}"""))!.Unknown);
+    }
+
+    [Theory]
+    [InlineData("Tee", true)]
+    [InlineData("LateralCross", true)]
+    [InlineData("TapAdjustable", true)]
+    [InlineData("LadderCableTrayOffset", true)]
+    [InlineData("Cap", true)]
+    [InlineData("EndCap", false)]
+    [InlineData("JunctionBoxTee", false)]
+    [InlineData("Damper", false)]
+    [InlineData("Normal", false)]
+    [InlineData("T-Stück", false)]
+    [InlineData(null, false)]
+    public void PartTypes_OnlyFittingsTakeTheirSizeFromWhatTheyJoin(string? part, bool fitting) => Assert.Equal(fitting, PartTypes.IsFitting(part));
+
+    [Fact]
+    public void Instances_AreShownWithTheValuesInUse_AndTheTextSaysWhatToDo()
+    {
+        var sleeve = Fitting("Normal") with
+        {
+            Details = new FamilyDetails([], [], []) { Instances = 152, OnInstances = [new("スリーブ径", FamilyFacts.Length, [100, 150], 2), new("長さ", FamilyFacts.Length, [300, 600], 11), new("表示", FamilyFacts.YesNo, [0, 1], 2)] },
+        };
+        Assert.Equal("""{"スリーブ径 mm":[100,150],"長さ mm":[300,600,"+9 more"],"表示":[false,true]}""", Json(SizeView.Instances(sleeve.Details, Mm)));
+        Assert.Contains("instance_sizes", SizeView.WithoutTypeSizes(sleeve));
+        Assert.Contains("fixed", SizeView.WithoutTypeSizes(sleeve with { Details = Placed(new FamilyDetails([], [], [])) }));
+        Assert.Contains("joins", SizeView.WithoutTypeSizes(Fitting("Tee") with { Details = Placed(new FamilyDetails([], [], [])) }));
+        Assert.Contains("only seen after placing one", SizeView.WithoutTypeSizes(sleeve with { Details = new FamilyDetails([], [], []) }));
+        Assert.Contains("only seen after placing one", SizeView.WithoutTypeSizes(sleeve with { Details = new FamilyDetails([], [], []) { Instances = 0 } }));
     }
 
     [Fact]
@@ -203,6 +264,10 @@ public class FamilySizeTests
     [InlineData("""{"Width":null}""", "'Width' must be a number")]
     public void Needs_ThatAreNoSizes_AreRefused(string json, string expected) =>
         Assert.Contains(expected, Assert.Throws<GatewayException>(() => Needs(json)).Message);
+
+    private static FamilyEntry Fitting(string? part) => FamilyCatalogTests.Family("F", null, null, "標準") with { Part = part };
+
+    private static FamilyDetails Placed(FamilyDetails details) => details with { Instances = 1 };
 
     private static FamilyEntry Door(params (string Name, double Width, double Height)[] types) => FamilyCatalogTests.Family("Tür", "Türen", "OST_Doors", types.Select(t => t.Name).ToArray()) with
     {

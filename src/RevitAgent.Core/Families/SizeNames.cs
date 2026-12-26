@@ -11,6 +11,9 @@ namespace RevitAgent.Core.Families;
 /// </summary>
 public static class SizeNames
 {
+    /// <summary>The smaller size of a tee or a reducer.</summary>
+    public const string Branch = "branch";
+
     private static readonly Regex BuiltinSize = new("^(?:DOOR|WINDOW|FURNITURE|CASEWORK|GENERIC|FAMILY|CURTAIN_WALL_PANELS|STRUCTURAL_SECTION_COMMON)_(WIDTH|HEIGHT|DEPTH|THICKNESS|LENGTH)(?:_PARAM)?$");
 
     private static readonly Dictionary<string, string> Concepts = Words(
@@ -21,8 +24,12 @@ public static class SizeNames
         ("thickness", "Thickness, Dicke, Stärke, Épaisseur, Epaisseur, Spessore, Grosor, Espesor, Espessura, Grubość, Tloušťka, Толщина, 厚さ, 厚み, 두께, 厚度, Chiều dày, Dày"),
         ("diameter", "Diameter, Nominal Diameter, Nominal Size, DN, ND, Durchmesser, Nenndurchmesser, Nennweite, Diamètre, Diamètre nominal, Diametro, Diametro nominale, Diámetro, " +
             "Diámetro nominal, Diâmetro, Diâmetro nominal, Średnica, Średnica nominalna, Průměr, Jmenovitý průměr, Диаметр, Условный диаметр, 直径, 呼び径, 公称直径, 직경, 지름, 공칭 지름, 공칭 직경, 直徑, 公稱直徑, Đường kính"),
+        (Branch, "Branch, Branch Diameter, Branch Size, Abzweig, Abzweigdurchmesser, Diramazione, Ответвление, 枝, 枝管, 枝径, 枝管径, 分岐, 分岐径, 支管, 支管直径, 支管直徑, 분기, Nhánh, Đường kính nhánh"),
         ("radius", "Radius, Nominal Radius, Rayon, Raggio, Radio, Raio, Promień, Poloměr, Радиус, 半径, 반지름, 半徑, Bán kính"),
         ("angle", "Angle, Winkel, Angolo, Ángulo, Ângulo, Kąt, Úhel, Угол, 角度, 각도, Góc"));
+
+    /// <summary>What a fitting gets from the pipe or duct it joins.</summary>
+    private static readonly HashSet<string> OfTheJoined = ["diameter", "radius", "width", "height", Branch];
 
     /// <summary>"Default Elevation" stands in every family and says nothing about its size. As the family files of Revit 2024 write it.</summary>
     private static readonly HashSet<string> Noise = new(
@@ -34,11 +41,16 @@ public static class SizeNames
         Split("Manufacturer, Hersteller, Fabricant, Produttore, Fabricante, Producent, Výrobce, Изготовитель, 製造元, 제조업체, 制造商, 製造商, Model, Modell, Modèle, Modello, Modelo, Модель, モデル, 모델, 型号, 型號, " +
             "URL, Description, Beschreibung, Descrizione, Descripción, Descrição, Opis, Popis, Описание, 説明, 설명, 说明, 描述"));
 
+    public static bool IsOfTheJoined(string name) => Concept(name) is { } concept && OfTheJoined.Contains(concept);
+
+    /// <summary>"ND" for ND1, ND2 and ND3.</summary>
+    public static string WithoutNumber(string name) => Regex.Replace(Plain(name), @"\d+$", string.Empty);
+
     public static bool IsNoise(FamilyParameter p) => Noise.Contains(Plain(p.Name));
 
     public static bool IsIdentity(string name) => Identity.Contains(Plain(name));
 
-    /// <summary>width, height, length, depth, thickness, diameter, radius or angle; null when the name says something else.</summary>
+    /// <summary>width, height, length, depth, thickness, diameter, branch, radius or angle; null when the name says something else.</summary>
     public static string? Concept(string name) => Concepts.GetValueOrDefault(Plain(name));
 
     public static string? Concept(FamilyParameter p) =>

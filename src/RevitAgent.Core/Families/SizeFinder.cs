@@ -40,6 +40,9 @@ public sealed record SizeCandidate(string Name, IReadOnlyList<(string Name, stri
     /// <summary>What still counts as equal: values are stored in feet and written with few digits.</summary>
     private const double Same = 0.1;
 
+    /// <summary>All sizes of the row of a table when it has more of them than were needed.</summary>
+    public IReadOnlyList<(string Name, string Kind, double Has)> Row { get; init; } = [];
+
     public double Distance => Values.Sum(v => Math.Abs(v.Difference) / Math.Max(Math.Abs(v.Has - v.Difference), 1));
 
     public bool Fits => Values.All(v => Math.Abs(v.Difference) < Same);
@@ -56,6 +59,11 @@ public sealed record SizeCandidate(string Name, IReadOnlyList<(string Name, stri
             view["difference"] = Values.Where(v => Math.Abs(v.Difference) >= Same && v.Kind != FamilyFacts.YesNo).GroupBy(v => v.Name).ToDictionary(g => g.Key, g => unit.Show(g.First().Difference, g.First().Kind));
         }
 
+        if (Row.Count > 0)
+        {
+            view["row"] = Row.GroupBy(v => unit.Label(v.Name, v.Kind)).ToDictionary(g => g.Key, g => unit.Show(g.First().Has, g.First().Kind));
+        }
+
         return view;
     }
 }
@@ -66,6 +74,9 @@ public sealed record SizeCandidate(string Name, IReadOnlyList<(string Name, stri
 /// <param name="Unknown">Needs that the family has no parameter and no table for.</param>
 public sealed record SizeFit(IReadOnlyList<SizeCandidate> Types, SizeCandidate? TableRow, IReadOnlyList<string> Unknown)
 {
+    /// <summary>Needs that a fitting without a table of sizes meets by itself: it takes them from the pipe or duct it joins.</summary>
+    public IReadOnlyList<string> Joined { get; init; } = [];
+
     public double Distance => (Types.Count > 0 ? Types[0].Distance : 0) + (TableRow?.Distance ?? 0);
 
     public bool Fits => Unknown.Count == 0 && (Types.Count == 0 || Types[0].Fits) && TableRow?.Fits != false;
@@ -96,21 +107,40 @@ public static class SizeFinder
         var left = types.Count == 0 ? needs : needs.Except(onTypes.Select(x => x.Need)).ToList();
         var row = left.Count == 0 ? null : details.Tables.Select(t => InTable(t, left)).OfType<(SizeCandidate Row, List<SizeNeed> Met)>()
             .OrderByDescending(x => x.Met.Count).ThenBy(x => x.Row.Distance).Select(x => ((SizeCandidate, List<SizeNeed>)?)x).FirstOrDefault();
-        return types.Count == 0 && row is null ? null : new SizeFit(types, row?.Item1, left.Except(row?.Item2 ?? []).Select(n => n.Name).ToList());
+        var open = left.Except(row?.Item2 ?? []).ToList();
+        var anySize = PartTypes.IsFitting(family.Part) && details is { Instances: not null, Error: null, Tables.Count: 0 };
+        var joined = open.Where(n => anySize && !n.IsFlag && SizeNames.IsOfTheJoined(n.Name)).ToList();
+        return types.Count == 0 && row is null && joined.Count == 0 ? null
+            : new SizeFit(types, row?.Item1, open.Except(joined).Select(n => n.Name).ToList()) { Joined = joined.Select(n => n.Name).ToList() };
+    }
+
+    /// <summary>
+    /// The columns that Diameter and Branch mean, whatever their headings are (ND, NomDiam, d1): the first length, and the last one that is
+    /// numbered like it: ND1, ND2, ND3.
+    /// </summary>
+    public static (int? Diameter, int? Branch) DiameterAndBranch(FamilySizeTable table)
+    {
+        bool Is(int key, string concept) => SizeNames.Concept(table.Keys[key].Name) == concept;
+        var lengths = Enumerable.Range(0, table.Keys.Count).Where(k => table.Keys[k].Kind == FamilyFacts.Length).Cast<int?>().ToList();
+        var diameter = lengths.Find(k => Is(k!.Value, "diameter")) ?? lengths.Find(k => SizeNames.Concept(table.Keys[k!.Value].Name) is null);
+        var branch = lengths.Find(k => Is(k!.Value, SizeNames.Branch))
+            ?? (diameter is null ? null : lengths.FindLast(k => k > diameter && SizeNames.WithoutNumber(table.Keys[k!.Value].Name) == SizeNames.WithoutNumber(table.Keys[diameter.Value].Name)));
+        return (diameter, branch);
     }
 
     private static (SizeCandidate Row, List<SizeNeed> Met)? InTable(FamilySizeTable table, IReadOnlyList<SizeNeed> needs)
     {
         var free = Enumerable.Range(0, table.Keys.Count).ToList();
         var met = new List<(SizeNeed Need, int Key)>();
+        var (diameter, branch) = DiameterAndBranch(table);
         foreach (var need in needs)
         {
-            // A diameter is the first length the table is searched by, whatever its heading is: ND, NomDiam, d1.
             var concept = SizeNames.Concept(need.Name);
             var fitting = free.Where(k => need.Fits(table.Keys[k].Kind)).ToList();
             var key = fitting.Cast<int?>().FirstOrDefault(k => SizeNames.Same(table.Keys[k!.Value].Name, need.Name))
                 ?? fitting.Cast<int?>().FirstOrDefault(k => concept is not null && SizeNames.Concept(table.Keys[k!.Value].Name) == concept)
-                ?? (concept == "diameter" ? fitting.Cast<int?>().FirstOrDefault(k => table.Keys[k!.Value].Kind == FamilyFacts.Length && SizeNames.Concept(table.Keys[k.Value].Name) is null) : null);
+                ?? (concept == "diameter" ? diameter : concept == SizeNames.Branch ? branch : null);
+            key = key is { } column && fitting.Contains(column) ? key : null;
             if (key is not null)
             {
                 free.Remove(key.Value);
@@ -118,9 +148,14 @@ public static class SizeFinder
             }
         }
 
+        // Of the rows that are equally near, the one whose other sizes are the most like the diameter: a tee with a straight run.
         var nearest = met.Count == 0 ? null : table.Rows
-            .Select(r => new SizeCandidate(table.Name, met.Select(m => (table.Keys[m.Key].Name, table.Keys[m.Key].Kind, r[m.Key], m.Need.Difference(r[m.Key], table.Keys[m.Key].Kind))).ToList()))
-            .MinBy(c => c.Distance);
+            .Select(r => (Row: r, Candidate: new SizeCandidate(table.Name, met.Select(m => (table.Keys[m.Key].Name, table.Keys[m.Key].Kind, r[m.Key], m.Need.Difference(r[m.Key], table.Keys[m.Key].Kind))).ToList())
+            {
+                Row = met.Count == table.Keys.Count ? [] : table.Keys.Select((k, i) => (k.Name, k.Kind, r[i])).ToList(),
+            }))
+            .OrderBy(c => c.Candidate.Distance).ThenBy(c => diameter is { } d ? free.Where(k => table.Keys[k].Kind == FamilyFacts.Length).Sum(k => Math.Abs(c.Row[k] - c.Row[d])) : 0)
+            .Select(c => c.Candidate).FirstOrDefault();
         return nearest is null ? null : (nearest, met.Select(m => m.Need).ToList());
     }
 }
