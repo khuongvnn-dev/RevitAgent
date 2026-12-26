@@ -118,6 +118,25 @@ public class RevitApiMembersTests(ITestOutputHelper output)
     }
 
     [RevitApiFact]
+    public void VectorsOfTheApi_AreDirectionsOrReviewed_InEveryYear()
+    {
+        // XYZ and UV members whose name sounds like a direction and is none: they keep the millimetres of a point.
+        string[] reviewed = ["DirectionOrigin", "ForceVector", "ForceVector1", "ForceVector2", "ForceVector3", "MomentVector", "MomentVector1", "MomentVector2"];
+        string[] sound = ["Direction", "Orientation", "Normal", "Axis", "Basis", "Vec", "Dir", "Tangent"];
+        foreach (var (year, file) in Assemblies)
+        {
+            var vectors = Members(file, returnTypes: ["XYZ", "UV"]).Where(m => MemberReadPolicy.AllowsName(m.Name, m.IsMethod)).Select(m => m.Name).Distinct().ToList();
+            var directions = vectors.Where(MemberDirection.Is).ToList();
+            var missed = vectors.Except(directions).Except(reviewed).Where(n => sound.Any(n.Contains)).ToList();
+            output.WriteLine($"{year}: {vectors.Count} names, directions: {string.Join(", ", directions.Order())}");
+
+            Assert.Contains("FacingOrientation", directions);
+            Assert.True(missed.Count == 0, $"Revit {year}: a direction or not? {string.Join(", ", missed)}");
+            Assert.DoesNotContain(directions, n => Regex.IsMatch(n, "Origin|Position|Point|Center|Offset$|Location|Max|Min|End$|Start$"));
+        }
+    }
+
+    [RevitApiFact]
     public void UnitNames_AreRealUnits_InEveryYear()
     {
         foreach (var (year, file) in Assemblies)
@@ -133,9 +152,10 @@ public class RevitApiMembersTests(ITestOutputHelper output)
 
     /// <summary>
     /// Public members of the types of Autodesk.Revit.DB: properties with a getter and methods without arguments, on instances. With
-    /// <paramref name="onlyType"/> the static ones of one type; with <paramref name="everyMethod"/> also methods that return nothing or take arguments.
+    /// <paramref name="onlyType"/> the static ones of one type; with <paramref name="everyMethod"/> also methods that return nothing or take arguments;
+    /// with <paramref name="returnTypes"/> only what returns one of these types of the API.
     /// </summary>
-    private static List<(string Type, string Name, bool IsMethod)> Members(string file, bool everyMethod = false, string? onlyType = null)
+    private static List<(string Type, string Name, bool IsMethod)> Members(string file, bool everyMethod = false, string? onlyType = null, string[]? returnTypes = null)
     {
         using var pe = new PEReader(File.OpenRead(file));
         var reader = pe.GetMetadataReader();
@@ -161,6 +181,12 @@ public class RevitApiMembersTests(ITestOutputHelper output)
                 var header = signature.ReadSignatureHeader();
                 var arguments = header.IsGeneric ? -1 : signature.ReadCompressedInteger();
                 var returns = arguments == 0 ? signature.ReadSignatureTypeCode() : SignatureTypeCode.Void;
+                if (returnTypes is not null && (returns != SignatureTypeCode.TypeHandle || signature.ReadTypeHandle() is not { Kind: HandleKind.TypeDefinition } returned ||
+                    !returnTypes.Contains(reader.GetString(reader.GetTypeDefinition((TypeDefinitionHandle)returned).Name))))
+                {
+                    continue;
+                }
+
                 if ((method.Attributes & MethodAttributes.SpecialName) != 0)
                 {
                     if (name.StartsWith("get_", StringComparison.Ordinal) && arguments == 0)

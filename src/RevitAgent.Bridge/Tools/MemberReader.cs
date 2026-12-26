@@ -122,7 +122,7 @@ namespace RevitAgent.Bridge.Tools
         };
 
         /// <summary>A unit direction: no millimetres.</summary>
-        private static WireObject Direction(XYZ p) => Describe.Xyz(p);
+        private static WireObject Direction(XYZ p) => (WireObject)MemberDirection.Of(Describe.Xyz(p))!;
 
         private static WireObject Uv(UV p) => new WireObject
         {
