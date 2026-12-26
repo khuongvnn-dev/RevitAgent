@@ -110,7 +110,7 @@ namespace RevitAgent.Bridge.Tools
             return different;
         }
 
-        /// <summary>The text Revit shows for the key; null when the element has no such value.</summary>
+        /// <summary>The text Revit shows for the key, with the exact number beside a rounded one; null when the element has no such value.</summary>
         public static string? Read(Document doc, Element e, string key)
         {
             var (kind, p) = Resolve(e, key);
@@ -129,10 +129,28 @@ namespace RevitAgent.Bridge.Tools
                     return "1:" + scaled.Scale; // the parameter shows "Custom" for a scale that is not in Revit's list
                 case Kind.Parameter:
                     var shown = ParameterReader.Display(p!);
-                    return string.IsNullOrEmpty(shown) ? WireValues.AsString(ParameterReader.RawValue(p!)) : shown;
+                    return p!.StorageType == StorageType.Double && p.HasValue ? Exactly(doc, p, shown ?? string.Empty)
+                        : string.IsNullOrEmpty(shown) ? WireValues.AsString(ParameterReader.RawValue(p)) : shown;
                 default:
                     return null;
             }
+        }
+
+        private static string Exactly(Document doc, Parameter p, string shown)
+        {
+            try
+            {
+                if (ParameterReader.Spec(p) is { } spec && Quantity.Of(doc, spec) is { MetricSymbol: { } symbol } quantity && quantity.InMetric(p.AsDouble()) is { } value)
+                {
+                    return ExactNumber.Beside(shown, value, shown.Length > 0 && quantity.Parse(shown) is { } read ? quantity.InMetric(read) : null, symbol).Trim();
+                }
+            }
+            catch (RevitException)
+            {
+                // the text alone: a change that is made must not end in an error
+            }
+
+            return shown.Length > 0 ? shown : WireValues.AsString(p.AsDouble())!;
         }
 
         /// <summary>The value the element has for the key now, as Revit stores it; null when it has no such value.</summary>
