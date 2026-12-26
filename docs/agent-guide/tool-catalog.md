@@ -82,7 +82,7 @@
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
 | `model_list_categories` |  | Read | `pid`*, `document`, `name_contains`, `type`, `limit` | List the categories of a model: name (localized), id, builtin (OST_* name, use it in model_query_elements), type (model/annotation/...), schedulable, subcategory_count. |
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
-| `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `view_id`, `include_types`, `offset`, `limit` | Query elements by category and/or class with filters (parameter or BuiltInParameter name; numbers in display units); fields return value (raw, feet), display, display_number/unit. |
+| `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `group_by`, `totals`, `view_id`, `include_types`, `offset`, `limit` | Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). |
 | `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
 | `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
 
@@ -198,7 +198,7 @@
 
 ### Member paths (`@`)
 
-`model_query_elements` `fields` entries that start with `@` read Revit API members of each element, read-only. Plain entries (parameter names, BuiltInParameter names, `Name`) work as before. Design and safety policy: [ADR-008](../architecture/decisions/adr-008-read-only-member-paths.md). Worked example: [recipe (f)](recipes.md#f-measure-viewport-and-view-placement-on-sheets).
+`model_query_elements` entries of `fields`, `group_by`, `totals` and the `name` of a filter that start with `@` read Revit API members of each element, read-only. Plain entries (parameter names, BuiltInParameter names, `Name`) work as before. Design and safety policy: [ADR-008](../architecture/decisions/adr-008-read-only-member-paths.md). Worked example: [recipe (f)](recipes.md#f-measure-viewport-and-view-placement-on-sheets).
 
 | Entry | Returns |
 |---|---|
@@ -211,6 +211,26 @@
 
 - An ElementId inside a path resolves to its element (`@ViewId.CropBox` reads the placed view's crop box); at the end of a path it is returned as `{id, name}`. Names match case-insensitively (exact case preferred).
 - Readable: public instance properties (getter, no index) and zero-argument methods named `Get…`, `Is…`, `Has…`, `Can…` on `Autodesk.Revit.DB` types. Always refused (`member_not_allowed`): names that start with a write verb such as Set, Delete, Create, Start, Close or Save (so `StartPoint` too), geometry (`Solid`, `Face`, `GeometryElement`, ...), members of `System.Object` and of non-DB types. Only the `BoundingBox` entries take an argument.
-- Each field returns `{value, type}` (`type` = .NET type name) or `{error: {code, message}}`; one failed field never fails the call. Codes: `invalid_path` (syntax), `not_found` (no such member, or id not in the document), `member_not_allowed`, `threw` (the Revit call threw; the message carries the exception), `null` (a value on the path is null, an invalid id, or not visible in that view), `budget_exceeded` (the 30 s per-call budget for member paths is used up).
-- Values: `XYZ` → `{x, y, z}` in feet plus `mm`; `UV`, `Outline`, `BoundingBoxUV` and `BoundingBoxXYZ` (`min`, `max`, `enabled`, `transform`) likewise; `Transform` → `origin`, `basis_x/y/z`, `rotation_deg`, `scale`, `is_identity`; lines and arcs → `{class, start, end, length, length_mm}` (+ `center`, `radius` for arcs); Element → `{id, name, class, category}`; Category → `{id, name, builtin}`; Parameter → like a plain field; enums by name; collections → `{items (first 50), count, truncated}`; other objects → `{class, hint}` (append `.*` to list their members).
+- Each field returns `{value, type}` (`type` = .NET type name; a plain decimal number also has `unit: "internal (ft, ft2, ft3, rad)"`, because Revit gives no unit with it: `@Width` of a 200 mm wall is 0.656) or `{error: {code, message}}`; one failed field never fails the call. Codes: `invalid_path` (syntax), `not_found` (no such member, or id not in the document), `member_not_allowed`, `threw` (the Revit call threw; the message carries the exception), `null` (a value on the path is null, an invalid id, or not visible in that view), `budget_exceeded` (the 30 s per-call budget for member paths is used up).
+- Values: `XYZ` → `{x, y, z}` in feet plus `mm`; `UV`, `Outline`, `BoundingBoxUV` and `BoundingBoxXYZ` (`min`, `max`, `enabled`, `transform`) likewise; `Transform` → `origin`, `basis_x/y/z`, `rotation_deg`, `scale`, `is_identity`; lines and arcs → `{class, start, end, length, length_mm}` (+ `center`, `radius` for arcs); Element → `{id, name, class, category}`; Category → `{id, name, builtin}`; Parameter → like a plain field; enums by name; Connector → `{id, kind, domain, connected, shape, diameter_mm | width_mm + height_mm, origin}`; collections → `{items (first 50), count, truncated}`; other objects → `{class, hint}` (append `.*` to list their members).
 - Units: the result includes `member_paths_note`. Viewport and sheet values (`GetBoxCenter`, `GetBoxOutline`, `GetLabelOutline`, `BoundingBox(owner)` of a titleblock) are sheet paper space, so `mm` is paper mm; a view `CropBox` is model space; `Scale` is an integer (`100` = 1:100).
+
+### Numbers, filters and totals
+
+What `model_query_elements` returns for a parameter, and which key to use:
+
+| Key | Meaning |
+|---|---|
+| `display_number` + `unit_id` | The number in the project's unit; `unit_id` (`millimeters`, `squareMeters`, `degrees`...) is the same in every language, `unit` is Revit's label for it. **Use this one.** |
+| `metric` + `metric_unit` | The same in a fixed unit (mm, m2, m3, deg, L/s, Pa, W...), when the project's unit is another one. |
+| `value` | Revit's internal number: feet, square feet, cubic feet, radians, kelvin. |
+| `display` | The text Revit shows: **rounded**, with the project's separators ("2.743" can be 2743 mm). Never compute with it. |
+| `yes_no` | `true` / `false` of a yes/no parameter (`value` is 1 / 0, `display` is in Revit's language). |
+| `has_value: false` | The parameter is empty. A 0 in `value` then means nothing. |
+| `from: "type"` | The element has no such parameter, its type has it (`Width` of a door). `null` instead of an object: neither has it. |
+
+- **Filters** (`{name, op, value, units}`): a plain number is in the project's unit; `"300 mm"`, `"2,5 m"` or `300` with `units: "mm"` is compared in that unit. The number decides, never the rounded text, and 300 mm made of feet is 300 mm (tolerance 0.000001). A unit that does not fit, or a number that can be read in two ways (`"1,234"`), is refused. An empty parameter matches only `not_equals`. Yes/no takes `true`, `"Yes"` or `1`.
+- **`totals`** (numeric parameters or `@` members) and **`group_by`** (parameters, `@` members, or `type`, `level`, `category`, `system`) fill `summary`, always over **all** matching elements, whatever `limit` and `offset` are. Without `fields` and `limit` no elements are listed.
+- `summary`: `{elements, totals: {<name>: {sum, min, max, unit, metric: {sum, min, max, unit}, min_id, max_id, with_value, without_value}}, groups_total, groups_truncated, groups: [{key, elements, totals}]}`. At most 500 groups are listed; the totals above them count all.
+- Elements without the value are in `without_value` and never count as 0; texts are in `not_a_number` (with an example), also a room area that Revit shows as "Not Enclosed". Numbers of different units give `error` and one total each in `by_unit`. Temperatures and slopes have no `sum`. The sum of a yes/no parameter is the number of yes.
+- Read `notes`: names that no element has, parameters that share a name, elements of other design options, demolished elements and stacked walls inside a total.

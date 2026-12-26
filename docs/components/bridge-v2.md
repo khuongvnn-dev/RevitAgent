@@ -92,7 +92,7 @@ Permissions: Read unless noted.
 | `doc_save` (Write) | in place, or `save_as` a **new** `.rvt`/`.rfa` in the sandbox (existing file → CONFLICT). No unsaved changes and no `save_as` → `saved: false`. A detached copy without a file is written next to the file it was opened from. Returns `saved, path, title, bytes, save_as, is_modified, elapsed_ms`. |
 | `doc_export` | `format` pdf / dwg / ifc, `views` (sheet numbers, names, ids), `name`, `combine` (pdf), `setup` (DWG or PDF setup of the model; IFC version), `folder` (default: the run's `evidence\exports`). Written to a temporary folder first, then moved: an existing file is never replaced (CONFLICT). A picture next to a DWG has the same name in every export of the model: one with the same bytes is shared, another one is a CONFLICT too. In a deep folder names are shorter: `name` is cut first, number and name of the sheet stay. Each file of the answer has `path`, `bytes` and, when it shows one sheet or view, `view`. IFC runs in a transaction that is rolled back. Read permission: the model does not change. |
 | `model_list_categories` | name, id, `builtin` (OST_*), type, schedulable. |
-| `model_query_elements` | `category` (OST_* or display name) and/or `class`; `filters` `[{name, op, value}]` (`equals, not_equals, contains, gt, gte, lt, lte, exists`; numbers in display units); `fields` → `{value, display, storage, display_number, unit}`; `fields` entries starting with `@` are read-only member paths → `{value, type}` (see [Member paths](#member-paths), ADR-008); `view_id`, `include_types`, `offset`, `limit` (100/1000); returns `total`. |
+| `model_query_elements` | `category` (OST_* or display name) and/or `class`; `filters` `[{name, op, value, units}]` (`equals, not_equals, contains, gt, gte, lt, lte, exists`; numbers in the project's unit or in the one named); `fields` → `{value, display, storage, display_number, unit, unit_id, metric, metric_unit, yes_no, has_value, from}`; entries starting with `@` are read-only member paths → `{value, type}` (see [Member paths](#member-paths), ADR-008); `group_by` and `totals` → `summary` over all matches (see [Groups and totals](#groups-and-totals)); `view_id`, `include_types`, `offset`, `limit` (100/1000); returns `total`, `notes`. |
 | `model_get_element` | by `id` or `unique_id`; all parameters (storage, value, display, read_only, builtin, group, shared_guid), type, level, workset, location, bounding box. |
 | `model_set_values` (Write) | `changes: [{ids, set: {key: value}}]`; a key is `Type`, `Name`, `Pinned`, a parameter's display name or a `BuiltInParameter` name. Numbers are in the project's display unit, texts may carry a unit; choices, levels, materials... by the text Revit shows or by id. `Visual Style` of a view goes through `View.DisplayStyle` with the words of Revit's interface (`EditVocabulary.VisualStyles`). Returns `before` / `after` per value. |
 | `model_create_elements` (Write) | `items: [{kind, ...}]`, kinds in `EditVocabulary.CreateKinds`: wall (a route, or with points of different z the corners of one face, read by `Contracts/Bridge/WallOutline.cs`), pipe, duct, cable_tray, conduit (routes, joined with elbows), level, grid, family_instance, view, sheet, viewport, tag, text, floor, ceiling, ground, roof, stair, material, layered_type, family, family_type (a copy of a type of a loaded family), solid (one DirectShape of up to 200 simple shapes, read by `Contracts/Bridge/SolidPart.cs` on both sides). `set` writes values of the new elements. `notes` tell every default the tool chose, every joint it could not make and every argument it ignored. `elements` has the id of every new element, the first 100 with category, name and type (`Contracts/Bridge/NewElements.cs`); above 2000 the answer is `truncated` and `notes` tell how to get the rest. |
@@ -163,7 +163,20 @@ subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's d
   `null`, `budget_exceeded`; one failed field never fails the call. The result adds `member_paths_note` (units).
 * Code: `src/RevitAgent.Contracts/Bridge/MemberPaths.cs` (parser + policy, pure BCL, linked as source like
   `CommandSafety.cs`; tested without Revit in `tests/RevitAgent.Tests/Bridge/MemberPathTests.cs`) and
-  `src/RevitAgent.Bridge/Tools/MemberReader.cs` (reflection and converters).
+  `src/RevitAgent.Bridge/Tools/MemberReader.cs` (reflection and converters). `RevitApiMembersTests` checks the policy against the
+  metadata of every Revit year in the NuGet cache; a year that adds a readable method with a write verb in its name fails it
+  until somebody has reviewed that method.
+
+### Groups and totals
+
+* Decisions in Contracts, linked as source and tested without Revit: `QueryFilter.cs` (arguments, comparison), `QueryValue.cs` (one
+  value and its kind), `QueryTotals.cs` (groups, sums, order), `QueryUnits.cs` (unit words, numbers as text). `Tools/QueryReader.cs`
+  only fetches values and lets Revit convert (`Quantity`: valid units per spec, the project's unit, the fixed metric one).
+* Sums are compensated (Neumaier), rounded once to six decimals and the same for every order of the elements. They are made while the
+  elements are counted, so `limit` and `offset` cannot change them.
+* A name is looked up on the element, then on its type; without regard to case when there is no exact match; of several parameters
+  with one name a filled one wins, a built-in one first (`LookupParameter` returns any).
+* A member path that runs out of its time budget in a filter, group or total fails the call: a total of a part would look like the whole.
 
 ## Installation
 

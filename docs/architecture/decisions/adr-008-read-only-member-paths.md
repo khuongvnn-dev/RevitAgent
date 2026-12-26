@@ -1,6 +1,6 @@
 # ADR-008: Read-only member paths in `model_query_elements`
 
-- **Date:** 2026-11-27
+- **Date:** 2026-11-27, extended 2026-12-27 (decision 8)
 - **Status:** Accepted
 - **Relaxes:** the owner decision of 2026-11-25 "fixed read tools, no query language", for read-only member paths only
 
@@ -36,6 +36,11 @@
    - The Bridge ships zero third-party DLLs (ADR-004 decision 4: conflicts with other add-ins in the same Revit) and keeps one source tree for net48 and net8.
    - Their output formats and safety model (denylist, auto-invoke) differ from ours, and RevitAgent uses its own formats (ADR-006).
    - No RevitLookup code was copied. Only ideas were taken: a descriptor for `get_BoundingBox(view)` and typed value converters.
+8. **Also in filters, groups and totals (2026-12-27).**
+   - `filters`, `group_by` and `totals` take member paths through the same reader and the same policy; `@*` is refused there. A refused member fails the call instead of one field, and so does a spent time budget: a total of a part would look like the whole.
+   - `Connector` has a converter (state, shape, sizes in mm). Sets of the API that are no `ICollection` (`ConnectorSet`) are counted.
+   - A plain decimal number carries `unit: "internal (ft, ft2, ft3, rad)"`, because the API gives no unit with it.
+   - The policy did not change. `RevitApiMembersTests` holds it against the metadata of Revit 2022 to 2026: every readable method is a `Get`/`Is`/`Has`/`Can` question, the ones with a write verb later in the name were reviewed one by one, and a new one fails the test until it is reviewed.
 
 ## Consequences
 
