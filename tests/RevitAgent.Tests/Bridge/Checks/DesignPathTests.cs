@@ -18,7 +18,7 @@ public class DesignPathTests
         var match = DesignMatcher.Run(parts, things);
         Assert.Equal(11, match.Of(parts[0]).Single().Id);
         Assert.Equal([12, 13], match.Of(parts[1]).Select(t => t.Id).Order());
-        Assert.Empty(match.Extras.Where(e => e.Id != 14));
+        Assert.DoesNotContain(match.Extras, e => e.Id != 14);
     }
 
     [Fact]
