@@ -52,6 +52,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The values of <c>set</c> as they were written, with the element each went to.</summary>
         public List<(ElementId Id, AskedValue Value)> Values { get; } = new List<(ElementId Id, AskedValue Value)>();
 
+        /// <summary>The numbers of the whole call that came without a unit.</summary>
+        public BareNumbers? Bare { get; set; }
+
         /// <summary>Set for a new door or window in a wall: its opening side.</summary>
         public DoorLeaf? Door { get; set; }
 
@@ -164,8 +167,8 @@ namespace RevitAgent.Bridge.Tools
             {
                 foreach (var v in set)
                 {
-                    ParameterWriter.Set(Doc, e, v.Key, v.Value, toFeet);
-                    if (AskedValue.Of(new ParameterWriter(Doc, toFeet), e, v.Key, v.Value) is { } asked)
+                    var stored = ParameterWriter.Set(Doc, e, v.Key, v.Value, toFeet, Unit == null ? Bare : null);
+                    if (AskedValue.Of(stored, e, v.Key, v.Value) is { } asked)
                     {
                         Values.Add((e.Id, asked));
                     }
@@ -211,11 +214,12 @@ namespace RevitAgent.Bridge.Tools
 
             var created = new List<Made>();
             var neighbours = Neighbours.OfItems(doc, items, unit);
-            void Change() => CreateAll(ctx, doc, unit, items, created);
+            var bare = new BareNumbers(takesUnits: true);
+            void Change() => CreateAll(ctx, doc, unit, items, created, bare);
             WireObject ReadBack() => Result(doc, created, neighbours, unit);
-            var result = items.Any(NeedsGroup)
+            var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => items.Any(NeedsGroup)
                 ? ModelEdit.RunGroup(doc, Tool, Change, failures => CreateLater(created, failures), ReadBack)
-                : ModelEdit.Run(doc, Tool, Change, ReadBack);
+                : ModelEdit.Run(doc, Tool, Change, ReadBack));
             ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
             return result;
         }
@@ -243,7 +247,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, List<Made> created)
+        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, List<Made> created, BareNumbers bare)
         {
             var errors = new List<string>();
             var hint = string.Empty;
@@ -256,7 +260,7 @@ namespace RevitAgent.Bridge.Tools
                 try
                 {
                     var raw = items[i] as WireObject ?? throw ToolArgs.Invalid("must be an object with 'kind'.");
-                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces };
+                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces, Bare = bare };
                     kind = item.ReqStr("kind").ToLowerInvariant();
                     if (!Kinds.TryGetValue(kind, out var handler))
                     {

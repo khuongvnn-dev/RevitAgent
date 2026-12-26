@@ -154,7 +154,7 @@ public class RevitApiMembersTests(ITestOutputHelper output)
         foreach (var (year, file) in Assemblies)
         {
             var units = Members(file, onlyType: "UnitTypeId").Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var wrong = UnitNames.All.Where(n => !units.Contains(n)).ToList();
+            var wrong = UnitNames.All.Concat(BareNumbers.Units).Where(n => !units.Contains(n)).ToList();
             Assert.True(wrong.Count == 0, $"Revit {year} has no unit {string.Join(", ", wrong)}");
         }
     }

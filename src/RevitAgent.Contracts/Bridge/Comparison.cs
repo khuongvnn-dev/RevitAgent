@@ -118,6 +118,9 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>A name or a word. Case and outer spaces do not count, and a scale is the same with and without "1:".</summary>
         public bool Text(string what, string? asked, string? got) => Judge(what, Same(asked, got), asked, got, null);
 
+        /// <summary>Something the caller of this method has compared itself.</summary>
+        public bool Value(string what, bool same, object? asked, object? got) => Judge(what, same, asked, got, null);
+
         /// <summary>Says why the last difference is there, when somebody knows.</summary>
         public void Because(string? reason)
         {
