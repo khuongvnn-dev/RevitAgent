@@ -257,6 +257,39 @@ public class OpeningPlanTests
     }
 
     [Fact]
+    public void ASlabInAShaft_IsCut_OrSaysWhyNot()
+    {
+        // From a live test: 1200 x 800 at 67000,1000 through three slabs of 152.4 mm.
+        List<HostFace> Slab(double top, bool cut)
+        {
+            List<HostFace> faces = [];
+            foreach (var (z, side) in new[] { (top - 152.4, -1), (top, 1) })
+            {
+                var loops = new List<IReadOnlyList<P3>> { new[] { P(60_000, -8000, z), P(80_000, -8000, z), P(80_000, 9000, z), P(60_000, 9000, z) } };
+                if (cut)
+                {
+                    loops.Add([P(66_400, 600, z), P(67_600, 600, z), P(67_600, 1400, z), P(66_400, 1400, z)]);
+                }
+
+                faces.Add(HostFace.Flat(P(0, 0, z), new P3(0, 0, side), loops));
+            }
+
+            return faces;
+        }
+
+        var shaft = new Hole(string.Empty, HostFrame.Slab(new P3(0, 0, 1)), P(67_000, 1000, 5740.4), false, 1200 * Mm, 800 * Mm);
+        var probe = new OutlineProbe([.. shaft.Corners.Select(c => new P3(c.X, c.Y, 0))], HoleMeasure.Anywhere);
+        foreach (var top in new[] { 5740.4, 9804.4, 13_868.4 })
+        {
+            Assert.Null(probe.WhyNotCut(Slab(top, true), 5240.4 * Mm, 13_968.4 * Mm, Unit));
+            Assert.Equal("Revit left it solid", probe.WhyNotCut(Slab(top, false), 5240.4 * Mm, 13_968.4 * Mm, Unit));
+        }
+
+        Assert.StartsWith("it lies below the shaft", probe.WhyNotCut(Slab(5740.4, false), 5740.4 * Mm, 13_968.4 * Mm, Unit));
+        Assert.StartsWith("it lies above the shaft", probe.WhyNotCut(Slab(13_868.4, false), 5740.4 * Mm, 13_800 * Mm, Unit));
+    }
+
+    [Fact]
     public void AHoleThatIsThereAlready_IsToldWhenItIsCloserThanTheGap()
     {
         // The new hole is 200 x 200 around 0,0. Old ones, middle and size: 60 mm beside it; 200 mm beside it; over its corner; inside it.
