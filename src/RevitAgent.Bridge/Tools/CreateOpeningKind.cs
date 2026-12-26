@@ -230,7 +230,7 @@ namespace RevitAgent.Bridge.Tools
                 item.Later = failures =>
                 {
                     cutter.CutProfiles(new List<(Element, Hole)> { (host, hole) }, failures, mustWork: true, () => StopWhenLate(item));
-                    item.Notes.Add("Revit has no round opening for walls: the profile of wall " + Ids.Of(host.Id) + " was edited, so there is no opening element, and the wall keeps its outline when its height changes.");
+                    item.Notes.Add("the round hole is in the profile of wall " + Ids.Of(host.Id) + ": Revit has no element for it, and the wall keeps its outline when its height changes.");
                     Row(null);
                     return new List<ElementId>();
                 };
@@ -443,6 +443,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static (double Width, double Height, bool Round)? SizeOf(CreateItem item)
         {
+            _ = item.Has("rule"); // at a point its shape only repeats what 'sizes' says; the gateway has compared them
             if (!item.Has("sizes"))
             {
                 return null;

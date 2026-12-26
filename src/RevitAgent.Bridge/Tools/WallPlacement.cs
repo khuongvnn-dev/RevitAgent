@@ -68,10 +68,15 @@ namespace RevitAgent.Bridge.Tools
                 return Top == null && !_item.Has("top_offset") ? ((Level?)null, standard) : throw ToolArgs.Invalid("Give the height either in 'set' or with top_level and top_offset, not both.");
             }
 
+            if (Top == null && TopOffset != 0)
+            {
+                throw ToolArgs.Invalid("'top_offset' counts from 'top_level', which is missing: pass 'top_level' too, or for a height of its own leave out 'top_offset' and pass 'set' {\"WALL_USER_HEIGHT_PARAM\": height}.");
+            }
+
             var top = Top ?? above();
             if (top == null)
             {
-                return _item.Has("top_offset") ? throw ToolArgs.Invalid("'top_offset' needs a 'top_level': there is no level above this wall.") : ((Level?)null, standard);
+                return ((Level?)null, standard);
             }
 
             var height = top.ProjectElevation + TopOffset - z;

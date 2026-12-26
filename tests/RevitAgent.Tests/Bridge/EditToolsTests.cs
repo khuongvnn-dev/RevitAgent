@@ -166,6 +166,13 @@ public class EditToolsTests
         { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","view":"L1","refs":["1:outside",2],"points":[[0,0],[9,9]]}]}""", "the face must be one of exterior, interior, core_exterior, core_interior, core_center, center, left, right, front, back, top, bottom; items[0] (dimension): takes 1 point" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"room"},{"kind":"space","all":true}]}""", "items[0] (room): needs 1 point inside closed walls, or all: true with level; items[1] (space): with all needs level" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"room","all":true,"level":"L1","number":"101"}]}""", "with all takes no points and no number" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[900]],"rule":{"shape":"rect"}}]}""", "sizes [[diameter]] is a round hole; a rectangular one is [[width, height]]" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[900,900]],"rule":{"shape":"round"}}]}""", "sizes [[width, height]] is a rectangular hole; a round one is [[diameter]], also in a wall" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[900]],"rule":{"shape":"oval"}}]}""", "rule.shape must be one of rect, round" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"railing","level":"L1"},{"kind":"railing","points":[[0,0]]}]}""", "items[0] (railing): needs points, the path (2 and more), or element: a stair or ramp without railings; items[1] (railing): needs points, the path (2 and more)" },
+        { "model_create_elements", """{"items":[{"kind":"railing","element":[7]}]}""", "units must say" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"room_separation"},{"kind":"room_separation","points":[[0,0]]}]}""", "items[0] (room_separation) needs points; items[1] (room_separation): needs points, 2 and more" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"wall","points":[[0,0],[6000,0]],"level":"L1","top_offset":3000}]}""", "items[0] (wall): top_offset counts from top_level, which is missing: pass top_level too, or for a height of its own leave out top_offset and pass set {" },
         { "model_transform_elements", """{"action":"scale","ids":[1]}""", "'action' must be one of move, copy, rotate, delete" },
         { "model_transform_elements", """{"action":"delete","ids":[]}""", "ids must list" },
         { "model_transform_elements", """{"action":"move","ids":[1]}""", "move needs vector" },
@@ -397,6 +404,38 @@ public class EditToolsTests
         Assert.Equal(50, items[0].GetProperty("rule").GetProperty("step").GetInt32());
         Assert.Equal("dimension", items[3].GetProperty("kind").GetString());
         Assert.Equal("1:exterior", items[3].GetProperty("refs")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Create_ForwardsRailings_SeparationLines_AndTheShapeOfAHoleAtAPoint()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"railing","level":"L1","elevation":100,"points":[[0,0],[3000,0],[3000,2000]],"type":"Railing 1000"},
+              {"kind":"Railing","element":7},
+              {"kind":"Room Separation","level":"L1","points":[[0,0],[3000,0]]},
+              {"kind":"opening","element":7,"points":[4000,0,1200],"sizes":[[900]],"rule":{"shape":"Round"}},
+              {"kind":"opening","element":7,"points":[4000,0,1200],"sizes":[700,2000],"rule":"{\"shape\":\"rect\"}"},
+              {"kind":"wall","points":[[0,0],[6000,0]],"level":"L1","top_offset":0},
+              {"kind":"wall","points":[[0,0],[6000,0]],"level":"L1","top_level":"L2","top_offset":-300}
+            ]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal("railing", items[1].GetProperty("kind").GetString());
+        Assert.Equal("room_separation", items[2].GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task TheSchema_SaysThatARoundHoleAtAPoint_IsADiameter()
+    {
+        // An agent read "shape: rect|round" of the rule, was refused, and took wall openings for rectangular only.
+        await using var sp = TestGateway.BuildProvider(out _);
+        Assert.True(sp.GetRequiredService<ToolRegistry>().TryGet("model_create_elements", out var tool));
+        var item = tool.InputSchema.GetProperty("properties").GetProperty("items").GetProperty("items").GetProperty("properties");
+        Assert.Contains("round", item.GetProperty("sizes").GetProperty("description").GetString());
+        Assert.Contains("wall", item.GetProperty("sizes").GetProperty("description").GetString());
+        Assert.Contains("middle", item.GetProperty("parts").GetProperty("description").GetString()!.Split("tilt")[1]);
     }
 
     [Fact]
