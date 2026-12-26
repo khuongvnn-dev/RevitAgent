@@ -25,6 +25,12 @@ namespace RevitAgent.Contracts.Bridge
             "duplicate", "duplicate_with_detailing", "duplicate_as_dependent",
         };
 
+        /// <summary>
+        /// Values of <c>location_line</c> for kind wall: the line of the wall that <c>points</c> follow. The order is that of Revit's
+        /// WallLocationLine, so the index is the value of the parameter Location Line.
+        /// </summary>
+        public static readonly string[] LocationLines = { "center", "core_center", "exterior", "interior", "core_exterior", "core_interior" };
+
         /// <summary>Values of <c>action</c> in model_transform_elements.</summary>
         public static readonly string[] TransformActions = { "move", "copy", "rotate", "delete", "flip_facing", "flip_hand", "attach_top", "attach_base", "detach" };
 
