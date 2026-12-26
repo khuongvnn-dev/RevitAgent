@@ -27,11 +27,15 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         /// <summary>Largest difference in place and size that counts as right.</summary>
         public const double Tolerance = 1 / 304.8;
 
-        private const double Far = 100; // feet: the axis of the opening is looked at this far on both sides
+        /// <summary>For <c>near</c> in <see cref="Of"/>: the host is known, its height is not.</summary>
+        public const double Anywhere = 300; // feet
 
-        private HoleMeasure(HoleState state) => State = state;
+        private HoleMeasure(HoleState state, P3 middle) => (State, Middle) = (state, middle);
 
         public HoleState State { get; }
+
+        /// <summary>The middle of the hole; without one the middle of the host on the axis that was looked along.</summary>
+        public P3 Middle { get; }
 
         public bool Round { get; private set; }
 
@@ -40,76 +44,125 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
 
         public double Height { get; private set; }
 
-        /// <summary>Between the middle of the opening and the asked place.</summary>
+        /// <summary>Between the middle of the opening and the asked place, square to the axis.</summary>
         public double Off { get; private set; }
 
         /// <summary>Of the host along the opening.</summary>
         public double Depth { get; private set; }
 
-        /// <summary>The face that the opening goes through first, out of the host.</summary>
-        public P3 Normal { get; private set; }
-
         /// <summary>What is there on the axis of the opening.</summary>
-        public static HoleMeasure Of(IReadOnlyList<HostFace> faces, HostFrame frame, P3 center)
+        /// <param name="near">How far along the axis the host may be from <paramref name="center"/>, in feet.</param>
+        public static HoleMeasure Of(IReadOnlyList<HostFace> faces, HostFrame frame, P3 center, double near = 1)
         {
-            var axis = new RunBody(center - (frame.Cut * Far), center + (frame.Cut * Far), true, 0, 0, frame.U);
-            var way = Penetrations.Find(axis, faces, out _).OrderBy(c => Math.Max(c.From - Far, Far - c.To)).FirstOrDefault(c => c.From - Far < 1 && Far - c.To < 1);
+            var far = near + 100;
+            var axis = new RunBody(center - (frame.Cut * far), center + (frame.Cut * far), true, 0, 0, frame.U);
+            double Away(Crossing c) => Math.Max(0, Math.Max(c.From - far, far - c.To));
+            var way = Penetrations.Find(axis, faces, out _).Where(c => Away(c) < near).OrderBy(Away).FirstOrDefault();
             if (way == null)
             {
-                return new HoleMeasure(HoleState.Beside);
+                return new HoleMeasure(HoleState.Beside, center);
             }
 
+            var depth = way.To - way.From;
             if (way.Holes.Count == 0)
             {
-                return new HoleMeasure(HoleState.Solid) { Depth = way.To - way.From, Normal = way.Normal };
+                return new HoleMeasure(HoleState.Solid, way.Middle) { Depth = depth };
             }
 
             var edges = way.Holes.Select(h => Surround.OfLoop(h, axis)).ToList();
-            var worst = edges.OrderByDescending(e => Beside(e)).First();
-            return new HoleMeasure(HoleState.Through)
+            var (x, y) = edges.OrderByDescending(e => Beside(e.Middle)).First().Middle;
+            return new HoleMeasure(HoleState.Through, way.Middle + (axis.Across * x) + (axis.Up * y))
             {
                 Round = edges.All(e => e.Round),
                 Width = edges.Min(e => e.Width),
                 Height = edges.Min(e => e.Height),
-                Off = Beside(worst),
-                Depth = way.To - way.From,
-                Normal = way.Normal,
+                Off = Beside((x, y)),
+                Depth = depth,
             };
         }
 
-        /// <summary>What is wrong with the opening; empty when it is as asked. An opening over the edge of its host has no size to compare.</summary>
-        internal List<string> Problems(Hole asked, CheckUnit unit)
+        /// <summary>The size as it is told: 400 x 200 mm, diameter 150 mm.</summary>
+        internal static string Size(CheckUnit unit, bool round, double width, double height) => (round ? "diameter " : string.Empty) + unit.Size(round, width, height);
+
+        /// <summary>What is wrong with a finished opening, or null when it goes through the host as asked.</summary>
+        internal static string? Wrong(IReadOnlyList<HostFace> faces, Hole asked, CheckUnit unit)
         {
+            var seen = Of(faces, asked.Frame, asked.Center);
+            switch (seen.State)
+            {
+                case HoleState.Solid:
+                    return "the host is still solid there, " + unit.Text(seen.Depth) + " deep";
+                case HoleState.Beside: // over the edge of the host: no edge all around, so only what is gone can be looked at
+                    return IsFree(faces, asked.Frame.Cut, asked.Corners.Select(c => c + ((asked.Center - c).Unit() * (2 * Tolerance)))) ? null : "the host is still solid in a part of it";
+            }
+
             var problems = new List<string>();
-            if (State != HoleState.Through)
+            if (Math.Abs(seen.Width - asked.Width) > Tolerance || Math.Abs(seen.Height - asked.Height) > Tolerance || seen.Round != asked.Round)
             {
-                if (State == HoleState.Solid)
-                {
-                    problems.Add("the host is still solid there, " + unit.Text(Depth) + " deep");
-                }
-
-                return problems;
+                problems.Add("the hole measures " + Size(unit, seen.Round, seen.Width, seen.Height) + ", asked " + Size(unit, asked.Round, asked.Width, asked.Height));
             }
 
-            if (Math.Abs(Width - asked.Width) > Tolerance || Math.Abs(Height - asked.Height) > Tolerance || Round != asked.Round)
+            if (seen.Off > Tolerance)
             {
-                problems.Add("the hole measures " + Shape(Round) + unit.Size(Round, Width, Height) + ", asked " + Shape(asked.Round) + unit.Size(asked.Round, asked.Width, asked.Height));
+                problems.Add("its middle is " + unit.Text(seen.Off) + " beside the place");
             }
 
-            if (Off > Tolerance)
-            {
-                problems.Add("its middle is " + unit.Text(Off) + " beside the place");
-            }
-
-            return problems;
+            return problems.Count == 0 ? null : string.Join("; ", problems);
         }
 
-        /// <summary>The host has no material at any of the <paramref name="points"/>, looking along <paramref name="cut"/>: for an opening of any outline.</summary>
-        internal static bool IsFree(IReadOnlyList<HostFace> faces, P3 cut, IEnumerable<P3> points) =>
-            points.All(p => Of(faces, new HostFrame(cut, cut.AnySquare()), p).State != HoleState.Solid);
+        /// <summary>The free distance around a run in a hole, measured on both faces; null when it does not go through one.</summary>
+        internal static double? ClearanceOf(IReadOnlyList<HostFace> faces, RunCrossing crossing) =>
+            Penetrations.Find(crossing.Body, faces, out _)
+                .Where(c => c.Holes.Count > 0 && c.Middle.DistanceTo(crossing.Crossing.Middle) < Penetrations.Touch + (crossing.Crossing.Thickness / 2))
+                .Select(c => Penetrations.HoleAround(crossing.Body, c)?.Clearance(crossing.Body))
+                .FirstOrDefault();
 
-        private static double Beside(Surround edge) => Math.Sqrt((edge.Middle.X * edge.Middle.X) + (edge.Middle.Y * edge.Middle.Y));
+        /// <summary>The host has no material at any of the <paramref name="points"/>, looking along <paramref name="cut"/>.</summary>
+        internal static bool IsFree(IReadOnlyList<HostFace> faces, P3 cut, IEnumerable<P3> points, double near = 1) =>
+            points.All(p => Of(faces, new HostFrame(cut, cut.AnySquare()), p, near).State != HoleState.Solid);
 
-        private static string Shape(bool round) => round ? "diameter " : string.Empty;
+        private static double Beside((double X, double Y) middle) => Math.Sqrt((middle.X * middle.X) + (middle.Y * middle.Y));
+    }
+
+    /// <summary>
+    /// Looks at an opening of any outline in floors, roofs and ceilings, straight down at places just inside and just outside its edges.
+    /// </summary>
+    internal sealed class OutlineProbe
+    {
+        private static readonly P3 Down = new P3(0, 0, 1);
+
+        private readonly List<P3> _inside = new List<P3>();
+        private readonly List<P3> _outside = new List<P3>();
+        private readonly double _near;
+
+        /// <param name="outline">Its corners in order; only x and y count when <paramref name="near"/> is <see cref="HoleMeasure.Anywhere"/>.</param>
+        public OutlineProbe(IReadOnlyList<P3> outline, double near)
+        {
+            _near = near;
+            var area = outline.Select((p, i) => outline[(i + 1) % outline.Count]).Select((q, i) => (outline[i].X * q.Y) - (outline[i].Y * q.X)).Sum();
+            for (var i = 0; i < outline.Count; i++)
+            {
+                var (a, b) = (outline[i], outline[(i + 1) % outline.Count]);
+                var along = (b - a).Unit();
+                var inward = new P3(-along.Y, along.X, 0) * (Math.Sign(area) * HoleMeasure.Tolerance * 1.5);
+                foreach (var part in new[] { 0.02, 0.5, 0.98 })
+                {
+                    var p = a + ((b - a) * part);
+                    _inside.Add(p + inward);
+                    _outside.Add(p - inward);
+                }
+            }
+        }
+
+        /// <summary>Something of the host lies inside the outline.</summary>
+        public bool Meets(IReadOnlyList<HostFace> faces) => !HoleMeasure.IsFree(faces, Down, _inside, _near);
+
+        /// <summary>The number of places outside the outline where the host is solid.</summary>
+        public int SolidAround(IReadOnlyList<HostFace> faces) => _outside.Count(p => !HoleMeasure.IsFree(faces, Down, new[] { p }, _near));
+
+        /// <summary>What is wrong with the finished opening; null when the host is gone up to the outline and not further.</summary>
+        /// <param name="before"><see cref="SolidAround"/> before it was cut.</param>
+        public string? Wrong(IReadOnlyList<HostFace> faces, int before) =>
+            Meets(faces) ? "the host is still solid in a part of the outline" : SolidAround(faces) < before ? "more of the host is gone than the outline" : null;
     }
 }

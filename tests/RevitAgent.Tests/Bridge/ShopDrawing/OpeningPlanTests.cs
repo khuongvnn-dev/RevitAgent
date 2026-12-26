@@ -82,26 +82,29 @@ public class OpeningPlanTests
     [Fact]
     public void ASlantingRun_NeedsTheWayItMovesSideways()
     {
-        // 30 degrees: 100 / cos + 300 * tan = 115.5 + 173.2
+        // 30 degrees, with the clearance square to the run: (100 + 2 * 50) / cos + 300 * tan = 230.9 + 173.2
         var run = Pipe(100, P(-866.0254, -500, 0), P(866.0254, 500, 0));
         var hole = Around(run, Wall(), WallFrame, """{"clearance":50}""");
-        Assert.Equal((388.675, 200.0), (Math.Round(hole.Width / Mm, 3), Math.Round(hole.Height / Mm, 3)));
+        Assert.Equal((404.145, 200.0), (Math.Round(hole.Width / Mm, 3), Math.Round(hole.Height / Mm, 3)));
         Assert.Contains("slants at 30 degrees", Assert.Single(hole.Notes));
-        Assert.Equal(388.675, Around(run, Wall(), WallFrame, """{"clearance":50}""", round: true).Width / Mm, 2);
+        Assert.Equal(404.145, Around(run, Wall(), WallFrame, """{"clearance":50}""", round: true).Width / Mm, 0.01);
 
-        // The run stays inside the hole on both faces, with the clearance.
-        foreach (var x in new[] { -150.0, 150 })
-        {
-            var y = x * Math.Tan(Math.PI / 6);
-            Assert.Equal(50, (hole.Width / Mm / 2) - Math.Abs(y) - (50 / Math.Cos(Math.PI / 6)), 3);
-        }
+        // Measured in the finished wall the clearance is what was asked, on both faces.
+        var cut = Wall(300, (0, 0, 404.145, 200, false));
+        Assert.Equal(50, HoleMeasure.ClearanceOf(cut, Assert.Single(hole.Crossings))!.Value / Mm, 2);
+        var duct = Duct(400, 200, P(-866.0254, -500, 0), P(866.0254, 500, 0));
+        hole = Around(duct, Wall(), WallFrame, """{"clearance":50}""");
+        Assert.Equal(50, HoleMeasure.ClearanceOf(Wall(300, (0, 0, hole.Width / Mm, hole.Height / Mm, false)), hole.Crossings[0])!.Value / Mm, 2);
+        hole = Around(duct, Wall(), WallFrame, """{"clearance":50}""", round: true);
+        Assert.InRange(HoleMeasure.ClearanceOf(Wall(300, (0, 0, hole.Width / Mm, 0, true)), hole.Crossings[0])!.Value / Mm, 49.5, 75);
     }
 
     [Fact]
     public void AFallOfADrain_IsNoSlant()
     {
         var hole = Around(Pipe(100, P(-1000, 0, 10), P(1000, 0, -10)), Wall(), WallFrame);
-        Assert.Equal(("200 x 250 mm", 0), (Size(hole), hole.Notes.Count)); // 3 mm lower on the other side: 203 mm needed
+        Assert.Equal(("200 x 200 mm", 0), (Size(hole), hole.Notes.Count)); // 3 mm lower on the other side
+        Assert.Equal(48.5, HoleMeasure.ClearanceOf(Wall(300, (0, 0, 200, 200, false)), hole.Crossings[0])!.Value / Mm, 1); // this is what the row tells
     }
 
     [Fact]
@@ -201,15 +204,14 @@ public class OpeningPlanTests
 
     private static Hole Asked(double width, double height, bool round = false) => new("1", WallFrame, P(0, 100, 50), round, width * Mm, height * Mm);
 
-    private static List<string> Check(Hole asked, params (double X, double Y, double W, double H, bool Round)[] holes) =>
-        HoleMeasure.Of(Wall(300, holes), asked.Frame, asked.Center).Problems(asked, Unit);
+    private static string? Check(Hole asked, params (double X, double Y, double W, double H, bool Round)[] holes) => HoleMeasure.Wrong(Wall(300, holes), asked, Unit);
 
     [Fact]
     public void AHoleAsAsked_HasNoProblem()
     {
-        Assert.Empty(Check(Asked(400, 200), (100, 50, 400, 200, false)));
-        Assert.Empty(Check(Asked(400, 200), (100.6, 50, 400.5, 200, false)));
-        Assert.Empty(Check(Asked(200, 200, true), (100, 50, 200, 200, true), (1000, 50, 200, 200, true)));
+        Assert.Null(Check(Asked(400, 200), (100, 50, 400, 200, false)));
+        Assert.Null(Check(Asked(400, 200), (100.6, 50, 400.5, 200, false)));
+        Assert.Null(Check(Asked(200, 200, true), (100, 50, 200, 200, true), (1000, 50, 200, 200, true)));
         var measured = HoleMeasure.Of(Wall(300, (100, 50, 400, 200, false)), WallFrame, P(0, 100, 50));
         Assert.Equal((HoleState.Through, 300.0), (measured.State, Math.Round(measured.Depth / Mm, 6)));
     }
@@ -217,19 +219,45 @@ public class OpeningPlanTests
     [Fact]
     public void WhatIsWrongWithAHole_IsToldInNumbers()
     {
-        Assert.Equal(["the host is still solid there, 300 mm deep"], Check(Asked(400, 200)));
-        Assert.Equal(["the hole measures 380 x 200 mm, asked 400 x 200 mm"], Check(Asked(400, 200), (100, 50, 380, 200, false)));
-        Assert.Equal(["its middle is 25 mm beside the place"], Check(Asked(400, 200), (125, 50, 400, 200, false)));
-        Assert.Equal(["the hole measures 200 x 200 mm, asked diameter 200 mm"], Check(Asked(200, 200, true), (100, 50, 200, 200, false)));
+        Assert.Equal("the host is still solid there, 300 mm deep", Check(Asked(400, 200)));
+        Assert.Equal("the hole measures 380 x 200 mm, asked 400 x 200 mm", Check(Asked(400, 200), (100, 50, 380, 200, false)));
+        Assert.Equal("its middle is 25 mm beside the place", Check(Asked(400, 200), (125, 50, 400, 200, false)));
+        Assert.Equal("the hole measures 200 x 200 mm, asked diameter 200 mm", Check(Asked(200, 200, true), (100, 50, 200, 200, false)));
     }
 
     [Fact]
-    public void AnOpeningOfAnyOutline_IsProbedAtPoints()
+    public void AnOpeningOverTheEdgeOfItsHost_IsLookedAtInItsCorners()
     {
-        var host = Wall(300, (0, 0, 400, 400, false));
-        Assert.True(HoleMeasure.IsFree(host, new P3(1, 0, 0), [P(0, -190, -190), P(0, 190, 190)]));
-        Assert.False(HoleMeasure.IsFree(host, new P3(1, 0, 0), [P(0, 0, 0), P(0, 210, 0)]));
-        Assert.Equal(HoleState.Beside, HoleMeasure.Of(host, WallFrame, P(0, 9000, 0)).State);
+        HostFace Face(double x, double side) => HostFace.Flat(P(x, 0, 0), new P3(side, 0, 0), [new[] { P(x, -5000, 0), P(x, 5000, 0), P(x, 5000, 3000), P(x, 2100, 3000), P(x, 2100, 2800), P(x, 1900, 2800), P(x, 1900, 3000), P(x, -5000, 3000) }]);
+        List<HostFace> notched = [Face(-150, -1), Face(150, 1)];
+        Assert.Null(HoleMeasure.Wrong(notched, new Hole("1", WallFrame, P(0, 2000, 3000), false, 200 * Mm, 400 * Mm), Unit));
+        Assert.Equal("the host is still solid in a part of it", HoleMeasure.Wrong(notched, new Hole("1", WallFrame, P(0, 2000, 3000), false, 260 * Mm, 400 * Mm), Unit));
+        Assert.Equal(HoleState.Beside, HoleMeasure.Of(notched, WallFrame, P(0, 9000, 0)).State);
+    }
+
+    [Fact]
+    public void AnOpeningOfAnyOutline_IsProbedAlongItsEdges()
+    {
+        List<HostFace> Slab(params (double X, double Y, double W, double H, bool Round)[] holes) => Plate(new P3(0, 0, 1), new P3(1, 0, 0), 200, holes);
+        P3[] outline = [P(-500, -300, 0), P(500, -300, 0), P(500, 300, 0), P(-500, 300, 0)];
+        foreach (var probe in new[] { new OutlineProbe(outline, 1), new OutlineProbe([.. outline.Reverse()], HoleMeasure.Anywhere) })
+        {
+            var before = probe.SolidAround(Slab());
+            Assert.Equal((12, true), (before, probe.Meets(Slab())));
+            Assert.Null(probe.Wrong(Slab((0, 0, 1000, 600, false)), before));
+            Assert.Equal("the host is still solid in a part of the outline", probe.Wrong(Slab((0, 0, 1000, 590, false)), before));
+            Assert.Equal("more of the host is gone than the outline", probe.Wrong(Slab((0, 0, 1010, 600, false)), before));
+        }
+    }
+
+    [Fact]
+    public void TheHeightOfAHost_CanBeUnknown()
+    {
+        var slab = Plate(new P3(0, 0, 1), new P3(1, 0, 0), 200);
+        var frame = HostFrame.Slab(new P3(0, 0, 1));
+        Assert.Equal(HoleState.Beside, HoleMeasure.Of(slab, frame, P(0, 0, 9000)).State);
+        var seen = HoleMeasure.Of(slab, frame, P(0, 0, 9000), HoleMeasure.Anywhere);
+        Assert.Equal((HoleState.Solid, 0.0), (seen.State, Math.Round(seen.Middle.Z, 9)));
     }
 
     [Theory]

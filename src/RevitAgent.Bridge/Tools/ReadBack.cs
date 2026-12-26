@@ -43,6 +43,8 @@ namespace RevitAgent.Bridge.Tools
             { "inline_part", MepReadBack.InlinePart },
             { "insulation", MepReadBack.Insulation },
             { "mep_type", MepReadBack.Type },
+            { CreateOpeningKind.Opening, CreateOpeningKind.Compare },
+            { CreateDimensionKind.Dimension, CreateDimensionKind.Compare },
         };
 
         /// <summary>One comparison per element of every item. Reading never fails the call: the elements are made by now.</summary>

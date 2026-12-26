@@ -107,6 +107,18 @@ public class DimensionPlanTests
         Assert.Equal(0, differing);
     }
 
+    [Fact]
+    public void TheReferencesOfTheFinishedDimension_AreNamed_AlsoTwoFacesOfOneWall()
+    {
+        var plan = Plan(Line(1, P(0, 0, 0), Y), Plane(2, "exterior", P(1500, 0, 0), X), Plane(2, "interior", P(1700, 0, 0), X), Line(3, P(4000, 0, 0), Y));
+        var keys = plan.Stops.ToDictionary(s => s, s => (string?)(s.Name + "/key"));
+        List<string?> Names((long, string?)[] listed) => [.. plan.InOrder(listed, keys).Select(s => s?.Name)];
+        Assert.Equal(["1:center", "2:exterior", "2:interior", "3:center"], Names([(1, null), (2, null), (2, null), (3, null)]));
+        Assert.Equal(["3:center", "2:interior", "2:exterior", "1:center"], Names([(3, null), (2, null), (2, null), (1, null)]));
+        Assert.Equal(["1:center", "2:interior", "2:exterior", "3:center"], Names([(1, null), (2, "2:interior/key"), (2, null), (3, null)]));
+        Assert.Equal(["1:center", null], Names([(1, null), (9, null)]));
+    }
+
     [Theory]
     [InlineData("""["123:exterior", 456, "7: Core Center"]""", "")]
     [InlineData("""["123:outside", 456]""", "the face must be one of exterior, interior, core_exterior")]

@@ -193,6 +193,30 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             return (through + (Direction * (Stops[0].At - at - Margin)), through + (Direction * (Stops[Stops.Count - 1].At - at + Margin)));
         }
 
+        /// <summary>
+        /// The stops in the order in which Revit lists the references of the finished dimension; null for one that nobody asked for. Two faces of one
+        /// wall have the same id, so their references are compared by <paramref name="keys"/>, and when Revit writes these otherwise, by their order.
+        /// </summary>
+        public List<DimensionStop?> InOrder(IReadOnlyList<(long Id, string? Key)> listed, IReadOnlyDictionary<DimensionStop, string?> keys)
+        {
+            var free = Stops.ToList();
+            var known = listed.Select(r => Stops.Where(s => s.Ref.Id == r.Id).ToList()).Where(s => s.Count == 1).Select(s => s[0].At).ToList();
+            var backward = known.Count > 1 && known[0] > known[known.Count - 1];
+            var result = new List<DimensionStop?>();
+            foreach (var (id, key) in listed)
+            {
+                var of = free.Where(s => s.Ref.Id == id).ToList();
+                var stop = of.FirstOrDefault(s => key != null && keys.TryGetValue(s, out var own) && own == key) ?? (backward ? of.LastOrDefault() : of.FirstOrDefault());
+                result.Add(stop);
+                if (stop != null)
+                {
+                    free.Remove(stop);
+                }
+            }
+
+            return result;
+        }
+
         /// <summary>What the coordinates say the distance between two stops is; null when one of them is only known roughly.</summary>
         public static double? Expected(DimensionStop a, DimensionStop b) => a.Option.Exact && b.Option.Exact ? Math.Abs(a.At - b.At) : (double?)null;
 

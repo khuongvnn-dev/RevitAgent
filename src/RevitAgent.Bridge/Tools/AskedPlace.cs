@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Mep;
+    using RevitAgent.Contracts.Bridge.ShopDrawing;
 
     /// <summary>
     /// What a handler of model_create_elements understood from an item, kept for <see cref="ReadBack"/>. Lengths and points are feet from
@@ -44,6 +45,12 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>What a pipe or duct type was given for each part of its routing, by name.</summary>
         public List<(MepRoutingWord Word, List<string> Names)> Routing { get; } = new List<(MepRoutingWord Word, List<string> Names)>();
+
+        /// <summary>New openings, each with its host and the hole it was to become.</summary>
+        public List<(ElementId Opening, ElementId Host, Hole Hole)> Holes { get; } = new List<(ElementId Opening, ElementId Host, Hole Hole)>();
+
+        /// <summary>A new chain of dimensions with the references it holds on to.</summary>
+        public (DimensionPlan Plan, DimensionReferences Finder)? Chain { get; set; }
 
         /// <summary>How many ends of each new element were connected when its item was done; set by the dispatcher.</summary>
         public Dictionary<ElementId, int> Connected { get; set; } = new Dictionary<ElementId, int>();

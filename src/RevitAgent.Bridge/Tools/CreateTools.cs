@@ -182,8 +182,8 @@ namespace RevitAgent.Bridge.Tools
 
     /// <summary>
     /// model_create_elements: creates building elements, MEP curves, levels, grids, family instances, drawings, materials and types in
-    /// one transaction. Each kind is one handler in one of the Create...Kinds classes. Stairs are checked in their turn but made after all
-    /// other items, in a transaction group around the whole call, which is still all or nothing and one undo step.
+    /// one transaction. Each kind is one handler in one of the Create...Kinds classes. Stairs and round holes in walls are checked in their
+    /// turn but made after all other items, in a transaction group around the whole call, which is still all or nothing and one undo step.
     /// </summary>
     internal static class CreateTools
     {
@@ -193,7 +193,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
             CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers,
-            CreateSleeveKind.Handlers, CreateHangerKind.Handlers);
+            CreateSleeveKind.Handlers, CreateHangerKind.Handlers, CreateOpeningKind.Handlers, CreateDimensionKind.Handlers);
 
         public static object? Create(ToolContext ctx)
         {
@@ -209,15 +209,16 @@ namespace RevitAgent.Bridge.Tools
             var neighbours = Neighbours.OfItems(doc, items, unit);
             void Change() => CreateAll(ctx, doc, unit, items, created);
             WireObject ReadBack() => Result(doc, created, neighbours, unit);
-            var result = items.Any(IsStair)
+            var result = items.Any(NeedsGroup)
                 ? ModelEdit.RunGroup(doc, Tool, Change, failures => CreateLater(created, failures), ReadBack)
                 : ModelEdit.Run(doc, Tool, Change, ReadBack);
             ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
             return result;
         }
 
-        private static bool IsStair(object? item) =>
-            item is WireObject raw && string.Equals(WireValues.AsString(raw["kind"])?.Trim(), CreateRoofStairKinds.Stair, StringComparison.OrdinalIgnoreCase);
+        /// <summary>A stair, or an opening that may be a round one in a wall: they have a step in an edit mode of their own.</summary>
+        private static bool NeedsGroup(object? item) =>
+            item is WireObject raw && WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening;
 
         private static void CreateLater(List<Made> created, ModelEdit.FailureCollector failures)
         {

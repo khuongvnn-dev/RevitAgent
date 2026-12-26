@@ -177,7 +177,7 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             }
 
             var f = frame.Value;
-            var (w, h) = Shadow(run, way, f, round);
+            var (w, h) = Shadow(run, way, f, round, rule.Clearance);
             if (!(rule.SizeFor(new RunBody(run.From, run.To, round, w, h, run.Across), round, unit, out var why) is { } size))
             {
                 return No(why!);
@@ -194,14 +194,26 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         }
 
         /// <summary>
-        /// The size of the straight hole that a run needs, without clearance: its profile as it is cut by the faces, and the way it moves sideways
-        /// between them. For a round hole both numbers are the diameter.
+        /// What must go straight through the hole, to which the rule adds the clearance on both sides: the profile of the run as it is cut by the
+        /// faces, and the way it moves sideways between them. The clearance counts square to the run, so on a slant it takes more of the hole; that
+        /// part is in here. For a round hole both numbers are the diameter.
         /// </summary>
-        internal static (double Width, double Height) Shadow(RunBody run, Crossing way, HostFrame frame, bool round)
+        internal static (double Width, double Height) Shadow(RunBody run, Crossing way, HostFrame frame, bool round, double clearance)
         {
+            var slants = way.Angle > SleeveRule.SquareWithin; // the fall of a drain is no slant: it would only take the next size
             var speed = run.Along.Dot(way.Normal);
-            var shift = way.Exit - way.Enter;
-            P3 OnFace(P3 axis) => axis - (way.Normal * (run.Along.Dot(axis) / speed)); // a point of the profile goes along the run until it meets the face
+            var shift = slants ? way.Exit - way.Enter : default;
+            P3 OnFace(P3 axis) => slants ? axis - (way.Normal * (run.Along.Dot(axis) / speed)) : axis; // a point of the profile goes along the run until it meets the face
+            var corners = round && !run.Round; // of a duct in a round hole
+            var more = corners ? clearance * (slants ? (1 / Math.Abs(speed)) - 1 : 0) : -clearance;
+            run = corners ? run : new RunBody(run.From, run.To, run.Round, run.Width, run.Height, run.Across, clearance);
+            var (width, height) = Outline(run, OnFace, shift, frame, round);
+            return (width + (2 * more), height + (2 * more));
+        }
+
+        private static (double Width, double Height) Outline(RunBody run, Func<P3, P3> onFace, P3 shift, HostFrame frame, bool round)
+        {
+            P3 OnFace(P3 axis) => onFace(axis);
             if (!round)
             {
                 double Size(P3 axis) => (2 * Reach(run, OnFace(axis))) + Math.Abs(shift.Dot(axis));
