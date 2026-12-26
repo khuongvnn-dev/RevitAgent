@@ -15,7 +15,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             var result = new CheckResult(CheckVocabulary.OpenEnds);
             var scope = new HashSet<long>(run.Elements.Select(e => Ids.Of(e.Id)));
-            var (ends, owners) = (new List<OpenEnd>(), new List<Element>());
+            var (ends, owners) = (new List<OpenEnd>(), new List<(Element Element, int Connector)>());
             var runs = new List<(long Element, string Kind, RunBody Body)>();
 
             // The other end may lie outside the scope, so the whole model is read; only the ends of the scope are reported.
@@ -38,7 +38,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 foreach (var c in all.Where(c => !c.IsConnected))
                 {
                     ends.Add(new OpenEnd(id, ModelSource.Of(c.Origin), c.Domain.ToString()));
-                    owners.Add(e);
+                    owners.Add((e, c.Id));
                 }
 
                 if (all.Count > 0 && MepReader.IsRun(e) && MepReader.Body(e, out _) is { } body)
@@ -57,11 +57,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                     continue;
                 }
 
-                var (end, owner, other, side) = (ends[i], owners[i], nearest[i], sides.TryGetValue(i, out var s) ? s : (Run: -1, Gap: 0));
+                var (end, owner, other, side) = (ends[i], owners[i].Element, nearest[i], sides.TryGetValue(i, out var s) ? s : (Run: -1, Gap: 0));
                 var isNear = other.Index >= 0 && other.Distance <= OpenEnds.NearMiss;
+                if (isNear && side.Run >= 0 && runs[side.Run].Element == ends[other.Index].Element)
+                {
+                    side = (-1, 0); // the end of that run is what is missing, not a tee in its side
+                }
+
                 near += isNear ? 1 : 0;
                 atSide += side.Run >= 0 ? 1 : 0;
-                result.Add(isNear ? other.Distance : side.Run >= 0 ? OpenEnds.NearMiss + 1 : 1000 + Math.Min(other.Distance, 1e9), () =>
+                result.Add(isNear ? other.Distance : side.Run >= 0 ? OpenEnds.NearMiss + 1 : 1000 + Math.Min(other.Distance, 1e9), end.Element + "/" + owners[i].Connector, () =>
                 {
                     var o = run.Describe(owner);
                     if (MepReader.SizeText(owner) is { Length: > 0 } size)
@@ -123,7 +128,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
 
                     bad++;
-                    result.Add(0, () => new WireObject
+                    result.Add(0, joint.Key + string.Join(",", joint.Differences.Select(d => d.What)), () => new WireObject
                     {
                         { "problem", "joint" }, { "a", run.Describe(e) }, { "b", run.Describe(joint.Other) }, { "at", run.Unit.Point(joint.A.At) },
                         {
@@ -156,7 +161,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     if (wrong.Count > 0)
                     {
                         wrongSizes++;
-                        result.Add(1, () => With(run.Describe(e), ("problem", "size_not_in_table"), ("size", wrong.Select(w => run.Unit.Length(w.Size)).ToList()), ("nearest_in_table", wrong.Select(w => run.Unit.Length(w.Nearest)).ToList())));
+                        result.Add(1, "size " + Ids.Of(e.Id), () => With(run.Describe(e), ("problem", "size_not_in_table"), ("size", wrong.Select(w => run.Unit.Length(w.Size)).ToList()), ("nearest_in_table", wrong.Select(w => run.Unit.Length(w.Nearest)).ToList()), ("table", run.Sizes.NameFor(e))));
                     }
                 }
                 else if (IsElbow(e) && MepReader.Ends(e) is { Count: 2 } ends)
@@ -166,7 +171,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     if (Joints.OddBy(turn) is { } by)
                     {
                         odd++;
-                        result.Add(2, () => With(run.Describe(e), ("problem", "elbow_angle"), ("angle", Math.Round(turn, 2)), ("off_by", Math.Round(by, 2)), ("at", run.Unit.Point(ModelSource.Of(ends[0].Origin)))));
+                        result.Add(2, "elbow " + Ids.Of(e.Id), () => With(run.Describe(e), ("problem", "elbow_angle"), ("angle", Math.Round(turn, 2)), ("off_by", Math.Round(by, 2)), ("at", run.Unit.Point(Joints.Corner(ModelSource.Of(ends[0].Origin), MepReader.Out(ends[0]), ModelSource.Of(ends[1].Origin), MepReader.Out(ends[1]))))));
                     }
                 }
             }

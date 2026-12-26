@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
 
@@ -30,6 +31,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var result = new CheckResult(CheckVocabulary.Penetrations) { Of = "runs" };
             var places = Places(run, result);
             int none = 0, holes = 0, sleeves = 0, windows = 0, inside = 0, inLinks = 0;
+            var tally = new HostTally();
             foreach (var place in places)
             {
                 var problems = place.Problems(run);
@@ -39,7 +41,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 windows += place.Opening == "door_or_window" ? 1 : 0;
                 inside += place.Passing.Through ? 0 : 1;
                 inLinks += place.HostSource.Link == null ? 0 : 1;
-                result.Add(place.Opening == "none" ? 0 : 1, () => place.ToWire(run, problems), problems.Count > 0);
+                tally.Add(place.Kind, place.HostSource.Link == null ? null : place.HostSource.Doc.Title, place.Opening);
+
+                // A missing opening in a beam or a bearing wall first, partitions last.
+                result.Add((place.Opening == "none" ? 0 : 100) + HostKinds.Rank(place.Kind), place.Passing.Chain + ">" + place.Passing.Host + ":" + string.Join(",", place.Passing.Runs) + ":" + place.Opening, () => place.ToWire(run, problems), problems.Count > 0);
             }
 
             result.Summary["without_opening"] = none;
@@ -48,6 +53,24 @@ namespace RevitAgent.Bridge.Tools.Checks
             result.Summary["through_doors_or_windows"] = windows;
             result.Summary["end_inside"] = inside;
             result.Summary["hosts_in_links"] = inLinks;
+            result.Summary["by_host"] = tally.Rows().Select(r =>
+            {
+                var o = new WireObject { { "host", r.Kind }, { "crossings", r.Crossings } };
+                foreach (var (opening, name) in new[] { ("none", "without_opening"), ("sleeve", "with_sleeve"), ("hole", "with_hole"), ("door_or_window", "through_doors_or_windows") })
+                {
+                    if (r.Openings.TryGetValue(opening, out var n))
+                    {
+                        o[name] = n;
+                    }
+                }
+
+                if (r.Link.Length > 0)
+                {
+                    o["link"] = r.Link;
+                }
+
+                return o;
+            }).ToList();
             return result;
         }
 
@@ -145,6 +168,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             result.Checked = runs.Count - pairs.Values.SelectMany(r => r).Distinct().Count(); // what is left has a host that was not looked at
+            // By the id of the run: Revit gives connectors, and with them the pieces of a run, in another order every time.
+            crossings = crossings.OrderBy(c => c.Runs[0]).ThenBy(c => c.Host, StringComparer.Ordinal).ThenBy(c => c.Crossing.From).ToList();
             places.AddRange(Penetrations.Joined(crossings).Select(c => new Place(c, hostOf[c.Host].Source, hostOf[c.Host].Host)));
             FindSleeves(run, places, result);
             return places;
@@ -239,6 +264,10 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public Element Host { get; }
 
+            /// <summary>One of <see cref="HostKinds"/>.</summary>
+            public string Kind => HostKinds.Of(Host.Category == null ? null : Ids.BuiltInCategoryName(Host.Category.Id),
+                Host is Wall wall ? wall.StructuralUsage != StructuralWallUsage.NonBearing : Host.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.AsInteger() == 1);
+
             /// <summary>The free opening in the host itself; null when the run goes through the material.</summary>
             public Surround? Hole { get; }
 
@@ -308,7 +337,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var o = new WireObject
                 {
                     { "run", first },
-                    { "host", run.Describe(Host, HostSource) },
+                    { "host", MepCheck.With(run.Describe(Host, HostSource), ("is", Kind)) },
                     { "at", unit.Point(crossing.Middle) },
                     { "thickness", unit.Length(crossing.Thickness) },
                     { "angle_from_square", Math.Round(crossing.Angle, 1) },

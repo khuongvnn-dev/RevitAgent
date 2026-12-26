@@ -34,9 +34,13 @@ namespace RevitAgent.Bridge.Tools.Checks
             Rules = ReadRules(args);
             Clock = new CheckClock(Math.Max(1, Math.Min(args.Long("max_seconds") ?? CheckVocabulary.DefaultSeconds, CheckVocabulary.MaxSeconds)));
             Elements = Scope(args, out _scopeGiven);
+            Question = string.Join("|", new[] { "ids", "categories", "view_id", "level", "against", "sleeves", "rules" }.Select(n => WireJson.Serialize(args.Raw[n])).Concat(new[] { Doc.PathName, Doc.Title, Clearance.ToString("R", System.Globalization.CultureInfo.InvariantCulture) }));
         }
 
         public Document Doc { get; }
+
+        /// <summary>Everything that decides what is found, to compare only calls that asked the same.</summary>
+        public string Question { get; }
 
         public CheckUnit Unit { get; }
 
@@ -73,7 +77,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>Every pipe, duct, tray, conduit, fitting, accessory and piece of equipment of the model with a connector, in the scope or not.</summary>
         public List<Element> MepElements => _mep ??= new FilteredElementCollector(Doc).WhereElementIsNotElementType()
             .WherePasses(new LogicalOrFilter(new List<ElementFilter> { new ElementClassFilter(typeof(MEPCurve)), new ElementClassFilter(typeof(FamilyInstance)), new ElementClassFilter(typeof(FabricationPart)) }))
-            .Where(e => ModelSource.IsBuilt(e) && MepReader.IsMep(e)).ToList();
+            .Where(e => ModelSource.IsBuilt(e) && MepReader.IsMep(e)).OrderBy(e => Ids.Of(e.Id)).ToList();
 
         public SizeTables Sizes => _sizes ??= new SizeTables(Doc);
 
@@ -229,7 +233,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 _leftOut["demolished"] = demolished;
             }
 
-            return result;
+            return result.OrderBy(e => Ids.Of(e.Id)).ToList(); // the same order in every call
         }
     }
 

@@ -155,6 +155,111 @@ public class SleeveTests
     public void TheLength_CoversTheWayThroughTheHost(double thickness, double angle, double size, double extend, double length) =>
         Assert.Equal(length, Rule(FormattableString.Invariant($$"""{"clearance":0,"sizes":[100],"extend":{{extend}}}""")).LengthFor(thickness * Mm, angle, size * Mm) / Mm, 3);
 
+    [Theory] // steel webs, a wall and wide concrete beams, with the lengths a real drawing has there
+    [InlineData(19, 0, "300 mm")]
+    [InlineData(300, 0, "300 mm")]
+    [InlineData(300.04, 0, "300 mm")]
+    [InlineData(300, 10, "600 mm")]
+    [InlineData(450, 0, "600 mm")]
+    [InlineData(500, 0, "600 mm")]
+    [InlineData(620, 10, "the way through the host with rule.extend is 640 mm and the longest of rule.lengths is 600 mm")]
+    public void StockLengths_TheNextLongerOneIsTaken_CentredOnTheHost(double thickness, double extend, string expected)
+    {
+        var rule = Rule(FormattableString.Invariant($$"""{"clearance":10,"sizes":[100],"lengths":[600,300],"extend":{{extend}}}"""));
+        var place = Assert.Single(Plan(rule, Cross(Pipe(48.6), Wall(0, thickness))));
+        Assert.Equal(expected, place.Why ?? Unit.Text(place.Length));
+        Assert.Equal(thickness / 2, place.Middle.X / Mm, 6);
+        Assert.Empty(place.Notes);
+        Assert.True(rule.HasLengths);
+    }
+
+    [Fact]
+    public void AFixedLength_IsTakenAlways_AndTellsWhereItIsTooShort()
+    {
+        var rule = Rule("""{"clearance":10,"sizes":[100],"lengths":300}""");
+        Assert.Equal(300, Assert.Single(Plan(rule, Cross(Pipe(48.6), Wall(0, 12)))).Length / Mm, 6);
+        var wide = Assert.Single(Plan(rule, Cross(Pipe(48.6), Wall(0, 450))));
+        Assert.Equal((300.0, null), (Math.Round(wide.Length / Mm, 6), wide.Why));
+        Assert.True(wide.NeedsLook);
+        Assert.Equal("the fixed length of rule.lengths is 150 mm shorter than the way through the host", Assert.Single(wide.Notes));
+    }
+
+    [Theory]
+    [InlineData("""{"clearance":10,"sizes":[100],"lengths":[]}""", "rule.lengths must list the stock lengths")]
+    [InlineData("""{"clearance":10,"sizes":[100],"lengths":"long"}""", "rule.lengths must list the stock lengths")]
+    [InlineData("""{"clearance":10,"sizes":[100],"lengths":[[100,300]]}""", "rule.lengths must list the stock lengths")]
+    [InlineData("""{"clearance":10,"sizes":[100],"lengths":0}""", "rule.lengths must be a number above 0")]
+    public void WrongLengths_AreToldWithTheFix(string json, string expected) => Assert.Contains(expected, string.Join("; ", SleeveRule.Problems(json, "mm")));
+
+    [Fact]
+    public void LongSleevesInTwoHostsOfOneRun_ThatRunIntoEachOther_AreTold_WithTheJoinThatHelps()
+    {
+        var run = Pipe(48.6);
+        RunCrossing[] webs() => [Cross(run, Wall(0, 20), "a"), Cross(run, Wall(200, 20), "b"), Cross(run, Wall(700, 20), "c")];
+        var places = Plan(Rule("""{"clearance":10,"sizes":[100],"lengths":[300]}"""), webs());
+        Assert.Equal([true, true, false], places.OrderBy(p => p.Middle.X).Select(p => p.NeedsLook));
+        Assert.Contains("overlaps the next sleeve of the same run by 100 mm: rule.join 180 mm gives both hosts one sleeve", places.SelectMany(p => p.Notes));
+        Assert.All(places, p => Assert.Equal(0, p.Group)); // no opening for several runs is meant
+        Assert.Equal(2, Plan(Rule("""{"clearance":10,"sizes":[100],"lengths":[300],"join":180}"""), webs()).Count);
+        Assert.All(Plan(Rule("""{"clearance":10,"sizes":[100]}"""), webs()), p => Assert.Empty(p.Notes));
+    }
+
+    [Fact]
+    public void ALongSleeve_ThatReachesTheElbowBehindAWeb_IsTold()
+    {
+        var place = Assert.Single(Plan(Rule("""{"clearance":10,"sizes":[100],"lengths":[300]}"""), Cross(Pipe(48.6, to: P(100, 0, 0)), Wall(0, 20))));
+        Assert.Null(place.Why);
+        Assert.Equal("the sleeve reaches 60 mm beyond the end of the run: check that the fitting there fits into it", Assert.Single(place.Notes));
+    }
+
+    // ---- what is told about all places ----
+
+    private static List<string> Notes(List<SleevePlace> places, string rule, SleevePose pose = SleevePose.Level, string unit = "mm") =>
+        SleeveReport.Notes(places, Rule(rule), pose, CheckUnit.Of(unit)!, _ => "Floors");
+
+    [Fact]
+    public void SleevesAsShortAsAWeb_AreTold_WithTheWayToLongerOnes()
+    {
+        const string rule = """{"clearance":10,"sizes":[100]}""";
+        var places = Plan(Rule(rule), Cross(Pipe(48.6), Wall(0, 12), "a", 1), Cross(Pipe(48.6, P(-1000, 900, 0), P(1000, 900, 0)), Wall(0, 19), "a", 2), Cross(Pipe(48.6, P(-1000, 1800, 0), P(1000, 1800, 0)), Wall(0, 300), "b", 3));
+        var note = Notes(places, rule)[1];
+        Assert.StartsWith("2 sleeve(s) are only 12 mm to 19 mm long", note);
+        Assert.Contains("rule.lengths [300, 600], or one fixed length, rule.lengths 300", note);
+        Assert.Contains("rule.lengths [11.811, 23.622]", Notes(places, rule, unit: "in")[1]);
+        Assert.Single(Notes(places, """{"clearance":10,"sizes":[100],"lengths":20}""")); // asked for
+    }
+
+    [Fact]
+    public void RisersThatTheFamilyCannotFollow_AreCountedApart_WithWhatToLookFor()
+    {
+        RunCrossing Riser(double x, long id) => Cross(Pipe(48.6, P(x, 0, -1000), P(x, 0, 1000)), Slab(0, 200), "slab", id);
+        const string rule = """{"clearance":10,"sizes":[100]}""";
+        var crossings = new[] { Riser(0, 1), Riser(500, 2), Cross(Pipe(48.6), Wall(0, 300), "wall", 3), Cross(Pipe(300), Wall(0, 300), "wall", 4), Cross(Pipe(48.6, P(-1000, 900, 0), P(1000, 900, 0)), Wall(0, 300), "wall", 5) };
+        var places = SleevePlan.Make(crossings, Rule(rule), true, SleevePose.Level, Unit, c => c.Runs[0] == 5 ? "has the sleeve 7 already" : null);
+        var notes = Notes(places, rule);
+        Assert.Equal("1 sleeve(s) placed and measured at 5 place(s); 1 had one or a door already; 2 got none because this family cannot stand up; 1 got none for another reason (why_not in 'rows').", notes[0]);
+        Assert.StartsWith("still without a sleeve: 2 penetration(s) (Floors 2). Report this number, or close them: family_search with words [\"sleeve\", \"floor sleeve\"]", notes[1]);
+        Assert.Equal([4L, 1, 2, 3, 5], places.OrderBy(SleeveReport.Order).ThenBy(p => p.Runs.First()).Select(p => p.Runs.First()));
+    }
+
+    [Fact]
+    public void WhatHasASleeve_IsNamedWithItsTypeAndItsLink()
+    {
+        Assert.Equal("has the sleeve 55 (Sleeve: Round) in the link 'Structure' already", SleeveReport.Taken(true, 55, "Sleeve: Round", "Structure", []));
+        Assert.Equal("has the sleeve 55 already, but the sleeve is 170 mm shorter than the way through the host", SleeveReport.Taken(true, 55, null, null, ["the sleeve is 170 mm shorter than the way through the host"]));
+        Assert.Equal("goes through the door or window 9 (Door: 900) already", SleeveReport.Taken(false, 9, "Door: 900", null, []));
+    }
+
+    [Fact]
+    public void ALargerSizeBecauseOfInsulation_SaysSo()
+    {
+        SleevePlace Place(double insulation, string rule) => Assert.Single(Plan(Rule(rule), Cross(Pipe(48.6, insulation: insulation), Wall(0, 300))));
+        Assert.Equal("size 150 mm because of the insulation: the run is 98.6 mm outside with it and 48.6 mm without, which would get 100 mm", Assert.Single(Place(25, """{"sizes":[[90,100],[130,150]]}""").Notes));
+        Assert.Empty(Place(20, """{"sizes":[[90,100],[130,150]]}""").Notes); // the same size without it
+        Assert.Empty(Place(0, """{"clearance":40,"sizes":[100,150]}""").Notes);
+        Assert.Equal("the run is 148.6 mm wide outside and rule.sizes ends at 130 mm (insulation of 50 mm included)", Place(50, """{"sizes":[[90,100],[130,150]]}""").Why);
+    }
+
     // ---- places ----
 
     [Fact]

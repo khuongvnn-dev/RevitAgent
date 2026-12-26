@@ -34,6 +34,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             return c.AllRefs.Cast<Connector>()
                 .Where(r => (r.ConnectorType == ConnectorType.End || r.ConnectorType == ConnectorType.Curve || r.ConnectorType == ConnectorType.Surface)
                     && r.Owner is { } o && o.Id != own && !(o is InsulationLiningBase) && !(o is MEPSystem))
+                .OrderBy(r => Ids.Of(r.Owner.Id)).ThenBy(r => r.Id)
                 .ToList();
         }
 
@@ -117,7 +118,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         private static IEnumerable<Connector> Connectors(Element e) =>
             (Manager(e)?.Connectors.Cast<Connector>() ?? Enumerable.Empty<Connector>())
                 .Where(c => c.Domain == Domain.DomainPiping || c.Domain == Domain.DomainHvac || c.Domain == Domain.DomainCableTrayConduit)
-                .Where(c => c.ConnectorType == ConnectorType.End || c.ConnectorType == ConnectorType.Curve || c.ConnectorType == ConnectorType.Surface);
+                .Where(c => c.ConnectorType == ConnectorType.End || c.ConnectorType == ConnectorType.Curve || c.ConnectorType == ConnectorType.Surface)
+                .OrderBy(c => c.Id); // Revit gives them in another order every time
 
         private static ConnectorManager? Manager(Element e)
         {
