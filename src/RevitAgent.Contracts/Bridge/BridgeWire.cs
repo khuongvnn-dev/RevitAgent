@@ -59,6 +59,7 @@ namespace RevitAgent.Contracts.Bridge
         public const string ModelSetValues = "model_set_values";
         public const string ModelCreateElements = "model_create_elements";
         public const string ModelTransformElements = "model_transform_elements";
+        public const string ModelCheck = "model_check";
         public const string ProjectSetPosition = "project_set_position";
         public const string ScheduleListSchedulableCategories = "schedule_list_schedulable_categories";
         public const string ScheduleRead = "schedule_read";
@@ -78,7 +79,7 @@ namespace RevitAgent.Contracts.Bridge
         {
             DocInfo, DocListOpen, DocOpen, DocClose, DocSave, DocExport,
             ModelListCategories, ModelQueryElements, ModelGetElement, ModelListViews, ModelGetWarnings,
-            ModelSetValues, ModelCreateElements, ModelTransformElements, ProjectSetPosition,
+            ModelSetValues, ModelCreateElements, ModelTransformElements, ProjectSetPosition, ModelCheck,
             ScheduleListSchedulableCategories, ScheduleRead, ScheduleCreate,
             RibbonListItems, CommandListPostable, CommandPost,
             ViewActivate, ViewExportImage, SelectionGet, SelectionSet, DialogListEvents,

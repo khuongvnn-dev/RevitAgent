@@ -40,7 +40,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             foreach (var name in names)
             {
                 run.Clock.Next(names.Count - results.Count);
-                results.Add(Checks[name](run));
+                results.Add(RunOne(name, run));
             }
 
             return new WireObject
@@ -52,6 +52,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                 { "elapsed_ms", (long)(run.Clock.Elapsed * 1000) },
                 { "checks", results.Select(r => r.ToWire(run.Clock, offset, limit)).ToList() },
             };
+        }
+
+        /// <summary>An error of Revit in one check is told in its result; what the other checks measured is not lost.</summary>
+        private static CheckResult RunOne(string name, CheckRun run)
+        {
+            try
+            {
+                return Checks[name](run);
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                var result = new CheckResult(name);
+                result.NotChecked("Revit ended this check with an error, so nothing of it counts: " + ex.Message.Trim(), "everything");
+                return result;
+            }
         }
     }
 }

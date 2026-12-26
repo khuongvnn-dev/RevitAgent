@@ -17,7 +17,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         public static bool IsRun(Element e) => e is MEPCurve && !(e is InsulationLiningBase) && !(e is Wire);
 
         /// <summary>Everything that is connected to pipes, ducts, trays or conduits.</summary>
-        public static bool IsMep(Element e) => IsRun(e) || Manager(e) != null;
+        public static bool IsMep(Element e) => IsRun(e) || Connectors(e).Any();
 
         /// <summary>The ends that a pipe, duct, tray or conduit can be connected to. Electrical connectors have no body and are left out.</summary>
         public static List<Connector> Ends(Element e) => Connectors(e).Where(c => c.ConnectorType == ConnectorType.End).ToList();

@@ -15,7 +15,7 @@ Antigravity, can then observe Revit, act on it like a user, read the model to ve
 - **Safe by default:** the tools open and edit sandbox copies only, never the original; dialogs that need a human are never answered by the AI.
 - **Scenarios and macros:** a scenario is a folder with a `scenario.yaml` run by the gateway; macros are verified recipes exposed through two tools.
 - **Record and replay:** record one AI-solved run, replay it without an AI.
-- **Small tool surface for small models:** 75 tools; the default `core` profile lists 27.
+- **Small tool surface for small models:** 76 tools; the default `core` profile lists 28.
 - **Audited:** every tool call is logged; evidence of a run goes to the run store.
 
 ## How it works
@@ -70,7 +70,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    ```
 
    Setup for Claude Code, Claude Desktop, Cursor (Grok Build), Antigravity (agy), Codex CLI, other MCP clients and open models, and how to choose a profile per model: section 1 of [docs/agent-guide/README.md](docs/agent-guide/README.md).
-3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 27 tools, `full` lists all 75. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
+3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 28 tools, `full` lists all 76. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
 4. **Acceptance on a real Revit:** open Revit 2024, then `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
 ## Tool groups
@@ -89,7 +89,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `macro_list`, `macro_run` | built-in `create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule` | Verified multi-step recipes ([macros](docs/agent-guide/macros.md)). |
 | `human_ask` | | Ask the owner on Telegram with buttons and wait. Scripts and agents without MCP use `RevitAgent.Shim.exe ask` ([guide](docs/agent-guide/README.md#ask-the-owner)). |
 
-The table lists the main groups only. All 75 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
+The table lists the main groups only. All 76 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
 
 ## Safety principles
 

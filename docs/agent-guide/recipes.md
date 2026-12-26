@@ -240,3 +240,24 @@ Format details and checks: [scenarios.md](scenarios.md).
 7. **Verify**: the results already hold before/after values read back from the model; look at `warnings`, and at the drawing with `ui_screenshot` when the look matters.
 
 **Traps**: `units` is required for coordinates (there is no default). Coordinates count from the internal origin, as `model_get_element` returns them (feet). A view template can lock a view's scale, detail level or visual style: the error names it. Revit does not change a member of a group that is placed more than once: the error lists those ids, so send the call again without them. No tool manages links or changes Visibility/Graphics: use a Revit command (`run-revit-command`) or the UI.
+
+## (f) Check a model by measuring
+
+**Goal**: say what is wrong in a model with numbers and ids instead of an impression. `model_check` only reads.
+
+1. **After you changed something**, check what you made: `ids` = the ids the change returned.
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "hosts_levels", "lod"], "ids": [1001, 1002] } }
+   ```
+2. **Runs against the structure**, also when it is a link:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["clash", "penetrations"], "categories": ["OST_DuctCurves", "OST_PipeCurves"], "clearance": 25, "units": "mm", "level": "Level 2" } }
+   ```
+3. **A table of requirements against the model:**
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["rules"], "rules": [
+     { "name": "Drains at least 50", "category": "OST_PipeCurves", "filters": [{ "name": "System Type", "op": "contains", "value": "Sanitary" }], "parameter": "Diameter", "op": "gte", "value": 50, "unit": "mm" },
+     { "name": "Doors have a fire rating", "category": "OST_Doors", "parameter": "Fire Rating", "op": "exists" } ] } }
+   ```
+
+**Read the answer**: only `clean` means that everything was looked at and nothing was found. With `incomplete`, report `not_checked` and `stopped` too, and call again with a smaller scope (`categories`, `level`) or more `max_seconds` (default 120, at most 270; Revit does not react meanwhile). Quote a `lod` grade with its rules: they are the tool's own (table in [tool-catalog.md](tool-catalog.md)), not a certificate.
