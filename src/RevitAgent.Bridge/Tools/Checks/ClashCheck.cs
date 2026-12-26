@@ -274,6 +274,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 {
                     o["free_zone"] = piece.Zone;
                 }
+                else if (piece?.MayBeZone == true)
+                {
+                    o["hint"] = "maybe a free zone: a sub-category of its own, wholly beside the rest of the family";
+                }
 
                 if (MepReader.SizeText(thing.Element) is { Length: > 0 } size)
                 {
@@ -347,6 +351,8 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             /// <summary>Set by <see cref="Thing.ZoneOf"/>.</summary>
             public string? Zone { get; set; }
+
+            public bool MayBeZone { get; set; }
         }
 
         /// <summary>What two elements fill together, added up over their solids.</summary>
@@ -489,33 +495,41 @@ namespace RevitAgent.Bridge.Tools.Checks
                     piece.Zone = "sub-category '" + piece.Part + "'";
                 }
 
-                var rest = Bare.Where(p => p.Zone == null).ToList();
-                if (rest.Count < 2 || !(Element is FamilyInstance instance))
+                var left = Bare.Where(p => p.Zone == null).ToList();
+                if (left.Count < 2 || !(Element is FamilyInstance instance))
                 {
                     return;
                 }
 
                 var clearances = new Element[] { instance, instance.Symbol }.Where(e => e != null).SelectMany(e => e.Parameters.Cast<Parameter>())
-                    .Where(p => p.StorageType == StorageType.Double && FreeZones.IsName(p.Definition?.Name) && p.Definition!.GetDataType() == SpecTypeId.Length)
+                    .Where(p => p.StorageType == StorageType.Double && FreeZones.IsName(p.Definition?.Name) && IsLength(p.Definition!.GetDataType()))
                     .Select(p => (p.Definition.Name, p.AsDouble())).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
-                if (clearances.Count == 0)
+                if (clearances.Count == 0 && left.All(p => p.Part == null))
                 {
                     return;
                 }
 
+                // A sphere has no edges and so no box here; it is no free zone.
                 var toFamily = instance.GetTransform().Inverse;
-                var boxes = rest.Select(p => Box.Around(p.Own.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(x => ModelSource.Of(toFamily.OfPoint(x))))).ToList();
-                if (boxes.Any(b => b == null))
-                {
-                    return; // a sphere has no edges
-                }
-
-                var found = FreeZones.Find(boxes.Select(b => b!.Value).ToList(), clearances);
+                var rest = left
+                    .Select(p => (Piece: p, Box: Box.Around(p.Own.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(x => ModelSource.Of(toFamily.OfPoint(x))))))
+                    .Where(p => p.Box != null).Select(p => (p.Piece, Box: p.Box!.Value)).ToList();
+                var found = FreeZones.Find(rest.Select(p => p.Box).ToList(), clearances);
                 for (var i = 0; i < rest.Count; i++)
                 {
-                    rest[i].Zone = found[i] is { } name ? "parameter '" + name + "'" : null;
+                    rest[i].Piece.Zone = found[i] is { } name ? "parameter '" + name + "'" : null;
+                }
+
+                rest.RemoveAll(p => p.Piece.Zone != null);
+                var maybe = FreeZones.MayBe(rest.Select(p => (p.Box, p.Piece.Part)).ToList());
+                for (var i = 0; i < rest.Count; i++)
+                {
+                    rest[i].Piece.MayBeZone = maybe[i];
                 }
             }
+
+            /// <summary>Any length: families for services also use the specs for sizes of pipes, ducts and trays.</summary>
+            private static bool IsLength(ForgeTypeId spec) => !spec.Empty() && UnitUtils.IsMeasurableSpec(spec) && UnitUtils.IsValidUnit(spec, UnitTypeId.Millimeters);
 
             private List<Piece> Pieces(Element e, bool isCover) =>
                 HostSolids.Parts(e).Select(p => new Piece(p.Solid, Source.Link == null ? p.Solid : SolidUtils.CreateTransformed(p.Solid, Source.ToModel), p.Part, isCover)).ToList();
