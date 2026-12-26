@@ -80,6 +80,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             return collector
                 .WherePasses(new BoundingBoxIntersectsFilter(new Outline(new XYZ(local.Min.X, local.Min.Y, local.Min.Z), new XYZ(local.Max.X, local.Max.Y, local.Max.Z))))
                 .Where(IsBuilt)
+                .OrderBy(e => Ids.Of(e.Id))
                 .ToList();
         }
 
@@ -95,12 +96,15 @@ namespace RevitAgent.Bridge.Tools.Checks
         private const double NoVolume = 1e-9; // cubic feet
 
         /// <summary>The solids of <paramref name="e"/> in the coordinates of its own document.</summary>
-        public static List<Solid> Solids(Element e)
+        public static List<Solid> Solids(Element e) => Parts(e).Select(p => p.Solid).ToList();
+
+        /// <summary>The solids with the name of their sub-category, null for what belongs to the category itself.</summary>
+        public static List<(Solid Solid, string? Part)> Parts(Element e)
         {
-            var result = new List<Solid>();
+            var result = new List<(Solid Solid, string? Part)>();
             try
             {
-                Collect(e.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine }), result);
+                Collect(e.Document, e.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine }), result);
             }
             catch (RevitException)
             {
@@ -134,10 +138,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             return result;
         }
 
-        public static TriMesh Mesh(ModelSource source, Element e)
+        public static TriMesh Mesh(ModelSource source, Element e) => Mesh(source, Solids(e));
+
+        public static TriMesh Mesh(ModelSource source, IEnumerable<Solid> solids)
         {
             var mesh = new TriMesh();
-            foreach (var solid in Solids(e))
+            foreach (var solid in solids)
             {
                 using (var controls = new SolidOrShellTessellationControls { LevelOfDetail = 0.5 })
                 {
@@ -160,17 +166,17 @@ namespace RevitAgent.Bridge.Tools.Checks
             return mesh;
         }
 
-        private static void Collect(GeometryElement? geometry, List<Solid> into)
+        private static void Collect(Document doc, GeometryElement? geometry, List<(Solid Solid, string? Part)> into)
         {
             foreach (var part in geometry ?? Enumerable.Empty<GeometryObject>())
             {
                 if (part is Solid solid && solid.Faces.Size > 0 && solid.Volume > NoVolume)
                 {
-                    into.Add(solid);
+                    into.Add((solid, doc.GetElement(solid.GraphicsStyleId) is GraphicsStyle { GraphicsStyleCategory: { Parent: not null } sub } ? sub.Name : null));
                 }
                 else if (part is GeometryInstance instance)
                 {
-                    Collect(instance.GetInstanceGeometry(), into);
+                    Collect(doc, instance.GetInstanceGeometry(), into);
                 }
             }
         }

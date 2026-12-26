@@ -33,19 +33,25 @@ namespace RevitAgent.Bridge.Tools.Checks
             var visited = 0;
             var finished = BoxPairs.Within(boxes, Duplicates.SamePlace, (i, j) =>
             {
+                if (Ids.Of(things[i].Id) > Ids.Of(things[j].Id))
+                {
+                    (i, j) = (j, i);
+                }
+
                 var (a, b) = (things[i], things[j]);
+                var key = Ids.Of(a.Id) + "+" + Ids.Of(b.Id);
                 if (lines[i] is { } p && lines[j] is { } q)
                 {
                     if (Ids.OrNull(a.Category?.Id)?.Equals(Ids.OrNull(b.Category?.Id)) == true && Duplicates.Overlap(p.From, p.To, q.From, q.To) is { } overlap && ShareHeight(a, boxes[i], boxes[j]) && !Belong(a, b))
                     {
                         over++;
-                        result.Add(1 / overlap.Length, () => MepCheck.With(Pair(run, "overlap", a, b), ("length", run.Unit.Length(overlap.Length)), ("beside", run.Unit.Length(overlap.Beside))));
+                        result.Add(1 / overlap.Length, key, () => MepCheck.With(Pair(run, "overlap", a, b), ("length", run.Unit.Length(overlap.Length)), ("beside", run.Unit.Length(overlap.Beside))));
                     }
                 }
                 else if (SameType(a, b) && Duplicates.Apart(boxes[i], boxes[j]) is { } apart)
                 {
                     same++;
-                    result.Add(0, () => MepCheck.With(Pair(run, "same_place", a, b), ("apart", run.Unit.Length(apart)), ("at", run.Unit.Point(boxes[i].Middle))));
+                    result.Add(0, key, () => MepCheck.With(Pair(run, "same_place", a, b), ("apart", run.Unit.Length(apart)), ("at", run.Unit.Point(boxes[i].Middle))));
                 }
 
                 return ++visited % 256 != 0 || !result.StopIfOver(run.Clock);
@@ -60,7 +66,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     {
                         small++;
                         var e = things[i];
-                        result.Add(1000 + length, () => MepCheck.With(run.Describe(e), ("problem", "short"), ("length", run.Unit.Length(length)), ("shorter_than", run.Unit.Length(least))));
+                        result.Add(1000 + length, "short " + Ids.Of(e.Id), () => MepCheck.With(run.Describe(e), ("problem", "short"), ("length", run.Unit.Length(length)), ("shorter_than", run.Unit.Length(least))));
                     }
                 }
             }

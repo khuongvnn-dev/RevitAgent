@@ -145,6 +145,8 @@ public class EditToolsTests
         { "model_create_elements", """{"items":[{"kind":"insulation","element":[7],"thickness":25}]}""", "units must say" },
         { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"tolerance":25}]}""", "units must say" },
         { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"junction":"wye"}]}""", "items[0] (fitting).junction must be one of tee, takeoff" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"toward":"east"}]}""", "items[0] (fitting).toward must be the id of one element, or a point [x, y, z]" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"toward":[1000,0,3000]}]}""", "units must say" },
         { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":{"bend":"Elbow: Standard"}}]}""", "routing has unknown bend; it is {part: type name or id} with the parts segment, elbow, tee" },
         { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":"Elbow"}]}""", "items[0] (mep_type): routing must be an object" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","category":"OST_PipeCurves"},{"kind":"hanger","type":"Clevis","element":[1]}]}""", "items[0] (sleeve) needs type, rule; items[1] (hanger) needs rule" },
@@ -256,7 +258,9 @@ public class EditToolsTests
               {"kind":"fitting","element_items":"[1,2]","tolerance":20},
               {"kind":"inline_part","type":"Valve: 100","element_items":1,"points":[[1000,0]],"rotation":90},
               {"kind":"insulation","element_items":[1,2],"thickness":25},
-              {"kind":"cap","element_items":[2]}]}
+              {"kind":"cap","element_items":[2]},
+              {"kind":"fitting","element":[5,6,7],"toward":"[9000,0,3000]"},
+              {"kind":"fitting","element":[5,6,7],"toward":6}]}
             """);
         Assert.False(r.IsError, Text(r));
         var items = forwarded.GetProperty("items");
@@ -267,6 +271,8 @@ public class EditToolsTests
         Assert.Equal(77, items[2].GetProperty("element")[0].GetInt32());
         Assert.Equal(2, items[3].GetProperty("element_items")[1].GetInt32());
         Assert.Equal(1, items[4].GetProperty("element_items").GetInt32());
+        Assert.Equal(9000, items[7].GetProperty("toward")[0].GetInt32());
+        Assert.Equal(6, items[8].GetProperty("toward").GetInt32());
     }
 
     [Fact]

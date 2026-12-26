@@ -9,6 +9,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB.Plumbing;
     using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -31,7 +32,7 @@ namespace RevitAgent.Bridge.Tools
         };
 
         internal const double Millimeter = 1 / 304.8;
-        private const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
+        internal const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
         private const double DefaultHeight = 3000 * Millimeter;
         private const double MinStorey = 500 * Millimeter;
         private const double GridMargin = 10; // feet above the highest and below the lowest level
@@ -556,7 +557,8 @@ namespace RevitAgent.Bridge.Tools
             return type;
         }
 
-        /// <summary>The system type named by <c>system</c>, else the first of the <paramref name="usual"/> classification.</summary>
+        /// <summary>The system type named by <c>system</c>, else that of what the run is joined to, else the one that most runs have.</summary>
+        /// <param name="usual">The classification for a model without runs.</param>
         private static ElementId SystemOf<T>(CreateItem item, MEPSystemClassification usual)
             where T : MEPSystemType
         {
@@ -566,10 +568,18 @@ namespace RevitAgent.Bridge.Tools
                 return Find.Type(item.Doc, item.Key("system"), what, typeClass: typeof(T)).Id;
             }
 
-            var type = Find.Types(item.Doc, typeClass: typeof(T)).Cast<T>().OrderByDescending(t => t.SystemClassification == usual).FirstOrDefault()
-                ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "The model has no " + what + ".");
-            item.Notes.Add("system not given: used '" + type.Name + "'.");
-            return type.Id;
+            var types = item.Pieces.Systems(item.Doc, typeof(T) == typeof(PipingSystemType));
+            if (types.Count == 0)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.NotFound, "The model has no " + what + ".");
+            }
+
+            var points = item.Points(2);
+            var joined = item.Pieces.With(item.IdList("element")).Select(id => item.Doc.GetElement(Ids.Make(id))).Where(e => e != null)
+                .Select(e => MepElements.AskedSystem(e, typeof(T) == typeof(PipingSystemType), points)).ToList();
+            var (type, why) = MepSystems.Choose(types, joined, usual.ToString());
+            item.Notes.Add("system not given: used '" + type.Name + "'" + why + ".");
+            return Ids.Make(type.Id);
         }
 
         private static void NeedNoSystem(CreateItem item)

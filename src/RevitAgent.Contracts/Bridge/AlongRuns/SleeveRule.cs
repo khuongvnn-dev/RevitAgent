@@ -22,11 +22,13 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         public static readonly string[] Meanings = { "diameter", "width", "height", "length" };
 
-        private static readonly string[] Keys = { "clearance", "sizes", "step", "extend", "gap", "join", "link", "params" };
+        private static readonly string[] Keys = { "clearance", "sizes", "step", "lengths", "extend", "gap", "join", "link", "params" };
 
         private readonly List<double>? _sizes;
         private readonly UpToTable? _table;
         private readonly double? _step;
+        private readonly List<double>? _lengths;
+        private readonly double? _fixed;
 
         private SleeveRule(RuleReader raw, List<string> problems)
         {
@@ -51,6 +53,19 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 problems.Add("rule needs sizes (standard sizes of the sleeve, the next larger one is taken) or step (round up to a multiple), e.g. " + Example);
             }
 
+            if (raw.IsNumber("lengths"))
+            {
+                _fixed = raw.Length("lengths", positive: true);
+            }
+            else if (raw.Has("lengths"))
+            {
+                _lengths = raw.Sizes("lengths");
+                if (_lengths == null)
+                {
+                    problems.Add("rule.lengths must list the stock lengths of the sleeve, [300,600] (the next longer one is taken), or be one number for a fixed length, 300");
+                }
+            }
+
             if (_table == null && !raw.Has("clearance"))
             {
                 problems.Add("rule needs clearance: the free space around the run on each side");
@@ -62,6 +77,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>How far the sleeve stands out of the host on each side.</summary>
         public double Extend { get; }
+
+        /// <summary>The caller said how long sleeves are; else each is as long as the way through its host.</summary>
+        public bool HasLengths => _lengths != null || _fixed != null;
 
         /// <summary>Two sleeves with less than this between them are reported.</summary>
         public double Gap { get; }
@@ -103,9 +121,10 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             if (size.Width == null || size.Height == null)
             {
                 var largest = _table?.Largest ?? _sizes![_sizes.Count - 1];
-                why = _table != null
+                why = (_table != null
                     ? "the run is " + unit.Text(Math.Max(w, h)) + " wide outside and rule.sizes ends at " + unit.Text(largest)
-                    : "needs " + unit.Text(Math.Max(w, h) + (2 * Clearance)) + " and the largest of rule.sizes is " + unit.Text(largest);
+                    : "needs " + unit.Text(Math.Max(w, h) + (2 * Clearance)) + " and the largest of rule.sizes is " + unit.Text(largest))
+                    + (run.Insulation > 0 ? " (insulation of " + unit.Text(run.Insulation) + " included)" : string.Empty);
                 return null;
             }
 
@@ -128,6 +147,40 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         {
             var slant = angle * Math.PI / 180;
             return (2 * Extend) + (angle <= SquareWithin ? thickness : (thickness / Math.Cos(slant)) + (across * Math.Tan(slant)));
+        }
+
+        /// <summary>The length to order for <paramref name="needed"/> (<see cref="LengthFor"/>); <paramref name="why"/> when no stock length is long enough.</summary>
+        internal double? StockLength(double needed, CheckUnit unit, out string? why)
+        {
+            why = null;
+            if (_lengths == null)
+            {
+                return _fixed ?? needed;
+            }
+
+            var fits = _lengths.Where(l => l >= needed - UpToTable.Same).ToList();
+            if (fits.Count > 0)
+            {
+                return fits[0];
+            }
+
+            why = "the way through the host" + (Extend > 0 ? " with rule.extend" : string.Empty) + " is " + unit.Text(needed) + " and the longest of rule.lengths is " + unit.Text(_lengths[_lengths.Count - 1]);
+            return null;
+        }
+
+        /// <summary>Why an insulated run gets this size: null when it would get the same one without its insulation.</summary>
+        internal string? InsulationNote(RunBody run, bool round, (double Width, double Height) size, CheckUnit unit)
+        {
+            if (run.Insulation <= 0)
+            {
+                return null;
+            }
+
+            var bare = new RunBody(run.From, run.To, run.Round, run.Width - (2 * run.Insulation), run.Height - (2 * run.Insulation), run.Across);
+            return SizeFor(bare, round, unit, out _) is { } without && (without.Width < size.Width - UpToTable.Same || without.Height < size.Height - UpToTable.Same)
+                ? "size " + unit.Size(round, size.Width, size.Height) + " because of the insulation: the run is " + unit.Size(run.Round, run.Width, run.Height) + " outside with it and " + unit.Size(run.Round, bare.Width, bare.Height)
+                    + " without, which would get " + unit.Size(round, without.Width, without.Height)
+                : null;
         }
 
         private static double Corners(RunBody run) => Math.Sqrt((run.Width * run.Width) + (run.Height * run.Height));

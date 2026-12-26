@@ -51,6 +51,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
             a == b || (_nodes.TryGetValue(a, out var first) && _nodes.TryGetValue(b, out var second)
                 && (first.Links.Any(l => l.To == b) || first.Links.Any(l => second.Links.Any(m => m.To == l.To))));
 
+        /// <summary>Like <see cref="AreNeighbours"/>, but not through equipment, where a run ends.</summary>
+        public bool AreJoined(long a, long b) =>
+            a == b || (_nodes.TryGetValue(a, out var first) && _nodes.TryGetValue(b, out var second)
+                && (first.Links.Any(l => l.To == b) || first.Links.Any(l => !_nodes[l.To].Ends && second.Links.Any(m => m.To == l.To))));
+
         private Dictionary<long, long> Build()
         {
             var parent = _nodes.Keys.ToDictionary(id => id, id => id);

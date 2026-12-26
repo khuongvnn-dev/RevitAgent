@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RevitAgent.Contracts.Bridge;
@@ -123,6 +124,7 @@ public static class EditToolSupport
             ["any_size"] = new JsonObject { ["type"] = "boolean" }, // the error about a wrong size explains it
             ["junction"] = Enum(EditVocabulary.Junctions),
             ["tolerance"] = Number("Gap to close, default 10 mm."),
+            ["toward"] = new JsonObject { ["description"] = "Tee: id or [x,y,z] downstream." },
             ["thickness"] = new JsonObject { ["type"] = "number" },
             ["routing"] = Values("{segment|elbow|tee|takeoff|cross|transition|union|cap: type}."),
             ["slope_edges"] = NumbersSchema("Roof: 0 = points[0] to [1]; default all, [] = flat."),
@@ -160,8 +162,8 @@ public static class EditToolSupport
                 ["description"] = "Categories sleeves go through or hangers hang from, also in links.",
                 ["items"] = new JsonObject { ["type"] = "string" },
             },
-            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
-                              "params: {diameter|width|height|length|rod: name in the family}, else found by trying."),
+            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
+                              "params: {diameter|width|height|length|rod: its name}, else found."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
@@ -280,7 +282,7 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward" })
             {
                 if (item[list] is { } sent)
                 {
@@ -300,6 +302,11 @@ public static class EditToolSupport
                 {
                     problems.Add($"{what}.junction must be one of {string.Join(", ", EditVocabulary.Junctions)}");
                 }
+            }
+
+            if (item["toward"] is { } toward && !IsPlace(toward))
+            {
+                problems.Add($"{what}.toward must be the id of one element, or a point [x, y, z], on the side that the flow of the tee leaves to");
             }
 
             if (kind == "solid" && item["parts"] is { } parts)
@@ -327,12 +334,21 @@ public static class EditToolSupport
                 }
             }
 
-            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts", "sizes", "tolerance", "thickness", "top_offset", "rule", "opens_to", "hinge_at" }.Any(p => item[p] is not null);
+            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts", "sizes", "tolerance", "thickness", "top_offset", "rule", "opens_to", "hinge_at" }.Any(p => item[p] is not null) || item["toward"] is JsonArray { Count: > 1 };
         }
 
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);
         return Checked(args, problems, ItemsExample);
     }
+
+    /// <summary>An element id, also as text or alone in a list, or a point of two or three numbers.</summary>
+    private static bool IsPlace(JsonNode node) => node switch
+    {
+        JsonArray { Count: 1 } one => one[0] is JsonValue && IsPlace(one[0]!),
+        JsonArray { Count: 2 or 3 } point => point.All(c => c is JsonValue number && number.TryGetValue<double>(out _)),
+        JsonValue value => long.TryParse(value.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out _),
+        _ => false,
+    };
 
     /// <summary>What is wrong with an item that finds its places along runs: which runs, and the rule.</summary>
     private static IEnumerable<string> RunKindProblems(string kind, JsonObject item, string? units)

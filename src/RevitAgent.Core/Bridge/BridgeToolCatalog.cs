@@ -226,7 +226,7 @@ public static class BridgeToolCatalog
             "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
             "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (of walls, floors, roofs, ceilings): name, type to copy, layers; family (loads one found by family_search): path; " +
             "family_type (of a loaded family): name, type to copy, set with its lengths in units; solid (an object of simple shapes, when no family fits): parts, 1 point; " +
-            "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element; inline_part (valve, damper): type, element, 1 point; " +
+            "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element (type); inline_part (valve, damper): type, element, 1 point; " +
             "insulation: element, thickness; cap (open ends): element; mep_type (pipe or duct type with its fittings): name, type to copy, routing. connections = fittings, open ends. " +
             "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not.",
             s => s
@@ -361,11 +361,11 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ViewActivate,
             ToolPermission.Interact,
-            "Make a view, sheet or schedule of the active document the active view (view_id or name). Find views with model_query_elements (class View3D, ViewPlan, ViewSheet...).",
+            "Make a view, sheet or schedule the active view (view_id or name). Find views with model_query_elements (class View3D, ViewPlan, ViewSheet...).",
             s => s
                 .String("document", "Must be the active document.")
                 .Raw("view_id", new JsonObject { ["type"] = "integer" })
-                .String("name", "View name or sheet number (any case).")
+                .String("name", "Or its name or sheet number.")
                 .String("type", "If a name is not unique: floor_plan, 3d, schedule, sheet...")),
 
         new BridgeToolDefinition(

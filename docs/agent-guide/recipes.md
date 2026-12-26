@@ -185,10 +185,14 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "insulation", "element_items": [1, 2, 3], "thickness": 25 }
    ] } }
    ```
-   - `connections` in the result lists per item the fittings that were made, the number of connected ends and every open end with its place, direction and size. Read it: a drawing looks joined when it is not.
+   - `connections` in the result lists per item the fittings that were made with the elements that each one `joins`, the pairs that touch without a fitting (`joined_without_fitting`) and every open end with its place, direction and size. Read it: a drawing looks joined when it is not.
    - `fitting` chooses by geometry. An end that meets the middle of a run breaks the run and makes a tee, or a takeoff with `"junction": "takeoff"` or when the type prefers taps. Ends may miss by `tolerance` (10 mm); an end that misses by more is named with its distance.
+   - Parallel ends that look into each other within `tolerance` get an offset transition; both runs stay in their lines. A transition or union in a gap goes where the larger run ended.
+   - Revit takes the first fitting of the routing preferences. When it does not fit, for example because a run is too short for it, the next ones are tried and `notes` name the one that was taken. `type` on a `fitting` names the family or type yourself.
+   - Every fitting is measured first on long copies of the runs, which are undone. A run that is too short for it is named with its length and with what the fitting takes of it; Revit is not asked to try.
+   - The branch of a drainage tee (90 degree Y) bends to one side, and that must be where the flow leaves. On a riser or a sloped main it goes down by itself, else by the flow of the system. On a level main without a flow `notes` tell to which run it bends; `toward` on the `fitting` or route, the id of the run or a point `[x, y, z]` downstream, decides it.
    - `slope` of a route is percent (1, "1%" or "1:100"). `points[0]` keeps its height and is the high end; a negative value makes it the low end.
-   - `element` on a route joins its two ends to equipment, fixtures, terminals or other runs. Where their free connectors are: `connections` of the item that placed them, or the error of a `fitting` with that element alone.
+   - `element` on a route joins its two ends to equipment, fixtures, terminals or other runs. Where their free connectors are: `connections` of the item that placed them, or the error of a `fitting` with that element alone. Without `system` the route gets the system type of that element; without `element` the one that most runs of the model have.
    - A type without a tee, cross or cap in its routing preferences cannot make one; the error names loaded families for `mep_type`. None loaded: `family_search`, then kind `family`.
    - A size that no catalogue has is refused with the nearest valid ones; `"any_size": true` allows it.
    - `inline_part` turns the part along the run, gives it the size of the run and joins both sides; `rotation` turns the handle around the run.
@@ -253,16 +257,19 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
      { "kind": "sleeve", "type": "Pipe Sleeve: Standard", "category": "OST_PipeCurves", "level": "Level 1", "hosts": ["OST_Walls", "OST_StructuralFraming"],
-       "rule": { "clearance": 25, "sizes": [100, 150, 200, 250, 300] } },
+       "rule": { "clearance": 25, "sizes": [100, 150, 200, 250, 300], "lengths": [300, 600] } },
      { "kind": "hanger", "type": "Clevis Hanger: Standard", "category": "OST_PipeCurves", "level": "Level 1",
        "rule": { "spacing": [[25, 2000], [80, 3000], [300, 4000]], "from_end": 300, "from_fitting": 150 } }
    ] } }
    ```
-   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run with its insulation; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The length is the way through the host, plus `extend` at each end. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
+   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The size of the run is always its outside **with insulation**, also in the table; when the insulation makes the sleeve larger, `notes` of the row say so.
+   - Sleeve length: the way through the host plus `extend` at each end. That is only the web, 12 to 19 mm, in a steel beam. `lengths` as a list takes the next longer stock length, as one number a fixed length; the sleeve stays centred on the host. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
    - Hanger spacing: one number or `[[size up to, spacing], ...]` by nominal size. `reach` is how far up to look for a slab or beam (`hosts`; default floors, beams and roofs).
    - Hosts count in loaded links too. A place that has a sleeve or a door gets none.
+   - A sleeve family that lies level cannot go into a floor. `notes` count these places: report the number, or repeat the item with a type that is placed on a work plane.
    - The tool tries the parameters of the family on a probe and says in `notes` which it used. It names all it found when it cannot tell: then pass `"params": { "diameter": "D", "length": "L" }` (hanger: `rod`, `diameter`, `width`).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
+   - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
@@ -365,6 +372,11 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "hosts_levels", "lod"], "ids": [1001, 1002] } }
    ```
+   To see whether the change did harm elsewhere, ask for the whole model before and after it with the same arguments. The first call only needs the counts:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["clash", "open_ends"], "limit": 0 } }
+   ```
+   The second one says `since_last_call: {new, gone}` and lists new problems first.
 2. **Runs against the structure**, also when it is a link:
    ```json
    { "tool": "model_check", "args": { "pid": 12345, "checks": ["clash", "penetrations"], "categories": ["OST_DuctCurves", "OST_PipeCurves"], "clearance": 25, "units": "mm", "level": "Level 2" } }

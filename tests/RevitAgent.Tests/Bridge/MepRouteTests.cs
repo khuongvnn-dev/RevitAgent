@@ -213,11 +213,12 @@ public class MepRouteTests
     [Fact]
     public void TheReport_HasARowPerItem_InTheUnitsOfTheCall()
     {
-        var report = new MepReport { Connected = 5 };
-        report.Fittings.Add(new MepMade(12, "Tee: Standard", "Tee"));
+        var report = new MepReport();
+        report.Fittings.Add(new MepMade(12, "Tee: Standard", "Tee") { Joins = { 1, 2, 3 } });
+        report.Direct.Add((3, 9));
         report.Open.Add(End(6000, 0, 3000, 1, 0, 0));
         Assert.Equal(
-            """[{"item":2,"fittings":[{"id":12,"type":"Tee: Standard","part":"Tee"}],"connected_ends":5,"open_ends":[{"element":1,"at":[6000,0,3000],"direction":[1,0,0],"size":"100 mm"}]}]""",
+            """[{"item":2,"fittings":[{"id":12,"type":"Tee: Standard","part":"Tee","joins":[1,2,3]}],"joined_without_fitting":[[3,9]],"open_ends":[{"element":1,"at":[6000,0,3000],"direction":[1,0,0],"size":"100 mm"}]}]""",
             WireJson.Serialize(MepReport.Wire([(1, new MepReport()), (2, report)], Units)));
     }
 

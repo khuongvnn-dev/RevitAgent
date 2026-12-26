@@ -73,6 +73,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Elements that the item did not make but joined: their open ends are in the report too.</summary>
         public List<ElementId> Around { get; } = new List<ElementId>();
 
+        /// <summary>Pairs of elements that the item connected without a fitting.</summary>
+        public List<(ElementId A, ElementId B)> Direct { get; } = new List<(ElementId A, ElementId B)>();
+
         /// <summary>The properties with a value that nothing has read: misspelled, or without a meaning for this kind.</summary>
         public IEnumerable<string> Unread => _args.Raw.Keys.Where(k => _args.Raw[k] != null && !_read.Contains(k));
 
@@ -190,6 +193,7 @@ namespace RevitAgent.Bridge.Tools
         private const string Tool = "model_create_elements";
         private const int MaxItems = 500;
         private const int MaxErrors = 10;
+        private const string NativeError = " This is a native error inside Revit; the items after it were not tried. Leave this item out or change its lengths, and restart Revit before you go on: it can be unstable now.";
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
             CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers,
@@ -283,6 +287,17 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var reason = string.Join(" ", new[] { ModelEdit.Reason(ex) }.Concat(OwnDialogs.TakeNotes()));
                     errors.Add("items[" + i + "] (" + kind + "): " + reason); // keep going: one answer names every bad item
+                    if (!(ex is BridgeToolException))
+                    {
+                        ctx.Runtime.Log?.Error(Tool + ", items[" + i + "] (" + kind + ")", ex); // the answer has no stack trace
+                    }
+
+                    if (ex is System.Runtime.InteropServices.SEHException)
+                    {
+                        hint = NativeError;
+                        break; // Revit's own code broke off: nothing more is made in this state
+                    }
+
                     if ((kind == "family_instance" || kind == "family_type") && ex is BridgeToolException { Code: GatewayErrorCodes.NotFound })
                     {
                         hint = " " + FamilyFacts.SearchHint; // no such type or parameter
@@ -364,7 +379,7 @@ namespace RevitAgent.Bridge.Tools
         {
             try
             {
-                var rows = MepReport.Wire(created.Select(m => (m.Item, MepElements.Report(doc, m.Ids, m.Asked.Around))), new MepUnits(unit?.Name));
+                var rows = MepReport.Wire(created.Select(m => (m.Item, MepElements.Report(doc, m.Ids, m.Asked.Around, m.Asked.Direct))), new MepUnits(unit?.Name));
                 if (rows.Count > 0 && unit == null)
                 {
                     notes.Add("'connections' is in ft: the call has no units.");

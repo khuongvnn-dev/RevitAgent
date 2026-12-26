@@ -89,18 +89,20 @@
 
 ### `model_check`
 
-Every check answers with `result`: `problems`, `clean`, `nothing to check` or `incomplete` (something could not be read, a link is not loaded, or the time was over: `not_checked` and `stopped` say what). Lengths and points are in `units` (default mm), from the internal origin. `limit` (20, at most 500) and `offset` page through the findings, worst first.
+Every check answers with `result`: `problems`, `clean`, `nothing to check` or `incomplete` (something could not be read, a link is not loaded, or the time was over: `not_checked` and `stopped` say what). Lengths and points are in `units` (default mm), from the internal origin. `limit` (20, at most 500; 0 = only the counts) and `offset` page through the findings, worst first. The order is the same in every call.
 
 | Check | Finds |
 |---|---|
 | `open_ends` | Ends of runs, fittings and equipment that nothing is connected to, with the nearest other open end (`near_miss` up to 50 mm) and the run whose side they stop at. |
-| `joints` | Connected ends whose shape, size (0.5 mm), position (1 mm), direction or twist (1 degree) differ; sizes that their size table does not have; elbows that are not 90, 60, 45, 30, 22.5, 15 or 11.25 degrees. |
+| `joints` | Connected ends whose shape, size (0.5 mm), position (1 mm), direction or twist (1 degree) differ; sizes that their size table does not have, with the nearest one (a pipe without a segment is compared with every segment of its type); elbows that are not 90, 60, 45, 30, 22.5, 15 or 11.25 degrees. |
 | `duplicates` | The same type at the same place (10 mm); walls, runs and beams that lie on each other; pieces too short to be made. |
-| `clash` | The scope (default: all MEP) against `against` (default: MEP, beams, columns, foundations, stairs), also in links. One finding per pair of runs, with volume, depth of round runs, points. `clearance` finds what is too close. Connected, joined and hosted elements and sleeves are left out; insulation counts as part of its run. |
-| `penetrations` | Where runs go through walls, floors, roofs and beams (or `against`), also in links: point, angle, thickness, hole or sleeve and the free distance around the run with its insulation. A sleeve is any family instance around the run, whatever its category or parameter names; `sleeves` limits it to families or categories. |
+| `clash` | The scope (default: all MEP) against `against` (default: MEP, beams, columns, foundations, stairs), also in links. One finding per pair of runs, with volume, depth of round runs, points. `clearance` finds what is too close. Connected, joined and hosted elements and sleeves are left out; insulation counts as part of its run. A solid that a family draws as free space (known by its sub-category, or by a clearance parameter that fits its place and thickness) is not the thing: something in it is `free_zone_blocked`, two such zones are only listed (`free_zone_overlap`). A clash with the `hint` "maybe a free zone" hits a sub-category that lies wholly beside the rest of its family: look at it before you call it a clash. `part` names the sub-category that is hit, `common_size` the extent of the common body along x, y, z. |
+| `penetrations` | Where runs go through walls, floors, roofs and beams (or `against`), also in links: point, angle, thickness, hole or sleeve and the free distance around the run with its insulation. A sleeve is any family instance around the run, whatever its category or parameter names; `sleeves` limits it to families or categories. `by_host` counts per kind of host (beam, structural_wall, ... wall) and link; missing openings in beams and structural walls come first, partitions last. |
 | `hosts_levels` | No level or host, far from the level, walls that do not reach the constraint they name, doors and windows outside their wall, rooms not placed or not enclosed. |
 | `rules` | `rules` = `[{category, filters, parameter, op, value, unit, name}]`: per rule passed, failed, not checked, and the failing elements with their value. Without `unit` numbers are in the project's unit. |
-| `lod` | A grade for every element by the table below; equal results of one type are one finding. |
+| `lod` | A grade for every element by the table below; equal results of one family are one finding. Families for which no rule of 350 exists are named once in `no_rule_for_350`. |
+
+**Before and after a change.** Ask twice with the same arguments. The second answer has `since_last_call` `{seconds_ago, new, gone}` for each check; new problems come first and have `new: true`. The Bridge remembers this until Revit is closed. Only equal questions are compared (same model, scope, `against`, `clearance`, `sleeves`, `rules`), and only calls that were not `stopped`. A connection that is made or broken can change which pieces count as one run, so such a finding may appear as gone and new.
 
 **Grading table.** This is the tool's own rule set, not a certificate, and it does not replace the LOD specification of a contract. An element has 300 when no rule of 300 fails, and 350 when besides that at least one rule of 350 is met and none fails. What could not be measured holds the grade back. Kinds without a rule of 350 (furniture) stay at 300.
 
@@ -222,7 +224,7 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id or name). |
+| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule the active view (view_id or name). |
 | `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale (sandbox copies only). See [Close look](#close-look-view_export_image). |
 
 <!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->

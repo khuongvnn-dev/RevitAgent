@@ -52,14 +52,14 @@ namespace RevitAgent.Bridge.Tools.Checks
             // Both sides may hold the same element; every pair is looked at once.
             var inFirst = new HashSet<string>(first.Select(t => t.Key));
             var inSecond = new HashSet<string>(second.Select(t => t.Key));
-            var pairs = first.Select(_ => new List<Thing>()).ToList();
+            var pairs = first.Select(_ => new SortedSet<int>()).ToList();
             BoxPairs.Between(first.Select(t => t.Box).ToList(), second.Select(t => t.Box).ToList(), run.Clearance, (i, j) =>
             {
                 var (a, b) = (first[i], second[j]);
-                var twice = inSecond.Contains(a.Key) && inFirst.Contains(b.Key) && string.CompareOrdinal(a.Key, b.Key) > 0;
+                var twice = inSecond.Contains(a.Key) && inFirst.Contains(b.Key) && Ids.Of(a.Element.Id) > Ids.Of(b.Element.Id);
                 if (a.Key != b.Key && !twice)
                 {
-                    pairs[i].Add(b);
+                    pairs[i].Add(j);
                 }
 
                 return true;
@@ -67,13 +67,12 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var sleeves = Sleeves(run, first.Concat(second), result);
             var found = new List<((string A, string B) Keys, ClashPlace Place)>();
-            var things = new Dictionary<string, Thing>();
             var tested = 0;
             for (var i = 0; i < first.Count && !result.Stopped; i++)
             {
                 var a = first[i];
                 var finished = true;
-                foreach (var b in sleeves.Contains(a.Key) ? Enumerable.Empty<Thing>() : pairs[i].Where(b => !sleeves.Contains(b.Key) && !Belong(run, a, b)))
+                foreach (var b in sleeves.Contains(a.Key) ? Enumerable.Empty<Thing>() : pairs[i].Select(j => second[j]).Where(b => !sleeves.Contains(b.Key) && !Belong(run, a, b)))
                 {
                     if (result.StopIfOver(run.Clock))
                     {
@@ -85,8 +84,6 @@ namespace RevitAgent.Bridge.Tools.Checks
                     if (Compare(a, b, run.Clearance, result) is { } place)
                     {
                         found.Add(((RunKey(run, a), RunKey(run, b)), place));
-                        things[a.Key] = a;
-                        things[b.Key] = b;
                         place.Sides = (a, b);
                     }
                 }
@@ -98,17 +95,25 @@ namespace RevitAgent.Bridge.Tools.Checks
             var groups = ClashGroup.Of(found.Select(f => (f.Keys, (ClashPlace)f.Place)));
             foreach (var group in groups)
             {
-                result.Add(group.Rank, () => ToWire(run, group));
+                result.Add(group.Rank, group.Key + ":" + group.Places.Count + (group.IsClash ? string.Empty : group.Worst.FreeZone ?? "close"), () => ToWire(run, group), group.Worst.FreeZone != FreeZones.Overlap);
             }
 
             result.Summary["against"] = second.Count;
             result.Summary["pairs_tested"] = tested;
             result.Summary["clashes"] = groups.Count(g => g.IsClash);
-            result.Summary["too_close"] = groups.Count(g => !g.IsClash);
+            result.Summary["too_close"] = groups.Count(g => g.Worst.Gap > 0);
             result.Summary["places"] = found.Count;
             if (sleeves.Count > 0)
             {
                 result.Summary["sleeves_left_out"] = sleeves.Count;
+            }
+
+            var (blocked, shared) = (groups.Count(g => g.Worst.FreeZone == FreeZones.Blocked), groups.Count(g => g.Worst.FreeZone == FreeZones.Overlap));
+            if (blocked + shared > 0)
+            {
+                result.Summary["free_zones_blocked"] = blocked;
+                result.Summary["free_zones_overlap"] = shared;
+                result.Notes.Add("A free zone is a solid that a family draws for space to keep free, not the thing itself ('free_zone' says how it was known). Something in it is a finding apart from the clashes; two free zones that share space are listed last and are no problem by themselves.");
             }
 
             result.Notes.Add("One finding is one pair of runs with all its places. Connected, joined and hosted elements are not compared"
@@ -135,24 +140,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return null;
             }
 
-            double volume = 0, bare = 0, biggest = 0;
-            var at = default(P3);
+            var (hard, zone) = (new Common(), new Common());
+            var bare = 0.0;
             var failed = false;
-            foreach (var (s, inA) in a.Bare.Select(s => (s, true)).Concat(a.Insulation.Select(s => (s, false))))
+            foreach (var p in a.Bare.Concat(a.Insulation))
             {
-                foreach (var (o, inB) in b.Bare.Select(s => (s, true)).Concat(b.Insulation.Select(s => (s, false))))
+                foreach (var q in b.Bare.Concat(b.Insulation))
                 {
                     try
                     {
-                        var common = BooleanOperationsUtils.ExecuteBooleanOperation(s, o, BooleanOperationsType.Intersect);
+                        var common = BooleanOperationsUtils.ExecuteBooleanOperation(p.Placed, q.Placed, BooleanOperationsType.Intersect);
                         if (common != null && common.Volume > 0)
                         {
-                            volume += common.Volume;
-                            bare += inA && inB ? common.Volume : 0;
-                            if (common.Volume > biggest)
-                            {
-                                (biggest, at) = (common.Volume, ModelSource.Of(common.ComputeCentroid()));
-                            }
+                            var free = a.ZoneOf(p) != null || b.ZoneOf(q) != null;
+                            (free ? zone : hard).Add(common, p, q);
+                            bare += free || p.IsCover || q.IsCover ? 0 : common.Volume;
                         }
                     }
                     catch (RevitException)
@@ -163,20 +165,26 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var (first, second) = (Ids.Of(a.Element.Id), Ids.Of(b.Element.Id));
-            if (volume > Clashes.NoVolume)
+            if (hard.Volume > Clashes.NoVolume)
             {
-                return new Hit(first, second, at, volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume);
+                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, Pieces = hard.Pieces };
             }
 
+            var inZone = zone.Volume <= Clashes.NoVolume ? null : new Hit(first, second, zone.At, zone.Volume, 0, null, false)
+            {
+                Common = zone.Size,
+                Pieces = zone.Pieces,
+                FreeZone = a.ZoneOf(zone.Pieces.A!) != null && b.ZoneOf(zone.Pieces.B!) != null ? FreeZones.Overlap : FreeZones.Blocked,
+            };
             if (!failed && clearance <= 0)
             {
-                return null;
+                return inZone;
             }
 
             var near = MeshGap.Between(a.Mesh, b.Mesh, Math.Max(clearance, Penetrations.Touch));
             return near is { } n && ((n.Distance <= 0 && failed) || (n.Distance > 0 && n.Distance < clearance) || (n.Distance <= 0 && clearance > 0))
                 ? new Hit(first, second, n.At, null, n.Distance <= 0 && !failed ? 1e-9 : n.Distance, round < 0 ? -round : null, false)
-                : null;
+                : inZone;
         }
 
         /// <summary>The sleeves on both sides: named by the caller, or without a connector and close around a run.</summary>
@@ -254,15 +262,29 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             var worst = (Hit)group.Worst;
             var (a, b) = worst.Sides;
-            WireObject Side(Thing thing, Func<Hit, Thing> of)
+            WireObject Side(Thing thing, Piece? piece, Func<Hit, Thing> of)
             {
                 var o = run.Describe(thing.Element, thing.Source);
+                if (piece?.Part != null)
+                {
+                    o["part"] = piece.Part; // the sub-category of the solid that is hit: a frame, a door, a handle
+                }
+
+                if (piece?.Zone != null)
+                {
+                    o["free_zone"] = piece.Zone;
+                }
+                else if (piece?.MayBeZone == true)
+                {
+                    o["hint"] = "maybe a free zone: a sub-category of its own, wholly beside the rest of the family";
+                }
+
                 if (MepReader.SizeText(thing.Element) is { Length: > 0 } size)
                 {
                     o["size"] = size;
                 }
 
-                var more = group.Places.Cast<Hit>().Select(of).Where(t => t.Source == thing.Source && t.Element.Id != thing.Element.Id).Select(t => (object?)Ids.Of(t.Element.Id)).Distinct().Take(10).ToList();
+                var more = group.Places.Cast<Hit>().Select(of).Where(t => t.Source == thing.Source && t.Element.Id != thing.Element.Id).Select(t => Ids.Of(t.Element.Id)).Distinct().OrderBy(id => id).Take(10).ToList();
                 if (more.Count > 0)
                 {
                     o["other_ids"] = more;
@@ -275,17 +297,22 @@ namespace RevitAgent.Bridge.Tools.Checks
             var key = RunKey(run, a);
             var result = new WireObject
             {
-                { "problem", group.IsClash ? worst.OnlyInsulation ? "clash_with_insulation" : "clash" : "too_close" },
-                { "a", Side(a, h => RunKey(run, h.Sides.A) == key ? h.Sides.A : h.Sides.B) },
-                { "b", Side(b, h => RunKey(run, h.Sides.A) == key ? h.Sides.B : h.Sides.A) },
+                { "problem", worst.FreeZone != null ? "free_zone_" + worst.FreeZone : group.IsClash ? worst.OnlyInsulation ? "clash_with_insulation" : "clash" : "too_close" },
+                { "a", Side(a, worst.Pieces.A, h => RunKey(run, h.Sides.A) == key ? h.Sides.A : h.Sides.B) },
+                { "b", Side(b, worst.Pieces.B, h => RunKey(run, h.Sides.A) == key ? h.Sides.B : h.Sides.A) },
                 { "at", run.Unit.Point(worst.At) },
             };
-            if (group.IsClash)
+            if (worst.Gap <= 0)
             {
                 result["volume"] = worst.Volume is { } v ? run.Unit.Volume(v) : null;
                 if (worst.Volume == null)
                 {
                     result["note"] = "Revit could not cut the solids; their surfaces meet, so they clash or only touch.";
+                }
+
+                if (worst.Common is { } common)
+                {
+                    result["common_size"] = run.Unit.Point(common);
                 }
 
                 if (worst.Depth is { } depth)
@@ -307,6 +334,54 @@ namespace RevitAgent.Bridge.Tools.Checks
             return result;
         }
 
+        /// <summary>One solid of an element, or of its insulation.</summary>
+        private sealed class Piece
+        {
+            public Piece(Solid own, Solid placed, string? part, bool isCover) => (Own, Placed, Part, IsCover) = (own, placed, part, isCover);
+
+            /// <summary>In the coordinates of its own document.</summary>
+            public Solid Own { get; }
+
+            public Solid Placed { get; }
+
+            /// <summary>The name of its sub-category.</summary>
+            public string? Part { get; }
+
+            public bool IsCover { get; }
+
+            /// <summary>Set by <see cref="Thing.ZoneOf"/>.</summary>
+            public string? Zone { get; set; }
+
+            public bool MayBeZone { get; set; }
+        }
+
+        /// <summary>What two elements fill together, added up over their solids.</summary>
+        private sealed class Common
+        {
+            private double _biggest;
+
+            public double Volume { get; private set; }
+
+            public P3 At { get; private set; }
+
+            /// <summary>The extent of the biggest part along x, y and z of the model.</summary>
+            public P3? Size { get; private set; }
+
+            public (Piece? A, Piece? B) Pieces { get; private set; }
+
+            public void Add(Solid common, Piece a, Piece b)
+            {
+                Volume += common.Volume;
+                if (common.Volume > _biggest)
+                {
+                    var box = common.GetBoundingBox();
+                    var corners = new Box(ModelSource.Of(box.Min), ModelSource.Of(box.Max)).Corners().Select(c => ModelSource.Of(box.Transform.OfPoint(new XYZ(c.X, c.Y, c.Z))));
+                    (_biggest, At, Pieces) = (common.Volume, ModelSource.Of(common.ComputeCentroid()), (a, b));
+                    Size = Box.Around(corners) is { } around ? around.Max - around.Min : (P3?)null;
+                }
+            }
+        }
+
         /// <summary>A place with the elements it was found on.</summary>
         private sealed class Hit : ClashPlace
         {
@@ -316,13 +391,17 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             public (Thing A, Thing B) Sides { get; set; }
+
+            /// <summary>The two solids with the biggest common body.</summary>
+            public (Piece? A, Piece? B) Pieces { get; set; }
         }
 
         /// <summary>An element with its solids in model coordinates, read when they are needed.</summary>
         private sealed class Thing
         {
-            private List<Solid>? _bare;
-            private List<Solid>? _insulation;
+            private List<Piece>? _bare;
+            private List<Piece>? _insulation;
+            private bool _zonesKnown;
             private TriMesh? _mesh;
 
             private Thing(ModelSource source, Element element, Box box, List<Element> covers, RunBody? body)
@@ -346,17 +425,18 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             private List<Element> Covers { get; }
 
-            public List<Solid> Bare => _bare ??= Placed(Element);
+            public List<Piece> Bare => _bare ??= Pieces(Element, isCover: false);
 
-            public List<Solid> Insulation => _insulation ??= Covers.SelectMany(Placed).ToList();
+            public List<Piece> Insulation => _insulation ??= Covers.SelectMany(c => Pieces(c, isCover: true)).ToList();
 
+            /// <summary>The surface with insulation and without free zones.</summary>
             public TriMesh Mesh
             {
                 get
                 {
                     if (_mesh == null)
                     {
-                        _mesh = HostSolids.Mesh(Source, Element);
+                        _mesh = HostSolids.Mesh(Source, Bare.Where(p => ZoneOf(p) == null).Select(p => p.Own));
                         foreach (var cover in Covers)
                         {
                             var more = HostSolids.Mesh(Source, cover);
@@ -394,10 +474,65 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             /// <summary>Frees the solids of an element that every pair was tested with; they are read again if another one needs them.</summary>
-            public void Forget() => (_bare, _insulation, _mesh) = (null, null, null);
+            public void Forget() => (_bare, _insulation, _mesh, _zonesKnown) = (null, null, null, false);
 
-            private List<Solid> Placed(Element e) =>
-                HostSolids.Solids(e).Select(s => Source.Link == null ? s : SolidUtils.CreateTransformed(s, Source.ToModel)).ToList();
+            /// <summary>How it is known that the solid is only space to keep free; null for a part of the thing itself.</summary>
+            public string? ZoneOf(Piece piece)
+            {
+                if (!_zonesKnown)
+                {
+                    _zonesKnown = true;
+                    FindZones();
+                }
+
+                return piece.Zone;
+            }
+
+            private void FindZones()
+            {
+                foreach (var piece in Bare.Where(p => FreeZones.IsName(p.Part)))
+                {
+                    piece.Zone = "sub-category '" + piece.Part + "'";
+                }
+
+                var left = Bare.Where(p => p.Zone == null).ToList();
+                if (left.Count < 2 || !(Element is FamilyInstance instance))
+                {
+                    return;
+                }
+
+                var clearances = new Element[] { instance, instance.Symbol }.Where(e => e != null).SelectMany(e => e.Parameters.Cast<Parameter>())
+                    .Where(p => p.StorageType == StorageType.Double && FreeZones.IsName(p.Definition?.Name) && IsLength(p.Definition!.GetDataType()))
+                    .Select(p => (p.Definition.Name, p.AsDouble())).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
+                if (clearances.Count == 0 && left.All(p => p.Part == null))
+                {
+                    return;
+                }
+
+                // A sphere has no edges and so no box here; it is no free zone.
+                var toFamily = instance.GetTransform().Inverse;
+                var rest = left
+                    .Select(p => (Piece: p, Box: Box.Around(p.Own.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(x => ModelSource.Of(toFamily.OfPoint(x))))))
+                    .Where(p => p.Box != null).Select(p => (p.Piece, Box: p.Box!.Value)).ToList();
+                var found = FreeZones.Find(rest.Select(p => p.Box).ToList(), clearances);
+                for (var i = 0; i < rest.Count; i++)
+                {
+                    rest[i].Piece.Zone = found[i] is { } name ? "parameter '" + name + "'" : null;
+                }
+
+                rest.RemoveAll(p => p.Piece.Zone != null);
+                var maybe = FreeZones.MayBe(rest.Select(p => (p.Box, p.Piece.Part)).ToList());
+                for (var i = 0; i < rest.Count; i++)
+                {
+                    rest[i].Piece.MayBeZone = maybe[i];
+                }
+            }
+
+            /// <summary>Any length: families for services also use the specs for sizes of pipes, ducts and trays.</summary>
+            private static bool IsLength(ForgeTypeId spec) => !spec.Empty() && UnitUtils.IsMeasurableSpec(spec) && UnitUtils.IsValidUnit(spec, UnitTypeId.Millimeters);
+
+            private List<Piece> Pieces(Element e, bool isCover) =>
+                HostSolids.Parts(e).Select(p => new Piece(p.Solid, Source.Link == null ? p.Solid : SolidUtils.CreateTransformed(p.Solid, Source.ToModel), p.Part, isCover)).ToList();
         }
     }
 }
