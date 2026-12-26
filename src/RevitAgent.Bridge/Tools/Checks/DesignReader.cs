@@ -408,7 +408,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     break;
                 case "floor":
                 case "ceiling":
-                    place.Z = CreateSlabKinds.SameZ(item, CreateSlabKinds.ReadLoops(item).Loops);
+                    place.Z = CreateSlabKinds.SameZ(item, CreateSlabKinds.ReadLoops(item, notches: true).Loops);
                     break;
                 case "ground":
                     CreateSlabKinds.ReadLoops(item);
