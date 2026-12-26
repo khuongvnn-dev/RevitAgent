@@ -56,6 +56,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
             a == b || (_nodes.TryGetValue(a, out var first) && _nodes.TryGetValue(b, out var second)
                 && (first.Links.Any(l => l.To == b) || first.Links.Any(l => !_nodes[l.To].Ends && second.Links.Any(m => m.To == l.To))));
 
+        /// <summary>The equipment that both are connected to when nothing else joins them: two runs that can meet anywhere, not only there. Empty for all others.</summary>
+        public List<long> SharedEnds(long a, long b) =>
+            AreJoined(a, b) || !_nodes.TryGetValue(a, out var first) || !_nodes.TryGetValue(b, out var second)
+                ? new List<long>()
+                : first.Links.Select(l => l.To).Where(to => second.Links.Any(m => m.To == to)).OrderBy(id => id).ToList();
+
         private Dictionary<long, long> Build()
         {
             var parent = _nodes.Keys.ToDictionary(id => id, id => id);

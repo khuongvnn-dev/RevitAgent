@@ -29,7 +29,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             Clearance = Length(args, "clearance");
             var against = args.List("against");
             Against = against.Where(a => !IsId(a)).Select(a => ModelTools.ResolveCategory(Doc, WireValues.AsString(a) ?? string.Empty).Id).ToList();
-            AgainstIds = new HashSet<long>(against.Where(IsId).Select(a => WireValues.AsLong(a)!.Value));
+            AgainstIds = new SortedSet<long>(against.Where(IsId).Select(a => WireValues.AsLong(a)!.Value));
+            MustExist(AgainstIds, " to check against (ids are those of this model; name the elements of a link by their category)");
             Sleeves = args.List("sleeves").Select(WireValues.AsString).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).ToList();
             Rules = ReadRules(args);
             Clock = new CheckClock(Math.Max(1, Math.Min(args.Long("max_seconds") ?? CheckVocabulary.DefaultSeconds, CheckVocabulary.MaxSeconds)));
@@ -52,7 +53,10 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>The categories of the other side; empty when the caller named none.</summary>
         public List<ElementId> Against { get; }
 
-        public HashSet<long> AgainstIds { get; }
+        public SortedSet<long> AgainstIds { get; }
+
+        /// <summary>The caller named the other side, by category or by id.</summary>
+        public bool AgainstGiven => Against.Count + AgainstIds.Count > 0;
 
         /// <summary>Families or categories that count as sleeves; empty: whatever stands around the run.</summary>
         public List<string> Sleeves { get; }
@@ -87,6 +91,30 @@ namespace RevitAgent.Bridge.Tools.Checks
         public static bool IsBody(Element e) =>
             !(e is InsulationLiningBase) && !(e is SpatialElement) && !(e is CurveElement) && !(e is Wall { IsStackedWall: true }) && !(e is FamilyInstance { SuperComponent: not null })
             && (e is HostObject || e is FamilyInstance || e is MEPCurve || e is FabricationPart || e is DirectShape || e.Category is { HasMaterialQuantities: true });
+
+        /// <summary>What can be hit or gone through: a body, or a part of a family, that is built.</summary>
+        public static bool IsPart(Element e) => e.Category != null && ModelSource.IsBuilt(e) && (IsBody(e) || e is FamilyInstance { SuperComponent: not null });
+
+        /// <summary>The categories of the other side; the usual ones when the caller named none and no element either.</summary>
+        public List<ElementId> AgainstOr(IEnumerable<ElementId> usual) => CheckVocabulary.OtherSide(Against, AgainstIds.Count, usual);
+
+        /// <summary>The elements the caller named for the other side by their ids. One that has no body is told to <paramref name="result"/>.</summary>
+        public List<Element> AgainstElements(CheckResult result)
+        {
+            var elements = new List<Element>();
+            foreach (var id in AgainstIds)
+            {
+                var named = Doc.GetElement(Ids.Make(id));
+                var parts = (named is Wall { IsStackedWall: true } stacked ? stacked.GetStackedWallMemberIds().Select(Doc.GetElement) : new[] { named }).Where(e => IsPart(e) && Sources[0].BoxOf(e) != null).ToList();
+                elements.AddRange(parts);
+                if (parts.Count == 0)
+                {
+                    result.NotChecked("named in 'against', but there is no body to look at: a type, a level, a link, demolished or in another design option", id);
+                }
+            }
+
+            return elements;
+        }
 
         /// <summary>The category a rule names; NOT_FOUND with the closest names when the model has none like it.</summary>
         public ElementId CategoryOf(string name)
@@ -165,6 +193,15 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
+        private void MustExist(IEnumerable<long> ids, string what)
+        {
+            var missing = ids.Where(i => Doc.GetElement(Ids.Make(i)) == null).ToList();
+            if (missing.Count > 0)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.NotFound, "No element with id " + string.Join(", ", missing.Take(20)) + " in '" + Doc.Title + "'" + what + ".");
+            }
+        }
+
         private List<Element> Scope(ToolArgs args, out bool given)
         {
             var ids = args.IdList("ids");
@@ -176,12 +213,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             IEnumerable<Element> elements;
             if (ids.Count > 0)
             {
-                var missing = ids.Where(i => Doc.GetElement(Ids.Make(i)) == null).ToList();
-                if (missing.Count > 0)
-                {
-                    throw new BridgeToolException(GatewayErrorCodes.NotFound, "No element with id " + string.Join(", ", missing.Take(20)) + " in '" + Doc.Title + "'.");
-                }
-
+                MustExist(ids, string.Empty);
                 elements = ids.Distinct().Select(i => Doc.GetElement(Ids.Make(i)));
                 if (categories.Count > 0)
                 {

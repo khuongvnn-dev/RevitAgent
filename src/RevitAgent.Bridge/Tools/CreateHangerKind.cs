@@ -196,13 +196,15 @@ namespace RevitAgent.Bridge.Tools
 
             var around = Box.Around(hangers.Select(h => h.At))!.Value;
             around = new Box(around.Min, new P3(around.Max.X, around.Max.Y, around.Max.Z + rule.Reach));
-            var categories = scope.Check.Against.Count > 0 ? scope.Check.Against : Structure.Select(c => new ElementId(c)).ToList();
-            if (scope.Check.Against.Count == 0)
+            var categories = scope.Check.AgainstOr(Structure.Select(c => new ElementId(c)));
+            if (!scope.Check.AgainstGiven)
             {
                 item.Notes.Add("hosts not given: hung from floors, beams and roofs, also in links.");
             }
 
-            var hosts = scope.Check.Sources.SelectMany(s => s.Near(categories, around).Select(e => (Source: s, Element: e, Box: s.BoxOf(e)))).Where(h => h.Box != null).ToList();
+            var own = scope.Check.Sources[0];
+            var hosts = (categories.Count == 0 ? new List<ModelSource>() : scope.Check.Sources).SelectMany(s => s.Near(categories, around).Select(e => (Source: s, Element: e, Box: s.BoxOf(e))))
+                .Concat(scope.NamedHosts().Select(e => (Source: own, Element: e, Box: own.BoxOf(e)))).Where(h => h.Box != null).ToList();
             var faces = new Dictionary<int, List<HostFace>>();
             foreach (var hanger in hangers)
             {

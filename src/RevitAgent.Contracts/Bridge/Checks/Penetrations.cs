@@ -172,7 +172,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             crossing.Cut ?? crossing.Holes.Select(h => Surround.OfLoop(h, run)).OrderBy(s => s.Clearance(run) ?? double.MaxValue).FirstOrDefault();
 
         /// <summary>Whether <paramref name="body"/> is a sleeve of this crossing: it encloses the run inside the host, or lies on its axis there. Null when it is neither.</summary>
-        public static SleeveFit? Fit(RunBody run, Crossing crossing, TriMesh body)
+        /// <param name="named">The caller named the family: then its size does not matter. Else a full body that is much bigger than the run is what the run goes through.</param>
+        public static SleeveFit? Fit(RunBody run, Crossing crossing, TriMesh body, bool named = false)
         {
             if (!(body.Around is { } box))
             {
@@ -196,13 +197,20 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 .Select(k => crossing.From + ((crossing.To - crossing.From) * k))
                 .Where(at => at > from && at < to)
                 .DefaultIfEmpty((Math.Max(from, crossing.From) + Math.Min(to, crossing.To)) / 2)
-                .Select(at => Surround.OfMesh(body, run, run.From + (run.Along * at)))
-                .Where(s => s.Encloses)
-                .OrderBy(s => s.Clearance(run))
+                .Select(at => run.From + (run.Along * at))
+                .Select(at => (At: at, Cut: Surround.OfMesh(body, run, at)))
+                .Where(s => s.Cut.Encloses)
+                .OrderBy(s => s.Cut.Clearance(run))
+                .Select(s => ((P3 At, Surround Cut)?)s)
                 .FirstOrDefault();
-            if (around != null)
+            if (!named && around is { } full && Clashes.IsTooBigForASleeve(run, body) && body.Contains(full.At))
             {
-                return new SleeveFit(true, around.Clearance(run), around.Width, around.Height, around.Round, missing);
+                return null;
+            }
+
+            if (around?.Cut is { } cut)
+            {
+                return new SleeveFit(true, cut.Clearance(run), cut.Width, cut.Height, cut.Round, missing);
             }
 
             var middle = run.At(box.Middle);

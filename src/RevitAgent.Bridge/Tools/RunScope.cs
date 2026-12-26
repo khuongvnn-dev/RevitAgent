@@ -84,6 +84,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The host categories in words, for messages.</summary>
         public string HostText { get; }
 
+        /// <summary>The hosts that the item names by their ids, in the model itself.</summary>
+        public List<Element> NamedHosts() => Check.AgainstElements(_result);
+
         /// <summary>Where the runs go through hosts, with the sleeve that is there already.</summary>
         public List<PenetrationCheck.Place> Places()
         {

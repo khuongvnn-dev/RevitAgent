@@ -401,6 +401,23 @@ public class PenetrationTests
     }
 
     [Fact]
+    public void AWallModelledAsAFamily_IsNoSleeve_ThoughItStandsAroundTheRun()
+    {
+        var run = Pipe(P(-1000, 2000, 1500), P(1000, 2000, 1500));
+        var c = One(run, Wall());
+        var wall = CheckGeometryTests.Cube(P(0, 0, 0), P(200, 4000, 3000));
+        Assert.Null(Penetrations.Fit(run, c, wall));
+        Assert.Null(Penetrations.Fit(run, c, CheckGeometryTests.Cube(P(0, 1000, 500), P(200, 3000, 2500)))); // the run on its axis: no "sleeve on the axis" either
+        Assert.All(new[] { "OST_Walls", "OST_Floors", "OST_Roofs" }, k => Assert.Contains(k, CheckVocabulary.NeverSleeves));
+
+        var full = CheckGeometryTests.Cube(P(0, 1500, 1400), P(200, 2700, 1650)); // one opening for many runs, drawn as a full box
+        Assert.Null(Penetrations.Fit(run, c, full));
+        Assert.True(Penetrations.Fit(run, c, full, named: true)!.Encloses); // the caller says that it is one
+        Assert.True(Penetrations.Fit(run, c, BoxSleeve(0, 200, 1500, 2700, 1400, 1650))!.Encloses); // as a frame it needs no name
+        Assert.True(Penetrations.Fit(run, c, CheckGeometryTests.Cube(P(0, 1800, 1350), P(200, 2200, 1650)))!.Encloses);
+    }
+
+    [Fact]
     public void ABeamWithAHoleForOnePipe_IsNoSleeve()
     {
         var pipe = Pipe(P(25000, 17020, 4200), P(26200, 17020, 4200), 114.3);

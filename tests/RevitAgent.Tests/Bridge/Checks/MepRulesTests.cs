@@ -159,6 +159,42 @@ public class MepRulesTests
     }
 
     [Fact]
+    public void TwoRunsOfOneEquipment_MayTouchAtItsNozzles_NotFartherAway()
+    {
+        // Two nozzles of 60 side by side, 100 apart, with 30 of insulation: 20 too close from the first millimetre on.
+        const double Half = 30;
+        var nozzles = Clashes.BesideNozzles(At(0), Half * Mm, At(0, 100), Half * Mm)!.Value;
+        Assert.Equal((-260, 360), (Math.Round(nozzles.Min.Y / Mm), Math.Round(nozzles.Max.Y / Mm)));
+        Box[] space = [nozzles];
+        var a = Pipe(At(0), At(3000), 60, 30);
+        var apart = Pipe(At(0, 100), At(3000, 1000), 60, 30);
+        Assert.True(Clashes.RoundGap(a, apart) < 0);
+        Assert.True(Clashes.RoundGapBeyond(a, apart, space)!.Value.Gap > 0);
+
+        var back = Pipe(At(0, 100), At(3000, -300), 60, 30); // crosses the other one at 750
+        var hit = Clashes.RoundGapBeyond(a, back, space)!.Value;
+        Assert.Equal(-120, hit.Gap / Mm, 3);
+        Assert.Equal(750, hit.At.X / Mm, 0);
+        Assert.Equal(-20, Clashes.RoundGapBeyond(a, Pipe(At(0, 100), At(3000, 100), 60, 30), space)!.Value.Gap / Mm, 3); // side by side all the way
+        Assert.Null(Clashes.RoundGapBeyond(a, Pipe(At(0, 100), At(200, 100), 60, 30), space)); // ends at the nozzle
+
+        Assert.True(Clashes.IsAtNozzles(space, new Box(At(0, 40), At(250, 60))));
+        Assert.False(Clashes.IsAtNozzles(space, new Box(At(0, 40), At(2000, 60)))); // goes on beyond the nozzles
+        Assert.False(Clashes.IsAtNozzles([], new Box(At(0, 40), At(250, 60))));
+        Assert.Null(Clashes.BesideNozzles(At(0), Half * Mm, At(0, 1000), Half * Mm)); // on two ends of the equipment
+    }
+
+    [Fact]
+    public void TheOtherSide_IsWhatTheCallerNamed()
+    {
+        string[] usual = ["walls", "floors"];
+        Assert.Equal(usual, CheckVocabulary.OtherSide([], 0, usual));
+        Assert.Equal(["beams"], CheckVocabulary.OtherSide(["beams"], 0, usual));
+        Assert.Empty(CheckVocabulary.OtherSide([], 2, usual)); // two elements by id: only these, not all walls
+        Assert.Equal(["beams"], CheckVocabulary.OtherSide(["beams"], 2, usual));
+    }
+
+    [Fact]
     public void AFullCylinderAroundTheRunIsASleeve_ATankIsNot()
     {
         var pipe = Pipe(At(0), At(1000), 100);

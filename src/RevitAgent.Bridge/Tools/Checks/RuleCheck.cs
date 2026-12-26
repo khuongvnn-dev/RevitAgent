@@ -55,7 +55,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                             break;
                         default:
                             failed++;
-                            result.Add(i, rule.Name + " " + Ids.Of(e.Id), () => MepCheck.With(run.Describe(e), ("rule", rule.Name), ("value", value?.Shown), ("on", value is { OnType: true } ? "type" : null)));
+                            result.Add(i, rule.Name + " " + Ids.Of(e.Id), () => MepCheck.With(run.Describe(e), ("rule", rule.Name), ("value", rule.Shown(value?.Shown, value?.Number)), ("on", value is { OnType: true } ? "type" : null)));
                             break;
                     }
                 }

@@ -21,7 +21,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var result = new CheckResult(CheckVocabulary.Clash);
             var own = run.Sources[0];
             var mep = Categories(CheckVocabulary.MepCategories);
-            var first = run.Elements.Where(e => IsPart(e) && (run.ScopeGiven || mep.Contains(e.Category.Id))).Select(e => Thing.Of(own, e)).Where(t => t != null).Select(t => t!).ToList();
+            var first = run.Elements.Where(e => CheckRun.IsPart(e) && (run.ScopeGiven || mep.Contains(e.Category.Id))).Select(e => Thing.Of(own, e)).Where(t => t != null).Select(t => t!).ToList();
             result.InScope = first.Count;
             if (first.Count == 0)
             {
@@ -30,17 +30,17 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var all = Box.Around(first.SelectMany(t => new[] { t.Box.Min, t.Box.Max }))!.Value.Grown(run.Clearance);
             var second = new List<Thing>();
-            var others = run.Against.Count > 0 ? run.Against : run.AgainstIds.Count > 0 ? new List<ElementId>() : mep.Concat(Categories(CheckVocabulary.StructureCategories)).ToList();
+            var others = run.AgainstOr(mep.Concat(Categories(CheckVocabulary.StructureCategories)));
             if (others.Count > 0)
             {
                 foreach (var source in run.Sources)
                 {
-                    second.AddRange(source.Near(others, all).Where(IsPart).Select(e => Thing.Of(source, e)).Where(t => t != null).Select(t => t!));
+                    second.AddRange(source.Near(others, all).Where(CheckRun.IsPart).Select(e => Thing.Of(source, e)).Where(t => t != null).Select(t => t!));
                 }
             }
 
             var known = new HashSet<string>(second.Select(t => t.Key));
-            second.AddRange(run.AgainstIds.Select(id => run.Doc.GetElement(Ids.Make(id))).Where(e => e != null && IsPart(e)).Select(e => Thing.Of(own, e)).Where(t => t != null && known.Add(t.Key)).Select(t => t!));
+            second.AddRange(run.AgainstElements(result).Select(e => Thing.Of(own, e)).Where(t => t != null && known.Add(t.Key)).Select(t => t!));
             run.NameMissingLinks(result);
             if (second.Count == 0)
             {
@@ -81,7 +81,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
 
                     tested++;
-                    if (Compare(a, b, run.Clearance, result) is { } place)
+                    if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place)
                     {
                         found.Add(((RunKey(run, a), RunKey(run, b)), place));
                         place.Sides = (a, b);
@@ -117,13 +117,21 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             result.Notes.Add("One finding is one pair of runs with all its places. Connected, joined and hosted elements are not compared"
-                + (run.Against.Count + run.AgainstIds.Count > 0 ? "." : "; walls and floors are for the check penetrations unless 'against' names them."));
+                + (run.AgainstGiven ? "." : "; walls and floors are for the check penetrations unless 'against' names them."));
             return result;
         }
 
-        private static Hit? Compare(Thing a, Thing b, double clearance, CheckResult result)
+        /// <param name="nozzles">Where the two may touch, because they are connected to the same equipment there.</param>
+        private static Hit? Compare(Thing a, Thing b, double clearance, List<Box> nozzles, CheckResult result)
         {
-            double? round = a.Body is { Round: true } x && b.Body is { Round: true } y ? Clashes.RoundGap(x, y) : (double?)null;
+            double? round = null;
+            (double Gap, P3 At)? beyond = null;
+            if (a.Body is { Round: true } x && b.Body is { Round: true } y)
+            {
+                beyond = nozzles.Count > 0 ? Clashes.RoundGapBeyond(x, y, nozzles) : null;
+                round = nozzles.Count == 0 ? Clashes.RoundGap(x, y) : beyond?.Gap ?? double.MaxValue;
+            }
+
             if (round > clearance)
             {
                 return null; // solids need not be read
@@ -150,7 +158,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     try
                     {
                         var common = BooleanOperationsUtils.ExecuteBooleanOperation(p.Placed, q.Placed, BooleanOperationsType.Intersect);
-                        if (common != null && common.Volume > 0)
+                        if (common != null && common.Volume > 0 && !(nozzles.Count > 0 && Common.BoxOf(common) is { } at && Clashes.IsAtNozzles(nozzles, at)))
                         {
                             var free = a.ZoneOf(p) != null || b.ZoneOf(q) != null;
                             (free ? zone : hard).Add(common, p, q);
@@ -182,6 +190,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var near = MeshGap.Between(a.Mesh, b.Mesh, Math.Max(clearance, Penetrations.Touch));
+            if (near is { } closest && Clashes.IsAtNozzles(nozzles, new Box(closest.At, closest.At)))
+            {
+                near = beyond is { } far ? (Math.Max(0, far.Gap), far.At) : ((double Distance, P3 At)?)null;
+            }
+
             return near is { } n && ((n.Distance <= 0 && failed) || (n.Distance > 0 && n.Distance < clearance) || (n.Distance <= 0 && clearance > 0))
                 ? new Hit(first, second, n.At, null, n.Distance <= 0 && !failed ? 1e-9 : n.Distance, round < 0 ? -round : null, false)
                 : inZone;
@@ -213,6 +226,27 @@ namespace RevitAgent.Bridge.Tools.Checks
             return sleeves;
         }
 
+        /// <summary>The space at the nozzles of the equipment that both are connected to. Farther away they can clash like any other two.</summary>
+        private static List<Box> Nozzles(CheckRun run, Thing a, Thing b)
+        {
+            var result = new List<Box>();
+            if (a.Source.Link != null || b.Source.Link != null)
+            {
+                return result;
+            }
+
+            foreach (var (x, y) in new[] { (a.Element, b.Element), (Top(a.Element), Top(b.Element)) }.Distinct())
+            {
+                foreach (var end in run.Graph.SharedEnds(Ids.Of(x.Id), Ids.Of(y.Id)))
+                {
+                    var others = MepReader.Nozzles(y, end);
+                    result.AddRange(MepReader.Nozzles(x, end).SelectMany(p => others.Select(q => Clashes.BesideNozzles(p.At, p.Half, q.At, q.Half))).Where(n => n != null).Select(n => n!.Value));
+                }
+            }
+
+            return result;
+        }
+
         private static bool Belong(CheckRun run, Thing a, Thing b)
         {
             if (a.Source != b.Source)
@@ -226,7 +260,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return true;
             }
 
-            if (a.Source.Link == null && (run.Graph.AreNeighbours(Ids.Of(a.Element.Id), Ids.Of(b.Element.Id)) || run.Graph.AreNeighbours(Ids.Of(x.Id), Ids.Of(y.Id))))
+            if (a.Source.Link == null && (run.Graph.AreJoined(Ids.Of(a.Element.Id), Ids.Of(b.Element.Id)) || run.Graph.AreJoined(Ids.Of(x.Id), Ids.Of(y.Id))))
             {
                 return true;
             }
@@ -253,8 +287,6 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             return e;
         }
-
-        private static bool IsPart(Element e) => e.Category != null && ModelSource.IsBuilt(e) && (CheckRun.IsBody(e) || e is FamilyInstance { SuperComponent: not null });
 
         private static List<ElementId> Categories(IEnumerable<string> names) => names.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
 
@@ -376,11 +408,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Volume += common.Volume;
                 if (common.Volume > _biggest)
                 {
-                    var box = common.GetBoundingBox();
-                    var corners = new Box(ModelSource.Of(box.Min), ModelSource.Of(box.Max)).Corners().Select(c => ModelSource.Of(box.Transform.OfPoint(new XYZ(c.X, c.Y, c.Z))));
                     (_biggest, At, Pieces) = (common.Volume, ModelSource.Of(common.ComputeCentroid()), (a, b));
-                    Size = Box.Around(corners) is { } around ? around.Max - around.Min : (P3?)null;
+                    Size = BoxOf(common) is { } around ? around.Max - around.Min : (P3?)null;
                 }
+            }
+
+            public static Box? BoxOf(Solid solid)
+            {
+                var box = solid.GetBoundingBox();
+                return Box.Around(new Box(ModelSource.Of(box.Min), ModelSource.Of(box.Max)).Corners().Select(c => ModelSource.Of(box.Transform.OfPoint(new XYZ(c.X, c.Y, c.Z)))));
             }
         }
 

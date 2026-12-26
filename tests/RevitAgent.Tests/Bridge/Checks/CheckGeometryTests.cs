@@ -125,6 +125,14 @@ public class CheckGeometryTests
         Assert.False(g.AreNeighbours(1, 4));
         Assert.True(g.AreNeighbours(99, 99));
         Assert.False(g.AreNeighbours(99, 1));
+
+        // 6 and 8 share only the equipment 7: they are not joined and can clash anywhere.
+        Assert.True(g.AreNeighbours(6, 8));
+        Assert.False(g.AreJoined(6, 8));
+        Assert.Equal([7], g.SharedEnds(6, 8));
+        Assert.Empty(g.SharedEnds(1, 3)); // an elbow
+        Assert.Empty(g.SharedEnds(6, 7)); // connected directly
+        Assert.Empty(g.SharedEnds(99, 8));
     }
 
     [Fact]
