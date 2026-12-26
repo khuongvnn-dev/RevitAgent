@@ -89,7 +89,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
             {
                 foreach (var other in b.Free)
                 {
-                    yield return EndToEnd(end, other, tolerance);
+                    yield return EndToEnd(end, other, Room(a), Room(b), tolerance);
                 }
             }
 
@@ -97,7 +97,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
             {
                 foreach (var end in run.IsRun ? ends.Free : new List<MepEnd>())
                 {
-                    if (EndToRun(end, run, tolerance) is { } contact)
+                    if (EndToRun(end, Room(ends), run, tolerance) is { } contact)
                     {
                         yield return contact;
                     }
@@ -105,7 +105,10 @@ namespace RevitAgent.Contracts.Bridge.Mep
             }
         }
 
-        private static Contact EndToEnd(MepEnd a, MepEnd b, double tolerance)
+        /// <summary>How far an end can be cut back before nothing is left of its run.</summary>
+        private static double Room(MepPart part) => part.IsRun ? part.Start.To(part.End) : double.MaxValue;
+
+        private static Contact EndToEnd(MepEnd a, MepEnd b, double roomA, double roomB, double tolerance)
         {
             var turn = a.Out.AngleTo(-b.Out);
             if (turn > 180 - InLine)
@@ -118,14 +121,16 @@ namespace RevitAgent.Contracts.Bridge.Mep
                 var gap = b.At - a.At;
                 var along = gap.Dot(a.Out);
                 var side = gap.Beside(a.Out).Length;
-                var at = !a.IsRun ? a.At : !b.IsRun ? b.At : a.At + (gap * 0.5);
+
+                // The longer run keeps its end, so that the shorter one has all the room for the fitting.
+                var at = !a.IsRun ? a.At : !b.IsRun ? b.At : roomA >= roomB ? a.At : b.At;
                 var facing = -along <= Over(tolerance, a, b.Profile) + Rounding;
                 var why = !facing ? (side > Side(tolerance) ? Reason.SameWay : Reason.Long)
-                    : side > Side(tolerance) ? Reason.Parallel
+                    : side > Side(tolerance) && !(a.IsRun && b.IsRun && side <= tolerance && Overlap(a, b, side)) ? Reason.Parallel
                     : !a.IsRun && !b.IsRun && gap.Length > MepJoint.Touch ? Reason.NoneMoves
                     : along > tolerance + Rounding ? Reason.Short
                     : Compatible(a.System, b.System, a.IsRun && b.IsRun);
-                return new Contact(a, b, null, at, Math.Max(Math.Abs(along), side), why) { Beside = side, InLine = true };
+                return new Contact(a, b, null, at, Math.Max(Math.Abs(along), side), why) { Beside = side, InLine = true, Offset = side > Side(tolerance) };
             }
 
             Nearest(a.At, a.Out, b.At, b.Out, out var alongA, out var alongB);
@@ -134,14 +139,14 @@ namespace RevitAgent.Contracts.Bridge.Mep
             var place = !a.IsRun ? onA : !b.IsRun ? onB : (onA + onB) * 0.5;
             var reason = !a.IsRun && !b.IsRun ? Reason.NoneMoves
                 : beside > Side(tolerance) ? Reason.Side
-                : Reach(a, alongA, b.Profile, tolerance) is var first && first != Reason.None ? first
-                : Reach(b, alongB, a.Profile, tolerance) is var second && second != Reason.None ? second
+                : Reach(a, alongA, roomA, b.Profile, tolerance) is var first && first != Reason.None ? first
+                : Reach(b, alongB, roomB, a.Profile, tolerance) is var second && second != Reason.None ? second
                 : Compatible(a.System, b.System, a.IsRun && b.IsRun);
             return new Contact(a, b, null, place, Math.Max(beside, Math.Max(Math.Abs(alongA), Math.Abs(alongB))), reason) { Beside = beside };
         }
 
         /// <summary>The end and the middle of a run; null when the end runs along it or looks away from it.</summary>
-        private static Contact? EndToRun(MepEnd end, MepPart run, double tolerance)
+        private static Contact? EndToRun(MepEnd end, double room, MepPart run, double tolerance)
         {
             var axis = (run.End - run.Start).Unit;
             var angle = end.Out.AngleTo(axis);
@@ -160,23 +165,33 @@ namespace RevitAgent.Contracts.Bridge.Mep
             var profile = run.Free.FirstOrDefault()?.Profile ?? end.Profile;
             var why = beside > Side(tolerance) ? Reason.Side
                 : toEnd < 0 ? Reason.BeyondRun
-                : Reach(end, along, profile, tolerance) is var reach && reach != Reason.None ? reach
+                : Reach(end, along, room, profile, tolerance) is var reach && reach != Reason.None ? reach
                 : free && toEnd <= Over(tolerance, end, profile) + Rounding ? Reason.BeyondRun // the two ends meet: an elbow, not a tee
                 : toEnd < MaxSide ? Reason.NearRunEnd
                 : Compatible(end.System, run.System, end.IsRun);
             return new Contact(end, null, run, at, Math.Max(beside, Math.Max(Math.Abs(along), -toEnd)), why) { Beside = beside, ToRunEnd = toEnd };
         }
 
-        /// <summary>Whether the end gets to a place <paramref name="along"/> ahead of it (negative: behind it, so the run is cut).</summary>
-        private static Reason Reach(MepEnd end, double along, MepProfile other, double tolerance)
+        /// <summary>
+        /// Whether the end gets to a place <paramref name="along"/> ahead of it (negative: behind it, so the run is cut). A place behind the
+        /// whole run is for its other end: between two elbows a duct is often shorter than what may be cut off it.
+        /// </summary>
+        private static Reason Reach(MepEnd end, double along, double room, MepProfile other, double tolerance)
         {
             if (!end.IsRun)
             {
                 return along > MepJoint.Touch ? Reason.None : Reason.NoRoom;
             }
 
-            return along > tolerance + Rounding ? Reason.Short : -along > Over(tolerance, end, other) + Rounding ? Reason.Long : Reason.None;
+            return along > tolerance + Rounding ? Reason.Short : -along >= room - Rounding ? Reason.SameWay : -along > Over(tolerance, end, other) + Rounding ? Reason.Long : Reason.None;
         }
+
+        /// <summary>
+        /// Two parallel ends that look into each other: a transition can lead from one to the other although their axes are apart (flat on top or
+        /// at the bottom, or from the side of a unit). Which family can is for Revit to say.
+        /// </summary>
+        private static bool Overlap(MepEnd a, MepEnd b, double side) =>
+            side < (Math.Max(a.Profile.Width, a.Profile.Height) + Math.Max(b.Profile.Width, b.Profile.Height)) / 2;
 
         private static double Side(double tolerance) => Math.Min(tolerance, MaxSide) + Rounding;
 
@@ -237,7 +252,11 @@ namespace RevitAgent.Contracts.Bridge.Mep
             var fixedPairs = new HashSet<(long, long)>();
             Place? Of(MepEnd end) => places.FirstOrDefault(p => p.Ends.Contains(end));
 
-            foreach (var contact in contacts.Where(c => c.Why == Reason.None).OrderBy(c => c.InLine ? 1 : 0).ThenBy(c => c.Way))
+            // Both ends of a run never meet at one place, and an end does not break its own run.
+            bool Twice(IEnumerable<MepEnd> ends, IEnumerable<MepPart?> runs) =>
+                ends.Distinct().GroupBy(e => e.Element).Any(g => g.Count() > 1 || runs.Any(r => r?.Id == g.Key));
+
+            foreach (var contact in contacts.Where(c => c.Why == Reason.None).OrderBy(c => c.Offset ? 2 : c.InLine ? 1 : 0).ThenBy(c => c.Way))
             {
                 var (a, b) = (Of(contact.A), contact.B == null ? null : Of(contact.B));
                 if (contact.InLine && (a != null || b != null))
@@ -261,6 +280,12 @@ namespace RevitAgent.Contracts.Bridge.Mep
                 }
 
                 var place = a ?? b ?? places.FirstOrDefault(p => contact.Run != null && p.Run == contact.Run && Near(p));
+                var together = new[] { place, b }.Where(p => p != null).ToList();
+                if (Twice(together.SelectMany(p => p!.Ends).Concat(new[] { contact.A, contact.B }.Where(e => e != null).Select(e => e!)), together.Select(p => p!.Run).Concat(new[] { contact.Run })))
+                {
+                    continue;
+                }
+
                 if (place == null)
                 {
                     places.Add(place = new Place(contact.At));
@@ -307,6 +332,11 @@ namespace RevitAgent.Contracts.Bridge.Mep
                 {
                     case 2 when lines.Count == 1:
                         var (a, b) = ends[0].IsRun ? (ends[0], ends[1]) : (ends[1], ends[0]);
+                        if (place.Apart > 0)
+                        {
+                            return new List<MepJoint> { new MepJoint(MepFitting.Transition, (a.At + b.At) * 0.5, new[] { a, b }, through, 0, place.Apart) };
+                        }
+
                         var fitting = !a.Profile.Fits(b.Profile) ? MepFitting.Transition : a.IsRun && b.IsRun ? MepFitting.Union : MepFitting.Direct;
                         return new List<MepJoint> { One(fitting, new[] { a, b }, 0) };
                     case 2:
@@ -404,8 +434,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
                 case Reason.SameWay:
                     return "the ends of " + a + " and " + b + " look the same way; to be joined they must face each other or their axes must cross.";
                 case Reason.Parallel:
-                    return a + " and " + b + " are parallel, " + units.Num(c.Beside) + " apart: no single fitting joins them. Draw a short run of the same kind between the ends, points ["
-                        + units.Point(c.A.At) + ", " + units.Point(c.B!.At) + "], element [" + a + ", " + b + "]; it gets the two elbows.";
+                    return a + " and " + b + " are parallel, " + units.Num(c.Beside) + " apart; tolerance is " + units.Num(tolerance) + ". "
+                        + (c.A.IsRun && c.B!.IsRun && Overlap(c.A, c.B, c.Beside) ? "With a 'tolerance' of " + units.Num(c.Way) + " an offset transition is tried. Or draw" : "Draw") + Bridge(c.A, c.B!, units);
                 case Reason.Side:
                     return "the axes of " + a + " and " + b + " miss each other by " + units.Num(c.Beside) + " near " + at + "; at most " + units.Num(Side(tolerance)) + " is closed. Move one of them with model_transform_elements.";
                 case Reason.Short:
@@ -428,6 +458,10 @@ namespace RevitAgent.Contracts.Bridge.Mep
                     return a + " belongs to a system " + c.A.System + " and " + b + " to " + (c.B == null ? c.Run!.System : c.B.System) + ": Revit joins connectors of one system only.";
             }
         }
+
+        /// <summary>The end of a sentence that starts with "Draw": what joins two parallel ends when no fitting does.</summary>
+        internal static string Bridge(MepEnd a, MepEnd b, MepUnits units) =>
+            " a short run of the same kind between the ends, points [" + units.Point(a.At) + ", " + units.Point(b.At) + "], element [" + a.Element + ", " + b.Element + "]; it gets two elbows.";
 
         private static MepEnd Other(Contact c, MepEnd end) => c.A == end ? c.B! : c.A;
 
@@ -472,6 +506,9 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
             public bool InLine { get; set; }
 
+            /// <summary>In line, but with parallel axes that stay apart.</summary>
+            public bool Offset { get; set; }
+
             /// <summary>True for a near miss; in a longer list the other reasons are true of most elements and say nothing.</summary>
             public bool Missed => Why is Reason.Systems or Reason.Parallel or Reason.Side or Reason.Short or Reason.Long or Reason.NearRunEnd;
         }
@@ -486,6 +523,9 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
             public List<MepEnd> Ends { get; } = new List<MepEnd>();
 
+            /// <summary>How far the axes of two parallel ends are apart that stay where they are.</summary>
+            public double Apart { get; private set; }
+
             /// <summary>The run in the middle of which this place is.</summary>
             public MepPart? Run { get; private set; }
 
@@ -498,6 +538,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
                     _onAxis = true;
                 }
 
+                Apart = contact.Offset ? contact.Beside : Apart;
                 Add(new[] { contact.A, contact.B }.Where(e => e != null).Select(e => e!), contact.Run);
             }
 
