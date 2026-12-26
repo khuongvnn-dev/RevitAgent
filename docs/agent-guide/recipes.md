@@ -154,7 +154,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```json
    { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_PipeCurves", "fields": ["Diameter"], "limit": 100 } }
    ```
-2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit; choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match:
+2. **Change values, names, types.** Many elements and many values in one call. Numbers are in the project's units, texts may carry a unit (`"1300 mm"`, the safe way); `notes`, or the error, tells in which unit a plain number was read. Choices as Revit shows them. A renamed level keeps the names of its views (`notes` say so): set their `Name` too if they must match:
    ```json
    { "tool": "model_set_values", "args": { "pid": 12345, "changes": [
      { "ids": [1001, 1002], "set": { "Comments": "checked", "Diameter": "100 mm" } },

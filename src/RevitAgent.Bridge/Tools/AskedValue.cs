@@ -15,31 +15,26 @@ namespace RevitAgent.Bridge.Tools
         private readonly Document _doc;
         private readonly string _key;
         private readonly object? _value;
-        private readonly double? _number;
-        private readonly object? _stored;
-        private readonly string? _shown;
+        private readonly StoredValue _asked;
 
-        private AskedValue(ParameterWriter writer, Element e, string key, object? value)
+        private AskedValue(StoredValue asked, Element e, string key, object? value)
         {
             _doc = e.Document;
             _key = key;
             _value = value;
-            var p = ParameterWriter.Lookup(e, key.Trim());
-            BuiltIn = (p?.Definition as InternalDefinition)?.BuiltInParameter.ToString();
-            _number = p?.StorageType == StorageType.Double ? NumberOf(writer, p, value) : null;
-            _stored = p == null ? null : ParameterReader.RawValue(p);
-            _shown = ParameterWriter.Read(_doc, e, key);
+            _asked = asked;
+            BuiltIn = (ParameterWriter.Lookup(e, key.Trim())?.Definition as InternalDefinition)?.BuiltInParameter.ToString();
         }
 
         /// <summary>The API name of the parameter, the same in every language; null for a parameter that is not built in.</summary>
         public string? BuiltIn { get; }
 
-        /// <summary>To call right after <paramref name="value"/> was written; null for a value that cannot be read, which is then not compared.</summary>
-        public static AskedValue? Of(ParameterWriter writer, Element e, string key, object? value)
+        /// <summary>For <paramref name="value"/> that was written as <paramref name="stored"/>; null for one that cannot be read, which is then not compared.</summary>
+        public static AskedValue? Of(StoredValue? stored, Element e, string key, object? value)
         {
             try
             {
-                return new AskedValue(writer, e, key, value);
+                return stored == null ? null : new AskedValue(stored, e, key, value);
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException)
             {
@@ -49,41 +44,24 @@ namespace RevitAgent.Bridge.Tools
 
         public void Compare(Comparison check, Element e)
         {
-            var p = ParameterWriter.Lookup(e, _key.Trim());
-            if (_number is { } asked && p?.StorageType == StorageType.Double)
+            var now = ParameterWriter.Now(_doc, e, _key);
+            if (_asked.Real is { } asked && now?.Real is { } got && ParameterWriter.Lookup(e, _key.Trim()) is { } p)
             {
-                CompareNumber(check, p, asked);
+                CompareNumber(check, p, asked, got);
                 return;
             }
 
-            // Not a number with a unit: as asked when the value is still the one that was written, or reads like the text of the caller.
-            var now = ParameterWriter.Read(_doc, e, _key);
-            var same = Comparison.Same(_shown, now) || (_stored != null && p != null && Equals(_stored, ParameterReader.RawValue(p)));
-            var text = WireValues.AsString(_value);
-            check.Text(_key, same || Comparison.Same(text, now) ? now : string.IsNullOrEmpty(_shown) ? text : _shown, now);
+            _asked.Compare(check, _key, _value, now);
         }
 
-        private void CompareNumber(Comparison check, Parameter p, double asked)
+        private void CompareNumber(Comparison check, Parameter p, double asked, double now)
         {
-            var now = p.AsDouble();
             var unit = ParameterReader.DisplayUnit(p, _doc);
             double Shown(double v) => unit == null ? v : UnitUtils.ConvertFromInternalUnits(v, unit);
             var tolerance = ParameterWriter.IsLength(p) ? Math.Abs(Shown(Comparison.LengthTolerance) - Shown(0))
                 : p.Definition.GetDataType() == SpecTypeId.Angle ? Math.Abs(Shown(Comparison.AngleTolerance * Math.PI / 180) - Shown(0))
                 : Math.Max(1e-6, Math.Abs(Shown(asked)) * Comparison.PartTolerance);
             check.Quantity(_key, Shown(asked), Shown(now), tolerance, unit == null || unit == UnitTypeId.General ? null : LabelUtils.GetLabelForUnit(unit).ToLower(CultureInfo.CurrentCulture));
-        }
-
-        private static double? NumberOf(ParameterWriter writer, Parameter p, object? value)
-        {
-            try
-            {
-                return writer.Number(p, value);
-            }
-            catch (BridgeToolException)
-            {
-                return null; // it was written all the same, so it is compared as text
-            }
         }
     }
 }

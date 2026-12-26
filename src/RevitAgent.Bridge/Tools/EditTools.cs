@@ -32,7 +32,8 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var others = Neighbours.Of(doc, targets.Select(t => t.Element).ToList());
-            return ModelEdit.Run(doc, Tool, () => WriteAll(doc, targets, unknown), () =>
+            var bare = new BareNumbers(takesUnits: false);
+            return ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => ModelEdit.Run(doc, Tool, () => WriteAll(doc, targets, unknown, bare), () =>
             {
                 var result = Result(doc, targets);
                 ReadBack.Try(result, () =>
@@ -41,7 +42,7 @@ namespace RevitAgent.Bridge.Tools
                     ReadBackReport.AddOthers(result, others.Changes(null));
                 });
                 return result;
-            });
+            }));
         }
 
         /// <summary>The elements of all changes, each once, with every value it gets; ids that do not exist go to <paramref name="unknown"/>.</summary>
@@ -102,9 +103,9 @@ namespace RevitAgent.Bridge.Tools
             return targets;
         }
 
-        private static void WriteAll(Document doc, List<Target> targets, List<long> unknown)
+        private static void WriteAll(Document doc, List<Target> targets, List<long> unknown, BareNumbers bare)
         {
-            var writer = new ParameterWriter(doc);
+            var writer = new ParameterWriter(doc, bare: bare);
 
             // The type first: a new one can reset other values.
             var jobs = targets.SelectMany(t => t.Values.Keys.OrderBy(k => string.Equals(k, "Type", StringComparison.OrdinalIgnoreCase) ? 0 : 1).Select(k => (Target: t, Key: k))).ToList();
@@ -135,7 +136,7 @@ namespace RevitAgent.Bridge.Tools
                 try
                 {
                     target.Element = writer.Write(target.Element, key, target.Values[key]);
-                    if (AskedValue.Of(writer, target.Element, key, target.Values[key]) is { } asked)
+                    if (AskedValue.Of(writer.Stored, target.Element, key, target.Values[key]) is { } asked)
                     {
                         target.Asked.Add(asked);
                     }
