@@ -45,7 +45,16 @@ namespace RevitAgent.Contracts.Bridge
         public List<WireObject> Differs { get; } = new List<WireObject>();
 
         /// <summary>A length in feet; null for what Revit does not have.</summary>
-        public bool Length(string what, double asked, double? got) => Judge(what, got.HasValue && Math.Abs(asked - got.Value) <= Lengths, Show(asked), Show(got), _unit);
+        public bool Length(string what, double asked, double? got)
+        {
+            var same = Judge(what, got.HasValue && Math.Abs(asked - got.Value) <= Lengths, Show(asked), Show(got), _unit);
+            if (what.EndsWith("(z)", StringComparison.Ordinal))
+            {
+                Height(what, same);
+            }
+
+            return same;
+        }
 
         /// <summary>
         /// A point in feet with 2 or 3 numbers. A number that is not known (NaN) or that only one of both points has is not compared.
@@ -67,6 +76,11 @@ namespace RevitAgent.Contracts.Bridge
             var off = Math.Sqrt(known.Sum(i => (asked[i] - got[i]) * (asked[i] - got[i])));
             _moves.Add(Enumerable.Range(0, Math.Min(asked.Length, got.Length)).Select(i => known.Contains(i) ? got[i] - asked[i] : 0).ToArray());
             var same = Judge(what, off <= Places, Show(known.Select(i => asked[i])), Show(known.Select(i => got[i])), _unit);
+            if (known.Contains(2))
+            {
+                Height(what, Math.Abs(asked[2] - got[2]) <= Places);
+            }
+
             if (!same)
             {
                 Differs[Differs.Count - 1]["off_by"] = Show(off);
@@ -163,8 +177,27 @@ namespace RevitAgent.Contracts.Bridge
                 }
             }
 
+            if (IsSameHeight(d["what"] as string))
+            {
+                difference[SameHeight] = true;
+            }
+
             return difference;
         }).ToList();
+
+        /// <summary>
+        /// True for a level or top level with another name though the element stands or ends at the asked height: only the constraint differs, not
+        /// the building.
+        /// </summary>
+        private bool IsSameHeight(string? what)
+        {
+            var top = _heights.TryGetValue(TopHeight, out var ends) ? ends : (bool?)null;
+            var others = _heights.Where(h => h.Key != TopHeight).ToList();
+            return what == "top_level" ? top == true
+                : what == "level" && (others.Count > 0 ? others.All(h => h.Value) : top == true);
+        }
+
+        private void Height(string what, bool same) => _heights[what] = same && !(_heights.TryGetValue(what, out var before) && !before);
 
         /// <summary>How far the whole element is from its place, in the unit of the call: all its points are off by the same way. Null when they are not.</summary>
         public object? MovedBy()
@@ -229,6 +262,13 @@ namespace RevitAgent.Contracts.Bridge
             var kept = Enumerable.Range(0, size).Select(i => square.Sum(w => w[i] * w[i]) > 1 - 1e-9 ? double.NaN : asked[i]).ToArray();
             return (kept, kept.Zip(rest, (a, r) => a + r).ToArray());
         }
+
+        /// <summary>Marks a difference that is only one of the constraint.</summary>
+        internal const string SameHeight = "same_height";
+
+        private const string TopHeight = "top (z)";
+
+        private readonly Dictionary<string, bool> _heights = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         private static readonly string[] HeightWords =
         {

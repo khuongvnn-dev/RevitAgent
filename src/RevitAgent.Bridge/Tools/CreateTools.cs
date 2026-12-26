@@ -348,7 +348,7 @@ namespace RevitAgent.Bridge.Tools
                 hint += to < items.Count ? " The items from items[" + to + "] on were not tried: rooms come after the walls and lines before them." : string.Empty;
                 throw new BridgeToolException(
                     GatewayErrorCodes.ValidationFailed,
-                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", errors) + hint);
+                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", ItemErrors.Join(errors)) + hint);
             }
         }
 

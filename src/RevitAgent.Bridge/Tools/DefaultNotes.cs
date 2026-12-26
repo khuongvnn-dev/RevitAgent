@@ -100,6 +100,11 @@ namespace RevitAgent.Bridge.Tools
                         item.Notes.Add("it stands as the family is drawn, not turned; model_transform_elements rotates it.");
                     }
 
+                    if (elements.FirstOrDefault() is FamilyInstance made && OpeningSizer.Untold(item, made) is { } size)
+                    {
+                        item.Notes.Add(size);
+                    }
+
                     break;
             }
         }

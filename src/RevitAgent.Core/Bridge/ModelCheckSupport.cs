@@ -113,7 +113,7 @@ public static class ModelCheckSupport
 
         if (checks.Contains(CheckVocabulary.Design))
         {
-            args = EditToolSupport.PrepareCreate(call, args, services); // an item that could not be made cannot be compared either
+            args = EditToolSupport.PrepareItems(args, design: true); // an item that could not be made cannot be compared either
             if (args["items"] is JsonArray { Count: > CheckVocabulary.MaxItems } many)
             {
                 throw GatewayException.Validation($"'items' has {many.Count} entries; pass at most {CheckVocabulary.MaxItems} in one call, for example level by level.");

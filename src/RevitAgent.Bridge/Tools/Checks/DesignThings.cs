@@ -87,16 +87,51 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case Wall wall when wall.Location is LocationCurve { Curve: Line axis }:
                     var foot = ReadBack.Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET);
                     return With(new DesignThing(id, category, DesignForm.Line, ModelSource.Of(axis.GetEndPoint(0)), ModelSource.Of(axis.GetEndPoint(1))), box, foot);
+                case Railing railing when PathOf(railing) is { Count: > 1 } path:
+                    var straight = path.Count == 2;
+                    var (first, last) = straight ? (path[0], path[1]) : (new P3(path.Min(p => p.X), path.Min(p => p.Y), 0), new P3(path.Max(p => p.X), path.Max(p => p.Y), 0));
+                    var rail = With(new DesignThing(id, category, straight ? DesignForm.Line : DesignForm.Area, first, last), box, railing.HasHost ? box?.Min.Z : HeightOf(railing) ?? box?.Min.Z);
+                    rail.Path = path;
+                    return rail;
+                case CurveElement { GeometryCurve: Line drawn }:
+                    return new DesignThing(id, category, DesignForm.Line, ModelSource.Of(drawn.GetEndPoint(0)), ModelSource.Of(drawn.GetEndPoint(1)));
                 case MEPCurve run when MepElements.IsRun(run):
                     var middle = MepElements.Axis(run);
                     return With(new DesignThing(id, category, DesignForm.Line, ModelSource.Of(middle.GetEndPoint(0)), ModelSource.Of(middle.GetEndPoint(1))), box, null);
                 case FamilyInstance { Location: LocationCurve { Curve: Line beam } }:
                     return With(new DesignThing(id, category, DesignForm.Line, ModelSource.Of(beam.GetEndPoint(0)), ModelSource.Of(beam.GetEndPoint(1))), box, null);
+                case FamilyInstance panel when CurtainOf(panel) != null && PlaceOf(panel) is { } place:
+                    return With(new DesignThing(id, category, DesignForm.Point, ModelSource.Of(place), ModelSource.Of(place)), box, place.Z);
                 case FamilyInstance { Location: LocationPoint point }:
                     return With(new DesignThing(id, category, DesignForm.Point, ModelSource.Of(point.Point), ModelSource.Of(point.Point)), box, point.Point.Z);
                 default:
                     return box == null ? null : Body(e, id, category, box.Value);
             }
+        }
+
+        /// <summary>The corners of a railing in plan, the first one again at the end when it is closed.</summary>
+        public static List<P3> PathOf(Railing railing)
+        {
+            var curves = railing.GetPath().ToList();
+            return curves.Take(1).Select(c => c.GetEndPoint(0)).Concat(curves.SelectMany(c => c is Line ? new[] { c.GetEndPoint(1) } : c.Tessellate().Skip(1))).Select(Flat).ToList();
+        }
+
+        /// <summary>The height from the internal origin at which a railing without a host stands.</summary>
+        public static double? HeightOf(Railing railing) => ReadBack.Above(railing, LevelReader.LevelOf(railing)?.Id, BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET);
+
+        /// <summary>The curtain wall that a door is a panel of: such a door has no point of its own. Null for any other element.</summary>
+        public static Wall? CurtainOf(Element? e) => e is FamilyInstance { Location: null, Host: Wall { WallType: { Kind: WallKind.Curtain } } wall } ? wall : null;
+
+        /// <summary>Where a door stands that is a panel of a curtain wall: the middle of its box on the line of the wall, at the foot of the wall.</summary>
+        public static XYZ? PlaceOf(FamilyInstance panel)
+        {
+            if (!(CurtainOf(panel) is { Location: LocationCurve { Curve: { } axis } } wall) || !(panel.get_BoundingBox(null) is { } box))
+            {
+                return null;
+            }
+
+            var middle = axis.Project(CreateModelKinds.At((box.Min + box.Max) * 0.5, axis.GetEndPoint(0).Z))?.XYZPoint;
+            return middle == null ? null : CreateModelKinds.At(middle, ReadBack.Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET) ?? box.Min.Z);
         }
 
         /// <summary>Not a part of another element, which its item does not ask for.</summary>

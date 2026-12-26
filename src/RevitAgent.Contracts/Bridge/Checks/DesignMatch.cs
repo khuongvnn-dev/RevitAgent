@@ -55,6 +55,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Several elements on the line may answer together: a wall split by another one, a run cut by its fittings.</summary>
         public bool InPieces { get; set; }
 
+        /// <summary>All corners of a railing, which is one element for all its segments.</summary>
+        public IReadOnlyList<P3>? Path { get; set; }
+
         /// <summary>The item itself asks for a plain solid.</summary>
         public bool Solid { get; set; }
 
@@ -94,6 +97,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public double High { get; set; }
 
         public Box Box { get; set; }
+
+        /// <summary>As <see cref="DesignPart.Path"/>.</summary>
+        public IReadOnlyList<P3>? Path { get; set; }
 
         public string? Family { get; set; }
 
@@ -139,6 +145,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>What stands there is of another kind.</summary>
         public bool IsWrongKind(DesignPart part) => _wrong.Contains(part);
+
+        public bool IsClaimed(long id) => _owners.ContainsKey(id);
 
         public DesignPart? Owner(DesignThing thing) => _owners.TryGetValue(thing.Id, out var part) ? part : null;
 
@@ -326,7 +334,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>How far the element is from where the part was asked, in feet; null when it is another one.</summary>
         private static double? Place(DesignPart part, DesignThing thing) =>
-            part.Form != thing.Form ? ByBox(part, thing)
+            part.Path != null && thing.Path != null ? DesignPath.Apart(part.Path, thing.Path)
+            : part.Form != thing.Form ? ByBox(part, thing)
             : part.Form == DesignForm.Point ? Points(part, thing)
             : part.Form == DesignForm.Line ? Along(part, thing)
             : Areas(part, thing);
@@ -425,6 +434,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>A further piece of the same wall or run: on the line of the first one, and beside the others, not on them.</summary>
         private static bool Continues(DesignPart part, IReadOnlyList<DesignThing> own, DesignThing thing)
         {
+            if (part.Path != null)
+            {
+                return thing.Path != null && own.All(o => o.Path != null) && DesignPath.Continues(part.Path, own.Select(o => o.Path!), thing.Path);
+            }
+
             if (own.Count == 0 || own[0].Form != DesignForm.Line || thing.Form != DesignForm.Line || Lie(part, thing) is not { } lie || Lie(part, own[0]) is not { } first)
             {
                 return false;

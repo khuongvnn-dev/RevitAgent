@@ -24,8 +24,6 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static readonly Dictionary<ElementId, int> NoItems = new Dictionary<ElementId, int>();
         private static readonly CreateTools.Made[] NothingMade = new CreateTools.Made[0];
-        private static readonly BuiltInParameter[] Widths = { BuiltInParameter.FAMILY_WIDTH_PARAM, BuiltInParameter.GENERIC_WIDTH, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.WINDOW_WIDTH };
-        private static readonly BuiltInParameter[] Heights = { BuiltInParameter.FAMILY_HEIGHT_PARAM, BuiltInParameter.GENERIC_HEIGHT, BuiltInParameter.DOOR_HEIGHT, BuiltInParameter.WINDOW_HEIGHT };
 
         private readonly CheckRun _run;
         private readonly DesignReader _reader;
@@ -47,6 +45,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             return item.Kind == "insulation" ? Insulation(item)
+                : DesignRailings.IsOnSides(item) ? new List<DesignVerdict> { OnSides(item) }
                 : item.Parts.Count == 0 ? new List<DesignVerdict> { Resource(item) }
                 : item.Parts.Select(p => Judge(item, p)).ToList();
         }
@@ -129,6 +128,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case CreateRoofStairKinds.Stair: return e is Autodesk.Revit.DB.Architecture.Stairs;
                 case "family_instance":
                 case "inline_part": return e is FamilyInstance;
+                case CreateRailingKind.Kind: return e is Autodesk.Revit.DB.Architecture.Railing;
+                case CreateRoomLineKind.Kind: return e is CurveElement;
                 default: return true;
             }
         }
@@ -154,6 +155,17 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case "ceiling":
                     Slab(c, (HostObject)elements[0]);
                     break;
+                case CreateRailingKind.Kind:
+                    DesignRailings.Compare(c, item, elements.Cast<Autodesk.Revit.DB.Architecture.Railing>().ToList(), TopRail(item, elements[0]));
+                    break;
+                case CreateRoomLineKind.Kind:
+                    DesignLine.Compare(c.Design!, part.From, part.To, elements.Cast<CurveElement>().Select(l => new DesignPiece(ModelSource.Of(l.GeometryCurve.GetEndPoint(0)), ModelSource.Of(l.GeometryCurve.GetEndPoint(1)))));
+                    if (c.Item.Has("level"))
+                    {
+                        c.Design!.Text("level", c.Place.Level!.Name, LevelReader.LevelOf(elements[0])?.Name);
+                    }
+
+                    break;
                 case "solid":
                     ReadBack.Compare(c);
                     ReadBack.Named(c);
@@ -172,6 +184,34 @@ namespace RevitAgent.Bridge.Tools.Checks
                     ReadBack.Compare(c);
                     break;
             }
+        }
+
+        /// <summary>Both railings of a stair or ramp: those that no other item asks for by their path.</summary>
+        private DesignVerdict OnSides(DesignItem item)
+        {
+            var check = New();
+            return DesignRailings.OnSides(item, Doc, check, r => !_match.IsClaimed(Ids.Of(r.Id)), r =>
+            {
+                Type(check, item, r);
+                Values(check, item, r);
+            });
+        }
+
+        /// <summary>How high the top rail has to be: a value in 'set', else what the type of the item says.</summary>
+        private double? TopRail(DesignItem item, Element railing)
+        {
+            if (item.Raw["set"] is WireObject set)
+            {
+                foreach (var entry in set)
+                {
+                    if (ParameterOf(railing, entry.Key) is { } p && Ids.Of(p.Id) == (long)BuiltInParameter.RAILING_SYSTEM_TOP_RAIL_HEIGHT_PARAM)
+                    {
+                        return NumberOf(Writer(), p, entry.Value);
+                    }
+                }
+            }
+
+            return DesignRailings.HeightOf(item.Type);
         }
 
         // ---- walls and slabs ----
@@ -417,6 +457,19 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
+            if (DesignThings.CurtainOf(f)?.Location is LocationCurve { Curve: { } line })
+            {
+                var (asked, got) = (c.Place.Points![0], DesignThings.PlaceOf(f));
+                OpeningSizer.Compare(c, f);
+                check.Point("place along the wall", Flat(line.Project(CreateModelKinds.At(asked, line.GetEndPoint(0).Z))?.XYZPoint ?? asked), got == null ? null : Flat(got));
+                if (c.HasHeight && !c.SetMovesIt)
+                {
+                    check.Length("sill (z)", asked.Z, got?.Z);
+                }
+
+                return;
+            }
+
             ReadBack.Compare(c);
             if (f.Symbol.Family.FamilyPlacementType == FamilyPlacementType.OneLevelBasedHosted && f.Host is Wall { Location: LocationCurve { Curve: Line axis } } wall)
             {
@@ -502,7 +555,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     all = new FilteredElementCollector(Doc).OfClass(typeof(Family));
                     break;
                 case "family_type":
-                    all = Find.Types(Doc, typeClass: typeof(FamilySymbol)).OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
+                    all = Find.Types(Doc, typeClass: typeof(FamilySymbol)).Concat(Find.Types(Doc, typeClass: typeof(Autodesk.Revit.DB.Architecture.RailingType))).OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
                     break;
                 case "layered_type":
                     all = CreateResourceKinds.LayeredClasses.SelectMany(t => Find.Types(Doc, typeClass: t)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);
@@ -551,6 +604,14 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var text = WireValues.AsString(item.Raw["type"]);
+            if (item.Kind == "family_instance" && item.Raw["sizes"] != null)
+            {
+                // The size decides which type of the family it is, also one made for it, and is compared itself.
+                var family = item.Type?.FamilyName ?? text;
+                check.Text("family", family, DesignNames.Answers(text, type.FamilyName, type.Name, Ids.Of(type.Id)) ? family : type.FamilyName);
+                return;
+            }
+
             if (item.Type?.Id == type.Id || DesignNames.Answers(text, type.FamilyName, type.Name, Ids.Of(type.Id)))
             {
                 check.Text("type", text, text);
@@ -572,13 +633,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
-            Size("width", SizeOf(item.Type, Widths), SizeOf(type, Widths));
-            Size("height", SizeOf(item.Type, Heights), SizeOf(type, Heights));
+            Size("width", OpeningSizer.SizeOf(item.Type, isWidth: true), OpeningSizer.SizeOf(type, isWidth: true));
+            Size("height", OpeningSizer.SizeOf(item.Type, isWidth: false), OpeningSizer.SizeOf(type, isWidth: false));
             Size("thickness", (item.Type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth(), (type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth());
         }
-
-        private static double? SizeOf(ElementType type, BuiltInParameter[] names) =>
-            type is FamilySymbol ? names.Select(n => type.get_Parameter(n)).FirstOrDefault(p => p is { StorageType: StorageType.Double, HasValue: true })?.AsDouble() : null;
 
         private List<string?> SetNames(DesignItem item, Element e) =>
             item.Raw["set"] is WireObject set ? set.Keys.Select(k => (ParameterOf(e, k)?.Definition as InternalDefinition)?.BuiltInParameter.ToString()).ToList() : new List<string?>();
@@ -594,7 +652,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return;
             }
 
-            var writer = new ParameterWriter(Doc, _reader.Unit is { } unit ? unit.ToFeet : (Func<double, double>?)null); // reads what the caller means; writes nothing here
+            var writer = Writer();
             foreach (var entry in set)
             {
                 var (key, value, text) = (entry.Key, entry.Value, WireValues.AsString(entry.Value));
@@ -613,7 +671,15 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 if (p.StorageType == StorageType.Double && NumberOf(writer, p, value) is { } number)
                 {
-                    AskedValue.CompareNumber(check, Doc, key, p, number);
+                    if (_reader.Unit != null && ParameterWriter.IsLength(p))
+                    {
+                        check.Length(key, number, p.AsDouble()); // in the units of the call, like every other length of the answer
+                    }
+                    else
+                    {
+                        AskedValue.CompareNumber(check, Doc, key, p, number);
+                    }
+
                     continue;
                 }
 
@@ -623,6 +689,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 check.Text(key, same ? now : text, now);
             }
         }
+
+        /// <summary>Reads what the caller means; it writes nothing here.</summary>
+        private ParameterWriter Writer() => new ParameterWriter(Doc, _reader.Unit is { } unit ? unit.ToFeet : (Func<double, double>?)null);
 
         private static double? NumberOf(ParameterWriter writer, Parameter p, object? value)
         {

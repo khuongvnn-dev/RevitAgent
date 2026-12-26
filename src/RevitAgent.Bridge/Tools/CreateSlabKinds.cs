@@ -294,13 +294,13 @@ namespace RevitAgent.Bridge.Tools
             if (Meeting(a, b) is { } edges)
             {
                 throw ToolArgs.Invalid("'" + Name(second) + "' crosses or touches '" + Name(first) + "': " + ShowEdge(loops, second, edges.B, unit) + " meets "
-                    + ShowEdge(loops, first, edges.A, unit) + ". A hole must lie inside the outline and clear of other holes.");
+                    + ShowEdge(loops, first, edges.A, unit) + ". A hole must lie inside the outline and clear of other holes; a notch in the edge belongs into 'points'.");
             }
 
             // No edges meet, so one corner stands for the whole loop.
             if (first == 0 && !Contains(a, b[0]))
             {
-                throw ToolArgs.Invalid(Show(loops, second, 0, unit) + " is outside the outline 'points'. A hole must lie inside it.");
+                throw ToolArgs.Invalid(Show(loops, second, 0, unit) + " is outside the outline 'points'. A hole must lie inside it; a notch in the edge belongs into 'points'.");
             }
 
             if (first > 0 && (Contains(a, b[0]) || Contains(b, a[0])))
