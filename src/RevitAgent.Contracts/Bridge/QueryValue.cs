@@ -158,6 +158,10 @@ namespace RevitAgent.Contracts.Bridge
             }
         }
 
+        /// <summary>A whole answer of the member path reader. A list of values stays a list: it is a key, but no number.</summary>
+        public static QueryValue OfRead(WireObject read) =>
+            OfMember(read["value"] is List<object?> && read["mm"] is { } mm ? new WireObject { { "mm", mm } } : read["value"]);
+
         /// <summary>The value as the key of a group.</summary>
         public object? ToKey()
         {

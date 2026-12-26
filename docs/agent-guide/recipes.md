@@ -477,3 +477,29 @@ Format details and checks: [scenarios.md](scenarios.md).
    `summary` must say `right` for every item. A grade of 300 alone only says that an element is a proper wall or door, not that it is the one that was asked. The list of the drawing is worth more here than the list you corrected while building.
 6. **Look at it** where numbers do not help: recipe (i).
 7. **Report** the numbers: how many items are `right`, how many elements at 300 and at 350, the ids that stay lower with the reason, what was `not_checked`, which sizes were assumed (query with `filters`: `{"name": "@source", "op": "contains", "value": "assumed"}`).
+
+---
+
+## (k) Check the layers against the design
+
+> The path is new (2026-12-27) and **not yet verified on a live Revit**.
+
+**Goal**: prove that walls, floors, ceilings and roofs have the layers of the design: function, material and thickness, layer by layer.
+
+One path works for all four, because each of them gets its layers from its type: `@GetTypeId.GetCompoundStructure.GetLayers`, then `.Width`, `.MaterialId` or `.Function`.
+
+1. **One row per type**, with the number of elements that have it. Repeat it for `OST_Floors`, `OST_Ceilings` and `OST_Roofs`:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_Walls", "group_by": ["type", "@GetTypeId.GetCompoundStructure.GetLayers.Width", "@GetTypeId.GetCompoundStructure.GetLayers.MaterialId"] } }
+   ```
+   A key: `{"mm": [20,115,15]}` for the thicknesses, `[{"id": 70, "name": "Plaster"}, ...]` for the materials. Sixty walls of three types are three groups.
+2. **One row per element**, when the report has to name each of them:
+   ```json
+   { "tool": "model_query_elements", "args": { "pid": 12345, "category": "OST_Walls", "fields": ["@GetTypeId.GetCompoundStructure.GetLayers.Function", "@GetTypeId.GetCompoundStructure.GetLayers.MaterialId", "@GetTypeId.GetCompoundStructure.GetLayers.Width", "@GetTypeId.GetCompoundStructure.GetWidth"], "format": "table", "limit": 1000 } }
+   ```
+   A row: `[1001, "Brick 150", ["Finish1","Structure","Finish2"], ["Plaster","Brick","Plaster"], [20,115,15], 150]`. The same place in each list is the same layer.
+3. **Compare** with the design list by list, in this order: from the exterior to the interior for walls, from top to bottom for floors, ceilings and roofs.
+
+**Verify**: `GetWidth` is the sum of the thicknesses (not for walls whose layers change with the height), and `elements` of the groups add up to all elements.
+
+**Traps**: `null` instead of a list: the type has no layers (curtain walls, stacked walls, glazing). A material `null` is "By Category". A membrane has the thickness 0. Layers are those of the type: painted faces and parts are not in them. Pipe sizes are read the same way: `"class": "PipeSegment"` with `@GetSizes.NominalDiameter`.
