@@ -48,6 +48,8 @@ namespace RevitAgent.Bridge.Tools
             { CreateDimensionKind.Dimension, CreateDimensionKind.Compare },
             { CreateRoomKind.Room, CreateRoomKind.Compare },
             { CreateRoomKind.Space, CreateRoomKind.Compare },
+            { CreateRoomLineKind.Kind, CreateRoomLineKind.Compare },
+            { CreateRailingKind.Kind, CreateRailingKind.Compare },
         };
 
         /// <summary>One comparison per element of every item. Reading never fails the call: the elements are made by now.</summary>

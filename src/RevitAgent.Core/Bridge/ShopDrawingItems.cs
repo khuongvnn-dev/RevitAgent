@@ -4,15 +4,17 @@ using RevitAgent.Contracts.Bridge.ShopDrawing;
 
 namespace RevitAgent.Core.Bridge;
 
-/// <summary>What is wrong with an item of the kinds opening, dimension, room and space, before it goes to Revit.</summary>
+/// <summary>What is wrong with an item of the kinds opening, dimension, room, space, room_separation and railing, before it goes to Revit.</summary>
 internal static class ShopDrawingItems
 {
-    public static bool Has(string kind) => kind is "opening" or "dimension" or "room" or "space";
+    public static bool Has(string kind) => kind is "opening" or "dimension" or "room" or "space" or "room_separation" or "railing";
 
     public static IEnumerable<string> Problems(string kind, JsonObject item, string? units) => kind switch
     {
         "opening" => Opening(item, units),
         "dimension" => Dimension(item),
+        "room_separation" => item["points"] is not null && Count(item) < 2 ? ["needs points, 2 and more"] : [],
+        "railing" => Railing(item),
         _ => Room(item),
     };
 
@@ -34,9 +36,9 @@ internal static class ShopDrawingItems
             yield break;
         }
 
-        if (item["rule"] is not null)
+        if (item["rule"] is { } given && ShapeProblem(given, item["sizes"]) is { } shape)
         {
-            yield return "rule goes with for: the ids of the runs the opening is made around";
+            yield return shape;
         }
 
         if (item["sizes"] is null ? points < 3 : points != 1)
@@ -47,6 +49,34 @@ internal static class ShopDrawingItems
         if (item["top_level"] is not null ? item["level"] is null : item["sizes"] is null && item["element"] is null && item["element_items"] is null)
         {
             yield return item["top_level"] is not null ? "with top_level is a shaft: it needs level, where it starts" : "with an outline needs element (the floor, roof or ceiling), or level and top_level for a shaft";
+        }
+    }
+
+    /// <summary>A hole at a point has its shape in <c>sizes</c>. The rule may repeat it, because that is where the schema lists the shapes.</summary>
+    private static string? ShapeProblem(JsonNode rule, JsonNode? sizes)
+    {
+        if (sizes is null || rule is not JsonObject { Count: 1 } only || only["shape"] is not { } named)
+        {
+            return "rule goes with for: the ids of the runs the opening is made around. At a point sizes gives the hole: [[diameter]] is round, also in a wall, [[width, height]] is rectangular";
+        }
+
+        var shape = named.ToString().Trim().ToLowerInvariant();
+        return !SleeveRule.Shapes.Contains(shape) ? "rule.shape must be one of " + string.Join(", ", SleeveRule.Shapes)
+            : (Numbers(sizes), shape) switch
+            {
+                (1, "rect") => "sizes [[diameter]] is a round hole; a rectangular one is [[width, height]]",
+                (2, "round") => "sizes [[width, height]] is a rectangular hole; a round one is [[diameter]], also in a wall",
+                _ => null,
+            };
+    }
+
+    private static int Numbers(JsonNode? node) => node is JsonArray list ? list.Sum(Numbers) : 1;
+
+    private static IEnumerable<string> Railing(JsonObject item)
+    {
+        if (item["points"] is null ? item["element"] is null && item["element_items"] is null : Count(item) < 2)
+        {
+            yield return "needs points, the path (2 and more), or element: a stair or ramp without railings";
         }
     }
 

@@ -313,19 +313,20 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// A copy of a type under a new name in the same family. The dispatcher then writes <c>set</c> to it. A type that has the name and
+        /// A copy of a type under a new name in the same family; railing types are copied, too. The dispatcher then writes <c>set</c> to it. A type that has the name and
         /// the values already is used as it is, so that a repeated call does no harm.
         /// </summary>
         private static IEnumerable<Element> MakeFamilyType(CreateItem item)
         {
             var doc = item.Doc;
-            var source = (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+            var source = TypeToCopy(item);
             var name = item.ReqStr("name");
             item.SetNeedsUnits = true;
-            var type = source.Family.GetFamilySymbolIds().Select(id => (FamilySymbol)doc.GetElement(id)).FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            var others = source is FamilySymbol symbol ? symbol.Family.GetFamilySymbolIds().Select(id => (ElementType)doc.GetElement(id)) : Find.Types(doc, typeClass: source.GetType());
+            var type = others.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             if (type == null)
             {
-                type = (FamilySymbol)source.Duplicate(name);
+                type = source.Duplicate(name);
                 doc.Regenerate(); // later items of the same call place this type
                 item.Notes.Add("copied '" + Find.TypeName(source) + "'.");
                 return new[] { type };
@@ -340,6 +341,18 @@ namespace RevitAgent.Bridge.Tools
 
             item.Notes.Add("'" + Find.TypeName(type) + "' is already in the model with these values: it is used as it is.");
             return new[] { type };
+        }
+
+        private static ElementType TypeToCopy(CreateItem item)
+        {
+            try
+            {
+                return Find.Type(item.Doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+            }
+            catch (BridgeToolException ex) when (ex.Code == GatewayErrorCodes.NotFound && CreateRailingKind.TypeNamed(item.Doc, item.Key("type")) != null)
+            {
+                return CreateRailingKind.TypeNamed(item.Doc, item.Key("type"))!;
+            }
         }
 
         /// <summary>The item's <c>name</c>, which must be given and free.</summary>

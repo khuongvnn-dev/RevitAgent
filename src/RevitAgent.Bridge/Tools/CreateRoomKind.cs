@@ -129,7 +129,7 @@ namespace RevitAgent.Bridge.Tools
                 throw new BridgeToolException(
                     GatewayErrorCodes.Conflict,
                     "no closed walls around the point on level '" + level.Name + "', so the " + kind + " would have no area: " + RoomGaps.Explain(ModelSource.Of(at), Edges(doc, level), CheckUnit.Of(item.Unit!.Name)!)
-                        + ". Close the gap with a wall, or take a point inside closed walls.");
+                        + ". Close the gap with a wall, or in an open plan with kind room_separation; or take a point inside closed walls.");
             }
 
             return room;

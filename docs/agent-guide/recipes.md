@@ -213,7 +213,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ] } }
    ```
    - The first layer of a wall type is on the left of the direction of `points`: draw outside walls clockwise, or pass `"flip": true`.
-   - `points` of a wall are its middle line. For dimensions to a face or to the core pass `location_line` (`exterior`, `interior`, `core_exterior`...): the corners of a route are cut to fit. `top_level` with `top_offset` ends it at a level; a bearing wall: `"set": { "WALL_STRUCTURAL_SIGNIFICANT": true }`.
+   - `points` of a wall are its middle line. For dimensions to a face or to the core pass `location_line` (`exterior`, `interior`, `core_exterior`...): the corners of a route are cut to fit. `top_level` with `top_offset` ends it at a level (`top_offset` alone is refused); a height of its own: `"set": { "WALL_USER_HEIGHT_PARAM": 3000 }`; a bearing wall: `"set": { "WALL_STRUCTURAL_SIGNIFICANT": true }`.
    - A door as the plan shows it: `{ "kind": "family_instance", "type": "Single-Flush: 900 x 2100", "level": "Level 1", "points": [[2000,0]], "opens_to": [2000,900], "hinge_at": [1550,0], "source": "door schedule row 4" }`. `opens_to` is any point in the room the leaf swings into, `hinge_at` one at the jamb with the hinge. Without them the row in `elements` says how it opens (`opens_toward`, `hinge_at`).
    - `source` on every item with sizes from a drawing or a person. `{ "tool": "model_query_elements", "args": { "pid": 12345, "filters": [{ "name": "@source", "op": "exists", "value": false }] } }` lists what has none.
    - Three or more `points` with different z make one wall with these corners of its face, in one vertical plane; its first layer is on the left of its base. A gable for the roof above: `{ "kind": "wall", "type": "Clay wall 150", "level": "Upper floor", "points": [[0,0,2800],[0,6000,2800],[0,3000,4532]] }`.
@@ -282,14 +282,26 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "opening", "level": "Level 1", "top_level": "Level 3", "points": [[8000,3000]], "sizes": [[1200,800]] },
      { "kind": "dimension", "view": "Level 1", "refs": ["501", "1001:exterior", "1002:center", "502"], "points": [[0,-1500]] },
      { "kind": "room", "level": "Level 1", "points": [[2000,2000]], "name": "Office", "number": "101", "top_offset": 2700 },
-     { "kind": "room", "level": "Level 2", "all": true }
+     { "kind": "room", "level": "Level 2", "all": true },
+     { "kind": "room_separation", "level": "Level 1", "points": [[5000,0],[5000,4000]] }
    ] } }
    ```
    - `opening` at one point (its middle, with z in a wall or beam): `sizes` is `[[diameter]]` or `[[width, height]]`. `element` is the host; without it the host is what is solid at the point. Three and more points are the outline of an opening in a floor, roof or ceiling. With `top_level` it is a shaft from `level` (plus `elevation`) up; a row per slab says if it was cut.
    - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. A hole that is there already and closer than this is told in the `notes` of the row, with the distance. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
-   - A round hole in a wall changes the profile of the wall, because Revit has no round wall opening. Prefer `rect` there.
+   - A round hole works in a wall, too: `"points": [[4000,0,1500]], "sizes": [[900]]`. It goes into the profile of the wall, so there is no opening element, and Revit refuses it where that profile cannot be edited, for example in a group. Around runs in walls prefer `rect`.
    - `dimension`: `refs` are ids of walls, grids, levels, reference planes, lines, family instances, pipes and ducts (centre line), openings, floors; a wall without a face means `exterior`. All must be parallel. Read `value` in the rows (units of the call): it comes from Revit, so compare it with the drawing; `by_coordinates` appears only where the coordinates of the elements say something else. The line of the dimension goes through the point.
    - `room`: refused when no walls close around the point, with the gap it found, or when the region has a room. `top_level` + `top_offset` is its upper limit, `elevation` its base. Tag it with kind `tag`.
+   - `room_separation`: lines that bound rooms where no wall stands (an open plan). Revit draws them in a plan of the level, so the level needs one (kind `view`). Put them before the rooms in `items`; their ends must touch walls or other lines.
+   **Railings.** The height of the top rail belongs to the type, so copy a type for another height, then draw the path:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "family_type", "type": "Handrail - Pipe", "name": "Railing 1000", "set": { "RAILING_SYSTEM_TOP_RAIL_HEIGHT_PARAM": 1000 } },
+     { "kind": "railing", "type": "Railing 1000", "level": "Level 2", "points": [[0,0],[3000,0],[3000,2000]] }
+   ] } }
+   ```
+   - `points` is one level path; it is closed when the last point is the first one again. `elevation` lifts it above the level. With `element` (a stair, ramp, floor, wall or roof) the railing stands on that element.
+   - `element` without `points`: railings on both sides of a stair or ramp that has none. A new stair brings its own: give those another `Type` with `model_set_values`.
+   - The rows have `path_length`, `top_rail_height` (of the type) and `top_rail_measured` (from the path to the top of the rail).
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
