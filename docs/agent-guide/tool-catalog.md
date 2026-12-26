@@ -46,7 +46,7 @@
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `family_load_online` | yes | Write | `pid`*, `text`*, `pick` | Autodesk's online family library, if the owner allows it: without pick a numbered picture of what the search finds, with pick that family is loaded into the active sandbox copy. |
-| `family_search` | yes | Read | `pid`*, `words`, `category`, `places`, `read_models`, `limit` | Find families (doors, furniture, lamps, fittings...) in the open model, the family folders of this machine and the sample models of Revit. |
+| `family_search` | yes | Read | `pid`*, `words`, `category`, `part`, `needs`, `units`, `values`, `places`, `read_models`, `limit` | Find families (doors, furniture, lamps, fittings...) and their sizes in the open model, the family folders of this machine and the sample models of Revit. |
 
 ## `gateway_*`
 

@@ -85,6 +85,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\EditVocabulary.cs" Link="Shared\EditVocabulary.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\OwnDialogs.cs" Link="Shared\OwnDialogs.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ExportFiles.cs" Link="Shared\ExportFiles.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\FamilyFacts.cs" Link="Shared\FamilyFacts.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\NewElements.cs" Link="Shared\NewElements.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\PlacementCheck.cs" Link="Shared\PlacementCheck.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\MemberPaths.cs" Link="Shared\MemberPaths.cs" />

@@ -10,19 +10,21 @@ namespace RevitAgent.Bridge.Tools
 
     /// <summary>
     /// family_read: the loadable families of an open document, or of a model file. The file is opened in the background, never saved
-    /// and always closed; <c>export</c> writes families of it as .rfa files into <c>folder</c>. Only the gateway calls it (family_search,
+    /// and always closed; <c>export</c> writes families of it as .rfa files into <c>folder</c>. <c>values</c> adds what
+    /// <see cref="FamilyDetails"/> knows, <c>ids</c> asks for these families only. Only the gateway calls it (family_search,
     /// family_load_online and the kind family of model_create_elements), and it passes a copy of the file, never an original.
     /// </summary>
     internal static class FamilyTools
     {
         private const int MaxTypes = 30;
+        private const int MaxTypesWithValues = 200;
 
         public static object? Read(ToolContext ctx)
         {
             var file = ctx.Args.Str("file");
             if (file == null)
             {
-                var result = List(ctx.Document());
+                var result = List(ctx.Document(), ctx.Args);
                 result["journal"] = ctx.App.Application.RecordingJournalFilename;
                 return result;
             }
@@ -32,7 +34,7 @@ namespace RevitAgent.Bridge.Tools
             var doc = Open(ctx, file);
             try
             {
-                var result = List(doc);
+                var result = List(doc, ctx.Args);
                 if (folder != null)
                 {
                     result["exported"] = Export(doc, names, folder);
@@ -46,22 +48,34 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static WireObject List(Document doc)
+        private static WireObject List(Document doc, ToolArgs args)
         {
-            var families = Loadable(doc).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(f =>
+            var values = args.Bool("values", false);
+            var ids = new HashSet<long>(args.IdList("ids"));
+            var found = Loadable(doc).Where(f => ids.Count == 0 || ids.Contains(Ids.Of(f.Id))).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            var instances = values ? FamilyDetails.Instances(doc, found) : null;
+            var families = found.Select(f =>
             {
-                var types = f.GetFamilySymbolIds().Select(id => doc.GetElement(id)?.Name).OfType<string>().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-                return (object?)new WireObject
+                var types = f.GetFamilySymbolIds().Select(id => doc.GetElement(id)).OfType<FamilySymbol>().OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                var shown = types.Take(values ? MaxTypesWithValues : MaxTypes).ToList();
+                var row = new WireObject
                 {
                     { "id", Ids.Of(f.Id) },
                     { "name", f.Name },
                     { "category", f.FamilyCategory?.Name },
                     { "builtin", f.FamilyCategory == null ? null : Ids.BuiltInCategoryName(f.FamilyCategory.Id) },
-                    { "types", types.Take(MaxTypes).Cast<object?>().ToList() },
+                    { "part", FamilyDetails.Part(f) },
+                    { "types", shown.Select(t => (object?)t.Name).ToList() },
                     { "type_count", types.Count },
                 };
+                if (instances != null)
+                {
+                    FamilyDetails.Add(row, doc, f, shown, instances);
+                }
+
+                return (object?)row;
             }).ToList();
-            return new WireObject { { "title", doc.Title }, { "families", families } };
+            return new WireObject { { "title", doc.Title }, { "with_values", values }, { "families", families } };
         }
 
         private static IEnumerable<Family> Loadable(Document doc) =>

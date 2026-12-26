@@ -200,9 +200,15 @@ Format details and checks: [scenarios.md](scenarios.md).
    ```
    1. `family_search` looks in the open model, in the owner's family folders and in Revit's libraries. `words` are alternatives: give the word in the languages the files may use.
    2. Nothing fits and `not_read` lists model files: call again with `read_models: true`. The first reading of a file takes minutes (a copy is opened in the background, the file itself stays closed); later calls remember it.
-   3. `where` says what to do with a hit: `model` is loaded already, `file` and `model_file` go into kind `family` (`path`, for a model file also `name`).
-   4. Still nothing: `family_load_online`, if the owner allows it (dashboard, Settings, What the AI may do). Without `pick` it returns a numbered picture, with `pick` it loads that one. One family per call; needs the internet and an Autodesk sign-in in that Revit.
-   5. Only then kind `solid`. Name every such stand-in in your report, so that the owner can replace it.
+   3. Check the size before you place it. `needs` puts the nearest types first and gives the difference; up to 5 hits come with all their sizes, more with `values: true`:
+      ```json
+      { "tool": "family_search", "args": { "pid": 12345, "category": "Doors", "needs": { "Width": 900, "Height": 2100 }, "units": "mm" } }
+      { "tool": "family_search", "args": { "pid": 12345, "part": "tee", "needs": { "Diameter": 65 }, "units": "mm" } }
+      ```
+      `part` is the same in every language, and so are Width, Height, Length, Depth, Thickness, Diameter, Radius and Angle; other parameters need the name the family uses. No type fits exactly: copy the nearest with kind `family_type` and `set` the sizes. A pipe fitting takes its size from the pipe: `size_tables` and `nearest_in_table` say which sizes it is made in.
+   4. `where` says what to do with a hit: `model` is loaded already, `file` and `model_file` go into kind `family` (`path`, for a model file also `name`).
+   5. Still nothing: `family_load_online`, if the owner allows it (dashboard, Settings, What the AI may do). Without `pick` it returns a numbered picture, with `pick` it loads that one. One family per call; needs the internet and an Autodesk sign-in in that Revit.
+   6. Only then kind `solid`. Name every such stand-in in your report, so that the owner can replace it.
 
    What no family covers: one element made of simple shapes.
    ```json

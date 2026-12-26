@@ -69,18 +69,25 @@ public class FamilyCatalogTests
         Assert.Equal(["900 x 2100", "1800 x 2100"], family.Types);
         Assert.Null(FamilyFolders.Read(file, 2022)); // this Revit cannot load it
         Assert.Null(FamilyFolders.Read(Path.Combine(dir, "Old.rfa"), 2024)!.Category);
+        Assert.Equal("Normal", family.Part);
+        Assert.Null(FamilyFolders.Read(Path.Combine(dir, "Old.rfa"), 2024)!.Part);
         var unread = WriteFamily(Path.Combine(dir, "New.rfa"), "Türen", 2024);
         Assert.Null(FamilyFolders.Read(unread, 2024, mayRead: false)!.Category);
         Assert.Equal("Türen", FamilyFolders.Read(unread, 2024)!.Category); // not remembered as unknown
     }
 
     /// <summary>A file with the summary Revit writes into an .rfa, between other bytes.</summary>
-    internal static string WriteFamily(string path, string category, int year, params string[] types)
+    internal static string WriteFamily(string path, string category, int year, params string[] types) =>
+        WriteFamilyWithValues(path, category, year, "Part Type", "Normal", types.Select(t => (t, string.Empty)).ToArray());
+
+    /// <param name="types">The values are the XML elements behind the name of the type.</param>
+    internal static string WriteFamilyWithValues(string path, string category, int year, string partLabel, string part, params (string Name, string Values)[] types)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var parts = string.Concat(types.Select(t => $"<A:part type=\"user\"><title>{t}</title></A:part>"));
+        var parts = string.Concat(types.Select(t => $"<A:part type=\"user\"><title>{t.Name}</title>{t.Values}</A:part>"));
         var xml = "<entry xmlns=\"http://www.w3.org/2005/Atom\" xmlns:A=\"urn:schemas-autodesk-com:partatom\"><title>x</title>" +
             $"<category><term>{category}</term><scheme>adsk:revit:grouping</scheme></category><link><A:design-file><A:product-version>{year}</A:product-version></A:design-file></link>" +
+            $"<A:features><A:feature><A:title>x</A:title><A:group><A:title>x</A:title><Part_Type displayName=\"{partLabel}\" type=\"system\">{part}</Part_Type></A:group></A:feature></A:features>" +
             $"<A:family type=\"user\"><A:variationCount>{types.Length}</A:variationCount>{parts}</A:family></entry>";
         File.WriteAllBytes(path, [0xD0, 0xCF, 0x11, 0xE0, .. Encoding.UTF8.GetBytes(xml), 0, 1, 2]);
         return path;

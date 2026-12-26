@@ -188,6 +188,7 @@ namespace RevitAgent.Bridge.Tools
         private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, List<Made> created)
         {
             var errors = new List<string>();
+            var hint = string.Empty;
             for (var i = 0; i < items.Count; i++)
             {
                 var kind = "?";
@@ -222,6 +223,11 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var reason = string.Join(" ", new[] { ModelEdit.Reason(ex) }.Concat(OwnDialogs.TakeNotes()));
                     errors.Add("items[" + i + "] (" + kind + "): " + reason); // keep going: one answer names every bad item
+                    if ((kind == "family_instance" || kind == "family_type") && ex is BridgeToolException { Code: GatewayErrorCodes.NotFound })
+                    {
+                        hint = " " + FamilyFacts.SearchHint; // no such type or parameter
+                    }
+
                     if (errors.Count == MaxErrors)
                     {
                         break;
@@ -240,7 +246,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 throw new BridgeToolException(
                     GatewayErrorCodes.ValidationFailed,
-                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", errors));
+                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", errors) + hint);
             }
         }
 
