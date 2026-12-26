@@ -84,7 +84,7 @@ public class FamilySearchSizeTests
         await bridge;
         Assert.Equal(0, result.GetProperty("found").GetInt32());
         var notes = string.Join(" ", result.GetProperty("notes").EnumerateArray().Select(n => n.GetString()));
-        Assert.Contains("bridge_install", notes);
+        Assert.Contains("update the Bridge", notes);
         Assert.Contains("The part type of 1 more families", notes);
     }
 

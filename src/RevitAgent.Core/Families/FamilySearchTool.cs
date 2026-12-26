@@ -185,7 +185,7 @@ public sealed class FamilySearchTool : GatewayTool
         var notes = new List<string>();
         if (!open.TellsValues && (!namesDo || values == true))
         {
-            notes.Add("The Bridge in this Revit is older than the gateway: it tells no part types and sizes. Ask for bridge_install and a restart of Revit.");
+            notes.Add("The Bridge in this Revit is older than the gateway: it tells no part types and sizes. Ask the user to update the Bridge and restart Revit.");
         }
 
         if (partless > 0)
