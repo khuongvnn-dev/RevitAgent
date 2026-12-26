@@ -73,14 +73,27 @@ namespace RevitAgent.Bridge.Tools
 
             var cutter = new HoleCutter(item.Doc, scope.Unit);
             Element HostOf(Hole hole) => placeOf[hole.Crossings[0]].Host;
+            var tight = 0;
+            foreach (var hole in holes.Where(h => h.Why == null))
+            {
+                scope.StopWhenLate();
+                tight += OpeningPlan.NoteHoleBeside(hole, cutter.FacesOf(HostOf(hole)), rule.Gap, scope.Unit) ? 1 : 0;
+            }
+
+            if (tight > 0)
+            {
+                item.Notes.Add(tight + " opening(s) lie closer to a hole that was there than rule.gap allows, or overlap it: see the notes in 'rows'.");
+            }
+
             var byProfile = holes.Where(h => h.Why == null && HoleCutter.NeedsProfile(HostOf(h), h)).ToList();
             var made = cutter.Cut(holes.Where(h => h.Why == null).Except(byProfile).Select(h => (HostOf(h), h)).ToList(), () => scope.StopWhenLate());
             Report(item, scope, rule, holes, had, placeOf, made, cutter, byProfile.Count > 0);
             if (byProfile.Count > 0)
             {
+                NoteUnusedSet(item);
                 item.Later = failures =>
                 {
-                    cutter.CutProfiles(byProfile.Select(h => (HostOf(h), h)).ToList(), failures, mustWork: false);
+                    cutter.CutProfiles(byProfile.Select(h => (HostOf(h), h)).ToList(), failures, mustWork: false, () => scope.StopWhenLate());
                     item.Rows.Clear();
                     Report(item, scope, rule, holes, had, placeOf, made, cutter, false);
                     return new List<ElementId>();
@@ -112,7 +125,7 @@ namespace RevitAgent.Bridge.Tools
                 return row;
             }
 
-            foreach (var hole in holes.OrderBy(h => h.Why == null)) // what needs attention first: a long list is cut at its end
+            foreach (var hole in holes.OrderBy(h => h.Why == null).ThenBy(h => h.Notes.Count == 0)) // what needs attention first: a long list is cut at its end
             {
                 var place = placeOf[hole.Crossings[0]];
                 var row = Row(place, hole.Runs, hole.Center);
@@ -213,9 +226,10 @@ namespace RevitAgent.Bridge.Tools
             });
             if (HoleCutter.NeedsProfile(host, hole))
             {
+                NoteUnusedSet(item);
                 item.Later = failures =>
                 {
-                    cutter.CutProfiles(new List<(Element, Hole)> { (host, hole) }, failures, mustWork: true);
+                    cutter.CutProfiles(new List<(Element, Hole)> { (host, hole) }, failures, mustWork: true, () => StopWhenLate(item));
                     item.Notes.Add("Revit has no round opening for walls: the profile of wall " + Ids.Of(host.Id) + " was edited, so there is no opening element, and the wall keeps its outline when its height changes.");
                     Row(null);
                     return new List<ElementId>();
@@ -379,6 +393,24 @@ namespace RevitAgent.Bridge.Tools
         private static double[] Numbers(P3 p) => new[] { p.X, p.Y, p.Z };
 
         // ---- helpers ----
+
+        /// <summary>For the openings at points: each is an item of its own, and up to 500 of them can share one call.</summary>
+        private static void StopWhenLate(CreateItem item)
+        {
+            if (item.Context.Clock.IsOver)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Timeout, "more than " + item.Context.Clock.Seconds + " s for this call. Pass fewer round openings in walls per call: each wall takes a step of its own.");
+            }
+        }
+
+        /// <summary>A round hole in a wall is a part of its profile, so there is no element that could take values.</summary>
+        private static void NoteUnusedSet(CreateItem item)
+        {
+            if (item.Has("set"))
+            {
+                item.Notes.Add("'set' was not used for the round opening(s) in walls: they are no elements of their own. For a value of the wall itself use model_set_values.");
+            }
+        }
 
         private static List<Element> Kept(CreateItem item, Dictionary<Hole, Opening> made)
         {

@@ -16,6 +16,7 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             var along = (To - From).Unit();
             var side = new P3(-along.Y, along.X, 0) * (width / 2);
             Outline = new[] { From + side, To + side, To - side, From - side };
+            Extent = Box.Around(Outline)!.Value;
         }
 
         public long Id { get; }
@@ -33,6 +34,8 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         public string Name => What + " " + Id.ToString(CultureInfo.InvariantCulture);
 
         internal P3[] Outline { get; }
+
+        internal Box Extent { get; }
 
         internal bool Contains(P3 p)
         {
@@ -105,25 +108,16 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
                 return "the point lies inside " + inside.Name + ": take a point in the free space beside it";
             }
 
-            var hits = new RoomEdge?[Rays];
-            var ignored = new List<RoomEdge>();
-            for (var i = 0; i < Rays; i++)
-            {
-                var angle = 2 * Math.PI * (i + 0.5) / Rays;
-                var direction = new P3(Math.Cos(angle), Math.Sin(angle), 0);
-                hits[i] = Nearest(bounding, p, direction);
-                if (hits[i] == null && Nearest(all.Where(b => !b.Bounding), p, direction) is { } other && !ignored.Contains(other))
-                {
-                    ignored.Add(other);
-                }
-            }
+            var hits = Look(p, bounding, out var farthest);
+            var behind = hits.Any(h => h == null) ? Look(p, all.Where(b => !b.Bounding), out _) : hits;
+            var ignored = behind.Where((b, i) => b != null && hits[i] == null).Select(b => b!).Distinct().ToList();
 
             if (hits.All(h => h == null))
             {
                 return "no wall and no room separation line stands around the point on this level" + Not(ignored);
             }
 
-            var gaps = hits.Any(h => h == null) ? Open(hits, unit) : Narrow(p, bounding, unit);
+            var gaps = hits.Any(h => h == null) ? Open(hits, unit) : Narrow(p, bounding.Where(b => Lines.ToPiece(p, b.From, b.To).Distance < (2 * farthest) + Small).ToList(), unit);
             return gaps.Count == 0
                 ? "the walls around it look closed in the plan: check that they reach the height at which this level computes rooms" + Not(ignored)
                 : "open " + string.Join("; ", gaps.Take(MaxTold)) + (gaps.Count > MaxTold ? "; and " + (gaps.Count - MaxTold) + " more" : string.Empty) + Not(ignored);
@@ -165,27 +159,88 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         }
 
         /// <summary>Gaps that cannot be seen from the point: ends of walls that nearly meet another one, the nearest to the point first.</summary>
-        private static List<string> Narrow(P3 p, List<RoomEdge> bounding, CheckUnit unit)
+        private static List<string> Narrow(P3 p, List<RoomEdge> near, CheckUnit unit)
         {
-            var found = new List<(double From, string Text)>();
-            foreach (var b in bounding)
+            // The ends in the order of x, so that each wall meets only those beside it: a level can have thousands of walls.
+            var ends = near.SelectMany(b => new[] { (b.From, Other: b.To), (b.To, Other: b.From) }.Select(e =>
+                (Of: b, Tip: new RoomEdge(b.Id, b.What, e.Item1, e.Item1 + ((e.Item1 - e.Other).Unit() * 1e-6), b.Width)))).OrderBy(e => e.Tip.Extent.Min.X).ToList();
+            var starts = ends.Select(e => e.Tip.Extent.Min.X).ToList();
+            var widest = ends.Select(e => e.Tip.Extent.Max.X - e.Tip.Extent.Min.X).DefaultIfEmpty(0).Max();
+            var beside = ends.Select(_ => new List<(double AtLeast, RoomEdge Other)>()).ToList();
+            foreach (var other in near)
             {
-                foreach (var end in new[] { b.From, b.To })
+                var around = other.Extent.Grown(Small);
+                var first = starts.BinarySearch(around.Min.X - widest);
+                for (var i = first < 0 ? ~first : first; i < ends.Count && starts[i] <= around.Max.X; i++)
                 {
-                    var tip = new RoomEdge(b.Id, b.What, end, end + ((end - (end.DistanceTo(b.From) < 1e-9 ? b.To : b.From)).Unit() * 1e-6), b.Width);
-                    var near = bounding.Where(o => o != b).Select(o => (Other: o, Gap: tip.GapTo(o))).OrderBy(o => o.Gap.Distance).FirstOrDefault();
-                    if (near.Other != null && near.Gap.Distance > Hairline && near.Gap.Distance < Small)
+                    if (ends[i].Of != other && around.Overlaps(ends[i].Tip.Extent))
                     {
-                        found.Add((p.DistanceTo(near.Gap.Middle), "between " + b.Name + " and " + near.Other.Name + ": " + unit.Text(near.Gap.Distance) + " at " + At(near.Gap.Middle, unit)));
+                        beside[i].Add((Between(ends[i].Tip.Extent, other.Extent), other));
                     }
                 }
             }
 
-            return found.OrderBy(f => f.From).Select(f => f.Text).Distinct().ToList();
+            return ends.Select((e, i) => (e.Of, Gap: Nearest(e.Tip, beside[i])))
+                .Where(e => e.Gap.Other != null && e.Gap.Distance > Hairline && e.Gap.Distance < Small)
+                .OrderBy(e => p.DistanceTo(e.Gap.Middle))
+                .Select(e => "between " + e.Of.Name + " and " + e.Gap.Other!.Name + ": " + unit.Text(e.Gap.Distance) + " at " + At(e.Gap.Middle, unit))
+                .Distinct()
+                .ToList();
         }
 
-        private static RoomEdge? Nearest(IEnumerable<RoomEdge> barriers, P3 p, P3 direction) =>
-            barriers.Select(b => (RoomEdge: b, Reach: b.Reach(p, direction))).Where(b => b.Reach != null).OrderBy(b => b.Reach).Select(b => b.RoomEdge).FirstOrDefault();
+        /// <summary>The one nearest to the end of a wall. Most ends touch one, and then the others need not be measured.</summary>
+        private static (double Distance, P3 Middle, RoomEdge? Other) Nearest(RoomEdge tip, List<(double AtLeast, RoomEdge Other)> beside)
+        {
+            (double Distance, P3 Middle, RoomEdge? Other) best = (double.MaxValue, default, null);
+            foreach (var (atLeast, other) in beside.OrderBy(b => b.AtLeast))
+            {
+                if (best.Distance <= Hairline || atLeast >= best.Distance)
+                {
+                    break;
+                }
+
+                var gap = tip.GapTo(other);
+                best = gap.Distance < best.Distance ? (gap.Distance, gap.Middle, other) : best;
+            }
+
+            return best;
+        }
+
+        /// <summary>The distance of two boxes in the plan.</summary>
+        private static double Between(Box a, Box b)
+        {
+            var (x, y) = (Math.Max(0, Math.Max(a.Min.X - b.Max.X, b.Min.X - a.Max.X)), Math.Max(0, Math.Max(a.Min.Y - b.Max.Y, b.Min.Y - a.Max.Y)));
+            return Math.Sqrt((x * x) + (y * y));
+        }
+
+        /// <summary>What one sees first from <paramref name="p"/> in each direction; null where nothing stands.</summary>
+        private static RoomEdge?[] Look(P3 p, IEnumerable<RoomEdge> edges, out double farthest)
+        {
+            const double Step = 2 * Math.PI / Rays;
+            var hits = new (RoomEdge? Edge, double Far)[Rays];
+            foreach (var edge in edges)
+            {
+                // Only the directions between its corners. From inside it the corners lie all around, more than half a turn.
+                var start = Math.Atan2(edge.Outline[0].Y - p.Y, edge.Outline[0].X - p.X);
+                var turns = edge.Outline.Select(c => Math.IEEERemainder(Math.Atan2(c.Y - p.Y, c.X - p.X) - start, 2 * Math.PI)).ToList();
+                var (low, high) = (turns.Min(), turns.Max());
+                var around = high - low > Math.PI - Step;
+                var first = around ? 0 : (int)Math.Floor(((start + low) / Step) - 0.5);
+                var last = around ? Rays - 1 : (int)Math.Ceiling(((start + high) / Step) - 0.5);
+                for (var i = first; i <= last; i++)
+                {
+                    var ray = ((i % Rays) + Rays) % Rays;
+                    var angle = (ray + 0.5) * Step;
+                    if (edge.Reach(p, new P3(Math.Cos(angle), Math.Sin(angle), 0)) is { } far && (hits[ray].Edge == null || far < hits[ray].Far))
+                    {
+                        hits[ray] = (edge, far);
+                    }
+                }
+            }
+
+            farthest = hits.Max(h => h.Far);
+            return hits.Select(h => h.Edge).ToArray();
+        }
 
         private static string At(P3 p, CheckUnit unit) =>
             "[" + unit.Length(p.X).ToString(CultureInfo.InvariantCulture) + ", " + unit.Length(p.Y).ToString(CultureInfo.InvariantCulture) + "]";

@@ -100,10 +100,12 @@ namespace RevitAgent.Bridge.Tools
         /// step that is rolled back when a hole in it is not as asked.
         /// </summary>
         /// <param name="mustWork">An error ends the call; otherwise it becomes the <see cref="Hole.Why"/> of the holes in that wall.</param>
-        public void CutProfiles(List<(Element Host, Hole Hole)> holes, ModelEdit.FailureCollector failures, bool mustWork)
+        /// <param name="stopWhenLate">Asked before each wall. What it throws ends the call and is no reason of one wall.</param>
+        public void CutProfiles(List<(Element Host, Hole Hole)> holes, ModelEdit.FailureCollector failures, bool mustWork, Action stopWhenLate)
         {
             foreach (var ofWall in holes.GroupBy(h => h.Host.Id))
             {
+                stopWhenLate();
                 var (wall, circles) = ((Wall)_doc.GetElement(ofWall.Key), ofWall.Select(h => h.Hole).ToList());
                 using (var group = new TransactionGroup(_doc, "RevitAgent: round openings"))
                 {

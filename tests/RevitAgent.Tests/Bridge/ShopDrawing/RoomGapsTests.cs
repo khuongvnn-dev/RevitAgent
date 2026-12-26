@@ -51,6 +51,60 @@ public class RoomGapsTests
         Assert.Contains("past the ends of wall 1", Explain(2500, 1000, South));
     }
 
+    /// <summary>The best of three runs: on a busy machine a single one can take longer.</summary>
+    private static string WithinASecond(Func<string> explain)
+    {
+        var (text, best) = (string.Empty, TimeSpan.MaxValue);
+        for (var run = 0; run < 3 && best.TotalSeconds >= 1; run++)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            text = explain();
+            best = clock.Elapsed < best ? clock.Elapsed : best;
+        }
+
+        Assert.True(best.TotalSeconds < 1, best + " " + text);
+        return text;
+    }
+
+    [Fact]
+    public void ALargeLevel_IsSearchedWithinASecond()
+    {
+        // 50 x 100 rooms of 5 x 4 m; the one with the point has a gap of 30 mm behind a corner, others far away have gaps as well.
+        const int Columns = 100, Lines = 50;
+        var walls = new List<RoomEdge>();
+        for (var row = 0; row < Lines; row++)
+        {
+            for (var column = 0; column < Columns; column++)
+            {
+                var (x, y) = (column * 5000, row * 4000);
+                walls.Add(Wall(walls.Count + 1, x, y, x + 5000, y));
+                walls.Add(Wall(walls.Count + 1, x, y, x, y + ((row, column) is (2, 50) or (0, 0) ? 3870 : 4000))); // the next wall is 200 wide
+            }
+        }
+
+        var text = WithinASecond(() => Explain((50 * 5000) + 2500, (2 * 4000) + 2000, [.. walls]));
+        Assert.StartsWith("open between wall 502 and wall ", text);
+        Assert.Contains(": 30 mm at [249900, 11885]", text);
+        Assert.DoesNotContain("wall 2 ", text); // a gap 250 m away has nothing to do with this room
+    }
+
+    [Fact]
+    public void AHallWithThousandsOfPiecesAround_IsSearchedWithinASecond()
+    {
+        // A closed ring of 5,000 pieces with a radius of 200 m; piece 3500 is 30 mm short, which shows to nobody inside because a pier stands behind it.
+        const int Pieces = 5_000;
+        (double X, double Y) On(double i, double radius) => (radius * Math.Cos(2 * Math.PI * i / Pieces), radius * Math.Sin(2 * Math.PI * i / Pieces));
+        var walls = Enumerable.Range(0, Pieces).Select(i =>
+        {
+            var (a, b) = (On(i, 200_000), On(i == 3500 ? i + 1 - (30 / 251.33) : i + 1, 200_000));
+            return new RoomEdge(i, "wall", P(a.X, a.Y), P(b.X, b.Y), 1 * Mm);
+        }).ToList();
+        var (from, to) = (On(3500, 201_500), On(3502, 201_500));
+        walls.Add(new RoomEdge(Pieces, "pier", P(from.X, from.Y), P(to.X, to.Y), 200 * Mm));
+        var text = WithinASecond(() => Explain(1000, 1000, [.. walls]));
+        Assert.StartsWith("open between wall 3500 and wall 3501: 30 mm at ", text);
+    }
+
     [Theory]
     [InlineData(0, 0, 3, "1,2")] // slab level and mezzanine are passed over
     [InlineData(1676, 1676, 3, "2")] // from the mezzanine: 1,924 up to 3,600 is no storey
