@@ -163,6 +163,18 @@ namespace RevitAgent.Bridge.Tools
 
         private static FamilyShape? Measure(Element e, Transform toFrame, bool hanger)
         {
+            try
+            {
+                return Read(e, toFrame, hanger);
+            }
+            catch (RevitException)
+            {
+                return null; // a face that Revit cannot read: a body that is known only in part must not be judged
+            }
+        }
+
+        private static FamilyShape? Read(Element e, Transform toFrame, bool hanger)
+        {
             P3 Point(XYZ p) => ModelSource.Of(toFrame.OfPoint(p));
             var (round, points, shelves) = (new List<RoundFace>(), new List<P3>(), new List<Shelf>());
             foreach (var face in HostSolids.Solids(e).SelectMany(s => s.Faces.Cast<Face>()))

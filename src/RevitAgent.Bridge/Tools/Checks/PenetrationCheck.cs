@@ -7,6 +7,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
+    using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
     /// <summary>
     /// model_check penetrations: where runs go through walls, floors, roofs and beams, in the model or in a link, and whether there is a
@@ -30,7 +31,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             var tally = new HostTally();
             foreach (var place in places)
             {
-                var problems = place.Problems(run);
+                List<string>? read = null;
+                if (!result.Try<RevitException>("reading what stands around a run", place.HostSource.IdOf(place.Host), () => read = place.Problems(run)) || read is not { } problems)
+                {
+                    continue;
+                }
+
                 none += place.Opening == "none" ? 1 : 0;
                 holes += place.Opening == "hole" ? 1 : 0;
                 sleeves += place.Opening == "sleeve" ? 1 : 0;
@@ -145,17 +151,22 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 pairs.Remove(pair.Key);
                 var (source, host, _) = hosts[pair.Key];
+                result.Try<RevitException>("reading a host in the way of a run, so no way through it was looked for", source.IdOf(host), () => Cross(source, host, pair.Value));
+            }
+
+            void Cross(ModelSource source, Element host, List<int> ways)
+            {
                 var faces = HostSolids.Faces(source, host);
                 if (faces.Count == 0)
                 {
-                    result.NotChecked(host is Wall ? "a curtain wall or a wall without a solid stands in the way of a run" : "a host without a solid stands in the way of a run", Ids.Of(host.Id));
-                    continue;
+                    result.NotChecked(host is Wall ? "a curtain wall or a wall without a solid stands in the way of a run" : "a host without a solid stands in the way of a run", source.IdOf(host));
+                    return;
                 }
 
                 var key = source.Key(host);
                 hostOf[key] = (source, host);
                 TriMesh? mesh = null;
-                foreach (var r in pair.Value)
+                foreach (var r in ways)
                 {
                     var id = Ids.Of(runs[r].Id);
                     crossings.AddRange(Penetrations.Find(bodies[r], faces, out var unclear, () => mesh ??= HostSolids.Mesh(source, host)).Select(c => new RunCrossing(id, run.Graph.RunOf(id), key, bodies[r], c)));
@@ -192,37 +203,46 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var bodies = new List<(Element Body, Box Box)>();
                 foreach (var e in source.Near(null, all))
                 {
-                    var category = e.Category == null ? 0 : Ids.Of(e.Category.Id);
-                    var wanted = run.Sleeves.Count == 0 ? !NoSleeves.Contains(category) : IsNamed(e, run.Sleeves) || DoorsAndWindows.Contains(category);
-                    named |= wanted && !DoorsAndWindows.Contains(category);
-                    if (wanted && source.BoxOf(e) is { } box)
+                    result.Try<RevitException>("reading a family near a run, so it is not known whether it is a sleeve", source.IdOf(e), () =>
                     {
-                        bodies.Add((e, box));
-                    }
+                        var category = e.Category == null ? 0 : Ids.Of(e.Category.Id);
+                        var wanted = run.Sleeves.Count == 0 ? !NoSleeves.Contains(category) : IsNamed(e, run.Sleeves) || DoorsAndWindows.Contains(category);
+                        named |= wanted && !DoorsAndWindows.Contains(category);
+                        if (wanted && source.BoxOf(e) is { } box)
+                        {
+                            bodies.Add((e, box));
+                        }
+                    });
                 }
 
                 var meshes = new Dictionary<int, TriMesh>();
                 BoxPairs.Between(ways, bodies.Select(b => b.Box).ToList(), Penetrations.Touch, (w, b) =>
                 {
-                    var (place, body) = (places[w], bodies[b].Body);
+                    result.Try<RevitException>("comparing a family with a run, so it is not known whether it is its sleeve", source.IdOf(bodies[b].Body), () => Look(places[w], b));
+                    return !result.StopIfOver(run.Clock);
+                });
+
+                void Look(Place place, int b)
+                {
+                    var body = bodies[b].Body;
                     if (source == place.HostSource && body.Id == place.Host.Id)
                     {
-                        return true; // a host that is a family stands around the run too
+                        return; // a host that is a family stands around the run too
                     }
 
-                    if (DoorsAndWindows.Contains(Ids.Of(body.Category.Id)))
+                    if (body.Category is { } kind && DoorsAndWindows.Contains(Ids.Of(kind.Id)))
                     {
                         if (source == place.HostSource && bodies[b].Box.Contains(place.Passing.Crossing.Middle) && place.Hole != null)
                         {
                             place.DoorOrWindow = body;
                         }
 
-                        return !result.StopIfOver(run.Clock);
+                        return;
                     }
 
                     if (source.Link == null && run.Sleeves.Count == 0 && place.Passing.Runs.Any(r => run.Graph.AreNeighbours(r, Ids.Of(body.Id))))
                     {
-                        return true; // a coupling or a valve of the run itself
+                        return; // a coupling or a valve of the run itself
                     }
 
                     if (!meshes.TryGetValue(b, out var mesh))
@@ -230,13 +250,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                         meshes[b] = mesh = HostSolids.Mesh(source, body);
                     }
 
+                    if (mesh.IsPartial && bodies[b].Box.Contains(place.Passing.Crossing.Middle))
+                    {
+                        place.Unread = source.IdOf(body);
+                    }
+
                     if (Penetrations.Fit(place.Passing.Body, place.Passing.Crossing, mesh, named: run.Sleeves.Count > 0) is { } fit && Penetrations.IsBetter(fit, place.Sleeve))
                     {
                         (place.Sleeve, place.SleeveBody, place.SleeveSource) = (fit, body, source);
                     }
-
-                    return !result.StopIfOver(run.Clock);
-                });
+                }
             }
 
             if (run.Sleeves.Count > 0 && !named)
@@ -289,6 +312,9 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public ModelSource? SleeveSource { get; set; }
 
+            /// <summary>A family at this place whose solid Revit cannot give.</summary>
+            public object? Unread { get; set; }
+
             public string Opening => Sleeve != null ? "sleeve" : DoorOrWindow != null ? "door_or_window" : Hole != null ? "hole" : "none";
 
             /// <summary>The free distance around the run: in the sleeve, else in the hole.</summary>
@@ -299,7 +325,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var problems = new List<string>();
                 if (Opening == "none")
                 {
-                    problems.Add("no opening and no sleeve");
+                    problems.Add("no opening and no sleeve" + (Unread == null ? string.Empty : ", unless it is " + Unread + ": Revit cannot read the solid of that"));
                 }
                 else if (Opening == "door_or_window")
                 {

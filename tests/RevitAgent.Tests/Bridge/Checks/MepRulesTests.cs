@@ -104,6 +104,66 @@ public class MepRulesTests
         Assert.Equal(offBy, by is { } b ? Math.Round(b, 6) : null);
     }
 
+    [Theory] // the turns of a real plumbing model: 88.8, 89.4 and 44.4 are 1/4" and 1/8" of fall per foot
+    [InlineData(1 / 48.0, 90, 88.8, true)]
+    [InlineData(1 / 96.0, 90, 89.4, true)]
+    [InlineData(1 / 96.0, 45, 44.4, true)]
+    [InlineData(-1 / 48.0, 90, 91.2, true)] // seen from the lower end
+    [InlineData(0.06, 90, 86.6, true)]
+    [InlineData(0.08, 90, 85.4, false)] // too steep for a drain
+    [InlineData(1 / 48.0, 82.5, 81.3, false)] // odd without the fall, too
+    [InlineData(1 / 200.0, 90, 89.7, false)] // near enough to 90 anyway
+    public void TheFallOfADrain_IsNoOddElbow(double fall, double from, double turn, bool byFall)
+    {
+        var up = new P3(-Math.Cos(from * Math.PI / 180), 0, Math.Sin(from * Math.PI / 180)); // the stack, or a branch that comes down at 45 degrees
+        var drain = new P3(1, 0, -fall);
+        Assert.Equal(turn, Math.Round(Joints.Turn(drain, up), 1));
+        var by = Joints.OddBy(drain, up, out var seen);
+        Assert.Equal(byFall, seen);
+        Assert.Equal(!byFall && Math.Abs(turn - 90) > 0.5, by != null);
+        Assert.Equal(by, Joints.OddBy(up, drain, out _)); // from both ends
+    }
+
+    [Fact]
+    public void AWrongAngleInPlan_IsOdd_ThoughThePipesFall()
+    {
+        var turn = 88.8 * Math.PI / 180;
+        foreach (var fall in new[] { 0, 1 / 48.0 })
+        {
+            var by = Joints.OddBy(new P3(1, 0, -fall), new P3(-Math.Cos(turn), Math.Sin(turn), fall), out var byFall);
+            Assert.False(byFall);
+            Assert.Equal(1.2, by!.Value, 1);
+        }
+    }
+
+    [Fact]
+    public void ManySmallFindings_AreOnePerKind_WithTheWorstInFront()
+    {
+        // 25 short pieces of one type and one of another: count, the shortest, 20 ids.
+        var all = Enumerable.Range(1, 25).Select(i => ("copper", (long)i, (double)(50 - i))).Append(("steel", 99L, 12.0)).ToList();
+        var folds = Fold.By(all, largest: false);
+        Assert.Equal(["copper", "steel"], folds.Select(f => f.Key));
+        Assert.Equal((25, 25.0, 20), (folds[0].Count, folds[0].Worst, folds[0].Ids.Count));
+        Assert.Equal([25, 24, 23], folds[0].Ids.Take(3));
+
+        // Below the level counts as far as above it, and keeps its sign.
+        var level = Assert.Single(Fold.By([("Level 2", 7, 4.8), ("Level 2", 8, -9.1), ("Level 2", 5, 4.8)], largest: true));
+        Assert.Equal(-9.1, level.Worst);
+        Assert.Equal([8, 5, 7], level.Ids);
+        Assert.Empty(Fold.By([], largest: true));
+    }
+
+    [Theory]
+    [InlineData("OST_PipeCurves", true)]
+    [InlineData("OST_DuctFitting", true)]
+    [InlineData("OST_CableTray", true)]
+    [InlineData("OST_MechanicalEquipment", false)]
+    [InlineData("OST_PlumbingFixtures", false)]
+    [InlineData("OST_Doors", false)]
+    [InlineData("OST_Walls", false)]
+    [InlineData(null, false)]
+    public void TheLevelOfARun_SaysLittle(string? category, bool isRun) => Assert.Equal(isRun, CheckVocabulary.IsRunOrFitting(category));
+
     [Fact]
     public void TheCornerOfAnElbow_IsTheSameFromBothEnds()
     {

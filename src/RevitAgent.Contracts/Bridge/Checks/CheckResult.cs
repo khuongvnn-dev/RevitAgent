@@ -21,6 +21,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private readonly List<(double Rank, string Key, bool Problem, Func<WireObject> Item)> _found = new List<(double Rank, string Key, bool Problem, Func<WireObject> Item)>();
         private readonly List<(string Reason, List<object?> Ids)> _notChecked = new List<(string Reason, List<object?> Ids)>();
+        private readonly HashSet<(string Reason, object? Id)> _told = new HashSet<(string Reason, object? Id)>();
 
         public CheckResult(string check) => Check = check;
 
@@ -65,9 +66,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>What is different from the call before; new problems then come first and are marked.</summary>
         public CheckChange? Change { get; set; }
 
-        /// <summary>Names something the check could not look at. <paramref name="id"/>: an element id, or a text for something else.</summary>
+        /// <summary>Names something the check could not look at, once per reason. <paramref name="id"/>: an element id, or a text for something else.</summary>
         public void NotChecked(string reason, object? id)
         {
+            if (!_told.Add((reason, id)))
+            {
+                return;
+            }
+
             var entry = _notChecked.FirstOrDefault(n => n.Reason == reason);
             if (entry.Ids == null)
             {
@@ -77,6 +83,27 @@ namespace RevitAgent.Contracts.Bridge.Checks
             entry.Ids.Add(id);
         }
 
+        /// <summary>
+        /// Does the work for one element or one pair. An error in it is told for this one only, and the check goes on with the next: a single broken
+        /// element of a link must not take the answer about all others away.
+        /// </summary>
+        /// <typeparam name="TError">The errors of Revit; anything else is a mistake of ours and goes on up.</typeparam>
+        /// <param name="doing">"Revit gave an error while ...".</param>
+        public bool Try<TError>(string doing, object? id, Action work)
+            where TError : Exception
+        {
+            try
+            {
+                work();
+                return true;
+            }
+            catch (TError ex)
+            {
+                NotChecked("Revit gave an error while " + doing + ": " + Attempt.Why(ex), id);
+                return false;
+            }
+        }
+
         /// <summary>True when the time is over; the check must then end its loop.</summary>
         public bool StopIfOver(CheckClock clock)
         {
@@ -84,12 +111,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return Stopped;
         }
 
+        /// <summary>A finding whose element cannot be described stays a finding.</summary>
+        private static WireObject Describe(string key, Func<WireObject> item)
+        {
+            try
+            {
+                return item();
+            }
+            catch (Exception ex)
+            {
+                return new WireObject { { "finding", key }, { "error", "Revit could not describe it: " + Attempt.Why(ex) } };
+            }
+        }
+
         public WireObject ToWire(CheckClock clock, int offset, int limit)
         {
             bool IsNew((double Rank, string Key, bool Problem, Func<WireObject> Item) f) => f.Problem && Change?.Added.Contains(f.Key) == true;
             var page = _found.Select((f, i) => (f, i)).OrderBy(x => x.f.Problem ? 0 : 1).ThenBy(x => IsNew(x.f) ? 0 : 1).ThenBy(x => x.f.Rank).ThenBy(x => x.i).Skip(offset).Take(limit).Select(x =>
             {
-                var item = x.f.Item();
+                var item = Describe(x.f.Key, x.f.Item);
                 if (IsNew(x.f))
                 {
                     item["new"] = true;

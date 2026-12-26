@@ -256,7 +256,7 @@ namespace RevitAgent.Bridge.Tools
                 .ToList();
             return hosts.Count == 1 ? hosts[0]
                 : throw ToolArgs.Invalid((hosts.Count == 0 ? "no wall, floor, roof, ceiling or beam of this model is solid at the point" : "several elements are solid at the point: " + string.Join(", ", hosts.Select(h => Ids.Of(h.Id) + " (" + h.Category?.Name + ")")))
-                    + ". Pass the id of the host as 'element'; a point without z lies on the level.");
+                    + ". Pass the id of the host as 'element'; a point without z lies on the level." + string.Concat(cutter.Source.Unread.Notes().Select(n => " " + n)));
         }
 
         /// <summary>An opening of any outline in a floor, roof or ceiling, cut plumb.</summary>
@@ -319,7 +319,8 @@ namespace RevitAgent.Bridge.Tools
             doc.Regenerate();
             var probe = new OutlineProbe(corners.Select(c => new P3(c.X, c.Y, 0)).ToList(), HoleMeasure.Anywhere);
             var around = Box.Around(corners)!.Value;
-            var slabs = ModelSource.All(doc, new List<RevitLinkInstance>())
+            var sources = ModelSource.All(doc, new List<RevitLinkInstance>());
+            var slabs = sources
                 .SelectMany(source => source.Near(Categories(Slabs), new Box(new P3(around.Min.X, around.Min.Y, from - Margin), new P3(around.Max.X, around.Max.Y, to + Margin))).Select(slab => (Source: source, Slab: slab)))
                 .Where(x => probe.Meets(HostSolids.Faces(x.Source, x.Slab)))
                 .ToList();
@@ -357,6 +358,7 @@ namespace RevitAgent.Bridge.Tools
                     item.Rows.Add(row);
                 }
 
+                item.Notes.AddRange(sources.SelectMany(s => s.Unread.Notes()));
                 item.Notes.Add("the shaft cuts " + cut + " of " + slabs.Count + " floor(s), roof(s) and ceiling(s) at its place; walls and beams in it stay.");
                 return new List<ElementId>();
             };

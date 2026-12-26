@@ -21,6 +21,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             // The other end may lie outside the scope, so the whole model is read; only the ends of the scope are reported.
             foreach (var e in run.MepElements)
             {
+                result.Try<RevitException>("reading its ends, so they were not looked at", Ids.Of(e.Id), () => Read(e));
+            }
+
+            void Read(Element e)
+            {
                 var id = Ids.Of(e.Id);
                 var own = scope.Contains(id);
                 var all = MepReader.Ends(e);
@@ -29,7 +34,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     result.InScope++;
                     if (result.StopIfOver(run.Clock))
                     {
-                        continue;
+                        return;
                     }
 
                     result.Checked++;
@@ -103,15 +108,18 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             var result = new CheckResult(CheckVocabulary.Joints);
             var seen = new HashSet<string>();
-            int joints = 0, taps = 0, sizes = 0, elbows = 0, odd = 0, wrongSizes = 0, bad = 0;
-            foreach (var e in run.Elements.Where(MepReader.IsMep))
+            int joints = 0, taps = 0, sizes = 0, elbows = 0, odd = 0, falls = 0, wrongSizes = 0, bad = 0;
+            foreach (var e in run.Elements.Where(e => MepReader.IsMep(e, run.Sources[0])))
             {
                 result.InScope++;
-                if (result.StopIfOver(run.Clock))
+                if (!result.StopIfOver(run.Clock))
                 {
-                    continue;
+                    result.Try<RevitException>("reading its joints, so not all of them were looked at", Ids.Of(e.Id), () => Look(e));
                 }
+            }
 
+            void Look(Element e)
+            {
                 result.Checked++;
                 var own = JointsOf(e, out var tapped, out var unread);
                 foreach (var joint in own)
@@ -168,7 +176,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 {
                     elbows++;
                     var turn = Joints.Turn(MepReader.Out(ends[0]), MepReader.Out(ends[1]));
-                    if (Joints.OddBy(turn) is { } by)
+                    var oddBy = Joints.OddBy(MepReader.Out(ends[0]), MepReader.Out(ends[1]), out var byFall);
+                    falls += byFall ? 1 : 0;
+                    if (oddBy is { } by)
                     {
                         odd++;
                         result.Add(2, "elbow " + Ids.Of(e.Id), () => With(run.Describe(e), ("problem", "elbow_angle"), ("angle", Math.Round(turn, 2)), ("off_by", Math.Round(by, 2)), ("at", run.Unit.Point(Joints.Corner(ModelSource.Of(ends[0].Origin), MepReader.Out(ends[0]), ModelSource.Of(ends[1].Origin), MepReader.Out(ends[1]))))));
@@ -184,7 +194,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             result.Summary["odd_elbows"] = odd;
             if (elbows > 0)
             {
-                result.Notes.Add("Usual elbow angles: " + string.Join(", ", Joints.UsualAngles.Select(a => WireValues.AsString(a))) + " degrees.");
+                result.Notes.Add("Usual elbow angles: " + string.Join(", ", Joints.UsualAngles.Select(a => WireValues.AsString(a))) + " degrees."
+                    + (falls > 0 ? " " + falls + " elbow(s) differ from these only by the fall of a drain (up to " + WireValues.AsString(Joints.SteepestDrain * 100) + " %): they are right and not listed." : string.Empty));
             }
 
             if (taps > 0)

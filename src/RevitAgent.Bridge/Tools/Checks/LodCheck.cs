@@ -123,7 +123,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 facts.LayersWithoutMaterial = layers.Count(l => l.MaterialId == ElementId.InvalidElementId);
             }
 
-            if (MepReader.IsMep(e))
+            if (MepReader.IsMep(e, run.Sources[0]))
             {
                 var ends = MepReader.Ends(e);
                 (facts.Ends, facts.OpenEnds) = (ends.Count, ends.Count(c => !c.IsConnected));

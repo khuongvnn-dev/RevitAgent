@@ -17,7 +17,21 @@ namespace RevitAgent.Bridge.Tools.Checks
         public static bool IsRun(Element e) => e is MEPCurve && !(e is InsulationLiningBase) && !(e is Wire);
 
         /// <summary>Everything that is connected to pipes, ducts, trays or conduits.</summary>
-        public static bool IsMep(Element e) => IsRun(e) || Connectors(e).Any();
+        public static bool IsMep(Element e) => IsMep(e, null);
+
+        /// <param name="source">Is told when Revit cannot say it; the element then counts as something that is not connected.</param>
+        public static bool IsMep(Element e, ModelSource? source)
+        {
+            try
+            {
+                return IsRun(e) || Connectors(e).Any();
+            }
+            catch (RevitException ex)
+            {
+                source?.Unread.Add("Revit cannot read its connectors, so it counts as not connected: " + Attempt.Why(ex), source.IdOf(e));
+                return false;
+            }
+        }
 
         /// <summary>The ends that a pipe, duct, tray or conduit can be connected to. Electrical connectors have no body and are left out.</summary>
         public static List<Connector> Ends(Element e) => Connectors(e).Where(c => c.ConnectorType == ConnectorType.End).ToList();
@@ -56,14 +70,14 @@ namespace RevitAgent.Bridge.Tools.Checks
         public static RunBody? Body(Element e, out string why)
         {
             why = string.Empty;
-            if (!(e.Location is LocationCurve { Curve: Line line }))
-            {
-                why = "a flexible or bent run has no straight axis";
-                return null;
-            }
-
             try
             {
+                if (!(e.Location is LocationCurve { Curve: Line line }))
+                {
+                    why = "a flexible or bent run has no straight axis";
+                    return null;
+                }
+
                 var end = Ends(e).FirstOrDefault();
                 var round = end == null ? e is Pipe || e is Conduit : end.Shape == ConnectorProfileType.Round;
                 var (width, height) = round ? (Outside(e), 0.0) : (Number(e, BuiltInParameter.RBS_CURVE_WIDTH_PARAM, BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM), Number(e, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM));
@@ -79,26 +93,33 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
             catch (RevitException ex)
             {
-                why = "Revit could not read its size: " + ex.Message.Trim();
+                why = "Revit could not read its size: " + Attempt.Why(ex);
                 return null;
             }
         }
 
         /// <summary>Which of the elements are one run, and which are connected.</summary>
-        public static RunGraph Graph(IEnumerable<Element> elements)
+        public static RunGraph Graph(IEnumerable<Element> elements, ModelSource source)
         {
             var graph = new RunGraph();
-            foreach (var e in elements.Where(IsMep))
+            foreach (var e in elements)
             {
-                var id = Ids.Of(e.Id);
-                graph.Add(id, EndsRun(e));
-                foreach (var c in Connectors(e))
+                try
                 {
-                    foreach (var other in Joined(c))
+                    var id = Ids.Of(e.Id);
+                    graph.Add(id, EndsRun(e));
+                    foreach (var c in Connectors(e))
                     {
-                        graph.Add(Ids.Of(other.Owner.Id), EndsRun(other.Owner));
-                        graph.Connect(id, Ids.Of(other.Owner.Id), Out(c), Out(other));
+                        foreach (var other in Joined(c))
+                        {
+                            graph.Add(Ids.Of(other.Owner.Id), EndsRun(other.Owner));
+                            graph.Connect(id, Ids.Of(other.Owner.Id), Out(c), Out(other));
+                        }
                     }
+                }
+                catch (RevitException ex)
+                {
+                    source.Unread.Add("Revit cannot tell what it is connected to, so it may be listed as a clash with that: " + Attempt.Why(ex), source.IdOf(e));
                 }
             }
 

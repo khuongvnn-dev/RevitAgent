@@ -27,7 +27,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var rule = run.Rules[i];
                 var elements = Those(run, rule).ToList();
                 result.InScope += elements.Count;
-                int looked = 0, passed = 0, failed = 0, without = 0, strange = 0;
+                int looked = 0, passed = 0, failed = 0, without = 0, strange = 0, unread = 0;
                 foreach (var e in elements)
                 {
                     if (result.StopIfOver(run.Clock))
@@ -36,7 +36,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
 
                     looked++;
-                    var value = Read(run, e, rule.Parameter, rule.Unit);
+                    Value? value = null;
+                    if (!result.Try<RevitException>("reading '" + rule.Parameter + "'", Ids.Of(e.Id), () => value = Read(run, e, rule.Parameter, rule.Unit)))
+                    {
+                        unread++;
+                        continue;
+                    }
+
                     if (value == null && rule.Op != "exists")
                     {
                         without++;
@@ -60,16 +66,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
                 }
 
-                result.Checked += looked - without - strange;
+                result.Checked += looked - without - strange - unread;
                 var o = new WireObject
                 {
                     { "name", rule.Name }, { "requirement", rule.Text }, { "category", rule.Category }, { "elements", elements.Count },
-                    { "result", failed > 0 ? "failed" : elements.Count == 0 ? CheckResult.NothingToCheck : looked < elements.Count || without + strange > 0 ? CheckResult.Incomplete : "passed" },
+                    { "result", failed > 0 ? "failed" : elements.Count == 0 ? CheckResult.NothingToCheck : looked < elements.Count || without + strange + unread > 0 ? CheckResult.Incomplete : "passed" },
                     { "passed", passed }, { "failed", failed },
                 };
-                if (without + strange > 0)
+                if (without + strange + unread > 0)
                 {
-                    o["not_checked"] = without + strange;
+                    o["not_checked"] = without + strange + unread;
                 }
 
                 if (without > 0 && without == looked)

@@ -14,6 +14,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public int Count => _triangles.Count;
 
+        /// <summary>Some solid of the element could not be turned into triangles, so what is not found here may be there all the same.</summary>
+        public bool IsPartial { get; set; }
+
         /// <summary>The box around everything; null when the mesh is empty.</summary>
         public Box? Around => Box.Around(_points);
 

@@ -137,6 +137,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const double PlaceTolerance = 1 / 304.8;
         public const double AngleTolerance = 1; // degree
 
+        /// <summary>Drains fall by up to 6 %; with 1 : 16 and what rounding adds. What is steeper goes up or down on purpose.</summary>
+        public const double SteepestDrain = 0.065;
+
         /// <summary>A size is in a table when it is this close to one of its rows.</summary>
         public const double TableTolerance = 0.1 / 304.8;
 
@@ -213,6 +216,24 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return square < 1e-9
                 ? (oneEnd + otherEnd) * 0.5 // straight on: no corner
                 : ((oneEnd + (u * (((b * e) - d) / square))) + (otherEnd + (v * ((e - (b * d)) / square)))) * 0.5;
+        }
+
+        /// <summary>
+        /// Like <see cref="OddBy(double)"/>, but the fall of a drain is no odd angle: between a stack and a pipe that falls 2 % an elbow of 90 degrees
+        /// turns by 88.85 or 91.15. The turn counts as usual when it is one with the falling ends laid level.
+        /// </summary>
+        /// <param name="byFall">Only the fall made it look odd.</param>
+        public static double? OddBy(P3 outOfOneEnd, P3 outOfTheOther, out bool byFall)
+        {
+            var by = OddBy(Turn(outOfOneEnd, outOfTheOther));
+            byFall = by != null && OddBy(Turn(Laid(outOfOneEnd), Laid(outOfTheOther))) == null;
+            return byFall ? null : by;
+
+            P3 Laid(P3 d)
+            {
+                var level = new P3(d.X, d.Y, 0);
+                return level.Length > 0 && Math.Abs(d.Z) <= SteepestDrain * level.Length ? level : d;
+            }
         }
 
         /// <summary>How far a turn is from the nearest usual angle; null when it is one of them.</summary>

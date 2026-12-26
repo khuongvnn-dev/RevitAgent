@@ -76,12 +76,12 @@ namespace RevitAgent.Bridge.Tools.Checks
         public List<ModelSource> Sources => _sources ??= ModelSource.All(Doc, LinksNotLoaded);
 
         /// <summary>The runs of the whole model, so that a scope that holds only a part of a run does not cut it.</summary>
-        public RunGraph Graph => _graph ??= MepReader.Graph(MepElements);
+        public RunGraph Graph => _graph ??= MepReader.Graph(MepElements, Sources[0]);
 
         /// <summary>Every pipe, duct, tray, conduit, fitting, accessory and piece of equipment of the model with a connector, in the scope or not.</summary>
         public List<Element> MepElements => _mep ??= new FilteredElementCollector(Doc).WhereElementIsNotElementType()
             .WherePasses(new LogicalOrFilter(new List<ElementFilter> { new ElementClassFilter(typeof(MEPCurve)), new ElementClassFilter(typeof(FamilyInstance)), new ElementClassFilter(typeof(FabricationPart)) }))
-            .Where(e => ModelSource.IsBuilt(e) && MepReader.IsMep(e)).OrderBy(e => Ids.Of(e.Id)).ToList();
+            .Where(e => ModelSource.IsBuilt(e) && MepReader.IsMep(e, Sources[0])).OrderBy(e => Ids.Of(e.Id)).ToList();
 
         public SizeTables Sizes => _sizes ??= new SizeTables(Doc);
 
@@ -154,6 +154,15 @@ namespace RevitAgent.Bridge.Tools.Checks
         public static string? TypeName(Element e) => e.Document.GetElement(e.GetTypeId()) is ElementType t ? Find.TypeName(t) : Tools.Describe.SafeName(e);
 
         public static bool Is(Element e, BuiltInCategory category) => e.Category is { } c && Ids.Of(c.Id) == (long)category;
+
+        /// <summary>Names what Revit could not read of the model and its links since the last check.</summary>
+        public void TellUnread(CheckResult result)
+        {
+            foreach (var source in _sources ?? new List<ModelSource>())
+            {
+                source.Unread.Tell(result);
+            }
+        }
 
         /// <summary>Names the links whose content nobody can see now.</summary>
         public void NameMissingLinks(CheckResult result)

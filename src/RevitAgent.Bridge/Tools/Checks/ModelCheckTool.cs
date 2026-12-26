@@ -68,12 +68,15 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             try
             {
-                return Checks[name](run);
+                var result = Checks[name](run);
+                run.TellUnread(result);
+                return result;
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
                 var result = new CheckResult(name);
-                result.NotChecked("Revit ended this check with an error, so nothing of it counts: " + ex.Message.Trim(), "everything");
+                result.NotChecked("Revit ended this check with an error, so nothing of it counts: " + Attempt.Why(ex), "everything");
+                run.TellUnread(result);
                 return result;
             }
         }

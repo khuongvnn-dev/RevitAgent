@@ -54,6 +54,18 @@ namespace RevitAgent.Contracts.Bridge.Checks
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", // as families: modelled in place
         };
 
+        /// <summary>
+        /// Runs and their fittings. The level they name is only where they were drawn: a stack goes through all storeys, so being far from it is no
+        /// error of theirs as it is of a wall, a door or a pump.
+        /// </summary>
+        public static readonly string[] RunCategories =
+        {
+            "OST_PipeCurves", "OST_FlexPipeCurves", "OST_PipeFitting", "OST_DuctCurves", "OST_FlexDuctCurves", "OST_DuctFitting", "OST_CableTray", "OST_CableTrayFitting",
+            "OST_Conduit", "OST_ConduitFitting", "OST_FabricationPipework", "OST_FabricationDuctwork", "OST_FabricationContainment",
+        };
+
+        public static bool IsRunOrFitting(string? category) => Array.IndexOf(RunCategories, category) >= 0;
+
         /// <summary>What sleeves are put into. To stand in it is their purpose, not a clash.</summary>
         public static readonly string[] SleeveHosts =
         {

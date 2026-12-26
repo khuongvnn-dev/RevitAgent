@@ -6,6 +6,8 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Architecture;
     using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Wire;
+    using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
     /// <summary>model_check hosts_levels: elements without the level or host they need, or not where these say.</summary>
     internal static class HostLevelCheck
@@ -15,6 +17,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var result = new CheckResult(CheckVocabulary.HostsLevels);
             var levels = Levels(run.Doc);
             var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            var farRuns = new List<(string Level, long Id, double By)>();
             void Found(Element e, Finding f)
             {
                 counts[f.Problem] = counts.TryGetValue(f.Problem, out var n) ? n + 1 : 1;
@@ -44,15 +47,39 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 result.Checked++;
-                foreach (var finding in e is SpatialElement space ? OfSpace(space) : OfElement(run, e, levels, result))
+                result.Try<RevitException>("reading its level or host, so not all of it was looked at", Ids.Of(e.Id), () =>
                 {
-                    Found(e, finding);
-                }
+                    foreach (var finding in e is SpatialElement space ? OfSpace(space) : OfElement(run, e, levels, result))
+                    {
+                        if (finding.Problem == "far_from_level" && CheckVocabulary.IsRunOrFitting(e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id)))
+                        {
+                            farRuns.Add((finding.Of ?? string.Empty, Ids.Of(e.Id), finding.By ?? 0));
+                        }
+                        else
+                        {
+                            Found(e, finding);
+                        }
+                    }
+                });
+            }
+
+            foreach (var level in Fold.By(farRuns, largest: true))
+            {
+                result.Add(10, "runs_far_from_level " + level.Key + ":" + level.Count, () => new WireObject
+                {
+                    { "listed", "runs_far_from_level" }, { "of", level.Key }, { "count", level.Count }, { "farthest", run.Unit.Length(level.Worst) }, { "ids", level.Ids },
+                }, problem: false);
             }
 
             foreach (var count in counts)
             {
                 result.Summary[count.Key] = count.Value;
+            }
+
+            if (farRuns.Count > 0)
+            {
+                result.Summary["runs_far_from_level"] = farRuns.Count;
+                result.Notes.Add("Pipes, ducts, trays, conduits and their fittings far from the level they name are listed once per level and are no problem by themselves: a stack goes through all storeys.");
             }
 
             if (result.InScope > 0)

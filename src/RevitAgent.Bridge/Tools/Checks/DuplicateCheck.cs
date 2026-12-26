@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
+    using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
     /// <summary>model_check duplicates: the same thing twice at one place, pieces that lie on each other, pieces too short to be made.</summary>
     internal static class DuplicateCheck
@@ -17,16 +18,20 @@ namespace RevitAgent.Bridge.Tools.Checks
             foreach (var e in run.Bodies)
             {
                 result.InScope++;
-                if (source.BoxOf(e) is { } box)
+                result.Try<RevitException>("reading its place", Ids.Of(e.Id), () =>
                 {
-                    things.Add(e);
-                    boxes.Add(box);
-                    lines.Add(LineOf(e));
-                }
-                else
-                {
-                    result.NotChecked("has no shape", Ids.Of(e.Id));
-                }
+                    if (source.BoxOf(e) is { } box)
+                    {
+                        var line = LineOf(e);
+                        things.Add(e);
+                        boxes.Add(box);
+                        lines.Add(line);
+                    }
+                    else
+                    {
+                        result.NotChecked("has no shape", Ids.Of(e.Id));
+                    }
+                });
             }
 
             int same = 0, over = 0, small = 0;
@@ -38,6 +43,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                     (i, j) = (j, i);
                 }
 
+                result.Try<RevitException>("comparing two elements", Ids.Of(things[i].Id) + " x " + Ids.Of(things[j].Id), () => Look(i, j));
+                return ++visited % 256 != 0 || !result.StopIfOver(run.Clock);
+            });
+
+            void Look(int i, int j)
+            {
                 var (a, b) = (things[i], things[j]);
                 var key = Ids.Of(a.Id) + "+" + Ids.Of(b.Id);
                 if (lines[i] is { } p && lines[j] is { } q)
@@ -53,9 +64,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                     same++;
                     result.Add(0, key, () => MepCheck.With(Pair(run, "same_place", a, b), ("apart", run.Unit.Length(apart)), ("at", run.Unit.Point(boxes[i].Middle))));
                 }
+            }
 
-                return ++visited % 256 != 0 || !result.StopIfOver(run.Clock);
-            });
+            // Many short runs are one habit of who drew them, so they are one finding for each type.
+            var shortRuns = new List<(string Type, long Id, double Length)>();
+            var firstOf = new Dictionary<string, Element>();
             for (var i = 0; i < things.Count; i++)
             {
                 if (lines[i] is { } line)
@@ -66,9 +79,26 @@ namespace RevitAgent.Bridge.Tools.Checks
                     {
                         small++;
                         var e = things[i];
+                        if (MepReader.IsRun(e))
+                        {
+                            var type = Ids.Of(e.GetTypeId()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            shortRuns.Add((type, Ids.Of(e.Id), length));
+                            firstOf[type] = e;
+                            continue;
+                        }
+
                         result.Add(1000 + length, "short " + Ids.Of(e.Id), () => MepCheck.With(run.Describe(e), ("problem", "short"), ("length", run.Unit.Length(length)), ("shorter_than", run.Unit.Length(least))));
                     }
                 }
+            }
+
+            foreach (var type in Fold.By(shortRuns, largest: false))
+            {
+                result.Add(1000 + type.Worst, "short runs " + type.Key + ":" + type.Count, () => new WireObject
+                {
+                    { "problem", "short" }, { "category", firstOf[type.Key].Category?.Name }, { "type", CheckRun.TypeName(firstOf[type.Key]) }, { "count", type.Count },
+                    { "shortest", run.Unit.Length(type.Worst) }, { "shorter_than", run.Unit.Length(Duplicates.ShortRun) }, { "ids", type.Ids },
+                });
             }
 
             result.Checked = finished ? things.Count : 0;
@@ -76,7 +106,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             result.Summary["overlap"] = over;
             result.Summary["short"] = small;
             result.Notes.Add("Rules: same type and the same box within " + run.Unit.Text(Duplicates.SamePlace) + "; walls, runs or beams on one line that share more than " + run.Unit.Text(Duplicates.SameLine)
-                + "; runs shorter than " + run.Unit.Text(Duplicates.ShortRun) + ", walls shorter than their own thickness.");
+                + "; runs shorter than " + run.Unit.Text(Duplicates.ShortRun) + " (one finding per type, 'short' counts them all), walls shorter than their own thickness.");
             return result;
         }
 

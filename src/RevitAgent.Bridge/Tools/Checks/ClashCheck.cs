@@ -21,7 +21,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var result = new CheckResult(CheckVocabulary.Clash);
             var own = run.Sources[0];
             var mep = Categories(CheckVocabulary.MepCategories);
-            var first = run.Elements.Where(e => CheckRun.IsPart(e) && (run.ScopeGiven || mep.Contains(e.Category.Id))).Select(e => Thing.Of(own, e)).Where(t => t != null).Select(t => t!).ToList();
+            var first = Things(own, run.Elements.Where(e => run.ScopeGiven || (e.Category is { } c && mep.Contains(c.Id))), result);
             result.InScope = first.Count;
             if (first.Count == 0)
             {
@@ -35,12 +35,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 foreach (var source in run.Sources)
                 {
-                    second.AddRange(source.Near(others, all).Where(CheckRun.IsPart).Select(e => Thing.Of(source, e)).Where(t => t != null).Select(t => t!));
+                    second.AddRange(Things(source, source.Near(others, all), result));
                 }
             }
 
             var known = new HashSet<string>(second.Select(t => t.Key));
-            second.AddRange(run.AgainstElements(result).Select(e => Thing.Of(own, e)).Where(t => t != null && known.Add(t.Key)).Select(t => t!));
+            second.AddRange(Things(own, run.AgainstElements(result), result).Where(t => known.Add(t.Key)));
             run.NameMissingLinks(result);
             if (second.Count == 0)
             {
@@ -73,7 +73,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 var a = first[i];
                 var finished = true;
-                foreach (var b in pairs[i].Select(j => second[j]).Where(b => !IsOwn(a, b) && !IsOwn(b, a) && !Belong(run, a, b)))
+                foreach (var b in pairs[i].Select(j => second[j]))
                 {
                     if (result.StopIfOver(run.Clock))
                     {
@@ -81,20 +81,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                         break;
                     }
 
-                    tested++;
-                    if (sleeves.IsInItsPlace(a.Key, CategoryOf(b)) || sleeves.IsInItsPlace(b.Key, CategoryOf(a)))
-                    {
-                        var (sleeve, host) = sleeves.IsInItsPlace(a.Key, CategoryOf(b)) ? (a, b) : (b, a);
-                        if (Compare(a, b, 0, new List<Box>(), result) is { FreeZone: null } fill)
-                        {
-                            standing.Add((sleeve.Name, host.Name, fill.CommonBox is { } box ? SleeveSet.IsUncut(box, host.Mesh) : (bool?)null));
-                        }
-                    }
-                    else if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place)
-                    {
-                        found.Add(((RunKey(run, a), RunKey(run, b)), place));
-                        place.Sides = (a, b);
-                    }
+                    result.Try<RevitException>("comparing two elements, so this pair was not looked at", Pair(a, b), () => Look(a, b));
                 }
 
                 result.Checked += finished ? 1 : 0;
@@ -135,10 +122,53 @@ namespace RevitAgent.Bridge.Tools.Checks
                 + (run.AgainstGiven ? "." : "; walls and floors are for the check penetrations unless 'against' names them."));
             return result;
 
+            void Look(Thing a, Thing b)
+            {
+                if (IsOwn(a, b) || IsOwn(b, a) || Belong(run, a, b))
+                {
+                    return;
+                }
+
+                tested++;
+                if (sleeves.IsInItsPlace(a.Key, CategoryOf(b)) || sleeves.IsInItsPlace(b.Key, CategoryOf(a)))
+                {
+                    var (sleeve, host) = sleeves.IsInItsPlace(a.Key, CategoryOf(b)) ? (a, b) : (b, a);
+                    if (Compare(a, b, 0, new List<Box>(), result) is { FreeZone: null } fill)
+                    {
+                        standing.Add((sleeve.Name, host.Name, fill.CommonBox is { } box && !host.Mesh.IsPartial ? SleeveSet.IsUncut(box, host.Mesh) : (bool?)null));
+                    }
+                }
+                else if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place)
+                {
+                    found.Add(((RunKey(run, a), RunKey(run, b)), place));
+                    place.Sides = (a, b);
+                }
+            }
+
             bool IsOwn(Thing sleeve, Thing other) => other.Source.Link == null && sleeves.IsItsOwn(sleeve.Key, Ids.Of(other.Element.Id), run.Graph);
 
             static string? CategoryOf(Thing thing) => Ids.BuiltInCategoryName(thing.Element.Category.Id);
         }
+
+        /// <summary>The elements that can be hit. One that Revit cannot read is told, and the others are still compared.</summary>
+        private static List<Thing> Things(ModelSource source, IEnumerable<Element> elements, CheckResult result)
+        {
+            var things = new List<Thing>();
+            foreach (var e in elements)
+            {
+                result.Try<RevitException>("reading it, so it was compared with nothing", source.IdOf(e), () =>
+                {
+                    if (CheckRun.IsPart(e) && Thing.Of(source, e) is { } thing)
+                    {
+                        things.Add(thing);
+                    }
+                });
+            }
+
+            return things;
+        }
+
+        private static string Pair(Thing a, Thing b) => a.Name + " x " + b.Name;
 
         /// <param name="nozzles">Where the two may touch, because they are connected to the same equipment there.</param>
         private static Hit? Compare(Thing a, Thing b, double clearance, List<Box> nozzles, CheckResult result)
@@ -161,7 +191,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 foreach (var t in new[] { a, b }.Where(t => t.Bare.Count == 0 && !t.Told))
                 {
                     t.Told = true;
-                    result.NotChecked("has no solid to compare", Ids.Of(t.Element.Id));
+                    result.NotChecked("has no solid to compare", t.Source.IdOf(t.Element));
                 }
 
                 return null;
@@ -214,6 +244,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 near = beyond is { } far ? (Math.Max(0, far.Gap), far.At) : ((double Distance, P3 At)?)null;
             }
 
+            if (failed && (a.Mesh.IsPartial || b.Mesh.IsPartial) && !(near is { } touching && touching.Distance <= 0))
+            {
+                result.NotChecked("Revit can neither cut nor mesh the solids of these two, so whether they clash is not known", Pair(a, b));
+            }
+
             return near is { } n && ((n.Distance <= 0 && failed) || (n.Distance > 0 && n.Distance < clearance) || (n.Distance <= 0 && clearance > 0))
                 ? new Hit(first, second, n.At, null, n.Distance <= 0 && !failed ? 1e-9 : n.Distance, round < 0 ? -round : null, false)
                 : inZone;
@@ -242,8 +277,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var known = new HashSet<string>(around.Select(a => a.Key), StringComparer.Ordinal);
                 families.ExceptWith(bodies.Where(b => known.Contains(b.Key)).Select(b => FamilyOf(b.Element)));
                 var keys = new HashSet<string>(bodies.Select(b => b.Key), StringComparer.Ordinal);
-                var others = families.Count == 0 ? new List<Thing>() : new FilteredElementCollector(run.Doc).OfClass(typeof(FamilyInstance))
-                    .Where(e => families.Contains(FamilyOf(e)) && CheckRun.IsPart(e) && !keys.Contains(run.Sources[0].Key(e))).Select(e => Thing.Of(run.Sources[0], e)).Where(t => t != null).Select(t => t!).ToList();
+                var family = families.Count == 0 ? new List<Element>() : new FilteredElementCollector(run.Doc).OfClass(typeof(FamilyInstance))
+                    .Where(e => families.Contains(FamilyOf(e)) && !keys.Contains(run.Sources[0].Key(e))).ToList();
+                var others = Things(run.Sources[0], family, result);
                 var proof = new HashSet<string>(Around(others).Select(a => a.Key), StringComparer.Ordinal);
                 families = new HashSet<string>(others.Where(o => proof.Contains(o.Key)).Select(o => FamilyOf(o.Element)), StringComparer.Ordinal);
             }
@@ -450,11 +486,25 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public void Add(Solid common, Piece a, Piece b)
             {
-                Volume += common.Volume;
-                if (common.Volume > _biggest)
+                var volume = common.Volume;
+                if (volume > _biggest)
                 {
-                    (_biggest, At, Pieces) = (common.Volume, ModelSource.Of(common.ComputeCentroid()), (a, b));
-                    Around = BoxOf(common);
+                    var around = BoxOf(common);
+                    (_biggest, At, Around, Pieces) = (volume, MiddleOf(common) ?? around?.Middle ?? At, around, (a, b));
+                }
+
+                Volume += volume; // last: when Revit fails above, nothing of this body counts
+            }
+
+            private static P3? MiddleOf(Solid solid)
+            {
+                try
+                {
+                    return ModelSource.Of(solid.ComputeCentroid());
+                }
+                catch (RevitException)
+                {
+                    return null; // the volume is known, only the point is less exact then
                 }
             }
 
@@ -524,11 +574,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                 {
                     if (_mesh == null)
                     {
-                        _mesh = HostSolids.Mesh(Source, Bare.Where(p => ZoneOf(p) == null).Select(p => p.Own));
+                        _mesh = HostSolids.Mesh(Source, Element, Bare.Where(p => ZoneOf(p) == null).Select(p => p.Own));
                         foreach (var cover in Covers)
                         {
                             var more = HostSolids.Mesh(Source, cover);
                             _mesh.Add(more.Points, Enumerable.Range(0, more.Count).Select(more.Corners));
+                            _mesh.IsPartial |= more.IsPartial;
                         }
                     }
 
@@ -544,7 +595,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 var covers = new List<Element>();
-                if (MepReader.IsMep(e))
+                if (MepReader.IsMep(e, source))
                 {
                     try
                     {
@@ -570,7 +621,14 @@ namespace RevitAgent.Bridge.Tools.Checks
                 if (!_zonesKnown)
                 {
                     _zonesKnown = true;
-                    FindZones();
+                    try
+                    {
+                        FindZones();
+                    }
+                    catch (RevitException ex)
+                    {
+                        Source.Unread.Add("Revit cannot read its parts, so a clash with it may be only one with a free zone: " + Attempt.Why(ex), Source.IdOf(Element));
+                    }
                 }
 
                 return piece.Zone;
@@ -619,8 +677,23 @@ namespace RevitAgent.Bridge.Tools.Checks
             /// <summary>Any length: families for services also use the specs for sizes of pipes, ducts and trays.</summary>
             private static bool IsLength(ForgeTypeId spec) => !spec.Empty() && UnitUtils.IsMeasurableSpec(spec) && UnitUtils.IsValidUnit(spec, UnitTypeId.Millimeters);
 
-            private List<Piece> Pieces(Element e, bool isCover) =>
-                HostSolids.Parts(e).Select(p => new Piece(p.Solid, Source.Link == null ? p.Solid : SolidUtils.CreateTransformed(p.Solid, Source.ToModel), p.Part, isCover)).ToList();
+            private List<Piece> Pieces(Element e, bool isCover)
+            {
+                var pieces = new List<Piece>();
+                foreach (var (solid, part) in HostSolids.Parts(Source, e))
+                {
+                    try
+                    {
+                        pieces.Add(new Piece(solid, Source.Link == null ? solid : SolidUtils.CreateTransformed(solid, Source.ToModel), part, isCover));
+                    }
+                    catch (RevitException ex)
+                    {
+                        Source.Unread.Add("Revit cannot bring its solid from the link into this model, so it was not compared: " + Attempt.Why(ex), Source.IdOf(e));
+                    }
+                }
+
+                return pieces;
+            }
         }
     }
 }

@@ -116,6 +116,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Tells which runs and links could not be looked at, so that nobody takes the list for complete.</summary>
         public void NoteNotChecked()
         {
+            Check.TellUnread(_result);
             if (_result.ToWire(Check.Clock, 0, 0)["not_checked"] is WireObject missed && missed["reasons"] is IEnumerable<WireObject> reasons)
             {
                 foreach (var reason in reasons)
