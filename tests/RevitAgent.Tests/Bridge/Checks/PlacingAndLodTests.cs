@@ -50,6 +50,24 @@ public class PlacingAndLodTests
     }
 
     [Theory]
+    [InlineData("below the base of the wall", "", "it reaches 150 mm below the base of wall 7: it stands too low, or its sill or threshold is drawn lower than its base; the wall is high enough.")]
+    [InlineData("below the base of the wall", "above the top of the wall", "it reaches 150 mm below the base of wall 7: it is higher than the wall.")]
+    [InlineData("above the top of the wall", "", "it reaches 150 mm above the top of wall 7: make the wall higher")]
+    [InlineData("past the end of the wall", "", "it reaches 150 mm past the end of wall 7: move it along the wall")]
+    [InlineData("beside the wall", "", "it stands 150 mm beside wall 7:")]
+    public void TheReasonNamesTheSide(string what, string other, string expected) =>
+        Assert.StartsWith(expected, Placing.HowToGetInside(what, "150 mm", 7, [what, other]));
+
+    [Theory]
+    [InlineData(true, false, true, true, true)] // Revit calls it invisible
+    [InlineData(true, false, false, false, true)] // nothing of it in the model
+    [InlineData(false, true, false, true, true)] // it belongs to a railing type
+    [InlineData(true, false, false, true, false)] // a baluster somebody left standing
+    [InlineData(false, false, true, false, false)] // a chair without a body is no part of a railing
+    public void OnlyWhatRevitKeepsForARailingTypeIsLeftOut(bool ofRailing, bool child, bool invisible, bool hasBody, bool expected) =>
+        Assert.Equal(expected, Placing.IsKeptForARailing(ofRailing, child, invisible, () => hasBody));
+
+    [Theory]
     [InlineData("""{"parameter":"Diameter","op":"gte","value":50,"unit":"mm"}""", "50 mm", 49.9999999, "Passed")]
     [InlineData("""{"parameter":"Diameter","op":"gte","value":50,"unit":"mm"}""", "40 mm", 40.0, "Failed")]
     [InlineData("""{"parameter":"Diameter","op":"gt","value":50}""", "50 mm", 50.0, "Failed")]

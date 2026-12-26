@@ -131,5 +131,29 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             P3 Flat(P3 q) => new P3(q.X, q.Y, 0);
         }
+
+        /// <summary>What to do about one finding of <see cref="OutsideWall"/>: on which side the family is too large, or only stands wrong.</summary>
+        /// <param name="by">How far, with its unit.</param>
+        /// <param name="all">All that was found of this door or window.</param>
+        public static string HowToGetInside(string what, string by, long wall, IEnumerable<string> all)
+        {
+            var found = all.ToList();
+            var where = "it reaches " + by + " " + what.Replace("the wall", "wall " + wall) + ": ";
+            return what.StartsWith("below", StringComparison.Ordinal) && found.Any(f => f.StartsWith("above", StringComparison.Ordinal)) ? where + "it is higher than the wall. Make the wall higher (top level or height) or take a lower type"
+                : what.StartsWith("below", StringComparison.Ordinal) ? where + "it stands too low, or its sill or threshold is drawn lower than its base; the wall is high enough. Raise it, lower the base of the wall, or take another type"
+                : what.StartsWith("above", StringComparison.Ordinal) ? where + "make the wall higher (top level or height), lower the family or take a lower type"
+                : what.StartsWith("past", StringComparison.Ordinal) ? where + "move it along the wall, make the wall longer or take a narrower type"
+                : "it stands " + by + " beside wall " + wall + ": check its point and its host";
+        }
+
+        /// <summary>
+        /// Whether a family instance without level and host is not built at all but kept by Revit for a railing type. A baluster with a body that
+        /// one can see is a loose element, whatever its category.
+        /// </summary>
+        /// <param name="ofRailing">A railing type uses its type, or it can only be part of a railing.</param>
+        /// <param name="child">It goes when a railing type is deleted.</param>
+        /// <param name="invisible">Revit says so.</param>
+        /// <param name="hasBody">Asked last, because it is slow.</param>
+        public static bool IsKeptForARailing(bool ofRailing, bool child, bool invisible, Func<bool> hasBody) => child || (ofRailing && (invisible || !hasBody()));
     }
 }
