@@ -58,7 +58,7 @@ namespace RevitAgent.Bridge.Tools
 
             if (sort != null && !plan.Joints.Any(j => j.Fitting == sort))
             {
-                throw ToolArgs.Invalid("'" + Find.TypeName(wanted[0]) + "' is a " + sort + "; these elements need " + string.Join(", ", plan.Joints.Take(5).Select(j => j.Text(units))) + ". Pass a 'type' of that sort, or leave it out.");
+                throw ToolArgs.Invalid("'" + Find.TypeName(wanted[0]) + "' is for the sort " + sort + "; these elements need " + string.Join(", ", plan.Joints.Take(5).Select(j => j.Text(units))) + ". Pass a 'type' of that sort, or leave it out.");
             }
 
             var joiner = new MepJoiner(item) { Wanted = wanted, WantedFor = sort };
