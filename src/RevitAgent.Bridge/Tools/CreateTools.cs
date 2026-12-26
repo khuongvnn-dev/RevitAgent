@@ -58,6 +58,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Where the caller says the sizes come from; stored on the new elements.</summary>
         public string? Source => SourceStore.Asked(Key("source"));
 
+        /// <summary>What a handler that finds its places itself did at each of them; returned as <c>rows</c>.</summary>
+        public List<object?> Rows { get; } = new List<object?>();
+
         /// <summary>Set by a handler that takes no plain length in <c>set</c> from a call without <c>units</c>.</summary>
         public bool SetNeedsUnits { get; set; }
 
@@ -189,7 +192,8 @@ namespace RevitAgent.Bridge.Tools
         private const int MaxErrors = 10;
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
-            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers);
+            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers,
+            CreateSleeveKind.Handlers, CreateHangerKind.Handlers);
 
         public static object? Create(ToolContext ctx)
         {
@@ -330,7 +334,7 @@ namespace RevitAgent.Bridge.Tools
 
             var told = ReadBackReport.Grouped(notes);
             var connections = Connections(doc, created, unit, told);
-            var result = NewElements.Created(
+            var result = NewElements.WithRows(created.Select(m => (m.Item, m.Asked.Rows)), NewElements.Created(
                 list,
                 x => new WireObject { { "item", x.Made.Item }, { "id", Ids.Of(x.Element.Id) } },
                 (x, row) =>
@@ -341,7 +345,7 @@ namespace RevitAgent.Bridge.Tools
                     row["type"] = type == null ? null : Find.TypeName(type);
                     x.Made.Asked.Door?.Describe(row);
                 },
-                told);
+                told));
             if (connections.Count > 0)
             {
                 result[MepReport.Name] = connections;

@@ -16,6 +16,7 @@ namespace RevitAgent.Contracts.Bridge
         public const int MaxRows = 2000;
         public const int MaxIds = 5000;
         public const int MaxNotes = 100;
+        public const int MaxPlaces = 250;
 
         /// <summary>The answer of model_create_elements: <c>created</c> (all of <paramref name="made"/>), <c>elements</c> and <c>notes</c>.</summary>
         /// <param name="row">The row of an element: its item and id.</param>
@@ -38,6 +39,33 @@ namespace RevitAgent.Contracts.Bridge
             }
 
             return WithNotes(result, told);
+        }
+
+        /// <summary>
+        /// Adds what kinds that find their places themselves (sleeve, hanger) did at each place as <c>rows</c>, each with its item. They come
+        /// with what needs attention first, so the end of a long list can be left out.
+        /// </summary>
+        public static WireObject WithRows(IEnumerable<(int Item, List<object?> Rows)> items, WireObject result)
+        {
+            var all = items.SelectMany(i => i.Rows.OfType<WireObject>().Select((r, n) => (i.Item, Row: r, Number: n))).ToList();
+            if (all.Count == 0)
+            {
+                return result;
+            }
+
+            var shown = all.OrderBy(r => r.Number).Take(MaxPlaces).OrderBy(r => r.Item).ThenBy(r => r.Number).ToList(); // each item keeps its first ones
+            foreach (var (item, row, _) in shown)
+            {
+                row["item"] = item;
+            }
+
+            result["rows"] = shown.Select(r => (object?)r.Row).ToList();
+            if (shown.Count < all.Count)
+            {
+                result["rows_left_out"] = all.Count - shown.Count;
+            }
+
+            return result;
         }
 
         /// <summary>Adds the ids of copies as <c>new_ids</c>.</summary>

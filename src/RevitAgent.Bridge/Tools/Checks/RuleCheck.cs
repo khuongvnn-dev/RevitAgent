@@ -132,7 +132,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (unit == null || p.StorageType != StorageType.Double)
             {
-                var number = p.StorageType == StorageType.ElementId ? null : ParameterReader.Number(p, run.Doc);
+                var number = NumberOf(p, run.Doc);
                 return new Value(text, number, string.IsNullOrEmpty(text) ? number : text, onType);
             }
 
@@ -150,6 +150,23 @@ namespace RevitAgent.Bridge.Tools.Checks
             catch (RevitException)
             {
                 return new Value(text, null, text, onType);
+            }
+        }
+
+        /// <summary>The number of a value without a unit asked for: in the display unit of the project, texts when they are a plain number.</summary>
+        private static double? NumberOf(Parameter p, Document doc)
+        {
+            switch (p.StorageType)
+            {
+                case StorageType.Double:
+                    var unit = ParameterReader.DisplayUnit(p, doc);
+                    return unit != null ? UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit) : p.AsDouble();
+                case StorageType.Integer:
+                    return p.AsInteger();
+                case StorageType.String:
+                    return double.TryParse(p.AsString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : (double?)null;
+                default:
+                    return null;
             }
         }
 

@@ -147,6 +147,12 @@ public class EditToolsTests
         { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"junction":"wye"}]}""", "items[0] (fitting).junction must be one of tee, takeoff" },
         { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":{"bend":"Elbow: Standard"}}]}""", "routing has unknown bend; it is {part: type name or id} with the parts segment, elbow, tee" },
         { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":"Elbow"}]}""", "items[0] (mep_type): routing must be an object" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","category":"OST_PipeCurves"},{"kind":"hanger","type":"Clevis","element":[1]}]}""", "items[0] (sleeve) needs type, rule; items[1] (hanger) needs rule" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","rule":{"clearance":25,"sizes":[100]}}]}""", "items[0] (sleeve): needs the runs: element [ids] or category" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","element":[1],"points":[[0,0]],"rule":{"clearance":25,"sizes":[100]}}]}""", "takes no points" },
+        { "model_create_elements", """{"items":[{"kind":"sleeve","type":"S","element":[1],"rule":{"clearance":25,"sizes":[100]}}]}""", "units must say" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","element":[1],"rule":{"clearance":25,"diameters":[100]}}]}""", "rule has unknown diameters; allowed: clearance, sizes" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"hanger","type":"stand-in","category":"OST_DuctCurves","rule":{"from_end":300}}]}""", "rule.spacing must be the largest distance" },
         { "model_transform_elements", """{"action":"scale","ids":[1]}""", "'action' must be one of move, copy, rotate, delete" },
         { "model_transform_elements", """{"action":"delete","ids":[]}""", "ids must list" },
         { "model_transform_elements", """{"action":"move","ids":[1]}""", "move needs vector" },
@@ -329,6 +335,29 @@ public class EditToolsTests
             Assert.Equal("Entourage", item.GetProperty("category").GetString());
             Assert.Equal("Steel", item.GetProperty("material").GetString());
             Assert.Equal(part, Assert.Single(item.GetProperty("parts").EnumerateArray()).GetRawText());
+        }
+    }
+
+    [Fact]
+    public async Task Create_ForwardsSleevesAndHangers_WithTheirRule_AlsoWhenSentAsText()
+    {
+        const string rule = """{"clearance":25,"sizes":[[90,100],[130,150]],"params":{"diameter":"スリーブ径"}}""";
+        foreach (var sent in new[] { rule, JsonSerializer.Serialize(rule) })
+        {
+            var (r, forwarded) = await Forward("model_create_elements", $$"""
+                {"units":"mm","items":[
+                  {"kind":"Sleeve","type":"Sleeve: Round","element":"[11,12]","hosts":"[\"OST_Walls\"]","rule":{{sent}} },
+                  {"kind":"hanger","type":"stand-in","category":"OST_PipeCurves","level":"L1","rule":{"spacing":2000} }
+                ]}
+                """);
+            Assert.False(r.IsError, Text(r));
+            var items = forwarded.GetProperty("items");
+            Assert.Equal("sleeve", items[0].GetProperty("kind").GetString());
+            Assert.Equal(12, items[0].GetProperty("element")[1].GetInt32());
+            Assert.Equal("OST_Walls", items[0].GetProperty("hosts")[0].GetString());
+            Assert.Equal(130, items[0].GetProperty("rule").GetProperty("sizes")[1][0].GetInt32());
+            Assert.Equal("スリーブ径", items[0].GetProperty("rule").GetProperty("params").GetProperty("diameter").GetString());
+            Assert.Equal(2000, items[1].GetProperty("rule").GetProperty("spacing").GetInt32());
         }
     }
 
