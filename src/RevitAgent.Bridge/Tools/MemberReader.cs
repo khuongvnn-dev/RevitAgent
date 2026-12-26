@@ -18,7 +18,7 @@ namespace RevitAgent.Bridge.Tools
         public static readonly TimeSpan Budget = TimeSpan.FromSeconds(30);
 
         public const string UnitsNote =
-            "@ values: lengths in feet with mm alongside; viewport and sheet values (GetBoxCenter, GetBoxOutline, GetLabelOutline, " +
+            "@ values: lengths in feet with mm alongside, plain numbers (unit internal) in feet, square feet or radians; viewport and sheet values (GetBoxCenter, GetBoxOutline, GetLabelOutline, " +
             "BoundingBox(owner) on a sheet) are paper space, so mm = paper mm; per-field errors are {error:{code, message}}.";
 
         /// <summary>One reader per tool call (shared budget and parse cache).</summary>
@@ -225,11 +225,44 @@ namespace RevitAgent.Bridge.Tools
                     return Describe.Category(category);
                 case Parameter parameter:
                     return ParameterReader.Field(parameter, _doc);
+                case Connector connector:
+                    return ConnectorValue(connector);
                 case ForgeTypeId forgeTypeId:
                     return forgeTypeId.TypeId;
                 default:
                     return null;
             }
+        }
+
+        /// <summary>
+        /// A connector of a pipe, duct, fitting or equipment. Revit throws for what a connector does not have (the radius of a
+        /// rectangular one, the state of a logical one), so such a value is left out.
+        /// </summary>
+        private static WireObject ConnectorValue(Connector c)
+        {
+            var o = new WireObject { { "id", c.Id }, { "kind", c.ConnectorType.ToString() }, { "domain", c.Domain.ToString() } };
+            void Add(string name, Func<object?> read)
+            {
+                try
+                {
+                    if (read() is { } value)
+                    {
+                        o[name] = value;
+                    }
+                }
+                catch (Autodesk.Revit.Exceptions.ApplicationException)
+                {
+                    // this kind of connector has no such value
+                }
+            }
+
+            Add("connected", () => c.IsConnected);
+            Add("shape", () => c.Shape.ToString());
+            Add("diameter_mm", () => c.Shape == ConnectorProfileType.Round ? MemberUnits.Mm(2 * c.Radius) : (object?)null);
+            Add("width_mm", () => c.Shape == ConnectorProfileType.Round ? (object?)null : MemberUnits.Mm(c.Width));
+            Add("height_mm", () => c.Shape == ConnectorProfileType.Round ? (object?)null : MemberUnits.Mm(c.Height));
+            Add("origin", () => Xyz(c.Origin));
+            return o;
         }
 
         private WireObject IdValue(ElementId id)
