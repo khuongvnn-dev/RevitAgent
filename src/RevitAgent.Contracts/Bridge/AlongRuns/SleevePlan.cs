@@ -78,7 +78,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     {
         private const double MaxOff = 15; // degrees; a run that is farther off does not go through a level sleeve of its size
         private const double SameLine = 0.5; // degrees
-        private const double MaxThickness = 2000 / 304.8; // no wall or beam: a pipe in a slab enters it at the edge
+        internal const double MaxThickness = 2000 / 304.8; // no wall or beam: a pipe in a slab enters it at the edge
 
         /// <param name="crossings">After <see cref="Penetrations.Joined"/>.</param>
         /// <param name="taken">Why a crossing needs no sleeve (it has one), or null.</param>
