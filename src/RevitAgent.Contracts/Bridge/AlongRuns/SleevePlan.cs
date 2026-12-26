@@ -91,14 +91,15 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <param name="crossings">After <see cref="Penetrations.Joined"/>.</param>
         /// <param name="taken">Why a crossing needs no sleeve (it has one), or null.</param>
-        internal static List<SleevePlace> Make(IEnumerable<RunCrossing> crossings, SleeveRule rule, bool round, SleevePose pose, CheckUnit unit, Func<RunCrossing, string?> taken)
+        /// <param name="wall"><see cref="SleeveParameters.Wall"/>.</param>
+        internal static List<SleevePlace> Make(IEnumerable<RunCrossing> crossings, SleeveRule rule, bool round, SleevePose pose, CheckUnit unit, Func<RunCrossing, string?> taken, double wall = 0)
         {
             var places = Merged(crossings, rule.Join);
             foreach (var place in places)
             {
                 place.Why = place.Parts.Select(taken).FirstOrDefault(t => t != null);
                 place.HasOne = place.Why != null;
-                place.Why ??= WhyNot(place, unit) ?? Shape(place, rule, round, pose, unit);
+                place.Why ??= WhyNot(place, unit) ?? Shape(place, rule, round, pose, unit, wall);
             }
 
             FindClose(places.Where(p => p.Why == null).ToList(), rule.Gap, round, unit);
@@ -201,7 +202,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return "the run ends inside the host: " + unit.Text(inside) + " of " + unit.Text(place.To - place.From) + " (an elbow or a tee in it, or an open end)";
         }
 
-        private static string? Shape(SleevePlace place, SleeveRule rule, bool round, SleevePose pose, CheckUnit unit)
+        private static string? Shape(SleevePlace place, SleeveRule rule, bool round, SleevePose pose, CheckUnit unit, double wall)
         {
             var run = place.Run;
             var rise = Math.Asin(Math.Min(1, Math.Abs(run.Along.Z))) * 180 / Math.PI;
@@ -232,7 +233,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 return "the run slants through the host at " + Degrees(place.Angle) + "; a sleeve is placed up to " + Degrees(SleeveRule.MaxAngle);
             }
 
-            if (!(rule.SizeFor(run, round, unit, out var why) is { } size))
+            if (!(rule.SizeFor(run, round, unit, out var why, wall) is { } size))
             {
                 return why;
             }
@@ -251,7 +252,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 place.Notes.Add("the fixed length of rule.lengths is " + unit.Text(needed - length) + " shorter than the way through the host");
             }
 
-            if (rule.InsulationNote(run, round, size, unit) is { } insulated)
+            if (rule.InsulationNote(run, round, size, unit, wall) is { } insulated)
             {
                 place.Notes.Add(insulated);
             }
@@ -348,8 +349,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double SameAxis = 0.1; // degrees
 
         /// <summary>What is wrong with the sleeve; empty when it is as asked.</summary>
-        /// <param name="built">The measured sleeve: its axis from end to end and its size, without the wall of the tube.</param>
-        internal static List<string> Problems(SleevePlace place, RunBody built, CheckUnit unit)
+        /// <param name="built">The measured sleeve: its axis from end to end and its size, as the rule counts it.</param>
+        /// <param name="inside">The free space in it, when that is smaller.</param>
+        internal static List<string> Problems(SleevePlace place, RunBody built, CheckUnit unit, RunBody? inside = null)
         {
             var problems = new List<string>();
             var middle = (built.From + built.To) * 0.5;
@@ -375,13 +377,17 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 problems.Add("its size is " + unit.Size(built.Round, built.Width, built.Height) + ", asked " + unit.Size(built.Round, place.Width, place.Height));
             }
 
-            if (problems.Count == 0 && Clearance(place.Run, built) is var free && free < 0)
+            if (problems.Count == 0 && Clearance(place.Run, inside ?? built) is var free && free < 0)
             {
                 problems.Add("the run sticks out of it by " + unit.Text(-free));
             }
 
             return problems;
         }
+
+        /// <summary>Tells when the run has less space than the rule asks for, as measured: the wall is thicker than it was on the probe, or the run lies askew in it.</summary>
+        internal static string? Tight(double clearance, SleeveRule rule, CheckUnit unit) =>
+            clearance < rule.Clearance - Tolerance ? "clearance " + unit.Text(clearance) + " as measured, rule.clearance asks for " + unit.Text(rule.Clearance) : null;
 
         /// <summary>The smallest free distance between the run and the sleeve at both ends of the sleeve; below 0 the run is not inside.</summary>
         public static double Clearance(RunBody run, RunBody sleeve) => new[] { sleeve.From, sleeve.To }.Min(end =>

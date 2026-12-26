@@ -262,7 +262,7 @@ Format details and checks: [scenarios.md](scenarios.md).
        "rule": { "spacing": [[25, 2000], [80, 3000], [300, 4000]], "from_end": 300, "from_fitting": 150 } }
    ] } }
    ```
-   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The size of the run is always its outside **with insulation**, also in the table; when the insulation makes the sleeve larger, `notes` of the row say so.
+   - Sleeve size: the smallest of `sizes` that leaves `clearance` around the run; or a table `[[run up to, sleeve], ...]`; or `step` for rectangular ones. The size of the run is always its outside **with insulation**, also in the table; when the insulation makes the sleeve larger, `notes` of the row say so. When the size parameter of the family is the outside of its tube, size and `clearance` are judged by the inside.
    - Sleeve length: the way through the host plus `extend` at each end. That is only the web, 12 to 19 mm, in a steel beam. `lengths` as a list takes the next longer stock length, as one number a fixed length; the sleeve stays centred on the host. `join`: hosts at most this far apart share one sleeve. `gap`: sleeves closer than this are reported. `link`: only hosts in links with this in their name.
    - Hanger spacing: one number or `[[size up to, spacing], ...]` by nominal size. `reach` is how far up to look for a slab or beam (`hosts`; default floors, beams and roofs).
    - Hosts count in loaded links too. A place that has a sleeve or a door gets none.
@@ -270,6 +270,8 @@ Format details and checks: [scenarios.md](scenarios.md).
    - The tool tries the parameters of the family on a probe and says in `notes` which it used. It names all it found when it cannot tell: then pass `"params": { "diameter": "D", "length": "L" }` (hanger: `rod`, `diameter`, `width`).
    - `rows` has one row per penetration, or per straight line of hangers with `largest_gap`: what was placed and measured, or `why_not`. Read it: `created` alone does not tell what is missing. Rows that need a look come first.
    - Pieces too short for a hanger between two fittings need none. When a chain of them is longer than the spacing, it gets one hanger at its longest piece and one row (`chain_of`, `length`, `ends`).
+   - Sending a hanger item again, also after a TIMEOUT, hangs nothing twice: a place that has a hanger of this family or a stand-in says so. A hanger whose ring or bar is too small for the run is taken away again.
+   - `hosts` of a hanger is only what it hangs from. Hangers keep out of walls, floors, roofs and beams all the same.
    - No hanger family anywhere: `"type": "stand-in"` draws a bar on two rods of simple shapes, named "STAND-IN hanger". Say so in your report.
    **Openings, dimensions, rooms.** Their `rows` are measured in Revit after the element is made:
    ```json
@@ -283,7 +285,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ] } }
    ```
    - `opening` at one point (its middle, with z in a wall or beam): `sizes` is `[[diameter]]` or `[[width, height]]`. `element` is the host; without it the host is what is solid at the point. Three and more points are the outline of an opening in a floor, roof or ceiling. With `top_level` it is a shaft from `level` (plus `elevation`) up; a row per slab says if it was cut.
-   - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
+   - `opening` with `for`: one around every place where these runs go through a host (`element`, `hosts` limit the hosts; `category` with `level` or `view` takes many runs). Size: the run with its insulation, `clearance` on each side, up to the next multiple of `step` (or of `sizes`). `gap`: openings closer than this become one. A hole that is there already and closer than this is told in the `notes` of the row, with the distance. `shape`: `rect` (default in walls) or `round`. Hosts in links cannot be cut: their row has the size and place for the other model, and `why_not`.
    - A round hole in a wall changes the profile of the wall, because Revit has no round wall opening. Prefer `rect` there.
    - `dimension`: `refs` are ids of walls, grids, levels, reference planes, lines, family instances, pipes and ducts (centre line), openings, floors; a wall without a face means `exterior`. All must be parallel. Read `value` in the rows (units of the call): it comes from Revit, so compare it with the drawing; `by_coordinates` appears only where the coordinates of the elements say something else. The line of the dimension goes through the point.
    - `room`: refused when no walls close around the point, with the gap it found, or when the region has a room. `top_level` + `top_offset` is its upper limit, `elevation` its base. Tag it with kind `tag`.

@@ -257,6 +257,28 @@ public class OpeningPlanTests
     }
 
     [Fact]
+    public void AHoleThatIsThereAlready_IsToldWhenItIsCloserThanTheGap()
+    {
+        // The new hole is 200 x 200 around 0,0. Old ones, middle and size: 60 mm beside it; 200 mm beside it; over its corner; inside it.
+        string Notes(double gap, bool round, params (double X, double Y, double W, double H, bool Round)[] old)
+        {
+            var hole = new Hole("1", WallFrame, P(0, 0, 0), round, 200 * Mm, 200 * Mm);
+            var told = OpeningPlan.NoteHoleBeside(hole, Wall(300, old), gap * Mm, Unit);
+            Assert.Equal(told ? 1 : 0, hole.Notes.Count);
+            return string.Join("|", hole.Notes);
+        }
+
+        Assert.Equal("only 60 mm from a hole that is in the host already, with its middle at [0, 260, 0]; rule.gap is 100 mm", Notes(100, false, (260, 0, 200, 400, false), (-300, 0, 200, 200, false)));
+        Assert.Equal("only 60 mm from a hole that is in the host already, with its middle at [0, 260, 0]; rule.gap is 100 mm", Notes(100, true, (260, 0, 200, 200, true)));
+        Assert.Equal(string.Empty, Notes(50, false, (260, 0, 200, 400, false)));
+        Assert.Equal(string.Empty, Notes(0, false, (260, 0, 200, 400, false)));
+        Assert.Equal("overlaps a hole that is in the host already, with its middle at [0, 150, 150]", Notes(0, false, (150, 150, 200, 200, false)));
+        Assert.StartsWith("overlaps", Notes(100, false, (20, 0, 50, 50, true)));
+        Assert.StartsWith("overlaps", Notes(100, true, (0, 0, 900, 900, false)));
+        Assert.Equal(string.Empty, Notes(100, false));
+    }
+
+    [Fact]
     public void TheHeightOfAHost_CanBeUnknown()
     {
         var slab = Plate(new P3(0, 0, 1), new P3(1, 0, 0), 200);
@@ -264,6 +286,22 @@ public class OpeningPlanTests
         Assert.Equal(HoleState.Beside, HoleMeasure.Of(slab, frame, P(0, 0, 9000)).State);
         var seen = HoleMeasure.Of(slab, frame, P(0, 0, 9000), HoleMeasure.Anywhere);
         Assert.Equal((HoleState.Solid, 0.0), (seen.State, Math.Round(seen.Middle.Z, 9)));
+    }
+
+    [Fact]
+    public void EverySlabOfATower_IsSeen_AlsoFarFromTheOrigin()
+    {
+        P3[] outline = [P(-600, -400, 0), P(600, -400, 0), P(600, 400, 0), P(-600, 400, 0)];
+        var probe = new OutlineProbe(outline, HoleMeasure.Anywhere);
+        for (var z = -150_000; z <= 600_000; z += 3000)
+        {
+            HostFace Side(double at, double normal) => HostFace.Flat(P(0, 0, at), new P3(0, 0, normal), [new[] { P(-5000, -3000, at), P(5000, -3000, at), P(5000, 3000, at), P(-5000, 3000, at) }]);
+            List<HostFace> slab = [Side(z - 200, -1), Side(z, 1)];
+            Assert.True(probe.Meets(slab), "slab at " + z);
+            Assert.Equal(12, probe.SolidAround(slab));
+            var seen = HoleMeasure.Of(slab, HostFrame.Slab(new P3(0, 0, 1)), P(0, 0, 0), HoleMeasure.Anywhere);
+            Assert.Equal((HoleState.Solid, z - 100.0), (seen.State, Math.Round(seen.Middle.Z / Mm, 3)));
+        }
     }
 
     [Theory]

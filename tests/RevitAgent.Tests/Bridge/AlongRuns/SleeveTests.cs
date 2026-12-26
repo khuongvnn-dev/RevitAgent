@@ -155,6 +155,33 @@ public class SleeveTests
     public void TheLength_CoversTheWayThroughTheHost(double thickness, double angle, double size, double extend, double length) =>
         Assert.Equal(length, Rule(FormattableString.Invariant($$"""{"clearance":0,"sizes":[100],"extend":{{extend}}}""")).LengthFor(thickness * Mm, angle, size * Mm) / Mm, 3);
 
+    [Theory] // the size of the family is its outside and it is 14 narrower inside
+    [InlineData("""{"clearance":25,"sizes":[100,150,200]}""", 90, "200 mm")] // 150 would leave 23
+    [InlineData("""{"clearance":25,"sizes":[100,150,200]}""", 86, "150 mm")]
+    [InlineData("""{"clearance":25,"step":10}""", 90, "160 mm")]
+    [InlineData("""{"clearance":25,"sizes":[100,150]}""", 90, "needs 154 mm and the largest of rule.sizes is 150 mm (both walls of the sleeve, 14 mm, included)")]
+    [InlineData("""{"sizes":[[90,100],[130,150]]}""", 90, "rule.sizes gives 100 mm, which leaves -2 mm around the run; clearance asks for 0 mm")]
+    [InlineData("""{"sizes":[[80,100],[130,150]]}""", 90, "150 mm")]
+    public void TheWallOfASleeve_IsCounted_WhenItsSizeIsTheOutside(string rule, double outside, string expected)
+    {
+        Assert.Equal(expected, Rule(rule).SizeFor(Pipe(outside), true, Unit, out var why, 14 * Mm) is { } s ? Unit.Size(true, s.Width, s.Height) : why);
+        var place = Assert.Single(SleevePlan.Make([Cross(Pipe(outside), Wall(0, 300))], Rule(rule), true, SleevePose.Any, Unit, _ => null, 14 * Mm));
+        Assert.Equal(expected, place.Why ?? Unit.Text(place.Width));
+    }
+
+    [Fact]
+    public void TheRunHasToFitIntoTheInside_AndLessThanTheClearanceIsTold()
+    {
+        var rule = Rule("""{"clearance":10,"sizes":[100]}""");
+        var place = Assert.Single(Plan(rule, Cross(Pipe(76.3), Wall(0, 300))));
+        var built = place.Body(true);
+        RunBody Inside(double diameter) => new(built.From, built.To, true, diameter * Mm, 0);
+        Assert.Empty(SleeveCheck.Problems(place, built, Unit, Inside(86)));
+        Assert.Equal("the run sticks out of it by 1.1 mm", Assert.Single(SleeveCheck.Problems(place, built, Unit, Inside(74))), ignoreCase: false); // half of 2.3
+        Assert.Null(SleeveCheck.Tight(SleeveCheck.Clearance(place.Run, built), rule, Unit));
+        Assert.Equal("clearance 4.9 mm as measured, rule.clearance asks for 10 mm", SleeveCheck.Tight(SleeveCheck.Clearance(place.Run, Inside(86)), rule, Unit));
+    }
+
     [Theory] // steel webs, a wall and wide concrete beams, with the lengths a real drawing has there
     [InlineData(19, 0, "300 mm")]
     [InlineData(300, 0, "300 mm")]

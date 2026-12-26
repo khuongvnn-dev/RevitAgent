@@ -161,7 +161,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
             if (length <= 2 * fromEnd)
             {
-                return new HangerRow(new List<double> { free.Nearest(length / 2) }, length, spacing, null);
+                return Judged(new List<double> { free.Nearest(length / 2) }, length, spacing);
             }
 
             var (first, last) = (free.Nearest(fromEnd), free.Nearest(length - fromEnd));
@@ -186,7 +186,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         }
 
         private static HangerRow Judged(List<double> places, double length, double spacing) => new HangerRow(
-            places, length, spacing, Widest(places) <= spacing + Same ? null : "fittings or hosts leave no free place within the spacing");
+            places, length, spacing, Widest(places) > spacing + Same ? "fittings or hosts leave no free place within the spacing"
+                : Math.Max(places[0], length - places[places.Count - 1]) > spacing + Same ? "from an end of the line to its next hanger is more than the spacing"
+                : null);
 
         /// <summary>From hanger to hanger, each as far as the spacing and the free parts allow.</summary>
         private static List<double> Step(FreeParts free, double first, double last, double spacing)
