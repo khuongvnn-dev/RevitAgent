@@ -111,6 +111,10 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>The same; what cannot be read is told to <paramref name="source"/>.</summary>
         public static List<Solid> Solids(ModelSource source, Element e) => Parts(source, e).Select(p => p.Solid).ToList();
 
+        /// <summary>The instance and its shared nested families, which are elements of their own.</summary>
+        public static IEnumerable<FamilyInstance> Whole(FamilyInstance f) =>
+            new[] { f }.Concat(f.GetSubComponentIds().Select(id => f.Document.GetElement(id)).OfType<FamilyInstance>().SelectMany(Whole));
+
         /// <summary>The solids with the name of their sub-category, null for what belongs to the category itself.</summary>
         public static List<(Solid Solid, string? Part)> Parts(ModelSource source, Element e)
         {

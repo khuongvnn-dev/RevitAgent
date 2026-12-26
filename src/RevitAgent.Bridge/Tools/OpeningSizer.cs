@@ -359,15 +359,11 @@ namespace RevitAgent.Bridge.Tools
             return HostHole.Around(edges, sill, width) is { } hole ? new List<Box> { hole } : new List<Box>();
         }
 
-        /// <summary>The instance and its shared nested families, which are elements of their own.</summary>
-        private static IEnumerable<FamilyInstance> Whole(FamilyInstance f) =>
-            new[] { f }.Concat(f.GetSubComponentIds().Select(id => f.Document.GetElement(id)).OfType<FamilyInstance>().SelectMany(Whole));
-
         /// <summary>The box of the whole body and then those of its solids, in the coordinates of the family: x is along the wall.</summary>
         private static List<Box> Bodies(FamilyInstance instance)
         {
             var toFamily = instance.GetTransform().Inverse;
-            var solids = Whole(instance).SelectMany(HostSolids.Solids).Select(s => Box.Around(s.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(p => ModelSource.Of(toFamily.OfPoint(p))))).Where(b => b != null).Select(b => b!.Value).ToList();
+            var solids = HostSolids.Whole(instance).SelectMany(HostSolids.Solids).Select(s => Box.Around(s.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(p => ModelSource.Of(toFamily.OfPoint(p))))).Where(b => b != null).Select(b => b!.Value).ToList();
             return solids.Count == 0 ? solids : new[] { Box.Around(solids.SelectMany(b => new[] { b.Min, b.Max }))!.Value }.Concat(solids).ToList();
         }
 

@@ -31,6 +31,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
+            var bodies = BodyWatch.Of(doc, targets.Select(t => (t.Element, t.Values.Keys.AsEnumerable())));
             var others = Neighbours.Of(doc, targets.Select(t => t.Element).ToList());
             var bare = new BareNumbers(takesUnits: false);
             return ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => ModelEdit.Run(doc, Tool, () => WriteAll(doc, targets, unknown, bare), () =>
@@ -41,6 +42,7 @@ namespace RevitAgent.Bridge.Tools
                     ReadBackReport.Attach(result, targets.Where(t => t.Element.IsValidObject).Select(t => (t.Id, t.Compare())).ToList());
                     ReadBackReport.AddOthers(result, others.Changes(null));
                 });
+                ModelEdit.AddNotes(result, bodies.Notes());
                 return result;
             }));
         }
