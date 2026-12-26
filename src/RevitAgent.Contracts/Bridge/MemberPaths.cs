@@ -353,6 +353,9 @@ namespace RevitAgent.Contracts.Bridge
             return (tick > 0 ? name.Substring(0, tick) : name) + "<" + string.Join(", ", t.GetGenericArguments().Select(TypeName)) + ">";
         }
 
+        /// <summary>The part of the policy that needs only a name, to check a whole API from its metadata.</summary>
+        internal static bool AllowsName(string name, bool isMethod) => DeniedPrefix(name) == null && (!isMethod || HasQueryPrefix(name));
+
         private static string? DeniedPrefix(string name)
         {
             foreach (var p in DeniedPrefixes)
@@ -673,7 +676,13 @@ namespace RevitAgent.Contracts.Bridge
                     return List(path.Segments.Count > 0 ? StepInto(current, path, path.Segments.Count) : current);
                 }
 
-                return new WireObject { { "value", Convert(current, 0) }, { "type", MemberReadPolicy.TypeName(current.GetType()) } };
+                var o = new WireObject { { "value", Convert(current, 0) }, { "type", MemberReadPolicy.TypeName(current.GetType()) } };
+                if (current is double)
+                {
+                    o["unit"] = QueryValue.Internal; // Revit gives a number and no unit: 0.656 is a wall of 200 mm
+                }
+
+                return o;
             }
             catch (MemberPathFault fault)
             {
@@ -810,27 +819,25 @@ namespace RevitAgent.Contracts.Bridge
 
         private WireObject ConvertList(IEnumerable sequence, int depth)
         {
+            // A set of the Revit API (ConnectorSet) is no ICollection: its items are counted, also those that are not listed.
             var items = new List<object?>();
-            var truncated = false;
+            var known = (sequence as ICollection)?.Count;
+            var count = 0;
             foreach (var item in sequence)
             {
-                if (items.Count >= MaxItems)
+                count++;
+                if (items.Count < MaxItems)
                 {
-                    truncated = true;
+                    items.Add(Convert(item, depth + 1));
+                }
+                else if (known != null)
+                {
                     break;
                 }
-
-                items.Add(Convert(item, depth + 1));
             }
 
-            var o = new WireObject { { "items", items } };
-            if (sequence is ICollection collection)
-            {
-                o["count"] = collection.Count;
-            }
-
-            o["truncated"] = truncated;
-            return o;
+            count = known ?? count;
+            return new WireObject { { "items", items }, { "count", count }, { "truncated", count > items.Count } };
         }
     }
 }
