@@ -162,5 +162,6 @@ namespace RevitAgent.Bridge.Tools
         }
 
         private static IEnumerable<ElementType> LinearTypes(Document doc) =>
-            new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear && !string.IsNullOrEmpty(t.Name));    }
+            new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear && !string.IsNullOrEmpty(t.Name));
+    }
 }

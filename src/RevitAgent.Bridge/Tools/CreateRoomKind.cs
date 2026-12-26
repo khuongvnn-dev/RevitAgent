@@ -88,6 +88,11 @@ namespace RevitAgent.Bridge.Tools
                     check.Length("top_offset", offset, room.get_Parameter(BuiltInParameter.ROOM_UPPER_OFFSET)?.AsDouble());
                 }
 
+                if (c.Item.Length("elevation") is { } low && !c.SetMovesIt)
+                {
+                    check.Length("elevation", low, room.get_Parameter(BuiltInParameter.ROOM_LOWER_OFFSET)?.AsDouble());
+                }
+
                 ReadBack.LevelOf(c, check, room);
             }
         }
