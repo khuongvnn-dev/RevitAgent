@@ -395,6 +395,45 @@ namespace RevitAgent.Tests.Bridge
         }
 
         [Fact]
+        public void Read_ASetOfTheApi_IsCounted_AlsoBeyondTheListedItems()
+        {
+            // ConnectorSet is IEnumerable with a Size, not an ICollection.
+            var value = Assert.IsType<WireObject>(Reader().Read(new FakeCurve(), "@ConnectorManager.Connectors")["value"]);
+
+            Assert.Equal(MemberPathReader.MaxItems, Assert.IsType<List<object?>>(value["items"]).Count);
+            Assert.Equal(60, value["count"]);
+            Assert.Equal(true, value["truncated"]);
+        }
+
+        [Fact]
+        public void Read_TheSizeOfASet_IsOneNumber()
+        {
+            Assert.Equal(1, Reader().Read(new FakeCurve(), "@ConnectorManager.UnusedConnectors.Size")["value"]);
+        }
+
+        [Theory]
+        [InlineData("@ConnectorManager.Connectors.Clear")]
+        [InlineData("@ConnectorManager.Connectors.Erase")]
+        [InlineData("@ConnectorManager.Connectors.ForwardIterator")]
+        [InlineData("@ConnectorManager.Dispose")]
+        [InlineData("@DisconnectAll")]
+        [InlineData("@Update")]
+        public void Read_MembersThatDisconnectOrChange_AreNeverInvoked(string path)
+        {
+            var curve = new FakeCurve();
+
+            Assert.Equal(MemberPathErrors.NotAllowed, Code(Reader().Read(curve, path)));
+            Assert.Empty(curve.SideEffects);
+        }
+
+        [Fact]
+        public void Read_APlainNumber_SaysThatItsUnitIsInternal()
+        {
+            Assert.Equal(QueryValue.Internal, Reader().Read(new FakeCurve(), "@Diameter")["unit"]);
+            Assert.False(Reader().Read(new FakeElement(), "@ViewId.Scale").ContainsKey("unit"));
+        }
+
+        [Fact]
         public void Read_NestedCollections_AreDepthLimited()
         {
             var result = Reader().Read(new FakeElement(), "@Deep");
@@ -678,6 +717,64 @@ namespace MemberPathFakes.DB
             SideEffects.Add("Refresh");
             return 1;
         }
+    }
+
+    /// <summary>Like a pipe: its connectors come in a set that is no ICollection and that can be emptied.</summary>
+    public sealed class FakeCurve
+    {
+        public FakeCurve() => ConnectorManager = new FakeConnectorManager(SideEffects);
+
+        public List<string> SideEffects { get; } = new();
+
+        public FakeConnectorManager ConnectorManager { get; }
+
+        public double Diameter => 0.328084;
+
+        public bool DisconnectAll()
+        {
+            SideEffects.Add("DisconnectAll");
+            return true;
+        }
+
+        public bool Update()
+        {
+            SideEffects.Add("Update");
+            return true;
+        }
+    }
+
+    public sealed class FakeConnectorManager(List<string> sideEffects)
+    {
+        public FakeConnectorSet Connectors => new(60, sideEffects);
+
+        public FakeConnectorSet UnusedConnectors => new(1, sideEffects);
+
+        public void Dispose() => sideEffects.Add("Dispose");
+    }
+
+    public sealed class FakeConnectorSet(int size, List<string> sideEffects) : System.Collections.IEnumerable
+    {
+        public int Size => size;
+
+        public bool Clear()
+        {
+            sideEffects.Add("Clear");
+            return true;
+        }
+
+        public int Erase()
+        {
+            sideEffects.Add("Erase");
+            return 1;
+        }
+
+        public object ForwardIterator()
+        {
+            sideEffects.Add("ForwardIterator");
+            return this;
+        }
+
+        public System.Collections.IEnumerator GetEnumerator() => Enumerable.Range(0, size).GetEnumerator();
     }
 
     public sealed class DerivedElement : FakeElement
