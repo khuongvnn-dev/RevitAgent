@@ -17,11 +17,11 @@ namespace RevitAgent.Core.Families;
 public sealed record OpenModelFamilies(IReadOnlyList<FamilyEntry> Families, string? Journal, bool TellsValues = true);
 
 /// <summary>What is remembered of a model file.</summary>
-/// <param name="Version">Version of the file on disk. Before 2 it was the bare list of the families, with names only.</param>
+/// <param name="Version">Version of the file on disk. At first it was the bare list of the families, with names only.</param>
 /// <param name="Detailed">With part types, values, lookup tables and connectors.</param>
 public sealed record FamilyIndex(int Version, bool Detailed, IReadOnlyList<FamilyEntry> Families)
 {
-    public const int Current = 2;
+    public const int Current = 3;
 }
 
 /// <summary>

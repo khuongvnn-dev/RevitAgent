@@ -9,9 +9,13 @@ namespace RevitAgent.Tests.Families;
 /// <summary>family_search with part, needs and values, and what it does with an index of an older version. The Bridge is scripted.</summary>
 public class FamilySearchSizeTests
 {
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private const string Door = """{"id":11,"name":"Tür","category":"Türen","builtin":"OST_Doors","part":"Normal","types":["885 x 2010","1010 x 2010"],"type_count":2DETAILS}""";
     private const string Tee = """{"id":12,"name":"チーズ","category":"管継手","builtin":"OST_PipeFitting","part":"Tee","types":["標準"],"type_count":1DETAILS}""";
-    private const string DoorSizes = ""","parameters":[{"name":"Breite","kind":"length","builtin":"DOOR_WIDTH","values":[885,1010]},{"name":"Mit Zarge","kind":"yes_no","values":[true,null]}],"tables":[]""";
+    private const string DoorSizes = ""","parameters":[{"name":"Breite","kind":"length","builtin":"DOOR_WIDTH","values":[885,1010]},{"name":"Mit Zarge","kind":"yes_no","values":[true,null]}],"tables":[],"instances":3,"on_instances":[{"name":"Brüstung","kind":"length","values":[0,20],"distinct":2}]""";
+    private const string DuctTee = """{"id":13,"name":"022_丸型 T 型","category":"ダクト継手","builtin":"OST_DuctFitting","part":"Tee","types":["標準"],"type_count":1DETAILS}""";
+    private const string DuctTeeSizes = ""","parameters":[{"name":"フランジ","kind":"length","values":[20]}],"tables":[],"instances":75,"on_instances":[]""";
     private const string TeeSizes = ""","parameters":[],"tables":[{"name":"Tee","keys":[{"name":"ND","kind":"length"}],"rows":[[50],[65]],"row_count":2}],"connectors":["3 x pipe round"]""";
 
     [Fact]
@@ -20,7 +24,7 @@ public class FamilySearchSizeTests
         var requests = new ConcurrentQueue<(string Tool, JsonElement Args)>();
         await using var sp = FamilyToolTests.Build(out _, new FamilyToolTests.Places([], []), 2, (_, args) => Open(args), requests, out var bridge);
 
-        var result = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { part = "tee" }));
+        var result = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { part = "tee", category = "OST_PipeFitting" }));
         await bridge;
 
         var hit = Assert.Single(result.GetProperty("families").EnumerateArray());
@@ -66,6 +70,24 @@ public class FamilySearchSizeTests
     }
 
     [Fact]
+    public async Task Needs_FittingsOfAnySize_StandBehindThoseThatFitExactly()
+    {
+        await using var sp = FamilyToolTests.Build(out _, new FamilyToolTests.Places([], []), 4, (_, args) => Open(args), new(), out var bridge);
+        var both = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { part = "tee", needs = new { Diameter = 65 }, units = "mm" }));
+        var other = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { part = "tee", needs = new { Diameter = 200 }, units = "mm" }));
+        await bridge;
+
+        var exact = both.GetProperty("families").EnumerateArray().ToArray();
+        Assert.Equal(["チーズ", "022_丸型 T 型"], exact.Select(h => h.GetProperty("name").GetString()));
+        Assert.True(exact[0].GetProperty("fits").GetBoolean());
+        Assert.Equal("any size, taken from what it joins", exact[1].GetProperty("fits").GetString());
+        Assert.Equal("[\"フランジ\"]", JsonSerializer.Serialize(exact[1].GetProperty("sizes_on_types"), Readable));
+
+        Assert.Equal(["022_丸型 T 型", "チーズ"], other.GetProperty("families").EnumerateArray().Select(h => h.GetProperty("name").GetString())); // 65 is far from 200
+        Assert.DoesNotContain("No type has exactly", other.GetProperty("next").GetString());
+    }
+
+    [Fact]
     public async Task SizesThatCannotBeRead_DoNotHideTheNames()
     {
         await using var sp = FamilyToolTests.Build(
@@ -90,18 +112,19 @@ public class FamilySearchSizeTests
 
     [Theory]
     [InlineData("""[{"Name":"Tür","Category":"Türen","Builtin":"OST_Doors","Types":["885 x 2010"],"TypeCount":1}]""", true)] // before 2026-12-27
+    [InlineData("""{"Version":2,"Detailed":true,"Families":[]}""", false)] // of a day in development
     [InlineData("""{"Version":99,"Detailed":true,"Families":[]}""", false)] // of a newer version
-    [InlineData("""{"Version":2,"Fam""", false)] // cut off
+    [InlineData("""{"Version":3,"Fam""", false)] // cut off
     public async Task AnIndexOfAnotherVersion_GivesItsNames_AndIsReadAgainForSizes(string old, bool hasNames)
     {
         var model = Path.Combine(TestGateway.NewTempDir("revitagent_families_"), "Sample.rvt");
         File.WriteAllText(model, "model bytes");
         await using var sp = FamilyToolTests.Build(
-            out var paths, new FamilyToolTests.Places([], [model]), 5, (_, args) => args.TryGetProperty("file", out JsonElement _) ? Open(args) : """{"title":"m","with_values":false,"families":[]}""", new(), out var bridge);
+            out var paths, new FamilyToolTests.Places([], [model]), 6, (_, args) => args.TryGetProperty("file", out JsonElement _) ? Open(args) : """{"title":"m","with_values":false,"families":[]}""", new(), out var bridge);
 
         await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors", read_models = true }); // to learn the name of the index
         var index = Assert.Single(Directory.GetFiles(Path.Combine(paths.RunsDir, "families", "index")));
-        Assert.StartsWith("""{"Version":2,"Detailed":true""", File.ReadAllText(index));
+        Assert.StartsWith("""{"Version":3,"Detailed":true""", File.ReadAllText(index));
         File.WriteAllText(index, old);
 
         var byName = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors" }));
@@ -110,9 +133,14 @@ public class FamilySearchSizeTests
 
         var bySize = new { category = "Doors", needs = new { Width = 885 }, units = "mm", read_models = true };
         var measured = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", bySize));
-        await bridge;
         Assert.True(Assert.Single(measured.GetProperty("families").EnumerateArray()).GetProperty("fits").GetBoolean());
-        Assert.StartsWith("""{"Version":2,"Detailed":true""", File.ReadAllText(index));
+        Assert.StartsWith("""{"Version":3,"Detailed":true""", File.ReadAllText(index));
+
+        var remembered = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors", values = true }));
+        await bridge;
+        var row = Assert.Single(remembered.GetProperty("families").EnumerateArray());
+        Assert.Equal("[0,20]", row.GetProperty("instance_sizes").GetProperty("Brüstung mm").GetRawText());
+        Assert.Equal(3, row.GetProperty("placed").GetInt32());
     }
 
     [Theory]
@@ -133,8 +161,8 @@ public class FamilySearchSizeTests
     private static string Open(JsonElement args)
     {
         var values = args.TryGetProperty("values", out var v) && v.GetBoolean();
-        var ids = args.TryGetProperty("ids", out var list) ? list.EnumerateArray().Select(i => i.GetInt64()).ToList() : [11, 12];
-        var families = new[] { (Id: 11L, Json: Door, Sizes: DoorSizes), (Id: 12L, Json: Tee, Sizes: TeeSizes) }
+        var ids = args.TryGetProperty("ids", out var list) ? list.EnumerateArray().Select(i => i.GetInt64()).ToList() : [11, 12, 13];
+        var families = new[] { (Id: 11L, Json: Door, Sizes: DoorSizes), (Id: 12L, Json: Tee, Sizes: TeeSizes), (Id: 13L, Json: DuctTee, Sizes: DuctTeeSizes) }
             .Where(f => ids.Contains(f.Id)).Select(f => f.Json.Replace("DETAILS", values ? f.Sizes : string.Empty));
         return $$"""{"title":"m","with_values":{{(values ? "true" : "false")}},"families":[{{string.Join(",", families)}}]}""";
     }

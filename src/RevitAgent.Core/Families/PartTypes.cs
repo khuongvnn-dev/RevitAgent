@@ -35,6 +35,8 @@ public static class PartTypes
         ["y"] = ["wye"],
     };
 
+    private static readonly HashSet<string> FittingWords = ["elbow", "tee", "cross", "transition", "tap", "spud", "wye"];
+
     /// <summary>"Part Type" and its value for everything that is no fitting, as the family files of Revit 2024 write them in 14 languages.</summary>
     private static readonly HashSet<string> Labels =
         ["Part Type", "Teiletyp", "Type d'élément", "Tipo di parte", "Tipo de pieza", "Tipo de parte", "Typ części", "Typ součásti", "Тип детали", "パーツ タイプ", "부품 유형", "零件类型", "組件類型", "組件类型"];
@@ -68,6 +70,12 @@ public static class PartTypes
     }
 
     public static bool IsKnown(string? part) => part is not null && Names.Contains(part);
+
+    /// <summary>Joins pipes, ducts, trays or conduits, and gets its size from them. A valve, a sensor or a panel is made in its own sizes.</summary>
+    public static bool IsFitting(string? part) => part is not null && IsKnown(part) &&
+        (part is "Union" or "Cap" or "Offset" or "Pants" or "MultiPort" or "PipeFlange" or "PipeMechanicalCoupling"
+            || part.Contains("CableTray", StringComparison.Ordinal)
+            || (!part.StartsWith("JunctionBox", StringComparison.Ordinal) && FittingWords.Overlaps(Words(part).Split(' '))));
 
     /// <summary>False for a family that is no fitting, valve, panel or the like: nothing to tell.</summary>
     public static bool IsTelling(string? part) => part is not (null or Normal or None);

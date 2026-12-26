@@ -15,13 +15,28 @@ public sealed record SizeKey(string Name, string Kind);
 
 /// <summary>The sizes in a lookup table of a fitting: one row per combination, in the units of <see cref="FamilyParameter"/>.</summary>
 /// <param name="RowCount">Rows of the table in Revit; not all of a very long one are read.</param>
-public sealed record FamilySizeTable(string Name, IReadOnlyList<SizeKey> Keys, IReadOnlyList<IReadOnlyList<double>> Rows, int RowCount);
+public sealed record FamilySizeTable(string Name, IReadOnlyList<SizeKey> Keys, IReadOnlyList<IReadOnlyList<double>> Rows, int RowCount)
+{
+    /// <summary>Its first headings when none of them looks like a size, so there are no keys.</summary>
+    public IReadOnlyList<string>? Columns { get; init; }
+}
+
+/// <summary>A size or switch that each instance has for itself.</summary>
+/// <param name="Values">Those most instances have, at most 8.</param>
+/// <param name="Distinct">How many different values are in use.</param>
+public sealed record InstanceParameter(string Name, string Kind, IReadOnlyList<double> Values, int Distinct);
 
 /// <summary>What a family is besides its names. The connectors are known only when an instance of it stands in the model that was read.</summary>
 public sealed record FamilyDetails(IReadOnlyList<FamilyParameter> Parameters, IReadOnlyList<FamilySizeTable> Tables, IReadOnlyList<string> Connectors)
 {
     /// <summary>What Revit refused to tell, or null.</summary>
     public string? Error { get; init; }
+
+    /// <summary>How often it is placed in the model that was read; null for an .rfa file, which tells nothing about tables and instances.</summary>
+    public int? Instances { get; init; }
+
+    /// <summary>What can be set on each instance; empty when none is placed.</summary>
+    public IReadOnlyList<InstanceParameter> OnInstances { get; init; } = [];
 
     /// <summary>One family of family_read; null when it was read without values.</summary>
     public static FamilyDetails? FromBridge(JsonElement family)
@@ -37,6 +52,9 @@ public sealed record FamilyDetails(IReadOnlyList<FamilyParameter> Parameters, IR
             List(family, "connectors").Select(c => c.GetString()!).ToList())
         {
             Error = family.TryGetProperty("details_error", out var error) ? error.GetString() : null,
+            Instances = family.TryGetProperty("instances", out var count) ? count.GetInt32() : null,
+            OnInstances = List(family, "on_instances").Select(p => new InstanceParameter(
+                p.GetProperty("name").GetString()!, p.GetProperty("kind").GetString()!, List(p, "values").Select(v => v.GetDouble()).ToList(), p.GetProperty("distinct").GetInt32())).ToList(),
         };
     }
 
@@ -62,7 +80,10 @@ public sealed record FamilyDetails(IReadOnlyList<FamilyParameter> Parameters, IR
         t.GetProperty("name").GetString()!,
         List(t, "keys").Select(k => new SizeKey(k.GetProperty("name").GetString()!, k.GetProperty("kind").GetString()!)).ToList(),
         List(t, "rows").Select(r => (IReadOnlyList<double>)r.EnumerateArray().Select(v => v.GetDouble()).ToList()).ToList(),
-        t.GetProperty("row_count").GetInt32());
+        t.GetProperty("row_count").GetInt32())
+    {
+        Columns = t.TryGetProperty("columns", out _) ? List(t, "columns").Select(c => c.GetString() ?? string.Empty).ToList() : null,
+    };
 
     private static IEnumerable<JsonElement> List(JsonElement o, string name) =>
         o.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : [];
@@ -154,11 +175,36 @@ public static class SizeView
         {
             view["sizes"] = table.Keys.Select((key, i) => (Label: unit.Label(key.Name, key.Kind), Values: table.Rows.Select(r => r[i]).Distinct().Order().Select(v => unit.Show(v, key.Kind)).ToList()))
                 .GroupBy(k => k.Label).ToDictionary(g => g.Key, g => (object?)g.First().Values.Take(MaxSizes).ToList());
+            if (SizeFinder.DiameterAndBranch(table) is { Diameter: { } diameter, Branch: { } branch })
+            {
+                view["in_needs"] = $"{string.Join(", ", table.Keys.Select(k => k.Name))}; Diameter means {table.Keys[diameter].Name}, Branch {table.Keys[branch].Name}";
+            }
+        }
+        else if (table.Columns is { } columns)
+        {
+            view["columns"] = columns;
         }
 
         view["rows"] = table.RowCount;
         return view;
     }).ToList();
+
+    /// <summary>What can be set on each instance, with the values in use.</summary>
+    public static Dictionary<string, List<object>> Instances(FamilyDetails details, SizeUnit unit) =>
+        details.OnInstances.GroupBy(p => unit.Label(p.Name, p.Kind)).ToDictionary(g => g.Key, g =>
+        {
+            var p = g.First();
+            var values = p.Values.Select(v => unit.Show(v, p.Kind)).Distinct().ToList();
+            return p.Distinct > p.Values.Count ? [.. values, $"+{p.Distinct - p.Values.Count} more"] : values;
+        });
+
+    /// <summary>Instead of the sizes of a family whose types have none.</summary>
+    public static string WithoutTypeSizes(FamilyEntry family) => family.Details switch
+    {
+        { OnInstances.Count: > 0 } => "none on the types: set on each instance, see instance_sizes",
+        { Instances: > 0 } => PartTypes.IsFitting(family.Part) ? "none to set: taken from what it joins" : "none to set: fixed",
+        _ => "none on the types. What each instance has for itself is only seen after placing one.",
+    };
 
     private static object? Value(FamilyParameter p, int type, SizeUnit unit) =>
         p.Texts is { } texts ? texts.ElementAtOrDefault(type) : p.Numbers?.ElementAtOrDefault(type) is { } number ? unit.Show(number, p.Kind) : null;

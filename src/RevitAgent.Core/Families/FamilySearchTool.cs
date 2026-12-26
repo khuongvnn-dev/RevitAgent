@@ -58,8 +58,8 @@ public sealed class FamilySearchTool : GatewayTool
         .StringArray("words", "Any of them: synonyms, also in other languages, e.g. [sliding door, shoji].")
         .String("category", "Doors or OST_Doors.")
         .String("part", "Part type, in any language: elbow, tee, cross, transition, tap, union, cap, valve...")
-        .AnyObject("needs", "Sizes a type must have, e.g. {Width: 900} or {Diameter: 65}: gives the nearest types and the difference.")
-        .String("units", "Of needs and of the answer.", enumValues: EditVocabulary.LengthUnits)
+        .AnyObject("needs", "Sizes a type must have, e.g. {Width: 900} or {Diameter: 100, Branch: 40}: gives nearest types and difference.")
+        .String("units", "Of needs and answer.", enumValues: EditVocabulary.LengthUnits)
         .Boolean("values", "Show sizes; default: up to 5 hits.")
         .StringArray("places", "More folders or .rvt files.")
         .Boolean("read_models", "Also open copies of the model files in not_read: about a minute each, once.", defaultValue: false)
@@ -268,14 +268,16 @@ public sealed class FamilySearchTool : GatewayTool
         var without = fitted.Where(h => h.Fit is null && h.Family.Details is not null).ToList();
         if (without.Count > 0)
         {
-            var names = without.SelectMany(h => h.Family.Details!.Parameters).Where(p => p.Kind == FamilyFacts.Length && !SizeNames.IsNoise(p))
-                .GroupBy(p => p.Name).OrderByDescending(g => g.Count()).Take(12).Select(g => g.Key).ToList();
-            notes.Add($"{without.Count} more families have no {string.Join(", ", needs.Select(n => n.Name))} on their types"
+            var names = without.SelectMany(h => LengthsOf(h.Family.Details!).Concat(h.Family.Details!.OnInstances.Where(p => p.Kind == FamilyFacts.Length).Select(p => p.Name + " (on each instance)")))
+                .GroupBy(n => n).OrderByDescending(g => g.Count()).Take(12).Select(g => g.Key).ToList();
+            notes.Add($"{without.Count} more families have no {string.Join(", ", needs.Select(n => n.Name))} on their types or in a table"
                 + (names.Count > 0 ? "; their sizes are called " + string.Join(", ", names) + "." : " (the size is fixed, or each instance has its own)."));
         }
 
-        return fitted.Where(h => h.Fit is not null).OrderBy(h => h.Fit!.Unknown.Count).ThenBy(h => Math.Round(h.Fit!.Distance, 4)).ThenByDescending(h => h.Score).ThenBy(h => h.Order).ToList();
+        return fitted.Where(h => h.Fit is not null).OrderBy(h => !h.Fit!.Fits ? 2 : h.Fit.Joined.Count > 0 ? 1 : 0).ThenBy(h => h.Fit!.Unknown.Count).ThenBy(h => Math.Round(h.Fit!.Distance, 4)).ThenByDescending(h => h.Score).ThenBy(h => h.Order).ToList();
     }
+
+    private static IEnumerable<string> LengthsOf(FamilyDetails details) => details.Parameters.Where(p => p.Kind == FamilyFacts.Length && !SizeNames.IsNoise(p)).Select(p => p.Name);
 
     /// <summary>The hits with the values of their types. What cannot be read stays without them.</summary>
     /// <param name="ofModel">False when the Bridge cannot tell those of the open model.</param>
@@ -359,7 +361,20 @@ public sealed class FamilySearchTool : GatewayTool
 
         if (hit.Fit is { } fit)
         {
-            row["fits"] = fit.Fits;
+            row["fits"] = fit.Fits && fit.Joined.Count > 0 ? "any size, taken from what it joins" : fit.Fits;
+            if (fit.Joined.Count > 0)
+            {
+                if (!fit.Fits)
+                {
+                    row["taken_from_what_it_joins"] = fit.Joined;
+                }
+
+                if (LengthsOf(hit.Family.Details!).Take(MaxTypes).ToList() is { Count: > 0 } others)
+                {
+                    row["sizes_on_types"] = others; // one of them may be the needed size under a name of its own
+                }
+            }
+
             if (fit.Types.Count > 0)
             {
                 row["nearest"] = fit.Types.Select(t => t.Show("type", unit)).ToList();
@@ -378,7 +393,17 @@ public sealed class FamilySearchTool : GatewayTool
 
         if (withSizes && hit.Family.Details is { } details)
         {
-            row["sizes"] = (object?)SizeView.Parameters(hit.Family, unit, maxTypes) ?? "none on the types: fixed, or set on each instance";
+            row["sizes"] = (object?)SizeView.Parameters(hit.Family, unit, maxTypes) ?? SizeView.WithoutTypeSizes(hit.Family);
+            if (details.OnInstances.Count > 0)
+            {
+                row["instance_sizes"] = SizeView.Instances(details, unit);
+            }
+
+            if (details.Instances > 0)
+            {
+                row["placed"] = details.Instances;
+            }
+
             if (details.Tables.Count > 0)
             {
                 row["size_tables"] = SizeView.Tables(details, unit);
