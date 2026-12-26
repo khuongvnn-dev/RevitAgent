@@ -128,7 +128,8 @@ dismissed and returned as `warnings`, errors roll back with Revit's text and the
 ends, heights, outline and area, slope, host, level, names. The commit is when Revit joins walls and cleans up, so a comparison before it
 would miss that. `read_back` says "37 of 37 as asked" or "2 of 37 differ..."; the row of such an element has
 `differs: [{what, asked, got, unit, off_by, because}]`, lengths in the `units` of the call. Smaller differences than 0.5 mm or 0.01 degrees do
-not count. `also_changed` names elements nearby that the call did not name and that moved, changed their length or are gone, with `was` and
+not count. A value in `set` that moves an element (offset, elevation, level) takes the direction it moves in out of the comparison, up or square to
+the host face, and nothing else. `also_changed` names elements nearby that the call did not name and that moved, changed their length or are gone, with `was` and
 `now`. Each entry of `warnings` names the `items` that made its elements. Whatever fails here becomes a note: the change is made by then.
 
 Joints change runs on purpose, so `Tools/MepReadBack.cs` and `Contracts/Bridge/Mep/MepCompare.cs` compare a segment of a route with all pieces that

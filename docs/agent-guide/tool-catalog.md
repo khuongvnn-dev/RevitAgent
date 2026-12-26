@@ -259,7 +259,7 @@ What `model_query_elements` returns for a parameter, and which key to use:
 | Key | Meaning |
 |---|---|
 | `display_number` + `unit_id` | The number in the project's unit; `unit_id` (`millimeters`, `squareMeters`, `degrees`...) is the same in every language, `unit` is Revit's label for it. **Use this one.** |
-| `metric` + `metric_unit` | The same in a fixed unit (mm, m2, m3, deg, L/s, Pa, W...), when the project's unit is another one. |
+| `metric` + `metric_unit` | The same in a fixed unit (mm, m2, m3, deg, L/s, Pa, W...), when the project's unit is another one. A plain Number has none. |
 | `value` | Revit's internal number: feet, square feet, cubic feet, radians, kelvin. |
 | `display` | The text Revit shows: **rounded**, with the project's separators ("2.743" can be 2743 mm). Never compute with it. |
 | `yes_no` | `true` / `false` of a yes/no parameter (`value` is 1 / 0, `display` is in Revit's language). |

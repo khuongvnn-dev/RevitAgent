@@ -87,6 +87,50 @@ public class FamilySearchSizeTests
         Assert.DoesNotContain("No type has exactly", other.GetProperty("next").GetString());
     }
 
+    [Theory]
+    [InlineData(280, 330, true)] // the wanted size is type 230 of 280
+    [InlineData(280, 331.5, false)] // all were measured: there is none
+    [InlineData(200, 330, null)] // only 200 of 280 were read: nobody knows
+    public async Task Needs_AreComparedWithEveryType_AndNothingIsSaidAboutTypesThatWereNotRead(int read, double wanted, bool? fits)
+    {
+        var types = JsonSerializer.Serialize(Enumerable.Range(1, read).Select(i => $"W {i:000}"));
+        var depths = JsonSerializer.Serialize(Enumerable.Range(1, read).Select(i => 100 + i));
+        var steel = $$"""{"title":"m","with_values":true,"families":[{"id":1,"name":"W Shapes","category":"Structural Framing","builtin":"OST_StructuralFraming","part":null,"types":{{types}},"type_count":280,"parameters":[{"name":"d","kind":"length","values":{{depths}}}],"tables":[],"instances":0,"not_all":[]}]}""";
+        await using var sp = FamilyToolTests.Build(out _, new FamilyToolTests.Places([], []), 1, (_, _) => steel, new(), out var bridge);
+
+        var result = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { words = "w shapes", needs = new { d = wanted }, units = "mm" }));
+        await bridge;
+
+        var hit = Assert.Single(result.GetProperty("families").EnumerateArray());
+        var next = result.GetProperty("next").GetString();
+        Assert.Equal(8, hit.GetProperty("types").GetArrayLength()); // the answer stays short
+        Assert.Equal(fits == false, next!.Contains("No type has exactly these sizes"));
+        Assert.Equal(fits is null, next.Contains("one may exist"));
+        if (fits is { } known)
+        {
+            Assert.Equal(known, hit.GetProperty("fits").GetBoolean());
+            Assert.StartsWith("W 23", hit.GetProperty("nearest")[0].GetProperty("type").GetString());
+            Assert.False(result.TryGetProperty("notes", out _));
+        }
+        else
+        {
+            Assert.Equal("not in what was read: 200 of 280 types read", hit.GetProperty("fits").GetString());
+            Assert.Contains("W Shapes (200 of 280 types read)", Assert.Single(result.GetProperty("notes").EnumerateArray()).GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Needs_WithAModelFileThatWasNotRead_DoNotSayThatNoneFits()
+    {
+        var model = Path.Combine(TestGateway.NewTempDir("revitagent_families_"), "Sample.rvt");
+        File.WriteAllText(model, "model bytes");
+        await using var sp = FamilyToolTests.Build(out _, new FamilyToolTests.Places([], [model]), 2, (_, args) => Open(args), new(), out var bridge);
+        var result = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors", needs = new { Width = 900 }, units = "mm" }));
+        await bridge;
+        Assert.False(Assert.Single(result.GetProperty("families").EnumerateArray()).GetProperty("fits").GetBoolean()); // this family was measured to the end
+        Assert.Contains("one may exist", result.GetProperty("next").GetString());
+    }
+
     [Fact]
     public async Task SizesThatCannotBeRead_DoNotHideTheNames()
     {
@@ -114,7 +158,7 @@ public class FamilySearchSizeTests
     [InlineData("""[{"Name":"Tür","Category":"Türen","Builtin":"OST_Doors","Types":["885 x 2010"],"TypeCount":1}]""", true)] // before 2026-12-27
     [InlineData("""{"Version":2,"Detailed":true,"Families":[]}""", false)] // of a day in development
     [InlineData("""{"Version":99,"Detailed":true,"Families":[]}""", false)] // of a newer version
-    [InlineData("""{"Version":3,"Fam""", false)] // cut off
+    [InlineData("""{"Version":4,"Fam""", false)] // cut off
     public async Task AnIndexOfAnotherVersion_GivesItsNames_AndIsReadAgainForSizes(string old, bool hasNames)
     {
         var model = Path.Combine(TestGateway.NewTempDir("revitagent_families_"), "Sample.rvt");
@@ -124,7 +168,7 @@ public class FamilySearchSizeTests
 
         await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors", read_models = true }); // to learn the name of the index
         var index = Assert.Single(Directory.GetFiles(Path.Combine(paths.RunsDir, "families", "index")));
-        Assert.StartsWith("""{"Version":3,"Detailed":true""", File.ReadAllText(index));
+        Assert.StartsWith("""{"Version":4,"Detailed":true""", File.ReadAllText(index));
         File.WriteAllText(index, old);
 
         var byName = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors" }));
@@ -134,7 +178,7 @@ public class FamilySearchSizeTests
         var bySize = new { category = "Doors", needs = new { Width = 885 }, units = "mm", read_models = true };
         var measured = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", bySize));
         Assert.True(Assert.Single(measured.GetProperty("families").EnumerateArray()).GetProperty("fits").GetBoolean());
-        Assert.StartsWith("""{"Version":3,"Detailed":true""", File.ReadAllText(index));
+        Assert.StartsWith("""{"Version":4,"Detailed":true""", File.ReadAllText(index));
 
         var remembered = FamilyToolTests.Json(await FamilyToolTests.Invoke(sp, "family_search", new { category = "Doors", values = true }));
         await bridge;

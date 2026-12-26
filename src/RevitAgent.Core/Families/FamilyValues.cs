@@ -32,6 +32,9 @@ public sealed record FamilyDetails(IReadOnlyList<FamilyParameter> Parameters, IR
     /// <summary>What Revit refused to tell, or null.</summary>
     public string? Error { get; init; }
 
+    /// <summary>What was left out, e.g. "5000 of 7200 rows of table X read".</summary>
+    public IReadOnlyList<string> NotAll { get; init; } = [];
+
     /// <summary>How often it is placed in the model that was read; null for an .rfa file, which tells nothing about tables and instances.</summary>
     public int? Instances { get; init; }
 
@@ -52,6 +55,7 @@ public sealed record FamilyDetails(IReadOnlyList<FamilyParameter> Parameters, IR
             List(family, "connectors").Select(c => c.GetString()!).ToList())
         {
             Error = family.TryGetProperty("details_error", out var error) ? error.GetString() : null,
+            NotAll = List(family, "not_all").Select(c => c.GetString()!).ToList(),
             Instances = family.TryGetProperty("instances", out var count) ? count.GetInt32() : null,
             OnInstances = List(family, "on_instances").Select(p => new InstanceParameter(
                 p.GetProperty("name").GetString()!, p.GetProperty("kind").GetString()!, List(p, "values").Select(v => v.GetDouble()).ToList(), p.GetProperty("distinct").GetInt32())).ToList(),

@@ -16,8 +16,8 @@ namespace RevitAgent.Bridge.Tools
     /// </summary>
     internal static class FamilyTools
     {
-        private const int MaxTypes = 30;
-        private const int MaxTypesWithValues = 200;
+        /// <summary>Against an endless answer only: steel sections have hundreds of types, and the wanted one can be the last. The gateway shortens the list for the agent.</summary>
+        private const int MaxTypes = 5000;
 
         public static object? Read(ToolContext ctx)
         {
@@ -57,7 +57,7 @@ namespace RevitAgent.Bridge.Tools
             var families = found.Select(f =>
             {
                 var types = f.GetFamilySymbolIds().Select(id => doc.GetElement(id)).OfType<FamilySymbol>().OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
-                var shown = types.Take(values ? MaxTypesWithValues : MaxTypes).ToList();
+                var shown = types.Take(MaxTypes).ToList();
                 var row = new WireObject
                 {
                     { "id", Ids.Of(f.Id) },

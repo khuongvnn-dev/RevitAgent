@@ -76,21 +76,30 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <param name="index">The number of the segment; it runs from corner <paramref name="index"/> to the next one.</param>
         /// <param name="pieces">The run and what was cut off it, in any order.</param>
         /// <param name="tolerance">How far the call allowed an end to move to what it is joined to.</param>
-        /// <param name="placed">False when a value in 'set' moved the run: then only the size can be compared.</param>
+        /// <param name="heights">False when a value in 'set' decides the height or the slope: then the places are compared in plan.</param>
         /// <param name="check">The comparison of a piece by its id.</param>
-        public static void Segment(MepAsked asked, int index, IReadOnlyList<MepPiece> pieces, double tolerance, bool placed, MepUnits units, Func<long, Comparison> check)
+        public static void Segment(MepAsked asked, int index, IReadOnlyList<MepPiece> pieces, double tolerance, bool heights, MepUnits units, Func<long, Comparison> check)
         {
             var (from, to) = (asked.Corners[index], asked.Corners[index + 1]);
-            var way = (to - from).Unit;
+            var way = (to - from).Unit; // the order of the pieces
+            var inward = way;
+            if (!heights)
+            {
+                (from, to) = (InPlan(from), InPlan(to));
+                inward = from.To(to) < Vertical ? default : (to - from).Unit; // a riser is a point in plan
+                way = inward.Length > 0 ? inward : way;
+            }
+
             var sorted = pieces.Select(p => p.Along(way)).OrderBy(p => (p.Start + p.End - from - from).Dot(way)).ToList();
             for (var i = 0; i < sorted.Count; i++)
             {
                 var piece = sorted[i];
                 var c = check(piece.Id);
-                if (placed)
+                var (start, end) = heights ? (piece.Start, piece.End) : (InPlan(piece.Start), InPlan(piece.End));
+                var straight = End(c, "start", i == 0, from, inward, start, piece.StartJoined, piece.EndJoined, tolerance, heights)
+                    & End(c, "end", i == sorted.Count - 1, to, -inward, end, piece.EndJoined, piece.StartJoined, tolerance, heights);
+                if (heights)
                 {
-                    var straight = End(c, "start", i == 0, from, way, piece.Start, piece.StartJoined, piece.EndJoined, tolerance)
-                        & End(c, "end", i == sorted.Count - 1, to, -way, piece.End, piece.EndJoined, piece.StartJoined, tolerance);
                     Slope(c, asked.Percent, piece, straight);
                 }
 
@@ -104,8 +113,9 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <param name="outer">True for the end at the corner; false where the run was broken: there it has to lie on the line and to be joined.</param>
         /// <param name="corner">The corner of the route on this side, where the outer end was asked.</param>
         /// <param name="inward">From that corner along the segment, length 1.</param>
-        private static bool End(Comparison check, string what, bool outer, Vec corner, Vec inward, Vec got, bool joined, bool otherJoined, double tolerance)
+        private static bool End(Comparison check, string what, bool outer, Vec corner, Vec inward, Vec got, bool joined, bool otherJoined, double tolerance, bool heights)
         {
+            double[] Numbers(Vec p) => heights ? new[] { p.X, p.Y, p.Z } : new[] { p.X, p.Y };
             bool same;
             var allowed = Math.Max(tolerance, Comparison.LengthTolerance);
             if (!joined)
@@ -162,6 +172,6 @@ namespace RevitAgent.Contracts.Bridge.Mep
             check.Text("size", size.Text(units), same ? size.Text(units) : got.Text(units));
         }
 
-        private static double[] Numbers(Vec p) => new[] { p.X, p.Y, p.Z };
+        private static Vec InPlan(Vec p) => new Vec(p.X, p.Y, 0);
     }
 }

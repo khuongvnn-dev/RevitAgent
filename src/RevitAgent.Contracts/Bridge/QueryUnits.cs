@@ -13,6 +13,9 @@ namespace RevitAgent.Contracts.Bridge
     /// </summary>
     public static class UnitNames
     {
+        /// <summary>The unit of a number that measures nothing.</summary>
+        internal const string General = "general";
+
         /// <summary>
         /// The fixed metric unit of a quantity: the first of these that Revit accepts for it. Lengths are millimetres everywhere, as in
         /// the "mm" of the member paths.
@@ -55,7 +58,7 @@ namespace RevitAgent.Contracts.Bridge
         };
 
         /// <summary>Every unit name written here, for the test that looks them up in the Revit API of each year.</summary>
-        internal static IEnumerable<string> All => MetricUnits.Select(u => u.Name).Concat(Words.Values.SelectMany(names => names)).Distinct();
+        internal static IEnumerable<string> All => MetricUnits.Select(u => u.Name).Append(General).Concat(Words.Values.SelectMany(names => names)).Distinct();
 
         /// <summary>The plain name in a Revit unit identifier; null for none.</summary>
         public static string? Of(string? typeId)
@@ -71,10 +74,19 @@ namespace RevitAgent.Contracts.Bridge
             return dash >= 0 ? name.Substring(0, dash) : name;
         }
 
-        /// <summary>The metric unit to report for a quantity that can have the units <paramref name="valid"/>; null when none of the known ones fits.</summary>
+        /// <summary>
+        /// The metric unit to report for a quantity that can have the units <paramref name="valid"/>; null when none of the known ones fits.
+        /// A plain Number has none either: Revit can show it as a percentage, but a factor of 2.5 is not meant as 250 %. "general" marks it,
+        /// a real percentage (slope, demand factor) does not list that unit.
+        /// </summary>
         public static (string Name, string Symbol)? Metric(IEnumerable<string> valid)
         {
             var names = new HashSet<string>(valid, StringComparer.Ordinal);
+            if (names.Contains(General))
+            {
+                return null;
+            }
+
             foreach (var unit in MetricUnits)
             {
                 if (names.Contains(unit.Name))
@@ -110,7 +122,7 @@ namespace RevitAgent.Contracts.Bridge
 
         /// <summary>False for a temperature or a slope: 20 °C and 22 °C are not 42 °C.</summary>
         public static bool CanAddUp(string? unit) =>
-            unit == null || !(unit is "celsius" or "fahrenheit" or "kelvin" or "rankine" or "slopeDegrees" or "oneToRatio" ||
+            unit == null || !(unit is "celsius" or "fahrenheit" or "kelvin" or "rankine" or "slopeDegrees" or "1ToRatio" ||
                 unit.StartsWith("riseDividedBy", StringComparison.Ordinal) || unit.StartsWith("ratioTo", StringComparison.Ordinal));
 
         private static string Plain(string word) => word.Trim().ToLowerInvariant()

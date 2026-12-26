@@ -167,14 +167,29 @@ public class MepCompareTests
     }
 
     [Fact]
-    public void ARunMovedByAValueInSet_IsOnlyComparedInSize()
+    public void ARunWithItsHeightInSet_IsComparedInPlan()
     {
-        var asked = new MepAsked([P(0, 0, 3000), P(4000, 0, 3000)], [MepProfile.Round(100 * Mm)], 0);
-        var check = new Comparison("mm");
-        MepCompare.Segment(asked, 0, [Run(1, P(0, 0, 2500), P(4000, 0, 2500), size: 80)], Tolerance, false, Units, _ => check);
+        var asked = new MepAsked(Corner, [MepProfile.Round(100 * Mm), MepProfile.Round(100 * Mm)], 1);
 
-        Assert.Equal("size", Assert.Single(check.Differs)["what"]);
-        Assert.Equal(1, check.Count);
+        // Lower than the points and with another fall: 'set' said so.
+        Assert.Empty(DiffersInPlan(asked, 0, Run(1, P(0, 0, 2500), P(3848, 0, 2400), endJoined: true)));
+        Assert.Equal("size", Assert.Single(DiffersInPlan(asked, 0, Run(1, P(0, 0, 2500), P(4000, 0, 2500), size: 80)))["what"]);
+
+        var free = Assert.Single(DiffersInPlan(asked, 0, Run(1, P(60, 0, 2500), P(3848, 0, 2500), endJoined: true)));
+        Assert.Equal(("start", 60.0), (free["what"], free["off_by"]));
+        Assert.Equal([0.0, 0.0], (List<object?>)free["asked"]!); // no height: nobody asked for the one of the points
+
+        var beside = Assert.Single(DiffersInPlan(asked, 1, Run(2, P(4030, 152, 2500), P(4000, 3000, 2500), startJoined: true)));
+        Assert.Equal(("start (beside its line)", 30.0), (beside["what"], beside["off_by"]));
+    }
+
+    [Fact]
+    public void ARiserWithItsHeightInSet_IsAPointInPlan()
+    {
+        var asked = new MepAsked([P(0, 0, 0), P(0, 0, 3000)], null, 0);
+
+        Assert.Empty(DiffersInPlan(asked, 0, Run(8, P(0, 0, 3500), P(0, 0, 2200), endJoined: true), Run(1, P(0, 0, 500), P(0, 0, 2000), endJoined: true)));
+        Assert.Equal(2, DiffersInPlan(asked, 0, Run(1, P(40, 0, 500), P(40, 0, 3500), endJoined: true)).Count);
     }
 
     private static Vec P(double x, double y, double z) => new(x * Mm, y * Mm, z * Mm);
@@ -184,10 +199,14 @@ public class MepCompareTests
 
     private static List<WireObject> Differs(MepAsked asked, int segment, params MepPiece[] pieces) => Differs(asked, segment, Tolerance, pieces);
 
-    private static List<WireObject> Differs(MepAsked asked, int segment, double tolerance, params MepPiece[] pieces)
+    private static List<WireObject> Differs(MepAsked asked, int segment, double tolerance, params MepPiece[] pieces) => Differs(asked, segment, tolerance, true, pieces);
+
+    private static List<WireObject> DiffersInPlan(MepAsked asked, int segment, params MepPiece[] pieces) => Differs(asked, segment, Tolerance, false, pieces);
+
+    private static List<WireObject> Differs(MepAsked asked, int segment, double tolerance, bool heights, MepPiece[] pieces)
     {
         var checks = pieces.ToDictionary(p => p.Id, _ => new Comparison("mm"));
-        MepCompare.Segment(asked, segment, pieces, tolerance, true, Units, id => checks[id]);
+        MepCompare.Segment(asked, segment, pieces, tolerance, heights, Units, id => checks[id]);
         Assert.All(checks.Values, c => Assert.True(c.Count > 0));
         return checks.Values.SelectMany(c => c.Differs).ToList();
     }
