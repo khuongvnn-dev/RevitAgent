@@ -16,6 +16,19 @@ public class QueryUnitsTests
     [InlineData(null, null)]
     public void Of_IsThePlainNameInRevitsIdentifier(string? typeId, string? name) => Assert.Equal(name, UnitNames.Of(typeId));
 
+    // The units that the schema files of Revit 2022 and 2024 list for these specs.
+    [Theory]
+    [InlineData("number", null, "general", "fixed", "percentage")]
+    [InlineData("electrical/demandFactor", "percentage", "fixed", "percentage")]
+    [InlineData("hvac/factor", "percentage", "fixed", "percentage")]
+    [InlineData("slope", "percentage", "percentage", "perMille", "ratioTo10", "ratioTo12", "ratioTo1", "riseDividedBy1000Millimeters", "1ToRatio")]
+    public void Metric_APlainNumberIsNoPercentage(string spec, string? expected, params string[] valid)
+    {
+        Assert.True(expected == UnitNames.Metric(valid)?.Name, spec);
+        Assert.Equal(expected, UnitNames.Metric(valid.Reverse())?.Name);
+        Assert.Equal("percentage", UnitNames.Meant("%", valid)); // a filter can still say "80 %"
+    }
+
     [Fact]
     public void Metric_IsTheFixedUnitOfTheQuantity()
     {
@@ -61,6 +74,7 @@ public class QueryUnitsTests
     [InlineData("celsius", false)]
     [InlineData("riseDividedBy1000Millimeters", false)]
     [InlineData("ratioTo1", false)]
+    [InlineData("1ToRatio", false)]
     public void CanAddUp_TemperaturesAndSlopesCannot(string? unit, bool expected) => Assert.Equal(expected, UnitNames.CanAddUp(unit));
 
     [Theory]

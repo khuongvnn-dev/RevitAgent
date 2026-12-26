@@ -51,13 +51,13 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>A valve or damper: the middle between its two connectors goes to the point, whatever its insertion point is.</summary>
         public static void InlinePart(ReadBack.Case c)
         {
-            if (c.Elements.Count < 2 || !(c.Elements[0] is FamilyInstance part) || !IsRun(c.Elements[1]) || c.SetMovesIt)
+            if (c.Elements.Count < 2 || !(c.Elements[0] is FamilyInstance part) || !IsRun(c.Elements[1]))
             {
                 return;
             }
 
             var line = MepInline.Pair(CreateMepKinds.PartEnds(part, Ends(c.Elements[1])[0].Domain));
-            c.Check(part).Point("point", Numbers(V(c.Place.Points![0])), line == null ? null : Numbers((line.Value.First.At + line.Value.Second.At) * 0.5));
+            c.Check(part).Point("point", Numbers(V(c.Place.Points![0])), line == null ? null : Numbers((line.Value.First.At + line.Value.Second.At) * 0.5), c.MovedAlong(XYZ.BasisZ));
         }
 
         public static void Insulation(ReadBack.Case c)

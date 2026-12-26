@@ -356,6 +356,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             item.Notes.Add("insulated " + made.Count + " element(s)" + (others.Count > 0 ? ", " + others.Count + " of them fittings and accessories connected to the runs" : string.Empty) + ".");
+            if (MepInsulation.Without(named.Where(e => !hosts.Any(h => h.Element.Id == e.Id)).Select(e => (Ids.Of(e.Id), e.Category?.Name ?? e.GetType().Name, e is InsulationLiningBase))) is { } without)
+            {
+                item.Notes.Add(without);
+            }
+
             if (had.Count > 0)
             {
                 item.Notes.Add("already insulated and left as they are: " + string.Join(", ", had.Take(20)) + (had.Count > 20 ? " (+" + (had.Count - 20) + " more)" : string.Empty)

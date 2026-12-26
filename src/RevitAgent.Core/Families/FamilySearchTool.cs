@@ -125,14 +125,17 @@ public sealed class FamilySearchTool : GatewayTool
         var clock = Stopwatch.StartNew();
         var folders = FamilyFolders.WithoutNested(more.Where(p => !FamilyFolders.IsModel(p)).Concat(_places.Folders(year)));
         var files = 0;
+        var late = 0;
         foreach (var folder in folders)
         {
             foreach (var file in FamilyFolders.Files(folder))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 files++;
-                if (FamilyFolders.Read(file, year, mayRead: clock.Elapsed < HeaderTime) is { } family)
+                var inTime = clock.Elapsed < HeaderTime;
+                if (FamilyFolders.Read(file, year, mayRead: inTime) is { } family)
                 {
+                    late += !inTime && family is { Category: null, Types.Count: 0 } ? 1 : 0;
                     Add(1, "file", file, family, Path.GetDirectoryName(Path.GetRelativePath(folder, file)));
                 }
             }
@@ -193,10 +196,17 @@ public sealed class FamilySearchTool : GatewayTool
             notes.Add($"The part type of {partless} more families is not known (not read, or written in another language): search them by words.");
         }
 
+        if (late > 0)
+        {
+            notes.Add($"{late} family files were not read in time, only their names: call again, what was read is remembered.");
+        }
+
         hits = hits.OrderByDescending(h => h.Score).ThenBy(h => h.Order).ThenBy(h => h.Family.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var allMeasured = partless + late + notRead.Count + failed.Count == 0;
         if (needs.Count > 0)
         {
-            hits = await MeasureAsync(pid, hits, needs, open.TellsValues, notes, cancellationToken).ConfigureAwait(false);
+            (hits, var complete) = await MeasureAsync(pid, hits, needs, open.TellsValues, notes, cancellationToken).ConfigureAwait(false);
+            allMeasured &= complete;
         }
 
         var shown = hits.Take(limit).ToList();
@@ -228,7 +238,7 @@ public sealed class FamilySearchTool : GatewayTool
         }
 
         var noneFits = needs.Count > 0 && !hits.Exists(h => h.Fit!.Fits);
-        result["next"] = (noneFits ? "No type has exactly these sizes. " : string.Empty) + Next(shown.Exists(h => h.Path is not null), notRead.Count, _policy.AllowOnlineFamilies);
+        result["next"] = (noneFits ? SizeGaps.NoneFits(allMeasured) : string.Empty) + Next(shown.Exists(h => h.Path is not null), notRead.Count, _policy.AllowOnlineFamilies);
         return ToolResult.Json(result);
     }
 
@@ -255,8 +265,11 @@ public sealed class FamilySearchTool : GatewayTool
             : throw GatewayException.Validation($"Unknown units '{word}'. Use one of: {string.Join(", ", EditVocabulary.LengthUnits)}.");
     }
 
-    /// <summary>The families that have the needed sizes, the nearest first. Those that call them otherwise or have none are only counted.</summary>
-    private async Task<List<Hit>> MeasureAsync(int pid, List<Hit> hits, IReadOnlyList<SizeNeed> needs, bool ofModel, List<string> notes, CancellationToken cancellationToken)
+    /// <summary>
+    /// The families that have the needed sizes, the nearest first. Those that call them otherwise or have none are only counted. Complete:
+    /// every type of every hit was measured.
+    /// </summary>
+    private async Task<(List<Hit> Hits, bool Complete)> MeasureAsync(int pid, List<Hit> hits, IReadOnlyList<SizeNeed> needs, bool ofModel, List<string> notes, CancellationToken cancellationToken)
     {
         if (hits.Count > MaxMeasured)
         {
@@ -265,7 +278,13 @@ public sealed class FamilySearchTool : GatewayTool
 
         var measured = await WithDetailsAsync(pid, hits.Take(MaxMeasured).ToList(), ofModel, notes, cancellationToken).ConfigureAwait(false);
         var fitted = measured.Select(h => h with { Fit = SizeFinder.Find(h.Family, needs) }).ToList();
-        var without = fitted.Where(h => h.Fit is null && h.Family.Details is not null).ToList();
+        var gaps = SizeGaps.Describe(fitted.Where(h => h.Fit?.Fits != true).Select(h => h.Family).ToList());
+        if (gaps is not null)
+        {
+            notes.Add($"Not all sizes were measured: {gaps}.");
+        }
+
+        var without = fitted.Where(h => h.Fit is null && SizeGaps.Of(h.Family).Count == 0).ToList();
         if (without.Count > 0)
         {
             var names = without.SelectMany(h => LengthsOf(h.Family.Details!).Concat(h.Family.Details!.OnInstances.Where(p => p.Kind == FamilyFacts.Length).Select(p => p.Name + " (on each instance)")))
@@ -274,7 +293,8 @@ public sealed class FamilySearchTool : GatewayTool
                 + (names.Count > 0 ? "; their sizes are called " + string.Join(", ", names) + "." : " (the size is fixed, or each instance has its own)."));
         }
 
-        return fitted.Where(h => h.Fit is not null).OrderBy(h => !h.Fit!.Fits ? 2 : h.Fit.Joined.Count > 0 ? 1 : 0).ThenBy(h => h.Fit!.Unknown.Count).ThenBy(h => Math.Round(h.Fit!.Distance, 4)).ThenByDescending(h => h.Score).ThenBy(h => h.Order).ToList();
+        var ranked = fitted.Where(h => h.Fit is not null).OrderBy(h => !h.Fit!.Fits ? 2 : h.Fit.Joined.Count > 0 ? 1 : 0).ThenBy(h => h.Fit!.Unknown.Count).ThenBy(h => Math.Round(h.Fit!.Distance, 4)).ThenByDescending(h => h.Score).ThenBy(h => h.Order).ToList();
+        return (ranked, gaps is null && hits.Count <= MaxMeasured);
     }
 
     private static IEnumerable<string> LengthsOf(FamilyDetails details) => details.Parameters.Where(p => p.Kind == FamilyFacts.Length && !SizeNames.IsNoise(p)).Select(p => p.Name);
@@ -361,7 +381,7 @@ public sealed class FamilySearchTool : GatewayTool
 
         if (hit.Fit is { } fit)
         {
-            row["fits"] = fit.Fits && fit.Joined.Count > 0 ? "any size, taken from what it joins" : fit.Fits;
+            row["fits"] = SizeGaps.Fits(hit.Family, fit);
             if (fit.Joined.Count > 0)
             {
                 if (!fit.Fits)

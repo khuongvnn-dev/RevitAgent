@@ -355,12 +355,15 @@ namespace RevitAgent.Bridge.Tools
                     check.Length("height", c.Place.Height!.Value, Above(f, f.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM) - foot);
                 }
             }
-            else if (!c.SetMovesIt)
+            else
             {
+                // An offset in 'set' moves a family away from its face, which for a wall is sideways and not up.
+                var ways = c.MovedAlong(kind is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased ? f.GetTotalTransform().BasisZ : XYZ.BasisZ);
                 for (var i = 0; i < points.Count; i++)
                 {
-                    var near = at.OrderBy(p => p.DistanceTo(points[i])).FirstOrDefault();
-                    check.Point(points.Count == 1 ? "point" : i == 0 ? "start" : "end", Full(points[i]), near == null ? null : Full(near));
+                    var asked = Full(points[i]);
+                    var near = at.Select(Full).OrderBy(p => Comparison.Distance(asked, p, ways)).FirstOrDefault();
+                    check.Point(points.Count == 1 ? "point" : i == 0 ? "start" : "end", asked, near, ways);
                 }
             }
 
@@ -587,6 +590,9 @@ namespace RevitAgent.Bridge.Tools
 
             /// <summary>A value in 'set' decides the height, so the one of the points no longer counts.</summary>
             public bool SetMovesIt => Item.Values.Any(v => Comparison.MovesUpOrDown(v.Value.BuiltIn));
+
+            /// <summary>The ways in which the values in 'set' moved an element that stands on a face with this normal; none without such a value.</summary>
+            public List<double[]> MovedAlong(XYZ normal) => Comparison.WaysOf(Item.Values.Select(v => v.Value.BuiltIn), Full(normal));
 
             public IEnumerable<(long, Comparison)> Checks => _checks.Select(p => (Ids.Of(p.Key), p.Value));
 
