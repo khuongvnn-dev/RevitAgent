@@ -62,6 +62,15 @@ namespace RevitAgent.Bridge.Tools
             }
 
             doc.Regenerate();
+            for (var i = 0; sizes != null && i < curves.Count; i++)
+            {
+                var asked = sizes[corners[i + 1] - 1];
+                if (!Nominal(curves[i]).Fits(asked))
+                {
+                    throw ToolArgs.Invalid("Revit made segment " + i + " " + Nominal(curves[i]).Text(units) + " instead of " + asked.Text(units) + ".");
+                }
+            }
+
             CheckSizes(item, curves, sizes);
             TurnRisers(doc, curves);
             var ids = curves.Select(c => c.Id).ToList();

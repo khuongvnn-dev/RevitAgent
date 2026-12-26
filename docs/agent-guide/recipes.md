@@ -162,7 +162,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    ] } }
    ```
    Visual styles: Wireframe, Hidden Line, Shaded, Consistent Colors, Realistic, Textures (from Revit 2024); "Shaded with Edges" and "Realistic with Edges" also show edges.
-3. **Create.** A route of points becomes connected segments with elbows; later items may use earlier ones by name:
+3. **Create.** A route of points becomes connected segments with elbows and transitions; later items may use earlier ones by name:
    ```json
    { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
      { "kind": "pipe", "level": "Level 1", "points": [[0,0,2700],[5000,0,2700],[5000,4000,2700]], "set": { "Diameter": 100 } },
@@ -172,6 +172,26 @@ Format details and checks: [scenarios.md](scenarios.md).
    ] } }
    ```
    Read `notes` in the result: they name every default the tool chose (type, system, height) and every joint it could not make.
+
+   **A connected pipe or duct system.** `element_items` names earlier items of the same call by index, from 0:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "mep_type", "type": "Standard", "name": "Steel welded", "routing": { "elbow": "Elbow - Generic: Standard", "tee": "Tee - Generic: Standard", "transition": "Transition - Generic: Standard", "cap": "Cap - Generic: Standard" } },
+     { "kind": "pipe", "type": "Steel welded", "level": "Level 1", "points": [[0,0,3000],[4000,0,3000],[8000,0,3000]], "sizes": [[100],[80]], "slope": 1 },
+     { "kind": "pipe", "type": "Steel welded", "level": "Level 1", "points": [[2000,0,2980],[2000,3000,2980]], "sizes": [[50]] },
+     { "kind": "fitting", "element_items": [1, 2] },
+     { "kind": "inline_part", "type": "Gate Valve: 50 mm", "element_items": [2], "points": [[2000,1500]] },
+     { "kind": "cap", "element_items": [1] },
+     { "kind": "insulation", "element_items": [1, 2, 3], "thickness": 25 }
+   ] } }
+   ```
+   - `connections` in the result lists per item the fittings that were made, the number of connected ends and every open end with its place, direction and size. Read it: a drawing looks joined when it is not.
+   - `fitting` chooses by geometry. An end that meets the middle of a run breaks the run and makes a tee, or a takeoff with `"junction": "takeoff"` or when the type prefers taps. Ends may miss by `tolerance` (10 mm); an end that misses by more is named with its distance.
+   - `slope` of a route is percent (1, "1%" or "1:100"). `points[0]` keeps its height and is the high end; a negative value makes it the low end.
+   - `element` on a route joins its two ends to equipment, fixtures, terminals or other runs. Where their free connectors are: `connections` of the item that placed them, or the error of a `fitting` with that element alone.
+   - A type without a tee, cross or cap in its routing preferences cannot make one; the error names loaded families for `mep_type`. None loaded: `family_search`, then kind `family`.
+   - A size that no catalogue has is refused with the nearest valid ones; `"any_size": true` allows it.
+   - `inline_part` turns the part along the run, gives it the size of the run and joins both sides; `rotation` turns the handle around the run.
 
    A small building, from materials to roof. Later items use earlier ones by name:
    ```json

@@ -142,7 +142,7 @@ namespace RevitAgent.Bridge.Tools
             Rotate(doc, part, P(line.First.At), way, (item.Number("rotation") ?? 0) * Math.PI / 180);
             line = Sides();
 
-            // The axis of the part goes onto the run; along the run its own insertion point counts, or its middle when that is somewhere else.
+            // The middle between the two connectors goes to the point, whatever the insertion point of the family is.
             var middle = (line.First.At + line.Second.At) * 0.5;
             ElementTransformUtils.MoveElement(doc, part.Id, at - P(middle));
             doc.Regenerate();
