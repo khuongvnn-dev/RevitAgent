@@ -295,7 +295,7 @@ It renders through the Revit API, so it works when Revit is covered, minimized, 
 | Argument | Meaning |
 |---|---|
 | `ids` | Up to 200 elements of the open model. An element of a link has no id here: use `points`. |
-| `points` | Corners of an area, `[x,y,z]` with `units`. Without `ids` a z is needed: the floor of the storey; one height counts as 3 m. |
+| `points` | Corners of an area, `[x,y,z]` with `units`. Without `ids` a z is needed: the floor of the storey; one height counts as 3 m. Together with `ids` the picture holds **both** (it is never cut down to the points): `area.at` = the pixels of the points' area, and `notes` say when the area is cut away or the ids need a wider picture anyway. |
 | `from` | `plan` (default): cut like a floor plan through doors, windows, walls and columns, just above everything else. `top`: from above, what lies higher is cut away. `front` looks north, `back` south, `left` east, `right` west; what stands before the elements is cut away. `3d`: from the south-east above. `section`: a vertical cut through the middle of the first id. |
 | `look` | Section only: `across` (default; square to the first element that has a direction, a door: its wall), `along`, or a direction as text, `"[0,1]"` = north. |
 | `margin` | Around the elements, with `units`; default a tenth of their size, at least 500 mm. |
