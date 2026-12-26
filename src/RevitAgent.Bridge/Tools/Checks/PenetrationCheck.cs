@@ -1,0 +1,351 @@
+namespace RevitAgent.Bridge.Tools.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Wire;
+
+    /// <summary>
+    /// model_check penetrations: where runs go through walls, floors, roofs and beams, in the model or in a link, and whether there is a
+    /// hole or a sleeve. <see cref="Places"/> gives the places themselves, for tools that want to do something about them.
+    /// </summary>
+    internal static class PenetrationCheck
+    {
+        /// <summary>A sleeve that ends this much inside the face is still as long as the host.</summary>
+        private const double ShortSleeve = 10 * Contracts.Bridge.Checks.Penetrations.Touch;
+
+        /// <summary>They enclose a run now and then, but are never its sleeve; fittings of the run itself are left out by their connection.</summary>
+        private static readonly HashSet<long> NoSleeves = new HashSet<long>(new[]
+        {
+            BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_ConduitFitting, BuiltInCategory.OST_StructuralFraming,
+            BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Columns, BuiltInCategory.OST_CurtainWallPanels, BuiltInCategory.OST_CurtainWallMullions,
+        }.Select(c => (long)c));
+
+        private static readonly HashSet<long> DoorsAndWindows = new HashSet<long> { (long)BuiltInCategory.OST_Doors, (long)BuiltInCategory.OST_Windows };
+
+        public static CheckResult Run(CheckRun run)
+        {
+            var result = new CheckResult(CheckVocabulary.Penetrations) { Of = "runs" };
+            var places = Places(run, result);
+            int none = 0, holes = 0, sleeves = 0, windows = 0, inside = 0, inLinks = 0;
+            foreach (var place in places)
+            {
+                var problems = place.Problems(run);
+                none += place.Opening == "none" ? 1 : 0;
+                holes += place.Opening == "hole" ? 1 : 0;
+                sleeves += place.Opening == "sleeve" ? 1 : 0;
+                windows += place.Opening == "door_or_window" ? 1 : 0;
+                inside += place.Passing.Through ? 0 : 1;
+                inLinks += place.HostSource.Link == null ? 0 : 1;
+                result.Add(place.Opening == "none" ? 0 : 1, () => place.ToWire(run, problems), problems.Count > 0);
+            }
+
+            result.Summary["without_opening"] = none;
+            result.Summary["with_sleeve"] = sleeves;
+            result.Summary["with_hole"] = holes;
+            result.Summary["through_doors_or_windows"] = windows;
+            result.Summary["end_inside"] = inside;
+            result.Summary["hosts_in_links"] = inLinks;
+            return result;
+        }
+
+        /// <summary>Every place where a straight run of the scope goes through or into a host. What could not be looked at is told to <paramref name="result"/>.</summary>
+        public static List<Place> Places(CheckRun run, CheckResult result)
+        {
+            var (runs, bodies) = (new List<Element>(), new List<RunBody>());
+            foreach (var e in run.Elements.Where(e => MepReader.IsRun(e) || e is FabricationPart))
+            {
+                result.InScope++;
+                if (MepReader.Body(e, out var why) is { } body)
+                {
+                    runs.Add(e);
+                    bodies.Add(body);
+                }
+                else
+                {
+                    result.NotChecked(why, Ids.Of(e.Id));
+                }
+            }
+
+            var places = new List<Place>();
+            if (result.InScope == 0)
+            {
+                return places;
+            }
+
+            run.NameMissingLinks(result);
+            if (runs.Count == 0)
+            {
+                return places;
+            }
+
+            var boxes = bodies.Select(b => b.Box).ToList();
+            var all = Box.Around(boxes.SelectMany(b => new[] { b.Min, b.Max }))!.Value;
+            var categories = run.Against.Count > 0 ? run.Against : CheckVocabulary.HostCategories.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
+            var hosts = new List<(ModelSource Source, Element Host, Box Box)>();
+            foreach (var source in run.Sources)
+            {
+                hosts.AddRange(source.Near(categories, all).Where(h => !(h is Wall { IsStackedWall: true })).Select(h => (source, h, source.BoxOf(h))).Where(h => h.Item3 != null).Select(h => (h.source, h.h, h.Item3!.Value)));
+            }
+
+            if (hosts.Count == 0)
+            {
+                result.InScope = 0; // "clean" would sound as if walls had been looked at
+                result.Notes.Add("There is no " + (run.Against.Count > 0 ? "element of 'against'" : "wall, floor, roof or beam") + " near the runs, neither in the model nor in a loaded link.");
+                return places;
+            }
+
+            var pairs = new Dictionary<int, List<int>>(); // host -> runs whose axis meets its box
+            BoxPairs.Between(boxes, hosts.Select(h => h.Box).ToList(), 0, (r, h) =>
+            {
+                if (hosts[h].Box.Touches(bodies[r].From, bodies[r].To))
+                {
+                    if (!pairs.TryGetValue(h, out var list))
+                    {
+                        pairs[h] = list = new List<int>();
+                    }
+
+                    list.Add(r);
+                }
+
+                return true;
+            });
+
+            var crossings = new List<RunCrossing>();
+            var hostOf = new Dictionary<string, (ModelSource Source, Element Host)>();
+            foreach (var pair in pairs.OrderBy(p => p.Key).ToList())
+            {
+                if (result.StopIfOver(run.Clock))
+                {
+                    break;
+                }
+
+                pairs.Remove(pair.Key);
+                var (source, host, _) = hosts[pair.Key];
+                var faces = HostSolids.Faces(source, host);
+                if (faces.Count == 0)
+                {
+                    result.NotChecked(host is Wall ? "a curtain wall or a wall without a solid stands in the way of a run" : "a host without a solid stands in the way of a run", Ids.Of(host.Id));
+                    continue;
+                }
+
+                var key = source.Key(host);
+                hostOf[key] = (source, host);
+                foreach (var r in pair.Value)
+                {
+                    var id = Ids.Of(runs[r].Id);
+                    crossings.AddRange(Penetrations.Find(bodies[r], faces, out var unclear).Select(c => new RunCrossing(id, run.Graph.RunOf(id), key, bodies[r], c)));
+                    if (unclear)
+                    {
+                        result.NotChecked("goes into a host whose faces are neither flat nor round, so the way through could not be followed", id);
+                    }
+                }
+            }
+
+            result.Checked = runs.Count - pairs.Values.SelectMany(r => r).Distinct().Count(); // what is left has a host that was not looked at
+            places.AddRange(Penetrations.Joined(crossings).Select(c => new Place(c, hostOf[c.Host].Source, hostOf[c.Host].Host)));
+            FindSleeves(run, places, result);
+            return places;
+        }
+
+        private static void FindSleeves(CheckRun run, List<Place> places, CheckResult result)
+        {
+            if (places.Count == 0)
+            {
+                return;
+            }
+
+            var ways = places.Select(p => Box.Around(new[] { p.Passing.Crossing.Enter, p.Passing.Crossing.Exit })!.Value).ToList();
+            var all = Box.Around(ways.SelectMany(w => new[] { w.Min, w.Max }))!.Value;
+            var named = false;
+            foreach (var source in run.Sources)
+            {
+                var bodies = new List<(Element Body, Box Box)>();
+                foreach (var e in source.Near(null, all))
+                {
+                    var category = e.Category == null ? 0 : Ids.Of(e.Category.Id);
+                    var wanted = run.Sleeves.Count == 0 ? !NoSleeves.Contains(category) : IsNamed(e, run.Sleeves) || DoorsAndWindows.Contains(category);
+                    named |= wanted && !DoorsAndWindows.Contains(category);
+                    if (wanted && source.BoxOf(e) is { } box)
+                    {
+                        bodies.Add((e, box));
+                    }
+                }
+
+                var meshes = new Dictionary<int, TriMesh>();
+                BoxPairs.Between(ways, bodies.Select(b => b.Box).ToList(), Penetrations.Touch, (w, b) =>
+                {
+                    var (place, body) = (places[w], bodies[b].Body);
+                    if (DoorsAndWindows.Contains(Ids.Of(body.Category.Id)))
+                    {
+                        if (source == place.HostSource && bodies[b].Box.Contains(place.Passing.Crossing.Middle) && place.Passing.Crossing.Holes.Count > 0)
+                        {
+                            place.DoorOrWindow = body;
+                        }
+
+                        return !result.StopIfOver(run.Clock);
+                    }
+
+                    if (source.Link == null && run.Sleeves.Count == 0 && place.Passing.Runs.Any(r => run.Graph.AreNeighbours(r, Ids.Of(body.Id))))
+                    {
+                        return true; // a coupling or a valve of the run itself
+                    }
+
+                    if (!meshes.TryGetValue(b, out var mesh))
+                    {
+                        meshes[b] = mesh = HostSolids.Mesh(source, body);
+                    }
+
+                    if (Penetrations.Fit(place.Passing.Body, place.Passing.Crossing, mesh) is { } fit && Penetrations.IsBetter(fit, place.Sleeve))
+                    {
+                        (place.Sleeve, place.SleeveBody, place.SleeveSource) = (fit, body, source);
+                    }
+
+                    return !result.StopIfOver(run.Clock);
+                });
+            }
+
+            if (run.Sleeves.Count > 0 && !named)
+            {
+                result.Notes.Add("No family instance near the runs belongs to '" + string.Join("', '", run.Sleeves) + "' (family or category): leave 'sleeves' out to accept whatever stands around the run.");
+            }
+        }
+
+        /// <summary>The family, type or category of the element has one of the names.</summary>
+        internal static bool IsNamed(Element e, List<string> names)
+        {
+            var type = (e as FamilyInstance)?.Symbol;
+            var category = e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id);
+            bool Same(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            return names.Any(n => Same(category, n) || Same(e.Category?.Name, n) || (type != null && Find.TypeName(type).IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        /// <summary>One run going through one host.</summary>
+        internal sealed class Place
+        {
+            public Place(RunCrossing passing, ModelSource hostSource, Element host)
+            {
+                Passing = passing;
+                HostSource = hostSource;
+                Host = host;
+                Hole = Penetrations.HoleAround(passing.Body, passing.Crossing);
+            }
+
+            public RunCrossing Passing { get; }
+
+            public ModelSource HostSource { get; }
+
+            public Element Host { get; }
+
+            /// <summary>The free opening in the host itself; null when the run goes through the material.</summary>
+            public Surround? Hole { get; }
+
+            public Element? DoorOrWindow { get; set; }
+
+            public SleeveFit? Sleeve { get; set; }
+
+            public Element? SleeveBody { get; set; }
+
+            public ModelSource? SleeveSource { get; set; }
+
+            public string Opening => Sleeve != null ? "sleeve" : DoorOrWindow != null ? "door_or_window" : Hole != null ? "hole" : "none";
+
+            /// <summary>The free distance around the run: in the sleeve, else in the hole.</summary>
+            public double? Clearance => Sleeve != null ? Sleeve.Clearance : Hole?.Clearance(Passing.Body);
+
+            public List<string> Problems(CheckRun run)
+            {
+                var problems = new List<string>();
+                if (Opening == "none")
+                {
+                    problems.Add("no opening and no sleeve");
+                }
+                else if (Opening == "door_or_window")
+                {
+                    problems.Add("goes through a door or a window");
+                }
+
+                if (Sleeve is { Encloses: false })
+                {
+                    problems.Add("the sleeve lies on the axis of the run but does not stand around it");
+                }
+
+                if (Clearance is { } free && (free < 0 || free < run.Clearance))
+                {
+                    problems.Add(free < 0 ? "the run does not fit: it is " + run.Unit.Text(-free) + " too big" : "clearance " + run.Unit.Text(free) + ", asked: " + run.Unit.Text(run.Clearance));
+                }
+
+                if (Sleeve != null && Sleeve.Missing > ShortSleeve)
+                {
+                    problems.Add("the sleeve is " + run.Unit.Text(Sleeve.Missing) + " shorter than the way through the host");
+                }
+
+                if (!Passing.Through)
+                {
+                    problems.Add("the run ends inside the host");
+                }
+
+                return problems;
+            }
+
+            public WireObject ToWire(CheckRun run, List<string> problems)
+            {
+                var (body, crossing, unit) = (Passing.Body, Passing.Crossing, run.Unit);
+                var first = run.Describe(run.Doc.GetElement(Ids.Make(Passing.Runs[0])));
+                if (Passing.Runs.Count > 1)
+                {
+                    first["other_ids"] = Passing.Runs.Skip(1).ToList();
+                }
+
+                first["outside"] = unit.Size(body.Round, body.Width, body.Height);
+                if (body.Insulation > 0)
+                {
+                    first["insulation"] = unit.Length(body.Insulation);
+                }
+
+                var o = new WireObject
+                {
+                    { "run", first },
+                    { "host", run.Describe(Host, HostSource) },
+                    { "at", unit.Point(crossing.Middle) },
+                    { "thickness", unit.Length(crossing.Thickness) },
+                    { "angle_from_square", Math.Round(crossing.Angle, 1) },
+                    { "opening", Opening },
+                };
+                if (Clearance is { } free)
+                {
+                    o["clearance"] = unit.Length(free);
+                }
+
+                if (Sleeve != null)
+                {
+                    var sleeve = run.Describe(SleeveBody!, SleeveSource);
+                    if (Sleeve.Encloses)
+                    {
+                        sleeve["opening"] = unit.Size(Sleeve.Round, Sleeve.Width, Sleeve.Height);
+                    }
+
+                    o["sleeve"] = sleeve;
+                }
+                else if (DoorOrWindow != null)
+                {
+                    o["door_or_window"] = run.Describe(DoorOrWindow, HostSource);
+                }
+
+                if (Hole is { Encloses: true })
+                {
+                    o["hole"] = unit.Size(Hole.Round, Hole.Width, Hole.Height);
+                }
+
+                if (problems.Count > 0)
+                {
+                    o["problems"] = problems;
+                }
+
+                return o;
+            }
+        }
+    }
+}

@@ -339,3 +339,26 @@ Format details and checks: [scenarios.md](scenarios.md).
 **Verify**: `with_value + without_value + not_a_number` is the number of elements. If `without_value` is not 0, find those elements before you report the sum. Read `notes`.
 
 **Traps**: an open connector is not always a mistake: the end of a run at a wall is open too. Totals count every phase and design option; the primary option alone needs a view of it (`view_id`). A stacked wall counts next to its parts. Many elements times several `@` members can use up their 30 s: then there is no total but a TIMEOUT, so narrow the query. Parameter names are in Revit's language; the BuiltInParameter names above work everywhere.
+
+---
+
+## (h) Check a model by measuring
+
+**Goal**: say what is wrong in a model with numbers and ids instead of an impression. `model_check` only reads.
+
+1. **After you changed something**, check what you made: `ids` = the ids the change returned.
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["open_ends", "joints", "duplicates", "hosts_levels", "lod"], "ids": [1001, 1002] } }
+   ```
+2. **Runs against the structure**, also when it is a link:
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["clash", "penetrations"], "categories": ["OST_DuctCurves", "OST_PipeCurves"], "clearance": 25, "units": "mm", "level": "Level 2" } }
+   ```
+3. **A table of requirements against the model:**
+   ```json
+   { "tool": "model_check", "args": { "pid": 12345, "checks": ["rules"], "rules": [
+     { "name": "Drains at least 50", "category": "OST_PipeCurves", "filters": [{ "name": "System Type", "op": "contains", "value": "Sanitary" }], "parameter": "Diameter", "op": "gte", "value": 50, "unit": "mm" },
+     { "name": "Doors have a fire rating", "category": "OST_Doors", "parameter": "Fire Rating", "op": "exists" } ] } }
+   ```
+
+**Read the answer**: only `clean` means that everything was looked at and nothing was found. With `incomplete`, report `not_checked` and `stopped` too, and call again with a smaller scope (`categories`, `level`) or more `max_seconds` (default 120, at most 270; Revit does not react meanwhile). Quote a `lod` grade with its rules: they are the tool's own (table in [tool-catalog.md](tool-catalog.md)), not a certificate.

@@ -269,6 +269,14 @@ public static class BridgeToolCatalog
             SandboxDocument: true),
 
         new BridgeToolDefinition(
+            BridgeToolNames.ModelCheck,
+            ToolPermission.Read,
+            ModelCheckSupport.Description,
+            ModelCheckSupport.Arguments,
+            TimeoutSeconds: ModelCheckSupport.TimeoutSeconds,
+            Prepare: ModelCheckSupport.Prepare),
+
+        new BridgeToolDefinition(
             BridgeToolNames.ScheduleListSchedulableCategories,
             ToolPermission.Read,
             "List the categories Revit can build a schedule for (ViewSchedule.GetValidCategoriesForSchedule). Pass category to check one: " +

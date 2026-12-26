@@ -1,6 +1,6 @@
 # RevitAgent tool catalog (generated from `tools/list`)
 
-75 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (27 tools); other tools need `--profile full` or a macro.
+76 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (28 tools); other tools need `--profile full` or a macro.
 
 ## `addin_*`
 
@@ -77,6 +77,7 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
+| `model_check` | yes | Read | `pid`*, `document`, `checks`*, `ids`, `categories`, `view_id`, `level`, `against`, `clearance`, `sleeves`, `rules`, `units`, `limit`, `offset`, `max_seconds` | Measure a model instead of judging by eye, links included: counts, worst findings first, what could not be checked. Details below. |
 | `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
 | `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location and bounding box (feet) and all parameters (name, value, display, read_only, builtin...). |
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
@@ -85,6 +86,38 @@
 | `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `group_by`, `totals`, `view_id`, `include_types`, `offset`, `limit` | Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). |
 | `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
 | `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
+
+### `model_check`
+
+Every check answers with `result`: `problems`, `clean`, `nothing to check` or `incomplete` (something could not be read, a link is not loaded, or the time was over: `not_checked` and `stopped` say what). Lengths and points are in `units` (default mm), from the internal origin. `limit` (20, at most 500) and `offset` page through the findings, worst first.
+
+| Check | Finds |
+|---|---|
+| `open_ends` | Ends of runs, fittings and equipment that nothing is connected to, with the nearest other open end (`near_miss` up to 50 mm) and the run whose side they stop at. |
+| `joints` | Connected ends whose shape, size (0.5 mm), position (1 mm), direction or twist (1 degree) differ; sizes that their size table does not have; elbows that are not 90, 60, 45, 30, 22.5, 15 or 11.25 degrees. |
+| `duplicates` | The same type at the same place (10 mm); walls, runs and beams that lie on each other; pieces too short to be made. |
+| `clash` | The scope (default: all MEP) against `against` (default: MEP, beams, columns, foundations, stairs), also in links. One finding per pair of runs, with volume, depth of round runs, points. `clearance` finds what is too close. Connected, joined and hosted elements and sleeves are left out; insulation counts as part of its run. |
+| `penetrations` | Where runs go through walls, floors, roofs and beams (or `against`), also in links: point, angle, thickness, hole or sleeve and the free distance around the run with its insulation. A sleeve is any family instance around the run, whatever its category or parameter names; `sleeves` limits it to families or categories. |
+| `hosts_levels` | No level or host, far from the level, walls that do not reach the constraint they name, doors and windows outside their wall, rooms not placed or not enclosed. |
+| `rules` | `rules` = `[{category, filters, parameter, op, value, unit, name}]`: per rule passed, failed, not checked, and the failing elements with their value. Without `unit` numbers are in the project's unit. |
+| `lod` | A grade for every element by the table below; equal results of one type are one finding. |
+
+**Grading table.** This is the tool's own rule set, not a certificate, and it does not replace the LOD specification of a contract. An element has 300 when no rule of 300 fails, and 350 when besides that at least one rule of 350 is met and none fails. What could not be measured holds the grade back. Kinds without a rule of 350 (furniture) stay at 300.
+
+| Rule | LOD | Says no when |
+|---|---|---|
+| `own_family` | 300 | it is a plain solid (kind `solid`, an imported shape) in place of a family or system type |
+| `category` | 300 | it is such a solid in Generic Models |
+| `real_type` | 300 | the family or type is a placeholder or named generic, default, dummy, temporary, tbd |
+| `layers` | 300 | a layer has no thickness and is no membrane |
+| `material` | 300 | it has no material, or a layer without one (runs, fittings and equipment are not asked) |
+| `size_in_table` | 300 | the size of a run is not in its segment or size list |
+| `level` | 300 | it has neither level nor host |
+| `connected` | 350 | an end is not connected |
+| `joints` | 350 | a joint does not agree in shape, size, position or direction |
+| `in_wall` | 350 | a door or window has no wall or is not inside it |
+| `reaches_top` | 350 | a wall is not tied to a level or roof at its top, or does not reach it |
+| `requirements` | 350 | it does not meet a rule given in `rules` (meeting one proves nothing by itself) |
 
 ## `notify_*`
 
