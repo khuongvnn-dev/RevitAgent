@@ -185,10 +185,12 @@ Format details and checks: [scenarios.md](scenarios.md).
      { "kind": "insulation", "element_items": [1, 2, 3], "thickness": 25 }
    ] } }
    ```
-   - `connections` in the result lists per item the fittings that were made, the number of connected ends and every open end with its place, direction and size. Read it: a drawing looks joined when it is not.
+   - `connections` in the result lists per item the fittings that were made with the elements that each one `joins`, the pairs that touch without a fitting (`joined_without_fitting`) and every open end with its place, direction and size. Read it: a drawing looks joined when it is not.
    - `fitting` chooses by geometry. An end that meets the middle of a run breaks the run and makes a tee, or a takeoff with `"junction": "takeoff"` or when the type prefers taps. Ends may miss by `tolerance` (10 mm); an end that misses by more is named with its distance.
+   - Parallel ends that look into each other within `tolerance` get an offset transition; both runs stay in their lines. A transition or union in a gap goes where the larger run ended.
+   - Revit takes the first fitting of the routing preferences. When it does not fit, for example because a run is too short for it, the next ones are tried and `notes` name the one that was taken. `type` on a `fitting` names the family or type yourself.
    - `slope` of a route is percent (1, "1%" or "1:100"). `points[0]` keeps its height and is the high end; a negative value makes it the low end.
-   - `element` on a route joins its two ends to equipment, fixtures, terminals or other runs. Where their free connectors are: `connections` of the item that placed them, or the error of a `fitting` with that element alone.
+   - `element` on a route joins its two ends to equipment, fixtures, terminals or other runs. Where their free connectors are: `connections` of the item that placed them, or the error of a `fitting` with that element alone. Without `system` the route gets the system type of that element; without `element` the one that most runs of the model have.
    - A type without a tee, cross or cap in its routing preferences cannot make one; the error names loaded families for `mep_type`. None loaded: `family_search`, then kind `family`.
    - A size that no catalogue has is refused with the nearest valid ones; `"any_size": true` allows it.
    - `inline_part` turns the part along the run, gives it the size of the run and joins both sides; `rotation` turns the handle around the run.

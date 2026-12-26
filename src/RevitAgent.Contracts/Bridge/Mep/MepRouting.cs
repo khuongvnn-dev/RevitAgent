@@ -49,6 +49,26 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
         public static MepRoutingWord? Find(string? word) => Words.FirstOrDefault(w => string.Equals(w.Word, word?.Trim(), StringComparison.OrdinalIgnoreCase));
 
+        /// <summary>The group of rules that Revit asks for a joint of these shapes: a change of the shape has groups of its own.</summary>
+        public static string Group(MepRoutingWord word, IEnumerable<string> shapes)
+        {
+            var all = new HashSet<string>(shapes);
+            var (round, rectangular, oval) = (all.Contains(MepProfile.RoundShape), all.Contains(MepProfile.RectangularShape), all.Contains(MepProfile.OvalShape));
+            return word.Word != MepFitting.Transition ? word.Group
+                : rectangular && round ? "TransitionsRectangularToRound"
+                : rectangular && oval ? "TransitionsRectangularToOval"
+                : oval && round ? "TransitionsOvalToRound"
+                : word.Group;
+        }
+
+        /// <summary>Why every family failed that was tried for a joint: the reason of the first one, then the others.</summary>
+        public static string Tried(IReadOnlyList<(string Name, string Reason)> failed)
+        {
+            const int most = 5;
+            return failed[0].Reason.Trim().TrimEnd('.') + (failed.Count == 1 ? string.Empty : ". Also tried: "
+                + string.Join(", ", failed.Skip(1).Take(most).Select(f => "'" + f.Name + "' (" + f.Reason.Trim().TrimEnd('.') + ")")) + (failed.Count > most + 1 ? " (+" + (failed.Count - most - 1) + " more)" : string.Empty));
+        }
+
         /// <summary>What is wrong with the keys of routing, or null.</summary>
         public static string? Problem(IEnumerable<string> keys)
         {

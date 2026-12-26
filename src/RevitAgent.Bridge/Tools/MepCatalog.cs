@@ -64,8 +64,8 @@ namespace RevitAgent.Bridge.Tools
             {
                 if (doc.GetElement(rule.MEPPartId) is Segment segment)
                 {
-                    var limits = Enumerable.Range(0, rule.NumberOfCriteria).Select(i => rule.GetCriterion(i)).OfType<PrimarySizeCriterion>().Select(c => (Min: c.MinimumSize, Max: c.MaximumSize)).ToList();
-                    result.Add((segment, d => limits.All(l => d > l.Min - 1e-6 && d < l.Max + 1e-6)));
+                    var limits = Limits(rule);
+                    result.Add((segment, d => Allows(limits, d)));
                 }
             }
 
@@ -76,6 +76,11 @@ namespace RevitAgent.Bridge.Tools
 
             return result;
         }
+
+        private static List<(double Min, double Max)> Limits(RoutingPreferenceRule rule) =>
+            Enumerable.Range(0, rule.NumberOfCriteria).Select(i => rule.GetCriterion(i)).OfType<PrimarySizeCriterion>().Select(c => (c.MinimumSize, c.MaximumSize)).ToList();
+
+        private static bool Allows(List<(double Min, double Max)> limits, double size) => limits.All(l => size > l.Min - 1e-6 && size < l.Max + 1e-6);
 
         // ---- fittings ----
 
@@ -107,6 +112,78 @@ namespace RevitAgent.Bridge.Tools
                 .Where(g => g.ToString() == word.Group || (word.Word == MepFitting.Transition && g.ToString().StartsWith(word.Group, StringComparison.Ordinal)));
             return groups.SelectMany(g => Rules(type, g)).Select(r => doc.GetElement(r.MEPPartId)).Where(e => e != null && Is(e, word)).ToList();
         }
+
+        /// <summary>The fittings that the rules of a type have for a joint of this size, in their order. Revit takes the first and never tries the next.</summary>
+        public static List<FamilySymbol> Choices(MEPCurveType type, MepRoutingWord word, string group, double size) => UsesRouting(type)
+            ? Rules(type, GroupOf(group)).Where(r => Allows(Limits(r), size)).Select(r => type.Document.GetElement(r.MEPPartId)).OfType<FamilySymbol>().Where(s => Is(s, word))
+                .GroupBy(s => s.Id).Select(g => g.First()).ToList()
+            : InType(type, word).OfType<FamilySymbol>().ToList();
+
+        /// <summary>
+        /// Puts a fitting before all others that a type uses, so that Revit takes it for the next joint. The returned action gives the type back
+        /// its own rules.
+        /// </summary>
+        public static Action PutFirst(MEPCurveType type, MepRoutingWord word, string group, FamilySymbol part)
+        {
+            if (!UsesRouting(type))
+            {
+                if (!(ParameterFor(type, word) is { IsReadOnly: false } parameter))
+                {
+                    throw ToolArgs.Invalid("'" + Find.TypeName(type) + "' takes no " + word.Word + ".");
+                }
+
+                var before = parameter.AsElementId();
+                parameter.Set(part.Id);
+                return () => ParameterFor(type, word)!.Set(before);
+            }
+
+            var rules = GroupOf(group);
+            var index = Rules(type, rules).ToList().FindIndex(r => r.MEPPartId == part.Id);
+            RoutingPreferenceRule? own = null;
+            if (index >= 0)
+            {
+                var rule = type.RoutingPreferenceManager.GetRule(rules, index);
+                own = Rule(part.Id, rule.Description ?? string.Empty, Limits(rule)); // a removed rule is gone, so it is written down first
+                type.RoutingPreferenceManager.RemoveRule(rules, index);
+            }
+
+            AddRule(type, rules, Rule(part.Id, string.Empty, null), 0);
+            return () =>
+            {
+                type.RoutingPreferenceManager.RemoveRule(rules, 0);
+                if (own != null)
+                {
+                    AddRule(type, rules, own, index);
+                }
+            };
+        }
+
+        /// <param name="limits">The sizes that it is for; null: all.</param>
+        private static RoutingPreferenceRule Rule(ElementId part, string description, List<(double Min, double Max)>? limits)
+        {
+            var rule = new RoutingPreferenceRule(part, description);
+            foreach (var criterion in limits?.Select(l => new PrimarySizeCriterion(l.Min, l.Max)) ?? new[] { PrimarySizeCriterion.All() })
+            {
+                rule.AddCriterion(criterion);
+            }
+
+            return rule;
+        }
+
+        private static void AddRule(MEPCurveType type, RoutingPreferenceRuleGroupType group, RoutingPreferenceRule rule, int index)
+        {
+            var routing = type.RoutingPreferenceManager;
+            if (index < routing.GetNumberOfRules(group))
+            {
+                routing.AddRule(group, rule, index);
+            }
+            else
+            {
+                routing.AddRule(group, rule);
+            }
+        }
+
+        private static RoutingPreferenceRuleGroupType GroupOf(string name) => (RoutingPreferenceRuleGroupType)Enum.Parse(typeof(RoutingPreferenceRuleGroupType), name);
 
         /// <summary>Tees and taps share one group of rules and are told apart by the part type of their family.</summary>
         public static bool Is(Element part, MepRoutingWord word) =>
