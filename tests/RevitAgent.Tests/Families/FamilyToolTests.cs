@@ -225,7 +225,7 @@ public class FamilyToolTests
         return model;
     }
 
-    private static ServiceProvider Build(
+    internal static ServiceProvider Build(
         out AgentPaths paths, IFamilyPlaces places, int calls, Func<string, JsonElement, string> answer, ConcurrentQueue<(string Tool, JsonElement Args)> requests, out Task bridge)
     {
         var pipe = BridgeClientProtocolTests.NewPipeName();
@@ -233,16 +233,16 @@ public class FamilyToolTests
         return BridgeGatewayToolsTests.BuildGateway(out paths, pipe, configure: s => s.AddSingleton(places));
     }
 
-    private static Task<ToolResult> Invoke(ServiceProvider sp, string tool, object args)
+    internal static Task<ToolResult> Invoke(ServiceProvider sp, string tool, object args)
     {
         var all = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args))!;
         all["pid"] = JsonSerializer.SerializeToElement(Pid);
         return sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(all), "t", CancellationToken.None);
     }
 
-    private static string Text(ToolResult r) => ((TextContent)r.Content[0]).Text;
+    internal static string Text(ToolResult r) => ((TextContent)r.Content[0]).Text;
 
-    private static JsonElement Json(ToolResult r)
+    internal static JsonElement Json(ToolResult r)
     {
         Assert.False(r.IsError, Text(r));
         return r.Structured!.Value;
