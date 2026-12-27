@@ -85,34 +85,80 @@ public class RightsWhileWaitingTests
         Assert.True(h.Executor.Scheduled.Single().Completion.IsCanceled);
     }
 
-    /// <summary>A Revit that runs since before the update: its Bridge does not know the question, and drops the call when the pipe is closed.</summary>
+    /// <summary>
+    /// A Revit that runs since before the update: its Bridge does not know the question. The call may have begun, and it runs also when nobody waits any
+    /// more (the released Bridges do not look whether the caller has left). So the agent gets the real answer.
+    /// </summary>
     [Fact]
-    public async Task ABridgeOfAnOlderVersion_IsLeft_AndTheAgentLooksAtTheModel()
+    public async Task ABridgeOfAnOlderVersion_IsWaitedFor()
+    {
+        var r = await TakenBackWhileItWaits(cancel: """{"id":"x","ok":false,"error":{"code":"NOT_FOUND","message":"Unknown Bridge tool 'cancel'."}}""", answer: """{"id":"x","ok":true,"result":{"changed":1}}""");
+        Assert.False(r.IsError, r.Structured?.GetRawText());
+        Assert.Equal(1, r.Structured!.Value.GetProperty("changed").GetInt32());
+    }
+
+    /// <summary>The Bridge had not read the call yet, or its answer is on the way: that says nothing about whether it ran.</summary>
+    [Fact]
+    public async Task ABridgeThatDoesNotKnowTheCallRightNow_IsWaitedFor()
+    {
+        var r = await TakenBackWhileItWaits(cancel: """{"id":"x","ok":true,"result":{"cancelled":false,"started":false}}""", answer: """{"id":"x","ok":true,"result":{"changed":1}}""");
+        Assert.False(r.IsError, r.Structured?.GetRawText());
+    }
+
+    [Fact]
+    public async Task ABridgeThatSaysNothing_LeavesOpenWhetherTheCallRan()
+    {
+        var r = await TakenBackWhileItWaits(cancel: null, answer: null);
+        Assert.Equal(GatewayErrorCodes.PermissionDenied, r.ErrorCode);
+        var said = r.Structured!.Value.GetRawText();
+        Assert.Contains("look at the model whether it ran", said);
+        Assert.DoesNotContain("did NOT run", said);
+        Assert.DoesNotContain("\"started\":false", said);
+    }
+
+    /// <summary>The owner ends level Auto while model_set_values waits in a Bridge that answers "cancel" and then the call with these texts; null: never.</summary>
+    private static async Task<ToolResult> TakenBackWhileItWaits(string? cancel, string? answer)
     {
         var name = BridgeClientProtocolTests.NewPipeName();
-        NamedPipeServerStream Pipe() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeServerStream Pipe() => new(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out _, name);
+        var policy = sp.GetRequiredService<GatewayPolicy>();
+        policy.AllowAuto(TimeSpan.FromHours(1));
+        policy.EnforceSandbox = false; // no question before the call which document it is
         using var first = Pipe();
         using var second = Pipe();
-        var left = Task.Run(async () =>
+        using var asked = new ManualResetEventSlim();
+        _ = Task.Run(async () =>
         {
             await first.WaitForConnectionAsync();
             await WireFraming.ReadFrameAsync(first, CancellationToken.None);
-            Volatile.Write(ref _taken, true);
-            return await WireFraming.ReadFrameAsync(first, CancellationToken.None);
+            policy.BackToSafe();
+            asked.Wait(Soon);
+            await Task.Delay(1000); // four looks at the rights
+            if (answer is not null)
+            {
+                await WireFraming.WriteFrameAsync(first, answer, CancellationToken.None);
+            }
         });
-        var asked = Task.Run(async () =>
+        _ = Task.Run(async () =>
         {
-            await second.WaitForConnectionAsync();
-            var request = await WireFraming.ReadFrameAsync(second, CancellationToken.None);
-            await WireFraming.WriteFrameAsync(second, """{"id":"x","ok":false,"error":{"code":"NOT_FOUND","message":"Unknown Bridge tool 'cancel'."}}""", CancellationToken.None);
-            return request;
+            for (var pipe = second; ; pipe = Pipe())
+            {
+                await pipe.WaitForConnectionAsync();
+                Assert.Contains("\"cancel\"", await WireFraming.ReadFrameAsync(pipe, CancellationToken.None));
+                asked.Set();
+                if (cancel is null)
+                {
+                    return;
+                }
+
+                await WireFraming.WriteFrameAsync(pipe, cancel, CancellationToken.None);
+            }
         });
-        var client = new BridgeClient(new GatewayEvents(), new FakeRevitProbe().Add(1), new BridgeClientOptions { PipeNameForPid = _ => name });
-        var ex = await Assert.ThrowsAsync<GatewayException>(() => client.CallAsync(1, "echo", null, TimeSpan.FromSeconds(300), CancellationToken.None, StillAllowed).WaitAsync(Soon));
-        Assert.Equal(GatewayErrorCodes.PermissionDenied, ex.Code);
-        Assert.Contains("look at the model whether it ran", ex.Message);
-        Assert.Contains("\"cancel\"", await asked);
-        Assert.Null(await left.WaitAsync(Soon));
+        var args = JsonSerializer.SerializeToElement(new { pid = 616161, changes = new[] { new { ids = new[] { 1 }, set = new { Comments = "x" } } } });
+        var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(BridgeToolNames.ModelSetValues, args, "t", CancellationToken.None).WaitAsync(Soon);
+        Assert.True(asked.IsSet);
+        return r;
     }
 
     /// <summary>The rules themselves, through the tool that an agent calls.</summary>
@@ -155,7 +201,7 @@ public class RightsWhileWaitingTests
     }
 
     /// <summary>Revit answers which document is open, then its user starts a command.</summary>
-    private sealed class BusyRevit : IBridgeExecutor, IDisposable
+    internal sealed class BusyRevit : IBridgeExecutor, IDisposable
     {
         public BusyRevit()
         {
@@ -171,6 +217,12 @@ public class RightsWhileWaitingTests
 
         public string? File { get; set; }
 
+        /// <summary>The user's command has begun already: Revit does not even say which document is open.</summary>
+        public bool WaitsWithDocInfo { get; init; }
+
+        /// <summary>Revit begins with the call and does not end before this is set.</summary>
+        public ManualResetEventSlim? Works { get; init; }
+
         public ConcurrentQueue<string> Ran { get; } = new();
 
         public IReadOnlyCollection<string> ToolNames => BridgeToolNames.Forwarded;
@@ -181,7 +233,7 @@ public class RightsWhileWaitingTests
 
         public IBridgeWork Schedule(string tool, WireObject args, TimeSpan timeout)
         {
-            if (tool != BridgeToolNames.DocInfo)
+            if (WaitsWithDocInfo || (tool != BridgeToolNames.DocInfo && Works is null))
             {
                 Ui.Pause();
             }
@@ -189,6 +241,11 @@ public class RightsWhileWaitingTests
             var work = new FakeWork(() =>
             {
                 Ran.Enqueue(tool);
+                if (tool != BridgeToolNames.DocInfo)
+                {
+                    Works?.Wait(Soon);
+                }
+
                 return new WireObject { { "title", "house" }, { "path", File } };
             });
             Ui.Post(work.Run);

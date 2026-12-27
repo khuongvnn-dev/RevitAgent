@@ -161,6 +161,55 @@ public class DocOpenDialogWatchTests
         await server.ContinueWith(_ => { }); // its answer finds nobody any more
     }
 
+    /// <summary>
+    /// A window that does not lock Revit (the Bridge leaves it alone) while the call waits for a calculation. After its patience the gateway takes the call back
+    /// for good; the agent must not wait for it to go on by itself.
+    /// </summary>
+    [Theory]
+    [InlineData("doc_save", false)]
+    [InlineData("doc_save", true)] // waits already with the question which document it is
+    [InlineData("doc_export", false)]
+    public async Task ACallThatWasTakenBackBehindAWindow_SaysThatItDidNotRun(string tool, bool withDocInfo)
+    {
+        using var revit = new RightsWhileWaitingTests.BusyRevit { WaitsWithDocInfo = withDocInfo };
+        var r = await CallBehindAWindow(revit, tool);
+        revit.Ui.Resume();
+        await Task.Delay(100);
+
+        Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
+        var text = Assert.IsType<TextContent>(r.Content[0]).Text;
+        Assert.Contains("'Add-in progress'", text);
+        Assert.Contains("did NOT run. Call it again", text);
+        Assert.DoesNotContain("goes on by itself", text);
+        Assert.False(r.Structured!.Value.GetProperty("details").GetProperty("started").GetBoolean());
+        Assert.DoesNotContain(tool, revit.Ran);
+    }
+
+    [Fact]
+    public async Task ACallThatHasBegunBehindAWindow_GoesOn()
+    {
+        using var end = new ManualResetEventSlim();
+        using var revit = new RightsWhileWaitingTests.BusyRevit { Works = end };
+        var r = await CallBehindAWindow(revit, "doc_save");
+        end.Set();
+
+        Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
+        Assert.Contains("goes on by itself", Assert.IsType<TextContent>(r.Content[0]).Text);
+        Assert.True(r.Structured!.Value.GetProperty("details").GetProperty("started").GetBoolean());
+        Assert.Contains("doc_save", revit.Ran);
+    }
+
+    private static async Task<ToolResult> CallBehindAWindow(RightsWhileWaitingTests.BusyRevit revit, string tool)
+    {
+        var window = new WindowInfo(0x5E, "Add-in progress", "#32770", true, true, false, false, 1, 400, 300, 0, 0);
+        var readiness = new WatchOnlyReadiness(null) { Blocker = new RawBlocker(window, BlockerKinds.Dialog) };
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, configure: s => s.AddSingleton<IRevitReadiness>(readiness)
+            .AddSingleton(new BridgeClientOptions { PipeNameForPid = _ => revit.PipeName, DialogPatience = TimeSpan.FromSeconds(1) }));
+        revit.File = Path.Combine(paths.RunsDir, "r1", "house.rvt");
+        object args = tool == "doc_save" ? new { pid = Pid } : new { pid = Pid, format = "pdf", views = new[] { "A101" } };
+        return await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
     private const string GivenBack =
         """{"id":"x","ok":false,"error":{"code":"MODAL_BLOCKED","message":"Revit shows the dialog 'Exporting'","details":{"started":false,"dialog":"Exporting"}}}""";
 
