@@ -204,6 +204,65 @@ public class WallPlanTests
     }
 
     [Fact]
+    public void CornersOnTheOuterFace_BodiesOnEitherSide()
+    {
+        // As long as the outer side is not known, a wall that is given by its face is drawn with the body on both sides of the line.
+        RoomEdge[] walls = [.. Route(0, 0, 8000, 0, 8000, 5000, 0, 5000, 0, 0).Select(w => new RoomEdge(0, "wall", w.From, w.To, 400 * Mm)), Wall(4000, 200, 4000, 4800)];
+        Assert.Equal([Right, Right, Right, Right, In], Sides(walls));
+    }
+
+    [Fact]
+    public void RandomPlans_AgreeWithWalkingThroughTheCells()
+    {
+        const int Size = 6;
+        for (var seed = 0; seed < 300; seed++)
+        {
+            var random = new Random(seed);
+            var walls = new List<(int X, int Y, bool Up, bool Back)>();
+            for (var x = 0; x <= Size; x++)
+            {
+                for (var y = 0; y <= Size; y++)
+                {
+                    foreach (var up in new[] { false, true })
+                    {
+                        if ((up ? y : x) < Size && random.NextDouble() < 0.75)
+                        {
+                            walls.Add((x, y, up, random.Next(2) == 0));
+                        }
+                    }
+                }
+            }
+
+            // The cells one can reach from outside; a wall (x, y, up) stands between the cells (x-1, y) and (x, y), one along x between (x, y-1) and (x, y).
+            var there = walls.Select(w => (w.X, w.Y, w.Up)).ToHashSet();
+            var open = new HashSet<(int, int)> { (-1, -1) };
+            var next = new Queue<(int X, int Y)>(open);
+            while (next.TryDequeue(out var c))
+            {
+                foreach (var (to, wall) in new[] { ((c.X + 1, c.Y), (c.X + 1, c.Y, true)), ((c.X - 1, c.Y), (c.X, c.Y, true)), ((c.X, c.Y + 1), (c.X, c.Y + 1, false)), ((c.X, c.Y - 1), (c.X, c.Y, false)) })
+                {
+                    if (to.Item1 is >= -1 and <= Size && to.Item2 is >= -1 and <= Size && !there.Contains(wall) && open.Add(to))
+                    {
+                        next.Enqueue(to);
+                    }
+                }
+            }
+
+            var expected = walls.Select(w =>
+            {
+                var (left, right) = w.Up ? (open.Contains((w.X - 1, w.Y)), open.Contains((w.X, w.Y))) : (open.Contains((w.X, w.Y)), open.Contains((w.X, w.Y - 1)));
+                return left && right ? Free : !left && !right ? In : left != w.Back ? Left : Right;
+            }).ToArray();
+            var drawn = walls.Select(w =>
+            {
+                var (a, b) = ((X: w.X * 4000.0, Y: w.Y * 4000.0), (X: (w.X + (w.Up ? 0 : 1)) * 4000.0, Y: (w.Y + (w.Up ? 1 : 0)) * 4000.0));
+                return w.Back ? Wall(b.X, b.Y, a.X, a.Y) : Wall(a.X, a.Y, b.X, b.Y);
+            }).ToArray();
+            Assert.Equal(expected, Sides(drawn));
+        }
+    }
+
+    [Fact]
     public void Cuts_OnePerStorey()
     {
         double[] Cut(params double[] levels) => [.. WallPlan.Cuts(levels.Select(l => l * Mm)).Select(z => Math.Round(z / Mm))];
