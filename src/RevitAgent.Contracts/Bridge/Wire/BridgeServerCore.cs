@@ -27,7 +27,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
     }
 
     /// <summary>Expected tool failure with a gateway error code (<see cref="GatewayErrorCodes"/>).</summary>
-    internal sealed class BridgeToolException : Exception
+    internal class BridgeToolException : Exception
     {
         public BridgeToolException(string code, string message, object? details = null)
             : base(message)

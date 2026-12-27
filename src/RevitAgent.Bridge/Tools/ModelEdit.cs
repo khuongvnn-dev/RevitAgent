@@ -38,15 +38,28 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
+        /// Refuses a document that is known to be no sandbox copy. The gateway has checked it before the call; in a Revit that it launched the
+        /// sandbox is known here too, so a tool that comes here without that check changes no original. Before every transaction.
+        /// </summary>
+        public static void NeedsCopy(Document doc, string tool)
+        {
+            if (TemporaryView.Refusal(doc) is { } refusal)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.SandboxViolation, SandboxSaveGuard.ChangeError(tool, doc.Title, refusal));
+            }
+        }
+
+        /// <summary>
         /// Runs <paramref name="change"/> in one transaction, then <paramref name="readBack"/> after the commit (so results show what
-        /// Revit really stored). Any exception, or an error Revit raises while committing, rolls everything back.
+        /// Revit really stored). Any exception, or an error Revit raises while committing, rolls everything back; one of
+        /// <paramref name="readBack"/> comes too late for that and becomes a note (<see cref="AfterCommit"/>).
         /// Warnings of the commit are added to the result as <c>warnings</c>.
         /// </summary>
         public static WireObject Run(Document doc, string tool, Action change, Func<WireObject> readBack)
         {
             var failures = new FailureCollector();
             InTransaction(doc, tool, change, failures);
-            return WithWarnings(readBack(), failures);
+            return WithWarnings(AfterCommit.Read(readBack), failures);
         }
 
         /// <summary>
@@ -57,6 +70,7 @@ namespace RevitAgent.Bridge.Tools
         public static WireObject RunGroup(Document doc, string tool, Action change, Action<FailureCollector> then, Func<WireObject> readBack)
         {
             var failures = new FailureCollector();
+            NeedsCopy(doc, tool);
             using (var group = new TransactionGroup(doc, "RevitAgent: " + tool))
             {
                 group.Start();
@@ -77,7 +91,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            return WithWarnings(readBack(), failures);
+            return WithWarnings(AfterCommit.Read(readBack), failures);
         }
 
         /// <summary>
@@ -86,6 +100,7 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public static void InTransaction(Document doc, string tool, Action change, FailureCollector failures)
         {
+            NeedsCopy(doc, tool);
             using (new OwnDialogs())
             using (NetworkCalculation.Writing())
             {

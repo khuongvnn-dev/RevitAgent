@@ -229,6 +229,7 @@ namespace RevitAgent.Bridge.Tools
                 throw new BridgeToolException(GatewayErrorCodes.TargetNotReady, "'" + doc.Title + "' is read-only right now; no schedule was created.");
             }
 
+            ModelEdit.NeedsCopy(doc, "schedule_create");
             ViewSchedule schedule;
             var fieldsOut = new List<object?>();
             var sortOut = new List<object?>();

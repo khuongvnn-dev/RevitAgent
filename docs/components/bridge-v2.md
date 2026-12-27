@@ -209,7 +209,8 @@ Coordinates and lengths need `units` (mm, cm, m, in, ft): there is no default, b
 at 1/304.8 of its place. Numbers in `set` are in the project's display unit, except lengths of kind `family_type`: these are in `units`. The words of the schema (kinds, actions, formats, units) are in `Contracts/Bridge/EditVocabulary.cs`,
 compiled into both sides.
 
-A tool that changes the model or saves it sets `SandboxDocument: true`; a tool of permission Read that starts a transaction for some calls sets `SandboxWhen` for these (`view_export_image` with `ids` or `points`, `doc_export` to ifc; in a Revit launched by the gateway they also ask `SandboxSaveGuard`). The Bridge does not know the
+A tool that changes the model or saves it sets `SandboxDocument: true`; a tool of permission Read that starts a transaction for some calls sets `SandboxWhen` for these (`view_export_image` with `ids` or `points`, `doc_export` to ifc; in a Revit launched by the gateway they also ask `SandboxSaveGuard`). In such a Revit every other transaction asks it too (`ModelEdit.NeedsCopy`), so a
+tool whose flag was forgotten changes no original there; tests hold the flags, the permissions and the places that start a transaction to fixed lists. An error after the commit becomes a note (`AfterCommit`), never a failed call. In a Revit of the user the Bridge does not know the
 sandbox root, so `BridgeForwardingTool` first calls `doc_info` with the agent's `document` key, takes `path` (or
 `opened_from` for a detached copy), refuses with SANDBOX_VIOLATION unless `GatewayPolicy.IsInSandbox` accepts it, and
 forwards `document` pinned to that full path; the Bridge resolves a path key exactly (never by title, because a sandbox

@@ -102,6 +102,14 @@ namespace RevitAgent.Contracts.Bridge
                 ? null
                 : (string.IsNullOrWhiteSpace(path) ? "it has no file path" : "'" + path + "' is outside the gateway sandbox (" + string.Join(", ", _roots) + ")");
 
+        /// <summary>The same for an open document. A copy that was detached from its central model has no file until it is saved: there the file it was opened from counts.</summary>
+        public string? ChangeRefusal(string? path, string? openedFrom) => ChangeRefusal(string.IsNullOrEmpty(path) ? openedFrom : path);
+
+        /// <summary>The error for a changing tool; <paramref name="refusal"/> is what <see cref="ChangeRefusal(string, string)"/> says.</summary>
+        public static string ChangeError(string tool, string document, string refusal) =>
+            tool + " changes sandbox copies only, and nothing was changed. '" + document + "': " + refusal + ". Copy the model with sandbox_copy_model and open the copy with doc_open. "
+            + "This Revit was started for copies only and keeps to that until it is closed, whatever the dashboard says now.";
+
         private static string? FullDirectory(string root)
         {
             try

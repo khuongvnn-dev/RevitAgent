@@ -141,7 +141,7 @@ namespace RevitAgent.Bridge.Tools
                     if (made.Count == 0)
                     {
                         // Revit copies a door into nothing and deletes the copy again while it commits.
-                        throw new BridgeToolException(GatewayErrorCodes.Conflict, "Nothing was copied: Revit cannot keep the copies at the new place (a door or window needs a wall there).");
+                        throw new NothingDoneException(GatewayErrorCodes.Conflict, "Nothing was copied: Revit cannot keep the copies at the new place (a door or window needs a wall there).");
                     }
 
                     var notes = new List<string>();
