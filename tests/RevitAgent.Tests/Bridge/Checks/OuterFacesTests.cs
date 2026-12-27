@@ -59,17 +59,25 @@ public class OuterFacesTests
             .Select(l => (double.Parse(l[2..], System.Globalization.CultureInfo.InvariantCulture) * Mm, l[0] == 'S', l[1] == '?' ? (bool?)null : l[1] == 'C')), beamIsConcrete));
 
     [Theory]
-    [InlineData("Concrete", null, true)]
-    [InlineData(" concrete ", "Generic", true)]
-    [InlineData("Beton", "Concrete", true)] // the class is free text in any language, the asset is not
-    [InlineData("Generic", "Concrete", true)]
-    [InlineData("Masonry", "Concrete", false)] // concrete blocks
-    [InlineData("Wood", null, false)]
-    [InlineData("Unassigned", "Metal", false)]
-    [InlineData("Generic", "Generic", null)]
-    [InlineData(null, null, null)]
-    public void AMaterialIsConcrete_ByItsClassOrItsAsset(string? materialClass, string? assetClass, bool? expected) =>
-        Assert.Equal(expected, OuterFaces.IsConcrete(materialClass, assetClass));
+    [InlineData("Concrete", null, "C30", true)]
+    [InlineData(" concrete ", "Generic", "C30", true)]
+    [InlineData("Beton", null, "C30", true)] // the class is free text in any language, the asset is not
+    [InlineData("Eigene", "Concrete", "C30", true)]
+    [InlineData("Generic", "Concrete", "C30", true)]
+    [InlineData("Masonry", "Concrete", "CMU", false)]
+    [InlineData("Concrete", null, "Concrete Masonry Units", false)]
+    [InlineData("", null, "Gạch bê tông", false)] // concrete blocks
+    [InlineData("Wood", null, "Concrete formwork", false)]
+    [InlineData("Unassigned", "Metal", "Steel in concrete", false)]
+    [InlineData("", null, "Concrete C30/37", true)] // made by model_create_elements: neither class nor asset
+    [InlineData("Generic", "Generic", "Bê tông cốt thép C25/30", true)]
+    [InlineData("Generic", null, "BE TONG B30", true)]
+    [InlineData(null, null, "Stahlbeton", true)]
+    [InlineData(null, null, "Hormigón armado", true)]
+    [InlineData("Generic", "Generic", "Default Wall", null)]
+    [InlineData(null, null, null, null)]
+    public void AMaterialIsConcrete_ByItsClassItsAssetOrItsName(string? materialClass, string? assetClass, string? name, bool? expected) =>
+        Assert.Equal(expected, OuterFaces.IsConcrete(materialClass, assetClass, name));
 
     [Fact]
     public void ThePlaceIsInTheFace_AtTheMiddleOfTheBeam()

@@ -229,7 +229,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static bool? IsConcrete(Document doc, ElementId id) =>
             doc.GetElement(id) is Material material
-                ? OuterFaces.IsConcrete(material.MaterialClass, (doc.GetElement(material.StructuralAssetId) as PropertySetElement)?.GetStructuralAsset()?.StructuralAssetClass.ToString()) : null;
+                ? OuterFaces.IsConcrete(material.MaterialClass, (doc.GetElement(material.StructuralAssetId) as PropertySetElement)?.GetStructuralAsset()?.StructuralAssetClass.ToString(), material.Name) : null;
 
         private static bool IsUpright(Wall wall)
         {
