@@ -56,6 +56,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double Widest = 2000 / 304.8;
         private const double TierThick = 5 / 304.8;
         private const double PackerWide = 40 / 304.8;
+        private const double RodRoom = 15 / 304.8; // the thinnest rod, and the gap that a hanger which went aside keeps to the run
 
         private readonly List<Track> _tracks;
         private readonly Frame _frame;
@@ -161,9 +162,24 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return parts;
         }
 
+        /// <summary>
+        /// Where along <see cref="Geometry"/> this hanger holds all runs; null when it does not. A bar that is long enough but has its middle under
+        /// one run reaches under the next one too, with a rod in it: that is a hanger of one run.
+        /// </summary>
+        public double? PlaceOn(HangerShape hanger)
+        {
+            if (hanger.HasRing || !(hanger.PlaceOn(Geometry) is { } at))
+            {
+                return null;
+            }
+
+            var beside = Math.Abs(_frame.Beside(hanger.Middle) - _frame.Beside(Geometry.Point(at)));
+            return beside + (HangerShape.Level(Geometry.PieceAt(at).Body) / 2) + RodRoom <= hanger.Across(_frame.Side) / 2 ? at : (double?)null;
+        }
+
         /// <summary>A hanger that holds one of these runs in this stretch but not all of them: it stands where a shared one belongs.</summary>
         public bool IsAlone(HangerShape hanger) =>
-            hanger.PlaceOn(Geometry) == null && Lines.Any(l => hanger.PlaceOn(l) is { } at && On(l) is var (from, to) && at >= from && at <= to);
+            PlaceOn(hanger) == null && Lines.Any(l => hanger.PlaceOn(l) is { } at && On(l) is var (from, to) && at >= from && at <= to);
 
         /// <summary>Whether the finished hanger has this run over its bar, between the ends of it. The rods are looked at apart.</summary>
         public static bool Holds(HangerShape hanger, HangerRun run)
