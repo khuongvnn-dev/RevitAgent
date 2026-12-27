@@ -286,11 +286,6 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("'" + view.Name + "' is a view template and cannot be opened.");
             }
 
-            if (view is ViewSchedule schedule)
-            {
-                ScheduleTools.NeedsNoCalculation(schedule);
-            }
-
             var previous = uidoc.ActiveView;
             uidoc.ActiveView = view;
             return new WireObject

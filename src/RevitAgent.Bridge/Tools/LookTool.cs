@@ -85,6 +85,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static WireObject Committed(Document doc, LookScene scene)
         {
+            NetworkCalculation.NeedsQuiet(doc);
             using (var group = new TransactionGroup(doc, "RevitAgent: " + Tool))
             {
                 group.Start();
@@ -95,7 +96,7 @@ namespace RevitAgent.Bridge.Tools
                 }
                 finally
                 {
-                    group.RollBack();
+                    ModelEdit.End(doc, group.RollBack, onlyViews: true);
                 }
             }
         }

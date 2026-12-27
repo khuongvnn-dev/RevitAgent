@@ -67,12 +67,11 @@ namespace RevitAgent.Bridge.Tools
                 }
                 catch (Exception)
                 {
-                    group.RollBack();
-                    NetworkCalculation.Touch(doc);
+                    End(doc, group.RollBack);
                     throw;
                 }
 
-                if (group.Assimilate() != TransactionStatus.Committed)
+                if (End(doc, group.Assimilate) != TransactionStatus.Committed)
                 {
                     throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit did not finish the change and rolled it back; nothing was changed.");
                 }
@@ -95,6 +94,24 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>
+        /// The one place where a transaction or a group of the Bridge ends, committed or rolled back. Whatever has to happen before or after that goes
+        /// here: Revit calculates changed networks afterwards, also those that a rollback puts back.
+        /// </summary>
+        /// <param name="end">Commit, RollBack or Assimilate.</param>
+        /// <param name="onlyViews">Nothing but views and schedules was touched.</param>
+        public static TransactionStatus End(Document doc, Func<TransactionStatus> end, bool onlyViews = false)
+        {
+            try
+            {
+                return end();
+            }
+            finally
+            {
+                NetworkCalculation.Edited(doc, onlyViews);
+            }
+        }
+
         private static void Transact(Document doc, string tool, Action change, FailureCollector failures)
         {
             using (var t = new Transaction(doc, "RevitAgent: " + tool))
@@ -112,16 +129,14 @@ namespace RevitAgent.Bridge.Tools
                 {
                     if (t.GetStatus() == TransactionStatus.Started)
                     {
-                        t.RollBack();
+                        End(doc, t.RollBack);
                     }
 
-                    NetworkCalculation.Touch(doc);
                     throw;
                 }
 
-                if (t.Commit() != TransactionStatus.Committed)
+                if (End(doc, t.Commit) != TransactionStatus.Committed)
                 {
-                    NetworkCalculation.Touch(doc);
                     throw new BridgeToolException(
                         GatewayErrorCodes.Conflict,
                         "Revit refused the change and rolled it back; nothing was changed. " + failures.ErrorText(),

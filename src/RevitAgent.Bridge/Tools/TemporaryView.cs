@@ -31,12 +31,13 @@ namespace RevitAgent.Bridge.Tools
         public static string? WhyNot(ToolContext ctx, Document doc) =>
             !ctx.Args.Bool(CheckVocabulary.OnCopy, false) ? ctx.Args.Str(CheckVocabulary.NoPlanBecause) ?? string.Empty
             : Refusal(doc) != null ? CheckVocabulary.Original
-            : doc.IsReadOnly || doc.IsModifiable || doc.IsLinked ? CheckVocabulary.NotNow
+            : doc.IsReadOnly || doc.IsModifiable || doc.IsLinked || NetworkCalculation.RefusesChange(doc) ? CheckVocabulary.NotNow
             : null;
 
         /// <summary>Runs <paramref name="look"/> inside a transaction and undoes whatever it made.</summary>
         public static T Undone<T>(Document doc, string tool, Func<T> look)
         {
+            NetworkCalculation.NeedsQuiet(doc);
             using (new OwnDialogs())
             using (var t = new Transaction(doc, "RevitAgent: " + tool))
             {
@@ -48,7 +49,7 @@ namespace RevitAgent.Bridge.Tools
                 }
                 finally
                 {
-                    t.RollBack();
+                    ModelEdit.End(doc, t.RollBack, onlyViews: true);
                 }
             }
         }

@@ -8,18 +8,20 @@ namespace RevitAgent.Bridge.Runtime
     using System.Threading.Tasks;
     using Autodesk.Revit.UI;
     using RevitAgent.Bridge.Tools;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
     /// Marshals Bridge tools onto the Revit UI thread through one <see cref="ExternalEvent"/>.
-    /// The pipe thread enqueues a <see cref="RevitWorkItem"/> and raises the event; Revit runs the
+    /// The pipe thread enqueues a <see cref="QuietWork{TApp}"/> and raises the event; Revit runs the
     /// handler when it is idle (never while a modal dialog or command is running). The pipe thread waits
-    /// on the work item's task, never the UI thread.
+    /// on the work item's task, never the UI thread. A call that must not run while Revit calculates a network
+    /// asks, gives the thread back and comes again into the queue.
     /// </summary>
     internal sealed class RevitExecutor : IExternalEventHandler, IBridgeExecutor
     {
-        private readonly ConcurrentQueue<RevitWorkItem> _queue = new ConcurrentQueue<RevitWorkItem>();
+        private readonly ConcurrentQueue<QuietWork<UIApplication>> _queue = new ConcurrentQueue<QuietWork<UIApplication>>();
         private readonly BridgeToolRegistry _tools;
         private readonly IBridgeLog _log;
         private ExternalEvent? _event;
@@ -52,24 +54,64 @@ namespace RevitAgent.Bridge.Runtime
         public object? RunImmediate(string tool, WireObject args, BridgeServerCore server) =>
             _tools.RunImmediate(tool, new ToolArgs(args), server);
 
-        public IBridgeWork Schedule(string tool, WireObject args)
+        public IBridgeWork Schedule(string tool, WireObject args, TimeSpan timeout)
         {
-            var ev = _event ?? throw new BridgeToolException(GatewayErrorCodes.DependencyFailed, "The Bridge is shutting down or failed to initialize; restart Revit.");
+            if (_event == null)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.DependencyFailed, "The Bridge is shutting down or failed to initialize; restart Revit.");
+            }
+
             var handler = _tools.GetRevitHandler(tool);
             var toolArgs = new ToolArgs(args);
-            var item = new RevitWorkItem(app =>
+            var item = new QuietWork<UIApplication>(
+                tool,
+                QuietRules.Most(timeout),
+                (app, mayWait) => Run(tool, handler, Context(app), mayWait),
+                app => NetworkCalculation.Calculates(Context(app)),
+                again => Enqueue(tool, again),
+                _log);
+            Enqueue(tool, item);
+            return item;
+
+            ToolContext Context(UIApplication app) => new ToolContext(app, toolArgs, _tools.Runtime, _tools.Dialogs);
+        }
+
+        private void Enqueue(string tool, QuietWork<UIApplication> item)
+        {
+            if (!(_event is { } ev))
             {
-                NetworkCalculation.BeginCall();
-                return handler(new ToolContext(app, toolArgs, _tools.Runtime, _tools.Dialogs));
-            });
+                item.TryCancelIfNotStarted(); // Revit was closed while the call waited
+                return;
+            }
+
             _queue.Enqueue(item);
             var raised = ev.Raise();
             if (raised != ExternalEventRequest.Accepted && raised != ExternalEventRequest.Pending)
             {
                 _log.Info("ExternalEvent.Raise returned " + raised + " for " + tool + "; the call waits for the next Revit idle cycle.");
             }
+        }
 
-            return item;
+        /// <summary>Runs a tool. A read that came to a value which it should wait for ends with <see cref="NotQuietException"/>, whatever it made of that.</summary>
+        private object? Run(string tool, Func<ToolContext, object?> handler, ToolContext ctx, bool mayWait)
+        {
+            NetworkCalculation.BeginCall(mayWait && QuietRules.Of(tool) == QuietNeed.OnDemand);
+            try
+            {
+                var result = handler(ctx);
+                return NetworkCalculation.WasNotQuiet ? throw new NotQuietException() : result;
+            }
+            catch (Exception ex) when (NetworkCalculation.WasNotQuiet && !(ex is NotQuietException))
+            {
+                throw new NotQuietException();
+            }
+            finally
+            {
+                if (QuietRules.Of(tool) == QuietNeed.Must && NetworkCalculation.Calculates(ctx))
+                {
+                    _log.Info(tool + " has ended and Revit calculates now.");
+                }
+            }
         }
 
         public void Execute(UIApplication app)
@@ -83,66 +125,6 @@ namespace RevitAgent.Bridge.Runtime
         public string GetName() => "RevitAgent Bridge";
 
         public BridgeToolException MapException(string tool, Exception exception) => RevitErrors.Map(tool, exception, _tools.Runtime.LogFile);
-    }
-
-    /// <summary>One Bridge call scheduled onto the Revit UI thread.</summary>
-    internal sealed class RevitWorkItem : IBridgeWork
-    {
-        private const int Pending = 0;
-        private const int Running = 1;
-        private const int Done = 2;
-        private const int Cancelled = 3;
-
-        private readonly Func<UIApplication, object?> _work;
-        private readonly TaskCompletionSource<object?> _tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _state;
-
-        public RevitWorkItem(Func<UIApplication, object?> work) => _work = work;
-
-        public Task<object?> Completion => _tcs.Task;
-
-        public bool Started => Volatile.Read(ref _state) is Running or Done;
-
-        public bool TryCancelIfNotStarted()
-        {
-            if (Interlocked.CompareExchange(ref _state, Cancelled, Pending) != Pending)
-            {
-                return false;
-            }
-
-            _tcs.TrySetCanceled();
-            return true;
-        }
-
-        /// <summary>Runs on the Revit UI thread (inside ExternalEvent.Execute).</summary>
-        public void Run(UIApplication app)
-        {
-            if (Interlocked.CompareExchange(ref _state, Running, Pending) != Pending)
-            {
-                return; // cancelled after a timeout before Revit got to it
-            }
-
-            var previous = SynchronizationContext.Current;
-            try
-            {
-                // No UI SynchronizationContext while tools run: protects against sync-over-async deadlocks.
-                SynchronizationContext.SetSynchronizationContext(null);
-                var result = _work(app);
-
-                // Serialize here, on the Revit thread: results may hold lazy sequences over Revit objects
-                // that must not be enumerated from the pipe thread.
-                _tcs.TrySetResult(new WireRawJson(WireJson.Serialize(result)));
-            }
-            catch (Exception ex)
-            {
-                _tcs.TrySetException(ex);
-            }
-            finally
-            {
-                SynchronizationContext.SetSynchronizationContext(previous);
-                Volatile.Write(ref _state, Done);
-            }
-        }
     }
 
     /// <summary>Maps Revit/.NET exceptions to gateway error codes without leaking stack traces.</summary>

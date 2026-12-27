@@ -6,10 +6,10 @@ using RevitAgent.Contracts.Bridge.Wire;
 
 namespace RevitAgent.Tests.Bridge
 {
-    /// <summary>Which values Revit calculates for a network, how long after a change they are left alone, and what an answer says then.</summary>
+    /// <summary>Which values Revit calculates for a network, and what an answer says while it does. When that is: QuietWaitTests.</summary>
     public class MepCalculatedTests
     {
-        private const string Late = "Revit is calculating the network after the change of 12 s ago; asking now can hang Revit for good. Ask again in 48 s, or leave the field out.";
+        private const string Late = MepCalculated.Reason;
 
         [Theory]
         [InlineData("RBS_DUCT_FLOW_PARAM")]
@@ -53,53 +53,6 @@ namespace RevitAgent.Tests.Bridge
         }
 
         [Fact]
-        public void AMinuteAfterTheLastChange_OfThatDocument_TheyMayBeAskedFor()
-        {
-            var now = 100.0;
-            var clock = new ChangeClock(() => now);
-            Assert.Null(MepCalculated.Reason(clock.Since(1))); // a document that nobody has changed
-
-            clock.Touch(1);
-            now = 112.4;
-            clock.BeginCall();
-            Assert.Equal(Late, MepCalculated.Reason(clock.Since(1)));
-            Assert.Equal("not read, Revit is calculating the network: ask again in 48 s", MepCalculated.Short(clock.Since(1)));
-            Assert.Null(MepCalculated.Reason(clock.Since(2)));
-
-            clock.Touch(1); // changed again
-            now = 171.9;
-            clock.BeginCall();
-            Assert.Contains("Ask again in 1 s", MepCalculated.Reason(clock.Since(1)));
-            now = 172.4;
-            clock.BeginCall();
-            Assert.Null(MepCalculated.Reason(clock.Since(1)));
-            Assert.Null(MepCalculated.Short(clock.Since(1)));
-        }
-
-        [Fact]
-        public void WhatACallMayAskFor_IsDecidedAtItsStart()
-        {
-            var now = 0.0;
-            var clock = new ChangeClock(() => now);
-            clock.Touch(1);
-
-            now = 59;
-            clock.BeginCall();
-            now = 65; // the minute ends while the call runs: a total of the rest of the elements would look like one of all
-            Assert.Contains("Ask again in 1 s", MepCalculated.Reason(clock.Since(1)));
-
-            now = 200;
-            clock.BeginCall();
-            Assert.Null(MepCalculated.Reason(clock.Since(1)));
-            now = 290;
-            clock.Touch(1); // the call itself changed the model, long after it began
-            Assert.Contains("0 s ago", MepCalculated.Reason(clock.Since(1)));
-            now = 340;
-            clock.BeginCall();
-            Assert.Contains("50 s ago", MepCalculated.Reason(clock.Since(1)));
-        }
-
-        [Fact]
         public void AName_IsJudgedWithoutTheElement()
         {
             (string, bool)[] known = [("Mark", false), ("Flow", true), ("Size", false), ("Size", false), ("Strömung", true), ("size", false), ("Offset", false), ("Offset", true)];
@@ -122,14 +75,14 @@ namespace RevitAgent.Tests.Bridge
             var table = QueryTable.For("table", ["Mark", direction])!;
             for (var i = 1; i <= 3; i++)
             {
-                table.Add(i, "D", _ => QueryValue.OfText("A"), _ => MemberPathReader.Error(MemberPathErrors.Calculating, Late.Replace("48", (48 - i).ToString())));
+                table.Add(i, "D", _ => QueryValue.OfText("A"), _ => MemberPathReader.Error(MemberPathErrors.Calculating, Late + " " + i));
             }
 
             var o = new WireObject();
             table.WriteTo(o);
             Assert.Equal("""[[1,"D","A",null],[2,"D","A",null],[3,"D","A",null]]""", WireJson.Serialize(o["rows"]));
             Assert.False(o.ContainsKey("errors"));
-            Assert.Equal($"'{direction}' was not read and is null: {Late.Replace("48", "47")}", Assert.Single(table.Notes(0)));
+            Assert.Equal($"'{direction}' was not read and is null: {Late} 1", Assert.Single(table.Notes(0)));
         }
 
         [Theory]
@@ -154,16 +107,16 @@ namespace RevitAgent.Tests.Bridge
         public void AValueThatWasWrittenAndCannotBeReadYet_IsNoDifference_ButANote()
         {
             var late = new Comparison(null);
-            late.Skip("Flow", "not read, Revit is calculating the network: ask again in 60 s");
+            late.Skip("Flow", MepCalculated.Short);
             var other = new Comparison(null);
-            other.Skip("Flow", "not read, Revit is calculating the network: ask again in 60 s");
+            other.Skip("Flow", MepCalculated.Short);
             other.Text("Mark", "A", "A");
             var result = new WireObject { { "notes", new List<object?> { "first" } } };
 
             ReadBackReport.Attach(result, [(1, late), (2, other)]);
 
             Assert.Equal("1 of 1 as asked", result[ReadBackReport.Line]);
-            Assert.Equal(["first", "'Flow' was written on 2 element(s) but not compared: not read, Revit is calculating the network: ask again in 60 s."], Assert.IsType<List<object?>>(result["notes"]));
+            Assert.Equal(["first", $"'Flow' was written on 2 element(s) but not compared: {MepCalculated.Short}."], Assert.IsType<List<object?>>(result["notes"]));
         }
 
         [Fact]
