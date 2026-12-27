@@ -12,6 +12,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Inside = "outer_side_inside";
 
         private const int MaxDirections = 8;
+        private const double Moves = 1 / 304.8;
         private static readonly string[] Winds = { "east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east" };
 
         /// <summary>Whether a wall looks the same from both sides: one layer, or layers that read the same from outside and from inside.</summary>
@@ -43,6 +44,18 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     + string.Join("; ", groups.Take(MaxDirections).Select(g => "items[" + ReadBackReport.Numbers(g) + "] " + (g.Key.StartsWith("left", StringComparison.Ordinal) ? g.Key : "faces " + g.Key)))
                     + (groups.Count > MaxDirections ? "; and " + (groups.Count - MaxDirections) + " more directions" : string.Empty) + ". Pass flip to choose.";
             }
+        }
+
+        /// <summary>What a turned wall did not keep in its place, in feet; null when body and core stand where they stood.</summary>
+        /// <param name="core">Null when the type has no core that can be told.</param>
+        public static string? Moved(double body, double? core)
+        {
+            string Text(double by) => (Math.Round(Math.Abs(by) * 304.8, 1) + 0.0).ToString(CultureInfo.InvariantCulture) + " mm";
+            var (bodyMoved, coreMoved) = (Math.Abs(body) > Moves, core is { } c && Math.Abs(c) > Moves);
+            return !bodyMoved && !coreMoved ? null
+                : !bodyMoved ? "the body stays where it was, the core inside it moved " + Text(core!.Value) + ", because the layers on its two sides are not equally thick"
+                : core != null && !coreMoved ? "the core stays where it was, because the Location Line belongs to it; the faces moved " + Text(body)
+                : "Revit moved the body " + Text(body) + (core == null ? string.Empty : " and the core " + Text(core.Value)) + ": move the wall back if it has to stand where it stood";
         }
 
         private static double Round(double value) => Math.Round(value, 3) + 0.0; // no "-0"

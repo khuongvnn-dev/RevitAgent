@@ -251,6 +251,15 @@ public class WallPlanTests
     [InlineData(0.7071, -0.7071, "south-east [0.707, -0.707]")]
     public void Direction_InWords(double x, double y, string text) => Assert.Equal(text, OuterSideText.Direction(x, y));
 
+    [Theory]
+    [InlineData(0, 0.0, null)]
+    [InlineData(0.9, null, null)]
+    [InlineData(0, -105.0, "the body stays where it was, the core inside it moved 105 mm, because the layers on its two sides are not equally thick")]
+    [InlineData(105, 0.5, "the core stays where it was, because the Location Line belongs to it; the faces moved 105 mm")]
+    [InlineData(-300.04, -195.0, "Revit moved the body 300 mm and the core 195 mm: move the wall back if it has to stand where it stood")]
+    [InlineData(300, null, "Revit moved the body 300 mm: move the wall back if it has to stand where it stood")]
+    public void Moved_SaysWhatDidNotStay(double body, double? core, string? text) => Assert.Equal(text, OuterSideText.Moved(body * Mm, core * Mm));
+
     [Fact]
     public void Notes_AreFolded()
     {

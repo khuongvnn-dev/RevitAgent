@@ -111,7 +111,7 @@ namespace RevitAgent.Bridge.Tools
                 : throw ToolArgs.Invalid("Unknown location_line '" + name + "'. Use one of: " + string.Join(", ", WallLine.Names) + ".");
         }
 
-        private static (double Outer, double Core, double Inner) Layers(WallType type)
+        internal static (double Outer, double Core, double Inner) Layers(WallType type)
         {
             var layers = type.GetCompoundStructure();
             if (layers == null || !layers.IsVerticallyHomogeneous())

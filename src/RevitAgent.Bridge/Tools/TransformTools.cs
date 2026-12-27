@@ -225,6 +225,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var before = ids.ToDictionary(id => id, Side);
+            var walls = ids.Select(id => doc.GetElement(id)).OfType<Wall>().Select(w => (w.Id, Turn: new WallTurn(w))).ToList();
             return ModelEdit.Run(
                 doc,
                 Tool,
@@ -234,7 +235,7 @@ namespace RevitAgent.Bridge.Tools
                     {
                         if (e is Wall wall)
                         {
-                            wall.Flip();
+                            WallTurn.Turn(wall);
                         }
                         else if (facing)
                         {
@@ -256,15 +257,29 @@ namespace RevitAgent.Bridge.Tools
                         notes.Add("Revit gave no error but did not " + action.Replace('_', ' ') + ": " + Listed(held) + ".");
                     }
 
+                    notes.AddRange(walls.Select(w => (w.Id, Moved: w.Turn.Moved(doc))).Where(w => w.Moved != null).GroupBy(w => w.Moved, w => Label(doc, w.Id)).Select(g => "Wall " + Listed(g.ToList()) + ": " + g.Key + "."));
+                    var inserts = walls.SelectMany(w => w.Turn.Turned(doc)).Where(id => !ids.Contains(Ids.Make(id))).ToList();
+                    if (inserts.Count > 0)
+                    {
+                        notes.Add("Doors and windows that turned with their wall: " + string.Join(", ", inserts.Take(MaxShown)) + (inserts.Count > MaxShown ? " (+" + (inserts.Count - MaxShown) + " more)" : string.Empty) + ". Pass those that must open as before to " + action + ".");
+                    }
+
                     return NewElements.WithNotes(
                         new WireObject
                         {
                             { "action", action },
                             { "count", ids.Count },
-                            { "elements", ids.Take(MaxShown).Select(id => new WireObject { { "id", Ids.Of(id) }, { "name", Describe.SafeName(doc.GetElement(id)) }, { "flipped", Side(id) } }).ToList() },
+                            { "elements", ids.Take(MaxShown).Select(id => Row(doc.GetElement(id), Side(id))).ToList() },
                         },
                         notes);
                 });
+        }
+
+        private static WireObject Row(Element e, bool flipped)
+        {
+            var row = new WireObject { { "id", Ids.Of(e.Id) }, { "name", Describe.SafeName(e) }, { "flipped", flipped } };
+            WallSides.Describe(e, row);
+            return row;
         }
 
         private static Line Axis(XYZ at, XYZ up) => Line.CreateBound(at, at + up);

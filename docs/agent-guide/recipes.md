@@ -311,6 +311,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "flip_facing", "ids": [5001] } }
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "attach_top", "ids": [1001, 1002], "target": 4001 } }
    ```
+   `flip_facing` of a wall changes its outer side, for example after `outer_side_inside` of `model_check`. The body stays in its place (the core, when the Location Line belongs to it); `notes` say what moved and which doors and windows turned with the wall.
    `attach_top`, `attach_base` and `detach` need Revit 2026: the API of older versions cannot attach walls, so give a wall its shape when you create it (step 3). The result lists what each wall is attached to.
 5. **True North** (the model does not move; a plan turns only when its Orientation is True North, see step 2):
    ```json

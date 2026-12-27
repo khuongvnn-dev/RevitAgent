@@ -81,9 +81,11 @@ namespace RevitAgent.Bridge.Tools
                     continue;
                 }
 
+                // Of a single layer nobody sees the sides; but with a face as its line the turn decides where the wall stands.
                 var type = walls[0].WallType;
                 var turned = placement.Flip;
-                if (turned ? Matters(type) || Math.Abs((2 * placement.Depth) - placement.Width) > CreateModelKinds.Millimeter : outside.Side == null && Matters(type))
+                var shows = Matters(type) && !(IsSame(type) && type.GetCompoundStructure() is not { LayerCount: > 1 });
+                if (turned ? shows || Math.Abs((2 * placement.Depth) - placement.Width) > CreateModelKinds.Millimeter : outside.Side == null && shows)
                 {
                     told.Add((item, turned, turned || walls.Count > 1 ? null : OuterSideText.Direction(walls[0].Orientation.X, walls[0].Orientation.Y)));
                 }
