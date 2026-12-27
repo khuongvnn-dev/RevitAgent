@@ -26,9 +26,17 @@ public static class HostInstance
     public static string WorkName { get; } = NameFor(@"Local\RevitAgent.Working", AppContext.BaseDirectory);
 
     /// <param name="folder">Null for the usual data folder.</param>
-    public static string NameFor(string name, string? folder) => string.IsNullOrEmpty(folder)
+    public static string NameFor(string name, string? folder) => IsUsual(folder)
         ? name
-        : name + "." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant())))[..16];
+        : name + "." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Plain(folder!))))[..16];
+
+    /// <summary>
+    /// The usual data folder, also when REVITAGENT_HOME writes it out. Under a name of its own, the Shim did not see the dashboard of
+    /// that folder and ran a second gateway on the same data: the owner saw no AI at work, and was not asked in the dashboard.
+    /// </summary>
+    private static bool IsUsual(string? folder) => string.IsNullOrEmpty(folder) || Plain(folder) == Plain(AgentPaths.UsualRoot);
+
+    private static string Plain(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant();
 
     /// <summary>How the Shim starts the dashboard.</summary>
     public static string StartArguments { get; } = ArgumentsFor(Home);
@@ -36,12 +44,12 @@ public static class HostInstance
     /// <param name="folder">Null for the usual data folder. Another one is named: a program that the desktop starts does not get the environment of the one that asked for it.</param>
     public static string ArgumentsFor(string? folder)
     {
-        if (string.IsNullOrEmpty(folder))
+        if (IsUsual(folder))
         {
             return "--minimized";
         }
 
-        var full = Path.GetFullPath(folder);
+        var full = Path.GetFullPath(folder!);
         return $"--minimized --home \"{full}{(full.EndsWith('\\') ? "\\" : string.Empty)}\"";
     }
 
