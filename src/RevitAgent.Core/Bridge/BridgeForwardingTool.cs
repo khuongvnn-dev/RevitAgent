@@ -356,7 +356,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// While the Bridge call waits on Revit (e.g. a model opening), answers informational dialogs that match a rule — the
     /// same rules as the readiness gate — and, in a Revit this gateway launched, presses the safe-dismiss button (Close /
     /// Cancel / Later, <see cref="SafeDismissPolicy"/>) of a harmless dialog in the way. Forbidden dialogs are never touched.
-    /// At most two tries per dialog window. A tool without <see cref="BridgeToolDefinition.WatchDialogs"/> only gets Revit's save
+    /// At most two presses per dialog window. A tool without <see cref="BridgeToolDefinition.WatchDialogs"/> only gets Revit's save
     /// reminder out of its way, which a call before it left open.
     /// What stays open for <see cref="DialogPatience"/> needs a person (always so in a Revit that the owner opened): the call is given back,
     /// or the AI would wait for minutes without knowing why.
@@ -385,9 +385,13 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 var skip = attempts.Where(a => a.Value >= 2).Select(a => a.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var h in await Task.Run(() => _readiness!.AnswerRuledDialogs(pid, skip), ct).ConfigureAwait(false))
                 {
-                    attempts[h.Hwnd] = attempts.GetValueOrDefault(h.Hwnd) + 1;
+                    handled.RemoveAll(before => before.Hwnd == h.Hwnd && before.Method == HandledDialog.NotPressed);
                     handled.Add(h);
                     skip.Add(h.Hwnd); // a rule just answered it: not safe-dismissed in the same pass
+                    if (h.Method != HandledDialog.NotPressed) // on a busy PC a dialog is there before its buttons are: that look is no try
+                    {
+                        attempts[h.Hwnd] = attempts.GetValueOrDefault(h.Hwnd) + 1;
+                    }
                 }
 
                 foreach (var h in await Task.Run(() => _readiness!.SafeDismissDialogs(pid, Name, skip), ct).ConfigureAwait(false))

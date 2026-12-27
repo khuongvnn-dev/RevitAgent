@@ -44,6 +44,30 @@ public class DocOpenDialogWatchTests
         Assert.Contains(readiness.Skips, skip => skip.Contains("0xABC")); // after two tries the window is skipped
     }
 
+    /// <summary>Seen live on a busy PC: the dialog was there before its buttons were, two looks at it used up both tries, and nobody pressed it.</summary>
+    [Fact]
+    public async Task ADialogWithoutButtonsYet_IsLookedAtAgain_UntilItsButtonIsPressed()
+    {
+        var pressed = new HandledDialog { Hwnd = "0xABC", Title = "Unresolved References", Button = "Ignore and continue", By = "rule: unresolved-references", Method = "tdm_click_button", DialogClosed = true };
+        var notYet = pressed with { Method = HandledDialog.NotPressed, DialogClosed = false, Error = "no buttons readable" };
+        var readiness = new WatchOnlyReadiness(pressed) { NotYet = notYet, LooksWithoutButtons = 3 };
+        var pipe = BridgeClientProtocolTests.NewPipeName();
+        var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(8)); // five looks, 1.5 s apart
+            return "{\"id\":\"x\",\"ok\":true,\"result\":{\"opened\":true}}";
+        });
+
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, pipe, configure: s => s.AddSingleton<IRevitReadiness>(readiness));
+        var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync("doc_open", JsonSerializer.SerializeToElement(new { pid = Pid, path = Path.Combine(paths.RunsDir, "r1", "model.rvt") }), "t", CancellationToken.None);
+        await server;
+
+        Assert.False(r.IsError, (r.Content[0] as TextContent)?.Text);
+        var handled = r.Structured!.Value.GetProperty("handled_dialogs").EnumerateArray().ToList();
+        Assert.All(handled, h => Assert.True(h.GetProperty("dialog_closed").GetBoolean())); // the looks without a button are no news once it is pressed
+        Assert.NotEmpty(handled);
+    }
+
     [Theory]
     [InlineData("doc_info")]
     [InlineData("family_search")] // lists the families of a model that is open already
@@ -288,6 +312,11 @@ public class DocOpenDialogWatchTests
 
         public bool Clears { get; init; }
 
+        /// <summary>What the first <see cref="LooksWithoutButtons"/> looks give instead of the answered dialog.</summary>
+        public HandledDialog? NotYet { get; init; }
+
+        public int LooksWithoutButtons { get; init; }
+
         public bool ClearsByItself(int pid) => Clears;
 
         public ConcurrentQueue<int> Pids { get; } = new();
@@ -306,7 +335,7 @@ public class DocOpenDialogWatchTests
         {
             Pids.Enqueue(pid);
             Skips.Enqueue(skipHwnds is null ? new HashSet<string>() : new HashSet<string>(skipHwnds));
-            return dialog is null || skipHwnds?.Contains(dialog.Hwnd) == true ? Array.Empty<HandledDialog>() : new[] { dialog };
+            return dialog is null || skipHwnds?.Contains(dialog.Hwnd) == true ? Array.Empty<HandledDialog>() : new[] { Pids.Count <= LooksWithoutButtons ? NotYet! : dialog };
         }
 
         public RevitSnapshot Detect(int pid) => new(pid, true, "Revit", null, Blocker is null ? [] : [Blocker]);

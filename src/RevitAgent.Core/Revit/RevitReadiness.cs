@@ -952,7 +952,7 @@ public sealed class RevitReadiness : IRevitReadiness
             var why = matches.Count == 0
                 ? details.Buttons.Count == 0 ? $"no buttons readable ({details.Source}{(details.Note is null ? string.Empty : "; " + details.Note)})" : $"'{rule.Press}' not among the buttons"
                 : matches.Count > 1 ? $"'{rule.Press}' is ambiguous" : $"button '{matches[0].Text}' is disabled";
-            return new HandledDialog { Hwnd = window.HwndHex, Title = window.Title, Button = rule.Press, By = "rule: " + rule.Id, Method = "none", DialogClosed = false, Error = why };
+            return new HandledDialog { Hwnd = window.HwndHex, Title = window.Title, Button = rule.Press, By = "rule: " + rule.Id, Method = HandledDialog.NotPressed, DialogClosed = false, Error = why };
         }
 
         var handled = Click(window, matches[0], "rule: " + rule.Id, TimeSpan.FromSeconds(3));
