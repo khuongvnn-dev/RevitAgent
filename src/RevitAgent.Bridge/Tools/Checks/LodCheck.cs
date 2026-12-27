@@ -31,10 +31,10 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 LodGrade grade;
                 List<string> requirements;
-                var why = new List<string>();
+                var (why, unmeasured) = (new List<string>(), new Dictionary<string, string>());
                 try
                 {
-                    var facts = FactsOf(run, e, measures, why);
+                    var facts = FactsOf(run, e, measures, why, unmeasured);
                     (grade, requirements) = (LodRules.Grade(facts), facts.RequirementsFailed);
                 }
                 catch (RevitException ex)
@@ -52,6 +52,17 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 group.Why.AddRange(why.Take(MaxPlaces - group.Why.Count));
+                foreach (var rule in grade.Unknown)
+                {
+                    var reason = (rule.Id, unmeasured.TryGetValue(rule.Id, out var text) ? text : LodRules.WhyNotMeasured(rule.Id));
+                    if (!group.Unmeasured.TryGetValue(reason, out var ids))
+                    {
+                        group.Unmeasured[reason] = ids = new List<long>();
+                    }
+
+                    ids.Add(Ids.Of(e.Id));
+                }
+
                 group.Ids.Add(Ids.Of(e.Id));
                 group.Types.Add(e.Document.GetElement(e.GetTypeId())?.Name ?? string.Empty);
             }
@@ -144,6 +155,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Summary["seconds_by_rule"] = seconds;
             }
 
+            if (measures.Swallowed.Count > 0)
+            {
+                result.Summary["without_own_solid"] = new WireObject { { "elements", measures.Swallowed.Count }, { "ids", measures.Swallowed.Take(MaxIds).ToList() } };
+                result.Notes.Add("without_own_solid: a join gave the whole volume of these beams and columns to the wall or beam around them. They were measured as they were placed; a quantity take-off finds no volume for them.");
+            }
+
             run.NameMissingLinks(result); // what is in them may be what an element stands on
             if (run.Sources.Count > 1)
             {
@@ -156,7 +173,8 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>Everything the grading table asks for. A new rule gets its fact here.</summary>
         /// <param name="why">Gets where a rule fails: the place and the nearest neighbour.</param>
-        private static LodFacts FactsOf(CheckRun run, Element e, LodMeasures measures, List<string> why)
+        /// <param name="unmeasured">Gets why a rule has no answer.</param>
+        private static LodFacts FactsOf(CheckRun run, Element e, LodMeasures measures, List<string> why, Dictionary<string, string> unmeasured)
         {
             var type = e.Document.GetElement(e.GetTypeId()) as ElementType;
             var category = e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id);
@@ -203,7 +221,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             facts.CarriesItsOwnLook = !facts.HasMaterial && IsRenderContent(e, type);
-            measures.Fill(e, category, facts, why);
+            measures.Fill(e, category, facts, why, unmeasured);
             return facts;
         }
 
@@ -232,6 +250,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (group.Grade.Unknown.Count > 0)
             {
                 o["not_measured"] = group.Grade.Unknown.Select(r => r.Id).ToList();
+                o["not_measured_because"] = group.Unmeasured.OrderByDescending(u => u.Value.Count).Take(MaxIds)
+                    .Select(u => new WireObject { { "rule", u.Key.Rule }, { "reason", u.Key.Reason }, { "elements", u.Value.Count }, { "ids", u.Value.Take(MaxIds).ToList() } }).ToList();
             }
 
             if (group.Why.Count > 0)
@@ -257,6 +277,9 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             /// <summary>Id, rule and place of the first ones that fail.</summary>
             public List<string> Why { get; } = new List<string>();
+
+            /// <summary>The elements for each rule without an answer and its reason.</summary>
+            public Dictionary<(string Rule, string Reason), List<long>> Unmeasured { get; } = new Dictionary<(string Rule, string Reason), List<long>>();
 
             public SortedSet<string> Types { get; } = new SortedSet<string>(System.StringComparer.Ordinal);
 

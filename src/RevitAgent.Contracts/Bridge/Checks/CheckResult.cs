@@ -84,7 +84,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>Whether <paramref name="id"/> was named as something that could not be looked at.</summary>
-        public bool IsNotChecked(object id) => _told.Any(t => Equals(t.Id, id));
+        public bool IsNotChecked(object id) => WhyNotChecked(id) != null;
+
+        /// <summary>The first reason why <paramref name="id"/> could not be looked at; null when nothing was in the way.</summary>
+        public string? WhyNotChecked(object id) => _told.Where(t => Equals(t.Id, id)).Select(t => t.Reason).FirstOrDefault();
 
         /// <summary>
         /// Does the work for one element or one pair. An error in it is told for this one only, and the check goes on with the next: a single broken

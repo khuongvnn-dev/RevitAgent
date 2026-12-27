@@ -143,12 +143,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                 .Concat(solid.Faces.Cast<Face>().Where(f => !(f is PlanarFace || f is CylindricalFace)).SelectMany(f => f.Triangulate()?.Vertices ?? Enumerable.Empty<XYZ>()));
 
         /// <summary>The solids with the name of their sub-category, null for what belongs to the category itself.</summary>
-        public static List<(Solid Solid, string? Part)> Parts(ModelSource source, Element e)
+        /// <param name="read">Another geometry of the element than the one it has now.</param>
+        public static List<(Solid Solid, string? Part)> Parts(ModelSource source, Element e, Func<GeometryElement?>? read = null)
         {
             var result = new List<(Solid Solid, string? Part)>();
             try
             {
-                Collect(e.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine }));
+                Collect(read != null ? read() : e.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine }));
             }
             catch (RevitException ex)
             {
@@ -181,6 +182,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
         }
+
+        /// <summary>
+        /// The surface of a beam or column as it was placed, before joins and cuts. One that lies wholly inside a wall or another beam and is joined to it
+        /// has no solid left: Revit counts its volume to the other one.
+        /// </summary>
+        public static TriMesh MeshBeforeJoins(ModelSource source, FamilyInstance f) =>
+            Mesh(source, f, Parts(source, f, () => f.GetOriginalGeometry(new Options { DetailLevel = ViewDetailLevel.Fine })?.GetTransformed(f.GetTransform())).Select(p => p.Solid).ToList());
 
         /// <summary>The flat and round faces of a host with their edges; faces of another form are left out, and then the way through may stay unclear.</summary>
         public static List<HostFace> Faces(ModelSource source, Element e)

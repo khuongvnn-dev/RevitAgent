@@ -22,6 +22,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             "OST_PipeAccessory", "OST_DuctAccessory", "OST_GenericModel", "OST_Site", "OST_Doors", "OST_Windows",
         };
 
+        /// <summary>A beam may lie this far beside the line it was placed on.</summary>
+        private const double Astray = 1;
+
         private static readonly HashSet<string> Stairs = new HashSet<string> { "OST_StairsRuns", "OST_StairsLandings" };
 
         private readonly CheckRun _run;
@@ -51,7 +54,32 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>The surface of an element with its shared nested families, and of a run with its insulation.</summary>
-        public static TriMesh MeshOf(ModelSource source, Element e)
+        public static TriMesh MeshOf(ModelSource source, Element e) => MeshOf(source, e, out _);
+
+        /// <param name="isSwallowed">A join left it without a solid of its own, so this is its body before the join.</param>
+        public static TriMesh MeshOf(ModelSource source, Element e, out bool isSwallowed)
+        {
+            var mesh = MeshNow(source, e);
+            isSwallowed = false;
+            if (mesh.Count > 0 || mesh.IsPartial || !(e is FamilyInstance member) || !(CheckRun.Is(e, BuiltInCategory.OST_StructuralFraming) || CheckRun.Is(e, BuiltInCategory.OST_StructuralColumns)))
+            {
+                return mesh;
+            }
+
+            var before = HostSolids.MeshBeforeJoins(source, member);
+            isSwallowed = before.Around is { } box && Placed(member).All(p => box.Grown(Astray).Overlaps(new Box(source.Point(p), source.Point(p))));
+            return isSwallowed ? before : mesh;
+        }
+
+        /// <summary>Where it was placed; its body has to be there.</summary>
+        private static IEnumerable<XYZ> Placed(FamilyInstance member) => member.Location switch
+        {
+            LocationCurve { Curve: { IsBound: true } line } => new[] { line.GetEndPoint(0), line.GetEndPoint(1) },
+            LocationPoint at => new[] { new XYZ(at.Point.X, at.Point.Y, member.get_BoundingBox(null)?.Min.Z ?? at.Point.Z) },
+            _ => Enumerable.Empty<XYZ>(),
+        };
+
+        private static TriMesh MeshNow(ModelSource source, Element e)
         {
             var parts = e is FamilyInstance family ? HostSolids.Whole(family).Cast<Element>().ToList()
                 : MepReader.IsRun(e) ? Covers(source, e).Concat(new[] { e }).ToList()
