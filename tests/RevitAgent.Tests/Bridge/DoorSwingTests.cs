@@ -149,4 +149,16 @@ public class DoorSwingTests
         return new DoorSwing.Arc(hinge, Width, 90, [.. new[] { 0, 0.5, 1 }.Select(t => t * Math.PI / 2)
             .Select(a => new[] { hinge[0] - (Math.Sign(x) * Width * Math.Cos(a)), hinge[1] + (side * Width * Math.Sin(a)) })]);
     }
+
+    /// <summary>A check that was not allowed to look closer says so, and does not send the agent to a tool that is refused for the same reason.</summary>
+    [Fact]
+    public void WithoutTheRightToMakeAPlan_TheReasonSaysWhatIsMissing()
+    {
+        var why = DoorSwing.NoPlanMayBeMade("Level 1");
+        Assert.Contains("'Level 1'", why, StringComparison.Ordinal);
+        Assert.Contains("no temporary one was made", why, StringComparison.Ordinal);
+        Assert.Contains("sandbox copy", why, StringComparison.Ordinal);
+        Assert.Contains(RevitAgent.Core.Policy.ActionGuard.DashboardSwitch, why, StringComparison.Ordinal);
+        Assert.DoesNotContain("view_export_image", why, StringComparison.Ordinal);
+    }
 }

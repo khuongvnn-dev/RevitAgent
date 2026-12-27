@@ -175,9 +175,9 @@ public class LookToolTests
         Assert.Equal("view_export_image", Assert.Single(calls).Tool);
     }
 
-    /// <summary>The same rule as for the changing tools: only the owner's switch in level Auto lifts it.</summary>
+    /// <summary>The owner's switch "Edit copies only" is about the changing tools: a tool that reads gets no transaction in an original without it either.</summary>
     [Fact]
-    public async Task TheOwnersSwitch_CountsAsForTheChangingTools()
+    public async Task TheOwnersSwitch_DoesNotLetALookIntoAnOriginal()
     {
         var (r, calls) = await Ask("""{"ids":[5]}""", _ => """{"title":"model","path":"C:\\Projects\\model.rvt"}""", sp =>
         {
@@ -185,8 +185,8 @@ public class LookToolTests
             policy.EnforceSandbox = false;
             policy.AllowAuto(TimeSpan.FromHours(1));
         });
-        Assert.False(r.IsError, r.Structured?.GetRawText());
-        Assert.Equal("view_export_image", Assert.Single(calls).Tool);
+        Assert.Equal(GatewayErrorCodes.SandboxViolation, r.ErrorCode);
+        Assert.Equal("doc_info", Assert.Single(calls).Tool);
     }
 
     /// <summary>What the Bridge checks once more in a Revit that the gateway launched.</summary>

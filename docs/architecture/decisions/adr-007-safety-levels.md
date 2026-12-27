@@ -34,6 +34,7 @@
    - In a Revit of the gateway they are refused while a known original is the active model. Its save guard keeps the file as it is, but an original can be opened by hand there, and in a central model other people see the work before anything is saved.
    - A file dialog takes a full path in its file name box, its main button, *Cancel*, file types and check boxes, nothing else (`FileDialogGuard`). Files are saved only in the run folder; Revit files outside it are not opened. The file list, address bar, *Delete*, *Tools* and keys are refused.
    - Recent files are not opened, by a click or by a command.
+   - A tool of permission Read that starts a transaction, also one that is always rolled back, needs what a changing tool needs: a sandbox copy, and *Let AI act* in a Revit that the user started. *Edit copies only* does not lift it: it is about changing originals, and a call that only looks has no reason to.
    - A Revit that was started without the save guard of the Bridge (in Auto with *Edit copies only* off, or without the Bridge) gets no input and no command as long as only copies may be edited.
 8. **Settings files in plain text carry a seal** (`OwnerSeal`): run folder, allowed add-ins, schedule and Telegram settings. A file that RevitAgent did not write, or that was changed by hand, is not used. The first start of this version accepts the files that are there, once.
 

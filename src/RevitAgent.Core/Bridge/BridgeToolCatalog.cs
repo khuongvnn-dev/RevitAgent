@@ -27,9 +27,10 @@ public sealed record BridgeToolServices(GatewayPolicy Policy, AgentPaths Paths, 
 /// is on, the gateway first asks the Bridge (doc_info) which file the <c>document</c> argument resolves to, refuses with
 /// SANDBOX_VIOLATION unless that file is inside the sandbox, and forwards <c>document</c> pinned to that full path.</param>
 /// <param name="Picture">The PNG that goes with an answer, for the agent to see; null when the answer has none.</param>
-/// <param name="SandboxWhen">The same as <paramref name="SandboxDocument"/>, for the calls (prepared arguments) for which it is true.</param>
-/// <param name="TellCopy">For the calls for which it is true the gateway looks in the same way whether the document is a sandbox copy, and tells the
-/// Bridge (<see cref="Contracts.Bridge.Checks.CheckVocabulary.OnCopy"/>), which can do more there. Another document is no error: the call goes on without.</param>
+/// <param name="SandboxWhen">For a tool of permission Read: the calls (prepared arguments) for which its Bridge side starts a transaction, also one that
+/// is rolled back. They need "Let AI act" in a Revit that the user started, and a sandbox copy whatever the owner's switch "Edit copies only" says.</param>
+/// <param name="TellCopy">For the calls for which it is true the gateway looks whether both hold, and tells the Bridge
+/// (<see cref="Contracts.Bridge.Checks.CheckVocabulary.OnCopy"/>), which can do more then. If not, that is no error: the call goes on without.</param>
 public sealed record BridgeToolDefinition(
     string Name,
     ToolPermission Permission,
@@ -118,7 +119,7 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.DocExport,
             ToolPermission.Read,
-            "Export views and sheets to PDF or DWG, or the model to IFC, as new files in the run folder. The model is not changed. Returns the file paths.",
+            "Export views and sheets to PDF or DWG, or a sandbox copy to IFC, as new files in the run folder. The model is not changed. Returns the paths.",
             s => s
                 .String("document", EditDocArg)
                 .String("format", "pdf and dwg need views.", required: true, enumValues: EditVocabulary.ExportFormats)
@@ -129,7 +130,8 @@ public static class BridgeToolCatalog
                 .String("folder", "In runs or captures (default: the run's evidence)."),
             TimeoutSeconds: 900,
             Prepare: EditToolSupport.PrepareExport,
-            WatchDialogs: true),
+            WatchDialogs: true,
+            SandboxWhen: EditToolSupport.IsIfc),
 
         new BridgeToolDefinition(
             BridgeToolNames.ModelListCategories,

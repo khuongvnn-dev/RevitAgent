@@ -61,7 +61,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     {
         var pid = call.RequireInt("pid");
         var args = BridgeToolCatalog.ForwardedArgs(call.Arguments);
-        var stillAllowed = StillAllowed(pid, () => NeedsCopy(args) || args[CheckVocabulary.OnCopy] is not null);
+        var stillAllowed = StillAllowed(pid, () => NeedsCopy(args), () => args[CheckVocabulary.OnCopy] is not null);
         if (_definition.Prepare is not null)
         {
             args = _definition.Prepare(call, args, _services);
@@ -143,6 +143,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             {
                 if (NeedsCopy(args))
                 {
+                    _services.Actions?.EnsureGrant(CopyRule.What, pid); // nobody has asked yet when the tool has the permission Read
                     args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
                 }
                 else if (_definition.TellCopy?.Invoke(args) == true)
@@ -180,21 +181,24 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// The checks of the start of the call once more, for the moment it is sent: it may have waited for another call or a progress
     /// window, and the owner may have lowered the limits, ended level Auto or taken "Let AI act" back meanwhile.
     /// </summary>
-    private Action StillAllowed(int pid, Func<bool> needsCopy)
+    /// <param name="needsCopy">The call starts a transaction, whatever permission its tool has.</param>
+    /// <param name="mayUseCopy">The Bridge was told that it may start one (<see cref="BridgeToolDefinition.TellCopy"/>).</param>
+    private Action StillAllowed(int pid, Func<bool> needsCopy, Func<bool> mayUseCopy)
     {
         var policy = _services.Policy;
         var (level, copiesOnly) = (policy.Level, policy.CopiesOnly);
         return () =>
         {
             policy.EnsureAllowed(this);
-            if (Permission < ToolPermission.Interact && !needsCopy())
+            var told = mayUseCopy();
+            if (Permission < ToolPermission.Interact && !told && !needsCopy())
             {
                 return;
             }
 
-            if (Permission >= ToolPermission.Interact)
+            if (!told)
             {
-                _services.Actions?.EnsureGrant(Name, pid);
+                _services.Actions?.EnsureGrant(CopyRule.What, pid);
             }
 
             if (Permission == ToolPermission.Interact)
@@ -202,7 +206,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 _services.Input?.EnsureSaveGuard(pid, Name);
             }
 
-            if ((policy.CopiesOnly && !copiesOnly) || (policy.Level == SafetyLevel.Safe && level != SafetyLevel.Safe))
+            if ((policy.CopiesOnly && !copiesOnly) || (policy.Level == SafetyLevel.Safe && level != SafetyLevel.Safe) || (told && !MayAct(pid)))
             {
                 throw GatewayException.Denied($"The owner took rights back while '{Name}' waited for Revit pid {pid}; it did NOT run. Look at gateway_get_info, then decide whether to call it again.", new { started = false });
             }
@@ -218,8 +222,19 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
     private bool NeedsCopy(JsonObject args) => _definition.SandboxDocument || _definition.SandboxWhen?.Invoke(args) == true;
 
+    private bool MayAct(int pid) => _services.Actions?.MayAct(pid) != false;
+
+    /// <summary>What the calls that need a sandbox copy are called in an error, why they need one, and the way out.</summary>
+    private (string What, string Why, string WayOut) CopyRule => Name switch
+    {
+        BridgeToolNames.ViewExportImage => (Name + " with ids or points", "makes a temporary view", Contracts.Bridge.Look.LookWords.WayOut),
+        BridgeToolNames.DocExport => (Name + " to ifc", EditVocabulary.IfcNeeds, EditVocabulary.IfcWayOut),
+        _ => (Name, "changes the model", "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document."),
+    };
+
     /// <summary>
-    /// Model-changing tools work on sandbox copies only. The Bridge does not know the sandbox root, so the gateway asks it
+    /// Model-changing tools work on sandbox copies only, unless the owner allows originals (<see cref="GatewayPolicy.CopiesOnly"/>). A tool of
+    /// permission Read that starts a transaction gets no original at all: who may only read expects none, not even one that is rolled back. The Bridge does not know the sandbox root, so the gateway asks it
     /// (doc_info) which document the <c>document</c> argument resolves to and checks that file: the document's path, or for a
     /// copy detached from central (no path until saved) the sandbox file doc_open opened it from (<c>opened_from</c>).
     /// <c>document</c> is then pinned to that full path, which the Bridge matches exactly, so the call cannot land on
@@ -227,7 +242,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// </summary>
     private async Task<JsonObject> PinSandboxDocumentAsync(int pid, JsonObject args, CancellationToken cancellationToken)
     {
-        if (!_services.Policy.CopiesOnly)
+        if (!_services.Policy.CopiesOnly && Permission >= ToolPermission.Interact)
         {
             return args;
         }
@@ -241,14 +256,13 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         var info = await _client.CallAsync(pid, BridgeToolNames.DocInfo, JsonSerializer.SerializeToElement(probe), DocumentProbeBudget, cancellationToken).ConfigureAwait(false);
         var title = Text(info, "title") ?? "(untitled)";
         var file = Text(info, "path") ?? Text(info, "opened_from");
-        var isLook = Name == BridgeToolNames.ViewExportImage;
-        var rule = isLook ? "with ids or points makes a temporary view and works on sandbox copies only" : "changes the model and works on sandbox copies only";
-        var wayOut = isLook ? Contracts.Bridge.Look.LookWords.WayOut : "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.";
+        var (what, why, wayOut) = CopyRule;
+        var rule = $"{what} {why} and works on sandbox copies only";
         if (file is null)
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} {rule}. '{title}' has no file path (never saved, or not opened by doc_open), so it cannot be verified as a sandbox copy. {wayOut}",
+                $"{rule}. '{title}' has no file path (never saved, or not opened by doc_open), so it cannot be verified as a sandbox copy. {wayOut}",
                 new { document = title });
         }
 
@@ -256,7 +270,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} {(Name == BridgeToolNames.CommandPost ? "works on the active document, which must be a sandbox copy" : rule)}: '{file}' is outside the gateway sandbox. {wayOut}",
+                $"{(Name == BridgeToolNames.CommandPost ? Name + " works on the active document, which must be a sandbox copy" : rule)}: '{file}' is outside the gateway sandbox. {wayOut}",
                 new { document = title, path = file });
         }
 
@@ -270,10 +284,18 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         return args;
     }
 
-    /// <summary>Adds <see cref="CheckVocabulary.OnCopy"/> when the document passes the same check as that of a tool that changes it; else the call goes on without.</summary>
+    /// <summary>
+    /// Adds <see cref="CheckVocabulary.OnCopy"/> when the Bridge may start a transaction: the document is a sandbox copy, in a Revit that the
+    /// gateway launched or that the owner has released. Else the call goes on without.
+    /// </summary>
     private async Task<JsonObject> TellCopyAsync(int pid, JsonObject args, CancellationToken cancellationToken)
     {
         args.Remove(CheckVocabulary.OnCopy); // the limits may have changed since the first try
+        if (!MayAct(pid))
+        {
+            return args;
+        }
+
         try
         {
             args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
