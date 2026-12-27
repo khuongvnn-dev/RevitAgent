@@ -28,6 +28,11 @@ namespace RevitAgent.Bridge.Tools
 
         public static object? RawValue(Parameter p)
         {
+            if (MepFlowReader.MustWait(p))
+            {
+                return null;
+            }
+
             switch (p.StorageType)
             {
                 case StorageType.String: return p.AsString();
@@ -42,7 +47,7 @@ namespace RevitAgent.Bridge.Tools
         {
             try
             {
-                return p.StorageType == StorageType.String ? p.AsString() : p.AsValueString();
+                return p.StorageType == StorageType.String ? p.AsString() : MepFlowReader.MustWait(p) ? null : p.AsValueString();
             }
             catch (Exception)
             {

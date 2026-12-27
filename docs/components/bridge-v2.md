@@ -139,6 +139,12 @@ within `tolerance`. A difference: an open end elsewhere than asked, a run beside
 joining an end within the tolerance changed it), an end that was connected when its item was done and is open after the commit. Runs named in
 `element` are not in `also_changed`: `notes` and `connections` tell what became of them.
 
+**Nothing that Revit calculates about a network is read inside a transaction.** `Connector.Direction`, `Flow`, `PressureDrop` and the like, the flow
+of a system and the `RBS_*_FLOW`, `_VELOCITY` and `_PRESSURE` parameters are results. Asked for after the call has changed the network, Revit 2024 waited
+for its own calculation for ever: no CPU, no answer, everything unsaved lost. `Tools/MepFlowReader.cs` is the one file that may name them, and it
+reads once, before the first change; `ParameterReader` leaves such a value out while a transaction is open. The side of a tee comes from what is
+connected (`Contracts/Bridge/Mep/MepFlow.cs`: roles of equipment and terminals, system classification). `CalculatedFlowGuardTests` scans the source for new ones.
+
 **Source of sizes.** `source` of an item or a change is kept on the element in Extensible Storage (`Tools/SourceStore.cs`, schema id in
 `Contracts/Bridge/ElementSource.cs`; everybody reads, vendor RVAG writes). `model_get_element` returns it (null: none);
 `model_query_elements` has it under the name `@source` in `fields`, `filters` and `group_by` (`Tools/QueryReader.cs`), a filter on it also without
