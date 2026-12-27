@@ -90,8 +90,8 @@ public static class BridgeToolCatalog
             BridgeToolNames.DocClose,
             ToolPermission.Write,
             "Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). Revit cannot close the active document through the API: " +
-            "if the target is the active document, pass activate_other=true to first switch to another ALREADY-open document (activate_document names which; it never opens a file), " +
-            "otherwise you get CONFLICT with guidance. The only open document cannot be closed this way (close Revit with revit_close). " +
+            "if the target is the active document, pass activate_other=true to first switch to another ALREADY-open document (activate_document names which), " +
+            "otherwise you get CONFLICT with guidance. When no other one has a file, a Revit that the gateway launched gets an empty helper project instead; in the user's own Revit it stays open. " +
             "Identify the document by path or title (doc_list_open); default is the active document. save=true is rejected (VALIDATION_FAILED)." + Requires,
             s => s
                 .String("path", "Full path of the open document to close.")
@@ -581,6 +581,12 @@ public static class BridgeToolCatalog
         if (keys.Length == 1)
         {
             args["document"] = keys[0];
+        }
+
+        args.Remove(RevitAgent.Contracts.Bridge.ClosePlan.HelperFolder); // not an argument of callers
+        if (call.GetBool("activate_other") && services.Actions is { } actions && call.RequireInt("pid") is var pid && actions.IsRevit(pid) && !actions.IsRevitOfUser(pid))
+        {
+            args[RevitAgent.Contracts.Bridge.ClosePlan.HelperFolder] = EmptyProjects.Folder(services.Paths);
         }
 
         return args;

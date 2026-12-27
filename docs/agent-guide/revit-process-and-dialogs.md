@@ -30,7 +30,7 @@ wrong pid can never make the gateway read or click another application's windows
 **Acting on the user's own Revit (action grant).** A Revit the gateway did not launch
 (`launched_by_gateway: false`) may always be *read*, but any tool with permission Interact or higher that targets it
 (by `pid`, or by `window` / `hwnd` that belongs to it: `ui_click`, `ui_type`, `ui_select`, `ui_toggle`, `ui_expand`,
-`ui_keys`, `ui_scroll`, `ui_run_script`, `command_post`, `view_activate`, `selection_set`, `doc_open`, `doc_close`,
+`ui_keys`, `ui_scroll`, `ui_run_script`, `command_post`, `view_activate`, `selection_set`, `doc_new`, `doc_open`, `doc_close`,
 `revit_wait_ready`, `revit_handle_dialog` and `scenario_run {pid}`) returns
 `PERMISSION_DENIED` until the user presses **"Let AI act"** on that Revit on the first page of the RevitAgent dashboard
 (15 min / 1 h / 4 h / until turned off; kept in Host memory only, ended with "Take back"). When you get it,
@@ -44,9 +44,10 @@ revit_list_instances                         → pick the pid (or, only if the u
 revit_wait_ready {pid}                       → ready, or MODAL_BLOCKED / TARGET_NOT_READY with details
 sandbox_copy_model {source_path}             → copy_path inside runs\<run_id>\ (original_unchanged: true)
 doc_open {pid, path: copy_path}              → (Bridge tools, package B)
+   or, for an empty project: doc_new {pid, template?, name?}  → makes the run, saves the file in it and opens it
 ... observe → act → verify (revit_wait_ready between long steps) ...
 doc_save  {pid}                                        → optional: saves the copy in place (save_as: a new file in the sandbox)
-doc_close {pid, path: copy_path}                       → closes the copy, never saves
+doc_close {pid, path: copy_path, activate_other: true} → closes the copy, never saves; also the last model (an empty helper project takes its place)
 revit_close {pid, discard_changes: true}              → only for a Revit the gateway launched
 ```
 
@@ -285,6 +286,8 @@ Launch arguments that name an existing file or folder, or a model / template / f
   .rft .txt .csv .tsv .xlsx .xls .json .xml .yaml .yml .ifc .dwg .dxf .dgn .sat .skp .nwc .nwd .pdf and images); the
   gateway's own data folder (config, audit, logs) is never copied.
   `CONFLICT` when the source changed during the copy (the copy is discarded).
+- `doc_new {pid, template?, name?, run_id?}` → a new project in the run, open and active: `{path, run_id, run_dir, template, template_unchanged}`.
+  `template` is a full path or a file name; without it, the default template of that Revit. Templates are only read.
 - `run_id` must be a single folder name under the runs folder: traversal (`..`, separators, drive paths) → `VALIDATION_FAILED`;
   every write is checked to stay inside the runs folder and not to pass through a junction/symlink (`SANDBOX_VIOLATION`).
 - Copies and their hashes are appended to `run-info.json` (evidence for "the original was not modified").

@@ -29,8 +29,8 @@ Development build path: `src\RevitAgent.Shim\bin\Debug\net10.0-windows\RevitAgen
 
 | Profile | Tools the model sees | Approx. tokens for tools + instructions |
 |---|---|---|
-| `core` (default) | 29: `gateway_get_info`, `revit_list_instances`, `revit_launch`, `revit_close`, `revit_list_dialogs`, `revit_handle_dialog`, `sandbox_copy_model`, `doc_open`, `doc_save`, `doc_export`, `model_query_elements`, `model_get_element`, `model_get_warnings`, `model_check`, `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `family_search`, `family_load_online`, `view_activate`, `view_export_image`, `ui_snapshot`, `ui_click`, `ui_type`, `ui_screenshot`, `human_ask`, `macro_list`, `macro_run` | ~8k |
-| `full` | all 75 | ~24.5k |
+| `core` (default) | 30: `gateway_get_info`, `revit_list_instances`, `revit_launch`, `revit_close`, `revit_list_dialogs`, `revit_handle_dialog`, `sandbox_copy_model`, `doc_new`, `doc_open`, `doc_save`, `doc_export`, `model_query_elements`, `model_get_element`, `model_get_warnings`, `model_check`, `model_set_values`, `model_create_elements`, `model_transform_elements`, `project_set_position`, `family_search`, `family_load_online`, `view_activate`, `view_export_image`, `ui_snapshot`, `ui_click`, `ui_type`, `ui_screenshot`, `human_ask`, `macro_list`, `macro_run` | ~8k |
+| `full` | all 77 | ~24.5k |
 
 A profile changes the tool list sent to the model, and a direct call to a tool outside it is refused with `NOT_FOUND` (`details: {profile, tool}`), the same for every client; macros and scenarios still run those tools internally. If the model must call a non-core tool directly (for example `schedule_read`, `ribbon_list_items`), use `full`. For a task that already has a macro (`create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule`; see [macros.md](macros.md)), call `macro_list` then `macro_run` ([macros.md](macros.md)): one call replaces about 15 UI steps. `gateway_get_info` reports `profile`, `tools_listed`, `tools_total`, a `hint` when tools are hidden, and the `macros` available.
 
@@ -172,7 +172,7 @@ Checked against official documentation, not run on this machine:
 Keeping context small:
 
 - Tokens go to three places: the tool list, the instructions, and tool output. The size of the Bridge add-in code costs nothing.
-- Do not `ui_snapshot` the whole Revit main window (large output, ~30 s). Snapshot an add-in window or dialog, or pass a `selector`/`ref` for the part you need; leave `interactive_only` at its default `true`.
+- A `ui_snapshot` of the Revit main window gives the ribbon first, but it is large and takes 10 to 20 s in a busy Revit. Snapshot an add-in window or dialog, or pass a `selector`/`ref` for the part you need; leave `interactive_only` at its default `true`.
 - Always set `limit` on `model_query_elements` (default 100) and list only the needed `fields`; use a small `limit` on `schedule_read` when you only check a few rows.
 - Lower `max_width` for `ui_screenshot` (default 1600 px); capture one control (`ref`/`selector`) instead of the whole window.
 - If a macro exists for the task, `macro_run` instead of assembling UI steps.
