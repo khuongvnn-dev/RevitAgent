@@ -222,14 +222,13 @@ namespace RevitAgent.Bridge.Tools
             var neighbours = Neighbours.OfItems(doc, items, unit);
             var bare = new BareNumbers(takesUnits: true);
             var (starts, pieces, sides) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces(MepFlowReader.Before(ctx, doc, items)), WallSides.OfCall(ctx, doc, unit, items));
-            var pause = NetworkPause.For(doc, items);
             void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces, sides);
             void Then(ModelEdit.FailureCollector failures)
             {
                 for (var n = 1; n < starts.Count; n++)
                 {
                     var step = n;
-                    ModelEdit.InTransaction(doc, Tool, () => Step(step), failures, pause);
+                    ModelEdit.InTransaction(doc, Tool, () => Step(step), failures);
                 }
 
                 CreateLater(created, failures);
@@ -237,8 +236,8 @@ namespace RevitAgent.Bridge.Tools
 
             WireObject ReadBack() => Result(doc, created, neighbours, unit);
             var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => starts.Count > 1 || items.Any(NeedsGroup)
-                ? ModelEdit.RunGroup(doc, Tool, () => Step(0), Then, ReadBack, pause)
-                : ModelEdit.Run(doc, Tool, () => Step(0), ReadBack, pause));
+                ? ModelEdit.RunGroup(doc, Tool, () => Step(0), Then, ReadBack)
+                : ModelEdit.Run(doc, Tool, () => Step(0), ReadBack));
             ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
             return result;
         }

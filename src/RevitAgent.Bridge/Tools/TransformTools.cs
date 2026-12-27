@@ -116,12 +116,8 @@ namespace RevitAgent.Bridge.Tools
 
                     total = doc.Delete(ids).Count;
                 },
-                () => new WireObject { { "action", "delete" }, { "requested", ids.Count }, { "deleted", total }, { "also_deleted", also } },
-                Pause(doc, ids));
+                () => new WireObject { { "action", "delete" }, { "requested", ids.Count }, { "deleted", total }, { "also_deleted", also } });
         }
-
-        /// <summary>The calculation of the networks that the elements belong to stands still while they are changed; null when there are none.</summary>
-        private static NetworkPause? Pause(Document doc, IEnumerable<ElementId> ids) => NetworkPause.For(doc, ids.Select(id => doc.GetElement(id)));
 
         private static string Kind(Element? e) => e?.Category?.Name ?? e?.GetType().Name ?? "internal";
 
@@ -159,8 +155,7 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     return NewElements.WithNotes(result, notes);
-                },
-                Pause(doc, ids));
+                });
         }
 
         /// <summary>True for doors, windows and other families that stand on a level and in a host.</summary>
@@ -198,8 +193,7 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     return NewElements.WithNotes(result, notes);
-                },
-                Pause(doc, ids));
+                });
         }
 
         /// <summary>
@@ -278,8 +272,7 @@ namespace RevitAgent.Bridge.Tools
                             { "elements", ids.Take(MaxShown).Select(id => Row(doc.GetElement(id), Side(id))).ToList() },
                         },
                         notes);
-                },
-                Pause(doc, ids));
+                });
         }
 
         private static WireObject Row(Element e, bool flipped)

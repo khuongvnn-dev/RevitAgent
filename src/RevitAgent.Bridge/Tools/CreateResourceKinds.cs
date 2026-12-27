@@ -361,7 +361,6 @@ namespace RevitAgent.Bridge.Tools
             if (type == null)
             {
                 type = source.Duplicate(name);
-                NetworkPause.Copied(source, type);
                 doc.Regenerate(); // later items of the same call place this type
                 item.Notes.Add(Copied(item, source));
                 return new[] { type };

@@ -42,17 +42,11 @@ namespace RevitAgent.Bridge.Tools
         /// Revit really stored). Any exception, or an error Revit raises while committing, rolls everything back.
         /// Warnings of the commit are added to the result as <c>warnings</c>.
         /// </summary>
-        /// <param name="pause">For a change of pipe or duct networks; every tool that can make one asks <see cref="NetworkPause.For(Document, IEnumerable{Element})"/>.</param>
-        public static WireObject Run(Document doc, string tool, Action change, Func<WireObject> readBack, NetworkPause? pause = null)
+        public static WireObject Run(Document doc, string tool, Action change, Func<WireObject> readBack)
         {
-            if (pause != null && NetworkPause.InOwnTransactions)
-            {
-                return RunGroup(doc, tool, change, _ => { }, readBack, pause);
-            }
-
             var failures = new FailureCollector();
-            InTransaction(doc, tool, change, failures, pause);
-            return WithWarnings(readBack(), failures, pause);
+            InTransaction(doc, tool, change, failures);
+            return WithWarnings(readBack(), failures);
         }
 
         /// <summary>
@@ -60,24 +54,19 @@ namespace RevitAgent.Bridge.Tools
         /// their own): <paramref name="then"/> runs after the commit of <paramref name="change"/>. Any exception rolls back both; on
         /// success they are one step in Revit's undo list.
         /// </summary>
-        /// <param name="pause">As in <see cref="Run"/>; a step in <paramref name="then"/> that changes networks passes it to its own transaction.</param>
-        public static WireObject RunGroup(Document doc, string tool, Action change, Action<FailureCollector> then, Func<WireObject> readBack, NetworkPause? pause = null)
+        public static WireObject RunGroup(Document doc, string tool, Action change, Action<FailureCollector> then, Func<WireObject> readBack)
         {
-            var around = NetworkPause.InOwnTransactions ? pause : null;
             var failures = new FailureCollector();
             using (var group = new TransactionGroup(doc, "RevitAgent: " + tool))
             {
                 group.Start();
                 try
                 {
-                    Alone(doc, tool, around, begin: true);
-                    InTransaction(doc, tool, change, failures, pause);
+                    InTransaction(doc, tool, change, failures);
                     then(failures);
-                    Alone(doc, tool, around, begin: false);
                 }
                 catch (Exception)
                 {
-                    around?.Drop();
                     group.RollBack();
                     NetworkCalculation.Touch(doc);
                     throw;
@@ -89,44 +78,24 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            return WithWarnings(readBack(), failures, pause);
-        }
-
-        /// <summary>The begin or the end of a pause as a transaction of its own. When Revit refuses it, the change is made all the same and a note tells it.</summary>
-        private static void Alone(Document doc, string tool, NetworkPause? pause, bool begin)
-        {
-            try
-            {
-                if (pause != null)
-                {
-                    InTransaction(doc, tool, begin ? pause.Begin : pause.End, new FailureCollector());
-                }
-            }
-            catch (BridgeToolException ex) when (begin)
-            {
-                pause!.Refused(ex.Message);
-            }
-            catch (BridgeToolException)
-            {
-                // the levels are still those of the pause: the notes read them and say it
-            }
+            return WithWarnings(readBack(), failures);
         }
 
         /// <summary>
         /// One transaction with the failure handling of <see cref="Run"/>; what Revit reports is added to <paramref name="failures"/>.
         /// The harmless dialogs that Revit raises in it are answered (<see cref="OwnDialogs"/>).
         /// </summary>
-        public static void InTransaction(Document doc, string tool, Action change, FailureCollector failures, NetworkPause? pause = null)
+        public static void InTransaction(Document doc, string tool, Action change, FailureCollector failures)
         {
             using (new OwnDialogs())
             using (NetworkCalculation.Writing())
             {
-                Transact(doc, tool, change, failures, NetworkPause.InOwnTransactions ? null : pause);
+                Transact(doc, tool, change, failures);
                 failures.Notes.AddRange(OwnDialogs.TakeNotes());
             }
         }
 
-        private static void Transact(Document doc, string tool, Action change, FailureCollector failures, NetworkPause? pause)
+        private static void Transact(Document doc, string tool, Action change, FailureCollector failures)
         {
             using (var t = new Transaction(doc, "RevitAgent: " + tool))
             {
@@ -137,13 +106,10 @@ namespace RevitAgent.Bridge.Tools
                 t.SetFailureHandlingOptions(options);
                 try
                 {
-                    pause?.Begin();
                     change();
-                    pause?.End();
                 }
                 catch (Exception)
                 {
-                    pause?.Drop();
                     if (t.GetStatus() == TransactionStatus.Started)
                     {
                         t.RollBack();
@@ -209,9 +175,8 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static WireObject WithWarnings(WireObject result, FailureCollector failures, NetworkPause? pause)
+        private static WireObject WithWarnings(WireObject result, FailureCollector failures)
         {
-            AddNotes(result, pause?.Notes() ?? new string[0]);
             if (failures.Warnings.Count > 0)
             {
                 result["warnings"] = failures.Warnings;
