@@ -220,6 +220,29 @@ public class HangerPlacesTests
         Assert.Equal(2000, HangerMove.Nearest(line, 2100 * Mm, [300 * Mm], 2000 * Mm, 100 * Mm, x => Math.Abs(x - (2100 * Mm)) > 1e-6 && x < 2120 * Mm)!.Value / Mm, 1);
     }
 
+    [Fact] // the same item sent again: the rule asks for 2100, but the first call moved that one to 1950
+    public void AMovedHanger_StandsForThePlaceItComesFrom()
+    {
+        var line = Line(Pipe(P(0, 0, 0), P(6000, 0, 0)));
+        Dictionary<int, int> Stood(double[] places, int[] taken, params double[] stands) => HangerMove.Stood(line, places.Select(p => p * Mm).ToList(), taken, stands.Select(s => s * Mm).ToList(), 2000 * Mm);
+        Assert.Equal(new Dictionary<int, int> { [1] = 0 }, Stood([300, 2100, 3900, 5700], [0, 2, 3], 1950));
+        Assert.Equal(new Dictionary<int, int> { [1] = 0, [2] = 1 }, Stood([300, 2100, 3900, 5700], [0, 3], 2250, 4100)); // both were moved
+        Assert.Empty(Stood([300, 2100, 3900, 5700], [0, 2, 3], 1500)); // 2400 to the next one: another rule made it, this place still needs its own
+        Assert.Empty(Stood([300, 2100, 3900, 5700], [0, 1, 2, 3], 1950)); // one too many, no place is open
+        Assert.Empty(Stood([], [], 1950));
+    }
+
+    [Fact]
+    public void AReplacedHanger_NeedsANewOneNearItsPlace_ABarePlaceDoesNot()
+    {
+        List<int> Lost(double[] old, params double[] stand) => HangerMove.Lost(old.Select(o => o * Mm).ToList(), stand.Select(s => s * Mm).ToList(), 2000 * Mm, 300 * Mm);
+        Assert.Empty(Lost([300, 2100], 300, 2100)); // the rule wants 3900 too, but none stood there and none comes
+        Assert.Empty(Lost([300, 1300, 2300], 300, 2300)); // closer together before
+        Assert.Equal([1], Lost([300, 2100, 3900], 300, 3900)); // nothing carries the run where the second one stood
+        Assert.Equal([0, 1], Lost([300, 2100]));
+        Assert.Empty(Lost([]));
+    }
+
     // ---- shared hangers ----
 
     [Fact]

@@ -11,7 +11,7 @@ namespace RevitAgent.Bridge.Tools
     /// <summary>Something that a hanger reaches into.</summary>
     internal sealed class HangerHit
     {
-        public HangerHit(string key, string with, double into, HangerRun? run, Func<TriMesh?> mesh) => (Key, With, Into, Run, Mesh) = (key, with, into, run, mesh);
+        public HangerHit(string key, string with, double into, HangerRun? run, Func<TriMesh?> mesh, bool isRun = false) => (Key, With, Into, Run, Mesh, IsRun) = (key, with, into, run, mesh, isRun);
 
         public string Key { get; }
 
@@ -23,6 +23,9 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>The run it hits, or the one that the hanger it hits belongs to; null for a wall and the like.</summary>
         public HangerRun? Run { get; }
+
+        /// <summary>It hits <see cref="Run"/> itself.</summary>
+        public bool IsRun { get; }
 
         /// <summary>Its real surface; null when that cannot say more than the measure does.</summary>
         public Func<TriMesh?> Mesh { get; }
@@ -45,9 +48,15 @@ namespace RevitAgent.Bridge.Tools
             { BuiltInCategory.OST_PipeCurves, "pipe" }, { BuiltInCategory.OST_DuctCurves, "duct" }, { BuiltInCategory.OST_CableTray, "cable tray" }, { BuiltInCategory.OST_Conduit, "conduit" },
         };
 
+        /// <summary>Everything that can lie on a hanger.</summary>
+        private static readonly List<ElementId> Carried = RunWords.Keys.Concat(new[]
+        {
+            BuiltInCategory.OST_FlexPipeCurves, BuiltInCategory.OST_FlexDuctCurves, BuiltInCategory.OST_FabricationPipework, BuiltInCategory.OST_FabricationDuctwork, BuiltInCategory.OST_FabricationContainment,
+        }).Select(c => new ElementId(c)).ToList();
+
         private readonly List<(ModelSource Source, Element Element, Box Box, string Name)> _solids = new List<(ModelSource Source, Element Element, Box Box, string Name)>();
         private readonly List<(ModelSource Source, Element Element, HangerRun Run, string Name)> _runs = new List<(ModelSource Source, Element Element, HangerRun Run, string Name)>();
-        private readonly List<(Element Element, HangerBody Body, P3 At)> _hangers = new List<(Element Element, HangerBody Body, P3 At)>();
+        private readonly List<(Element Element, HangerBody Body, P3 At, HangerRun? Run)> _hangers = new List<(Element Element, HangerBody Body, P3 At, HangerRun? Run)>();
         private readonly Dictionary<string, List<HostFace>> _faces = new Dictionary<string, List<HostFace>>();
         private readonly Dictionary<string, TriMesh> _meshes = new Dictionary<string, TriMesh>();
         private readonly ModelSource _own;
@@ -79,7 +88,45 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>A hanger that stood here before the call.</summary>
-        public void Add(Element hanger, HangerBody body, P3 at) => _hangers.Add((hanger, body, at));
+        /// <param name="run">One that it carries, when that is known.</param>
+        public void Add(Element hanger, HangerBody body, P3 at, HangerRun? run) => _hangers.Add((hanger, body, at, run));
+
+        /// <summary>
+        /// What lies on a hanger besides the runs in <paramref name="hung"/>, in the model and in links; null when the hanger has no box. A fabrication
+        /// part or a flexible run has no axis to measure from, so it counts when it is in the box of the hanger.
+        /// </summary>
+        public static List<string>? AlsoOn(RunScope scope, Element hanger, HangerShape shape, ICollection<long> hung)
+        {
+            if (!(scope.Check.Sources[0].BoxOf(hanger) is { } box))
+            {
+                return null;
+            }
+
+            var found = new List<string>();
+            foreach (var source in scope.Check.Sources)
+            {
+                foreach (var e in source.Near(Carried, box).Where(e => (e is FabricationPart || MepReader.IsRun(e)) && !(source.Link == null && hung.Contains(Ids.Of(e.Id)))))
+                {
+                    var body = e is FabricationPart ? null : MepReader.Body(e, out _);
+                    if (body == null ? source.BoxOf(e) is { } other && other.Overlaps(box) : Holds(shape, new HangerRun(Ids.Of(e.Id), 0, InModel(source, body), body.Width)))
+                    {
+                        found.Add(source.IdOf(e).ToString() ?? string.Empty);
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>What a hanger that stood here before reaches into, without itself and the runs that it carries.</summary>
+        /// <param name="host">The key of what it hangs from.</param>
+        public List<HangerHit> HitsOf(Element hanger, HangerBody body, HangerShape shape, ICollection<long> carried, string? host)
+        {
+            var hits = Hits(body, shape.Middle, carried, host);
+            hits.RemoveAll(h => h.Key == _own.Key(hanger) || (h.IsRun && Holds(shape, h.Run!)));
+            Confirm(hanger, hits);
+            return hits;
+        }
 
         /// <summary>What the hanger reaches into at this place, the deepest first.</summary>
         /// <param name="carried">The pieces of the line it carries.</param>
@@ -102,16 +149,16 @@ namespace RevitAgent.Bridge.Tools
                 if (!(source.Link == null && carried.Contains(run.Id)) && body.IntoRun(at, run.Body) is { } into)
                 {
                     var key = source.Key(e);
-                    hits.Add(new HangerHit(key, name, into, run, () => HasInsulation(e) ? null : Mesh(key, source, e))); // the insulation is no part of the mesh
+                    hits.Add(new HangerHit(key, name, into, run, () => HasInsulation(e) ? null : Mesh(key, source, e), isRun: true)); // the insulation is no part of the mesh
                 }
             }
 
-            foreach (var (e, other, there) in _hangers.Where(h => h.Body.BoxAt(h.At).Overlaps(box)))
+            foreach (var (e, other, there, run) in _hangers.Where(h => h.Body.BoxAt(h.At).Overlaps(box)))
             {
                 if (body.Into(at, other, there) is { } into)
                 {
                     var key = _own.Key(e);
-                    hits.Add(new HangerHit(key, "hanger " + Ids.Of(e.Id), into, null, () => Mesh(key, _own, e)));
+                    hits.Add(new HangerHit(key, "hanger " + Ids.Of(e.Id), into, run, () => Mesh(key, _own, e)));
                 }
             }
 
@@ -138,6 +185,8 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The body of a hanger that is in the model; null when it has no solid.</summary>
         public static HangerBody? BodyOf(Element hanger, P3 at, P3 along) => HangerBody.Of(
             HostSolids.Solids(hanger).Select(s => (IReadOnlyList<P3>)s.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(ModelSource.Of).ToList()), at, along);
+
+        private static bool Holds(HangerShape shape, HangerRun run) => HangerLine.Of(new[] { run }, (_, _) => false).Any(l => shape.PlaceOn(l) != null);
 
         private static bool HasInsulation(Element run) => MepReader.Number(run, BuiltInParameter.RBS_REFERENCE_INSULATION_THICKNESS) > 0;
 

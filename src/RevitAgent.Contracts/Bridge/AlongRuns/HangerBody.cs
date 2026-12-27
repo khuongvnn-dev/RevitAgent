@@ -232,17 +232,12 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         public static double? Nearest(HangerLine line, double at, IEnumerable<double> others, double spacing, double fromFitting, Func<double, bool> free)
         {
             var stops = others.ToList();
-            var part = line.Hanging.Where(h => at >= h.From - Same && at <= h.To + Same).DefaultIfEmpty((0, line.Length)).First();
             var (before, behind) = (stops.Where(o => o < at).Select(o => (double?)o).Max(), stops.Where(o => o > at).Select(o => (double?)o).Min());
-            var (low, high) = (Math.Max(before ?? part.Item1, part.Item1), Math.Min(behind ?? part.Item2, part.Item2));
-            bool Keeps(double x) =>
-                x - low <= Math.Max(spacing, at - low) + Same && high - x <= Math.Max(spacing, high - at) + Same
-                && (before == null || x - before >= Apart) && (behind == null || behind - x >= Apart) && x >= part.Item1 && x <= part.Item2 && line.CanStand(x, fromFitting);
-            for (var by = Step; by <= high - low; by += Step)
+            for (var by = Step; at - by >= 0 || at + by <= line.Length; by += Step)
             {
                 foreach (var x in new[] { at - by, at + by })
                 {
-                    if (Keeps(x) && free(x))
+                    if (Keeps(line, at, x, before, behind, spacing) && line.CanStand(x, fromFitting) && free(x))
                     {
                         return x;
                     }
@@ -250,6 +245,52 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Which hangers of the line stand for a place of the rule although they are not at it: an earlier call moved them out of the way of
+        /// something. Without this the same item sent again would hang a second one there.
+        /// </summary>
+        /// <param name="places">The places of the rule, ascending.</param>
+        /// <param name="taken">Indexes of places with a hanger exactly there.</param>
+        /// <param name="stands">Where the other hangers of the line stand.</param>
+        /// <returns>From the index of a place to the index of its hanger.</returns>
+        public static Dictionary<int, int> Stood(HangerLine line, IReadOnlyList<double> places, ICollection<int> taken, IReadOnlyList<double> stands, double spacing)
+        {
+            var found = new Dictionary<int, int>();
+            for (var s = 0; s < stands.Count && places.Count > 0; s++)
+            {
+                double Away(int place) => Math.Abs(places[place] - stands[s]);
+                var nearest = Enumerable.Range(0, places.Count).OrderBy(Away).First();
+                if (!taken.Contains(nearest) && Away(nearest) <= (spacing / 2) + Same && (!found.TryGetValue(nearest, out var other) || Away(nearest) < Math.Abs(places[nearest] - stands[other])))
+                {
+                    found[nearest] = s;
+                }
+            }
+
+            double Now(int place) => found.TryGetValue(place, out var s) ? stands[s] : places[place];
+            bool Fits(int place) => Keeps(line, places[place], Now(place), place == 0 ? (double?)null : Now(place - 1), place == places.Count - 1 ? (double?)null : Now(place + 1), spacing);
+            while (found.Keys.Where(p => !Fits(p)).Select(p => (int?)p).FirstOrDefault() is { } wrong)
+            {
+                found.Remove(wrong);
+            }
+
+            return found;
+        }
+
+        /// <summary>The hangers that would be taken away without a new one near their place, within half the spacing.</summary>
+        /// <param name="old">Where they stand.</param>
+        /// <param name="stand">Where hangers stand afterwards.</param>
+        /// <returns>Indexes in <paramref name="old"/>.</returns>
+        public static List<int> Lost(IReadOnlyList<double> old, IReadOnlyCollection<double> stand, double spacing, double fromEnd) =>
+            Enumerable.Range(0, old.Count).Where(i => !stand.Any(s => Math.Abs(s - old[i]) <= Math.Max(spacing / 2, fromEnd) + Step)).ToList();
+
+        private static bool Keeps(HangerLine line, double at, double x, double? before, double? behind, double spacing)
+        {
+            var part = line.Hanging.Where(h => at >= h.From - Same && at <= h.To + Same).DefaultIfEmpty((0, line.Length)).First();
+            var (low, high) = (Math.Max(before ?? part.Item1, part.Item1), Math.Min(behind ?? part.Item2, part.Item2));
+            return x - low <= Math.Max(spacing, at - low) + Same && high - x <= Math.Max(spacing, high - at) + Same
+                && (before == null || x - before >= Apart) && (behind == null || behind - x >= Apart) && x >= part.Item1 && x <= part.Item2;
         }
     }
 }

@@ -67,7 +67,7 @@ namespace RevitAgent.Bridge.Tools
             FindStructure(item, scope, rule, hosts, lines);
             var open = hangers.Where(h => h.Why == null).ToList();
             var made = new List<Element>();
-            if (open.Count > 0 || lines.Any(l => l.Old.Count > 0))
+            if (open.Count > 0 || there.Count > 0)
             {
                 var old = TakeAway(item, lines);
                 var obstacles = new HangerObstacles(scope, Box.Around(lines.SelectMany(l => l.Lines).SelectMany(l => new[] { l.From, l.Point(l.Length), l.From + new P3(0, 0, rule.Reach) }))!.Value.Grown(Around));
@@ -75,7 +75,8 @@ namespace RevitAgent.Bridge.Tools
                 {
                     if (item.Doc.GetElement(Ids.Make(other.Id)) is { } e && HangerObstacles.BodyOf(e, other.Shape.Middle, other.Shape.Along) is { } body)
                     {
-                        obstacles.Add(e, body, other.Shape.Middle);
+                        other.Body = body;
+                        obstacles.Add(e, body, other.Shape.Middle, other.Run);
                     }
                 }
 
@@ -85,8 +86,8 @@ namespace RevitAgent.Bridge.Tools
                     made = placer == null ? StandIns(item, scope, open, aside) : Families(item, scope, FitFor(open[0].Run), placer, open, aside);
                 }
 
-                NeedAllReplaced(lines, scope.Unit);
-                FindHits(item, scope, lines, obstacles);
+                NeedAllReplaced(item, rule, lines, scope.Unit);
+                FindHits(item, scope, hosts, lines, obstacles);
                 NoteNothingBelow(item, ground, lines);
             }
 
@@ -286,30 +287,46 @@ namespace RevitAgent.Bridge.Tools
                     placer == null ? t.Element is DirectShape : anySize ? placer.IsSame(t.Element) : placer.IsSameType(t.Element), IsHanger(t.Element), t.Shape!))
                 .OrderByDescending(t => t.IsOwn).ToList();
             var (others, beside) = (new List<There>(), new HashSet<There>());
+            var hung = new HashSet<long>(hanging.SelectMany(l => l.Carried));
             foreach (var line in there.Count == 0 ? new List<Line>() : hanging)
             {
                 scope.StopWhenLate();
                 var here = there.Select(t => (There: t, At: t.Shape.PlaceOn(line.Geometry))).ToList();
-                foreach (var (other, _) in here.Where(t => !t.There.IsOwn && t.At is { } at && line.Geometry.Hanging.Any(h => at >= h.From && at <= h.To)))
+                foreach (var (other, on) in here.Where(t => t.At != null))
                 {
-                    beside.Add(other);
-                    if (rule.Replace && other.IsCertain && AlsoHolds(other).Count == 0)
+                    other.Run ??= line.Geometry.PieceAt(on!.Value);
+                    if (other.IsOwn || !line.Geometry.Hanging.Any(h => on >= h.From && on <= h.To))
                     {
-                        line.Old.Add(other.Id);
+                        continue;
+                    }
+
+                    beside.Add(other);
+                    if (rule.Replace && Stays(other) == null)
+                    {
+                        line.Old[other.Id] = on!.Value;
                     }
                 }
 
                 foreach (var hanger in line.Hangers)
                 {
                     var at = line.Geometry.At(hanger.At);
-                    if (here.Where(t => !line.Old.Contains(t.There.Id) && (HangerShape.IsAt(t.At, at) || t.There.Shape.StandsAt(hanger.Run.Body, hanger.At))).Select(t => t.There).FirstOrDefault() is not { } found)
-                    {
-                        continue;
-                    }
+                    hanger.There = here.Where(t => !line.Old.ContainsKey(t.There.Id) && (HangerShape.IsAt(t.At, at) || t.There.Shape.StandsAt(hanger.Run.Body, hanger.At))).Select(t => t.There).FirstOrDefault();
+                }
 
+                // Those that an earlier call moved out of the way of something stand for the place they come from.
+                var places = line.Hangers.Select(h => line.Geometry.At(h.At)).ToList();
+                var free = here.Where(t => t.At != null && !line.Old.ContainsKey(t.There.Id) && line.Hangers.All(h => h.There != t.There)).ToList();
+                foreach (var pair in HangerMove.Stood(line.Geometry, places, Enumerable.Range(0, places.Count).Where(i => line.Hangers[i].There != null).ToList(), free.Select(f => f.At!.Value).ToList(), line.Spacing))
+                {
+                    var (hanger, at) = (line.Hangers[pair.Key], free[pair.Value].At!.Value);
+                    (hanger.There, hanger.Run, hanger.At) = (free[pair.Value].There, line.Geometry.PieceAt(at), line.Geometry.Point(at));
+                }
+
+                foreach (var hanger in line.Hangers.Where(h => h.There != null))
+                {
+                    var found = hanger.There!;
                     var misfit = found.Shape.Misfit(hanger.Run.Body, scope.Unit);
-                    var stays = !found.IsOwn && rule.Replace && found.IsCertain;
-                    hanger.Why = stays ? HangerShape.TakenByOther(found.Id, found.Type, false, "it also holds " + HangerNames.Ids(AlsoHolds(found)) + ", so it stays")
+                    hanger.Why = !found.IsOwn && rule.Replace ? HangerShape.TakenByOther(found.Id, found.Type, false, (Stays(found) ?? "it does not hold the run as a hanger does") + ", so it stays")
                         : found.IsOwn || found.IsStandIn ? HangerShape.Taken(found.Id, found.IsStandIn, placer != null, misfit)
                         : HangerShape.TakenByOther(found.Id, found.Type, placer != null && found.IsCertain, misfit);
                     (hanger.HasOne, hanger.OneFits, hanger.OwnIsWrong) = (true, found.IsOwn && misfit == null, found.IsOwn && misfit != null);
@@ -326,26 +343,33 @@ namespace RevitAgent.Bridge.Tools
             }
 
             beside.ExceptWith(others);
-            beside.RemoveWhere(b => hanging.Any(l => l.Old.Contains(b.Id)));
+            beside.RemoveWhere(b => hanging.Any(l => l.Old.ContainsKey(b.Id)));
             if (beside.Count > 0)
             {
                 item.Notes.Add(beside.Count + " more hanger(s) of another type stand on these runs beside the places of this rule: " + HangerNames.Ids(beside.Select(b => b.Id)) + ".");
             }
 
+            var kept = rule.Replace ? beside.Concat(others).Distinct().Select(k => (k.Id, Why: Stays(k))).Where(k => k.Why != null).OrderBy(k => k.Id).ToList() : new List<(long Id, string? Why)>();
+            if (kept.Count > 0)
+            {
+                item.Notes.Add("rule.replace: " + kept.Count + " hanger(s) of another type stay: " + string.Join("; ", kept.GroupBy(k => k.Why).Take(5).Select(g => HangerNames.Ids(g.Select(k => k.Id)) + ", " + g.Key)) + ".");
+            }
+
             return there;
 
-            // Runs outside this item that a hanger carries too: without it they would hang nowhere.
-            List<long> AlsoHolds(There other)
+            // Why a hanger of another type is not to be deleted; null when it may go. A person pins or groups what must stay, and a run that gets
+            // no new hanger here would hang nowhere.
+            string? Stays(There other)
             {
-                if (other.AlsoHolds == null)
+                if (!other.IsLookedAt)
                 {
-                    var asked = new HashSet<long>(lines.SelectMany(l => l.Carried));
-                    other.AlsoHolds = own.BoxOf(item.Doc.GetElement(Ids.Make(other.Id))) is not { } box ? new List<long>()
-                        : own.Near(null, box.Grown(NearHost)).OfType<MEPCurve>().Where(MepReader.IsRun).Where(c => !asked.Contains(Ids.Of(c.Id)) && MepReader.Body(c, out _) is { } body
-                            && HangerLine.Of(new[] { new HangerRun(Ids.Of(c.Id), 0, body, body.Width) }, (_, _) => false).Any(l => other.Shape.PlaceOn(l) != null)).Select(c => Ids.Of(c.Id)).ToList();
+                    var e = item.Doc.GetElement(Ids.Make(other.Id));
+                    var also = !other.IsCertain || e.Pinned || e.GroupId != ElementId.InvalidElementId ? null : HangerObstacles.AlsoOn(scope, e, other.Shape, hung);
+                    (other.IsLookedAt, other.Stays) = (true, !other.IsCertain ? "its name does not say that it is a hanger" : e.Pinned ? "it is pinned" : e.GroupId != ElementId.InvalidElementId ? "it is part of a group"
+                        : also == null ? "what lies on it cannot be read" : also.Count > 0 ? "it also holds " + string.Join(", ", also.Take(5)) + ", which would get no hanger here" : null);
                 }
 
-                return other.AlsoHolds;
+                return other.Stays;
             }
         }
 
@@ -355,7 +379,7 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         private static HashSet<long> TakeAway(CreateItem item, List<Line> lines)
         {
-            var old = new HashSet<long>(lines.SelectMany(l => l.Old));
+            var old = new HashSet<long>(lines.SelectMany(l => l.Old.Keys));
             if (old.Count == 0)
             {
                 return old;
@@ -368,14 +392,30 @@ namespace RevitAgent.Bridge.Tools
             return old;
         }
 
-        /// <summary>A run must not end with fewer hangers than it had.</summary>
-        private static void NeedAllReplaced(List<Line> lines, CheckUnit unit)
+        /// <summary>No hanger goes without a new one near its place. A place that was bare before may stay so.</summary>
+        private static void NeedAllReplaced(CreateItem item, HangerRule rule, List<Line> lines, CheckUnit unit)
         {
-            var bare = lines.Where(l => l.Old.Count > 0).SelectMany(l => l.Hangers).Where(h => h.Why != null && (!h.HasOne || h.OwnIsWrong)).ToList();
-            if (bare.Count > 0)
+            var (lost, bare) = (new List<string>(), 0);
+            foreach (var line in lines.Where(l => l.Old.Count > 0))
             {
-                throw new BridgeToolException(GatewayErrorCodes.Conflict, "rule.replace: " + bare.Count + " place(s) on runs with hangers of another type would get no new one, so none was taken away: "
-                    + string.Join("; ", bare.Take(5).Select(h => "run " + h.Run.Id + " at [" + string.Join(", ", unit.Point(h.At).Select(WireValues.AsString)) + "]: " + h.Why)) + ". Leave these runs out ('element' takes ids), or send the item without rule.replace.");
+                double At(Hanger h) => line.Geometry.At(h.At);
+                var none = line.Hangers.Where(h => h.Why != null && (!h.HasOne || h.OwnIsWrong)).ToList();
+                var old = line.Old.OrderBy(o => o.Value).ToList();
+                bare += none.Count;
+                lost.AddRange(HangerMove.Lost(old.Select(o => o.Value).ToList(), line.Hangers.Except(none).Select(At).ToList(), line.Spacing, rule.FromEnd).Select(i =>
+                    "hanger " + old[i].Key + " on run " + line.Geometry.PieceAt(old[i].Value).Id + " at [" + string.Join(", ", unit.Point(line.Geometry.Point(old[i].Value)).Select(WireValues.AsString)) + "]: "
+                    + (none.OrderBy(h => Math.Abs(At(h) - old[i].Value)).FirstOrDefault()?.Why ?? "the rule has no place near it")));
+            }
+
+            if (lost.Count > 0)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Conflict, "rule.replace: " + lost.Count + " hanger(s) of another type would go without a new one near their place, so none was taken away: "
+                    + string.Join("; ", lost.Take(5)) + (lost.Count > 5 ? " (+" + (lost.Count - 5) + " more)" : string.Empty) + ". Leave these runs out ('element' takes ids), or send the item without rule.replace.");
+            }
+
+            if (bare > 0)
+            {
+                item.Notes.Add("rule.replace: " + bare + " place(s) on these runs get no hanger, 'why_not' in 'rows' says why. No hanger was taken away there without a new one near its place.");
             }
         }
 
@@ -619,8 +659,11 @@ namespace RevitAgent.Bridge.Tools
 
         // ---- what is around them ----
 
-        /// <summary>What the finished hangers reach into: walls, structure, other runs and each other.</summary>
-        private static void FindHits(CreateItem item, RunScope scope, List<Line> lines, HangerObstacles obstacles)
+        /// <summary>
+        /// What the finished hangers reach into: walls, structure, other runs and each other. Those that stood there before are looked at too:
+        /// "has one already" must not read as "all is well".
+        /// </summary>
+        private static void FindHits(CreateItem item, RunScope scope, HostsAbove hosts, List<Line> lines, HangerObstacles obstacles)
         {
             var all = lines.SelectMany(l => l.Hangers.Select(h => (Line: l, Hanger: h))).Where(p => p.Hanger.Element != null && p.Hanger.Why == null).ToList();
             var made = all.Where(p => p.Hanger.Body != null).ToList();
@@ -645,6 +688,31 @@ namespace RevitAgent.Bridge.Tools
             });
 
             var close = new List<(HangerRun A, HangerRun B)>();
+            var before = new Dictionary<There, List<HangerHit>>();
+            foreach (var (line, hanger) in lines.SelectMany(l => l.Hangers.Select(h => (l, h))))
+            {
+                if (!(hanger.There is { Body: { } body } stood) || !(item.Doc.GetElement(Ids.Make(stood.Id)) is { } e))
+                {
+                    continue;
+                }
+
+                scope.StopWhenLate();
+                if (!before.TryGetValue(stood, out var hits))
+                {
+                    var host = hosts.Underside(line.Geometry.Point(line.Geometry.At(stood.Shape.Middle)), out _) is var (_, above, source) ? source.Key(above) : null;
+                    before[stood] = hits = obstacles.HitsOf(e, body, stood.Shape, line.Carried, host);
+                }
+
+                hanger.Hits = hits;
+                close.AddRange(hits.Where(h => h.Run != null && SharedHangers.AreSideBySide(hanger.Run.Body, h.Run.Body)).Select(h => (hanger.Run, h.Run!)));
+            }
+
+            var wrong = before.Where(b => b.Value.Count > 0).Select(b => b.Key.Id).ToList();
+            if (wrong.Count > 0)
+            {
+                item.Notes.Add(wrong.Count + " hanger(s) that stood there already reach into something, " + HangerNames.Ids(wrong) + ": 'hits' in 'rows' names it.");
+            }
+
             foreach (var (_, hanger) in made)
             {
                 scope.StopWhenLate();
@@ -742,7 +810,7 @@ namespace RevitAgent.Bridge.Tools
 
                 if (line.Old.Count > 0)
                 {
-                    row["replaced"] = line.Old.OrderBy(i => i).Select(i => (object?)i).ToList();
+                    row["replaced"] = line.Old.Keys.OrderBy(i => i).Select(i => (object?)i).ToList();
                 }
 
                 if (standIn && line.Hangers.Any(h => h.Element != null))
@@ -781,6 +849,7 @@ namespace RevitAgent.Bridge.Tools
             if (hanger.Why != null)
             {
                 o["why_not"] = hanger.Why;
+                AddHits();
                 return o;
             }
 
@@ -797,11 +866,7 @@ namespace RevitAgent.Bridge.Tools
                 o["to_structure"] = unit.Length(hanger.ToStructure); // above 0: the rod ends below the slab
             }
 
-            if (hanger.Hits.Count > 0)
-            {
-                o["hits"] = hanger.Hits.Select(h => new WireObject { { "with", h.With }, { "into", unit.Length(h.Into) } }).ToList();
-            }
-
+            AddHits();
             if (hanger.Moved != 0)
             {
                 o["moved"] = unit.Length(hanger.Moved); // along the run, out of the way of something
@@ -813,6 +878,14 @@ namespace RevitAgent.Bridge.Tools
             }
 
             return o;
+
+            void AddHits()
+            {
+                if (hanger.Hits.Count > 0)
+                {
+                    o["hits"] = hanger.Hits.Select(h => new WireObject { { "with", h.With }, { "into", unit.Length(h.Into) } }).ToList();
+                }
+            }
         }
 
         /// <summary>Moves hangers that reach into something to another place on their line, before or after they are made.</summary>
@@ -901,8 +974,16 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>A stand-in or a hanger family by its name. Something else that only looks like one is never deleted.</summary>
             public bool IsCertain { get; }
 
-            /// <summary>Runs that are not part of the item; null until somebody looks.</summary>
-            public List<long>? AlsoHolds { get; set; }
+            /// <summary>Why rule.replace leaves it; null when it may go. Only after <see cref="IsLookedAt"/>.</summary>
+            public string? Stays { get; set; }
+
+            public bool IsLookedAt { get; set; }
+
+            /// <summary>One of the runs of the item that it holds.</summary>
+            public HangerRun? Run { get; set; }
+
+            /// <summary>Null when it has no solid, or was taken away.</summary>
+            public HangerBody? Body { get; set; }
 
             public HangerShape Shape { get; }
         }
@@ -936,8 +1017,8 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>The parts in the ground or in a floor.</summary>
             public List<BarePart> LeftOut { get; } = new List<BarePart>();
 
-            /// <summary>Hangers of another type that this line gets new ones for.</summary>
-            public HashSet<long> Old { get; } = new HashSet<long>();
+            /// <summary>Hangers of another type that this line gets new ones for, and where along it they stand.</summary>
+            public Dictionary<long, double> Old { get; } = new Dictionary<long, double>();
 
             /// <summary>The ids of its runs.</summary>
             public List<long> Carried => Lines.SelectMany(l => l.Pieces).Select(p => p.Id).ToList();
@@ -951,7 +1032,7 @@ namespace RevitAgent.Bridge.Tools
 
             public List<Hanger> Hangers { get; } = new List<Hanger>();
 
-            private bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.HasOne ? h.OneFits : h.Why == null && h.Notes.Count == 0 && h.Hits.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
+            private bool IsRight => Why == null && Row!.Why == null && Hangers.All(h => h.HasOne ? h.OneFits && h.Hits.Count == 0 : h.Why == null && h.Notes.Count == 0 && h.Hits.Count == 0 && Math.Abs(h.ToStructure) <= SleeveCheck.Tolerance);
         }
 
         private sealed class Fit
@@ -1009,7 +1090,9 @@ namespace RevitAgent.Bridge.Tools
 
             public string? Why { get; set; }
 
-            /// <summary>A hanger stood here before the call.</summary>
+            /// <summary>The hanger that stood here before the call.</summary>
+            public There? There { get; set; }
+
             public bool HasOne { get; set; }
 
             public bool OneFits { get; set; }
