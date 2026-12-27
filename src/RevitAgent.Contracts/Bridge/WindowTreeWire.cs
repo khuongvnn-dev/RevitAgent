@@ -30,11 +30,26 @@ namespace RevitAgent.Contracts.Bridge
         NotRead = 65536,
     }
 
+    /// <summary>What to read of a window.</summary>
+    public sealed class WindowTreeRequest
+    {
+        /// <summary>The panes, trees, lists and tables too, which can be huge (<see cref="WindowTreeWire.IsLeftOut"/>).</summary>
+        public bool Everything { get; set; }
+
+        public bool IncludeOffscreen { get; set; }
+
+        /// <summary>The raw view of UI Automation: also the pictures and texts that a button is made of.</summary>
+        public bool Raw { get; set; }
+
+        /// <summary>Only this element (<see cref="WindowTreeWire.Runtime"/>) and what is in it; it is the first node then. Null: the window.</summary>
+        public int? From { get; set; }
+    }
+
     /// <summary>
     /// The internal Bridge tool window_tree: the elements of a WPF window as UI Automation would tell them, read on the thread of the window.
     /// From outside each property of each element is a message of its own to that thread, and Revit does its idle work (2 to 3 ms with a model
     /// open) after each one: a snapshot of the main window took 15 to 47 s (measured 2026-12-27).
-    /// The elements are a flat list in document order, the window first. A field that says nothing is left out.
+    /// The elements are a flat list in document order, the window (or the element that was asked for) first. A field that says nothing is left out.
     /// </summary>
     public static class WindowTreeWire
     {
@@ -42,6 +57,8 @@ namespace RevitAgent.Contracts.Bridge
         public const string Window = "window";
         public const string Everything = "everything";
         public const string IncludeOffscreen = "include_offscreen";
+        public const string Raw = "raw";
+        public const string From = "from";
         public const string WaitMs = "wait_ms";
 
         // Answer

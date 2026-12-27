@@ -110,8 +110,13 @@ namespace RevitAgent.Bridge.Tools
         private static object? WindowTree(ToolArgs args, Dispatcher ui) => WindowTreeReader.Read(
             ui,
             new IntPtr(args.Long(WindowTreeWire.Window) ?? throw ToolArgs.Invalid("Missing required argument '" + WindowTreeWire.Window + "' (integer).")),
-            args.Bool(WindowTreeWire.Everything, false),
-            args.Bool(WindowTreeWire.IncludeOffscreen, false),
+            new WindowTreeRequest
+            {
+                Everything = args.Bool(WindowTreeWire.Everything, false),
+                IncludeOffscreen = args.Bool(WindowTreeWire.IncludeOffscreen, false),
+                Raw = args.Bool(WindowTreeWire.Raw, false),
+                From = (int?)args.Long(WindowTreeWire.From),
+            },
             TimeSpan.FromMilliseconds(args.Limit(WindowTreeWire.WaitMs, 2000, 10_000)));
 
         private object? ListDialogEvents(ToolArgs args)

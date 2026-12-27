@@ -152,9 +152,9 @@ public static class ElementSearch
         UiaCore core, IUIAutomationElement root, InsideWindow inside, Stopwatch sw, Selector selector, int need, TimeSpan budget, bool includeOffscreen, CancellationToken cancellationToken)
     {
         var window = core.ReadLive(root);
-        var source = new RevitWindowSource(core, window, inside, () => false);
+        var source = new WindowSource(core, window, inside, () => false);
         var found = new List<WalkNode<UiNode>>();
-        var walk = new RevitWindowWalk<UiNode>(window, RevitWindowSource.Facts, source.Children, source.Whole, source.Title, () => sw.Elapsed)
+        var walk = new RevitWindowWalk<UiNode>(window, WindowSource.Facts, source.Children, source.Whole, source.Title, () => sw.Elapsed)
         {
             Budget = budget,
             Everything = true,

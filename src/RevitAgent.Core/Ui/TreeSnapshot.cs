@@ -33,7 +33,7 @@ public sealed class SnapshotOptions
     /// <summary>The root is Revit's main window: ribbon first, docked panes only by name (<see cref="RevitWindowWalk{T}"/>). Not with <see cref="Raw"/>.</summary>
     public bool RibbonFirst { get; init; }
 
-    /// <summary>With <see cref="RibbonFirst"/>: asks the Bridge for the elements (<see cref="InsideWindowReader"/>); null when it cannot tell.</summary>
+    /// <summary>The root is in Revit's main window: asks the Bridge for what is in it (<see cref="InsideWindowReader"/>); null when it cannot tell.</summary>
     public Func<InsideWindow?>? ReadInside { get; init; }
 }
 
@@ -124,21 +124,26 @@ public static class TreeSnapshot
     {
         var result = new SnapshotResult();
         var sw = Stopwatch.StartNew();
-        var walker = core.Walker(options.Raw);
-        var cr = core.NewCacheRequest(UiaCore.NodeProperties);
-        var root = LateAnswers.Shared.Ask(start, cr);
+        var root = core.ReadLive(start);
         result.RoundTrips++;
-        var rootNode = UiaCore.ReadCached(root);
-        var skipOffscreen = !options.IncludeOffscreen && !rootNode.Offscreen;
-        var w = new Walker(core, walker, cr, options, result, refName, skipOffscreen, sw, cancellationToken);
-        if (options is { RibbonFirst: true, Raw: false })
+        var skipOffscreen = !options.IncludeOffscreen && !root.Offscreen;
+        var ribbonFirst = options is { RibbonFirst: true, Raw: false };
+        var inside = options.ReadInside?.Invoke();
+        result.Inside = inside is not null;
+        root.Label = inside?.Root.Label;
+        var source = new WindowSource(
+            core, root, inside, () => sw.Elapsed < options.Budget && !cancellationToken.WaitHandle.WaitOne(EmptyWindowPauseMs), options.Raw, inParts: ribbonFirst);
+        var w = new Walker(core, source, options, result, refName, skipOffscreen, sw, cancellationToken);
+        if (ribbonFirst)
         {
-            w.WalkRevit(rootNode);
+            w.WalkRevit(root);
         }
         else
         {
-            w.Walk(root, rootNode, 0, 0);
+            w.Walk(root, 0, 0);
         }
+
+        result.RoundTrips += source.RoundTrips;
 
         result.ElapsedMs = sw.ElapsedMilliseconds;
         return result;
@@ -416,21 +421,18 @@ public static class TreeSnapshot
     private sealed class Walker
     {
         private readonly UiaCore _core;
-        private readonly IUIAutomationTreeWalker _walker;
-        private readonly IUIAutomationCacheRequest _cr;
+        private readonly WindowSource _source;
         private readonly SnapshotOptions _o;
         private readonly SnapshotResult _r;
         private readonly Func<int, string> _refName;
         private readonly bool _skipOffscreen;
         private readonly Stopwatch _sw;
         private readonly CancellationToken _ct;
-        private RevitWindowSource? _source;
 
-        public Walker(UiaCore core, IUIAutomationTreeWalker walker, IUIAutomationCacheRequest cr, SnapshotOptions o, SnapshotResult r, Func<int, string> refName, bool skipOffscreen, Stopwatch sw, CancellationToken ct)
+        public Walker(UiaCore core, WindowSource source, SnapshotOptions o, SnapshotResult r, Func<int, string> refName, bool skipOffscreen, Stopwatch sw, CancellationToken ct)
         {
             _core = core;
-            _walker = walker;
-            _cr = cr;
+            _source = source;
             _o = o;
             _r = r;
             _refName = refName;
@@ -439,7 +441,7 @@ public static class TreeSnapshot
             _ct = ct;
         }
 
-        public void Walk(IUIAutomationElement el, UiNode node, int level, int indent)
+        public void Walk(UiNode node, int level, int indent)
         {
             _ct.ThrowIfCancellationRequested();
             if (_r.RefNodes.Count >= _o.MaxNodes || _r.Visited >= _o.MaxNodes * 20)
@@ -462,17 +464,7 @@ public static class TreeSnapshot
             }
 
             var childIndent = !_o.InteractiveOnly || level == 0 || IsInteresting(node) ? Emit(node, indent) : indent;
-
-            // The window itself always has something in it; an element further down may well have nothing.
-            var kids = UntilAnswered(
-                () =>
-                {
-                    _r.RoundTrips++;
-                    return (ElementSearch.Children(_walker, el, _cr, out var complete), complete);
-                },
-                mustHaveSome: level == 0 && node.Type == "Window",
-                mayWait: () => _sw.Elapsed < _o.Budget && !_ct.WaitHandle.WaitOne(EmptyWindowPauseMs),
-                out var answered);
+            var (kids, answered) = _source.Children(node);
             _ct.ThrowIfCancellationRequested();
             if (!answered)
             {
@@ -492,19 +484,9 @@ public static class TreeSnapshot
                 return;
             }
 
-            foreach (var k in kids)
+            foreach (var kid in kids)
             {
-                UiNode kn;
-                try
-                {
-                    kn = UiaCore.ReadCached(k);
-                }
-                catch (COMException)
-                {
-                    continue;
-                }
-
-                Walk(k, kn, level + 1, childIndent);
+                Walk(kid, level + 1, childIndent);
                 if (_r.Truncated)
                 {
                     return;
@@ -515,7 +497,7 @@ public static class TreeSnapshot
         /// <summary>Writes the line of an element and gives it a ref. Returns the indent of what is in it.</summary>
         private int Emit(UiNode node, int indent, bool leftOut = false)
         {
-            if (NeedsLabel(node) && node.Label is null && !leftOut && !node.IsInside)
+            if (NeedsLabel(node) && node.Label is null && !leftOut && !node.IsInside && !(_r.Inside && _r.RefNodes.Count == 0)) // the Bridge told the label of the root too
             {
                 // Labels are a nicety: they may use at most a third of the budget, the rest is for the tree itself.
                 if (_r.LabelMs < _o.Budget.TotalMilliseconds / (_o.RibbonFirst ? 6 : 3))
@@ -556,9 +538,7 @@ public static class TreeSnapshot
         /// <summary>Revit's main window: reads it in the order of <see cref="RevitWindowWalk{T}"/>, then writes the ribbon before the rest.</summary>
         public void WalkRevit(UiNode window)
         {
-            var inside = _o.ReadInside?.Invoke();
-            var source = new RevitWindowSource(_core, window, inside, () => _sw.Elapsed < _o.Budget && !_ct.WaitHandle.WaitOne(EmptyWindowPauseMs));
-            var walk = new RevitWindowWalk<UiNode>(window, RevitWindowSource.Facts, source.Children, source.Whole, source.Title, () => _sw.Elapsed)
+            var walk = new RevitWindowWalk<UiNode>(window, WindowSource.Facts, _source.Children, _source.Whole, _source.Title, () => _sw.Elapsed)
             {
                 Budget = _o.Budget,
                 Everything = !_o.InteractiveOnly,
@@ -568,8 +548,6 @@ public static class TreeSnapshot
             };
             walk.Run(cancellationToken: _ct);
             _r.Visited = walk.Visited;
-            _r.Inside = inside is not null;
-            _source = source;
             _r.Ribbon = (walk.Tabs.Count, walk.ActivePanel is { } panel ? ActiveTab(panel.Facts) : null, walk.RibbonRead);
 
             var below = Emit(window, 0);
@@ -580,7 +558,6 @@ public static class TreeSnapshot
             }
 
             Below(walk.Window, below, written);
-            _r.RoundTrips += source.RoundTrips;
             (_r.TimedOut, _r.Truncated) = (walk.TimedOut, _r.Truncated || walk.TimedOut);
         }
 
@@ -606,7 +583,7 @@ public static class TreeSnapshot
                 return;
             }
 
-            node.Item = _source!.Complete(node.Item);
+            node.Item = _source.Complete(node.Item);
             var leftOut = node.State == WalkState.LeftOut;
             if (leftOut && !string.IsNullOrEmpty(node.Title))
             {

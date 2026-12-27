@@ -113,7 +113,7 @@ public sealed class UiSnapshotTool : UiToolBase
                 IncludeOffscreen = offscreen,
                 Raw = raw,
                 RibbonFirst = t.IsWindow && op.Service.IsRevitMain(t.Window),
-                ReadInside = op.Service.ReadInside(op, t.Window, everything: !interactive, offscreen),
+                ReadInside = op.Service.ReadInside(op, t, interactive, offscreen, raw),
                 OriginX = t.Window.Left,
                 OriginY = t.Window.Top,
                 Budget = TimeSpan.FromSeconds(30),

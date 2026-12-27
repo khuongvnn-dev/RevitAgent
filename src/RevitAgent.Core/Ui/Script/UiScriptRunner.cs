@@ -395,7 +395,7 @@ public sealed class UiScriptRunner
             IncludeOffscreen = s.Flag("include_offscreen"),
             Raw = s.Flag("raw"),
             RibbonFirst = t.IsWindow && _ui.IsRevitMain(t.Window),
-            ReadInside = _ui.ReadInside(_op, t.Window, everything: s.Has("interactive_only") && !s.Flag("interactive_only"), s.Flag("include_offscreen")),
+            ReadInside = _ui.ReadInside(_op, t, !s.Has("interactive_only") || s.Flag("interactive_only"), s.Flag("include_offscreen"), s.Flag("raw")),
             Budget = TimeSpan.FromSeconds(30),
         }, _ => { names.Add(_ui.Refs.NextRef()); return names[^1]; }, _op.Token);
         var set = _ui.Refs.Replace(_op.Session, t.Window);
@@ -968,7 +968,7 @@ public sealed class UiScriptRunner
                 MaxNodes = 300,
                 MaxDepth = 25,
                 RibbonFirst = w is not null && _ui.IsRevitMain(w),
-                ReadInside = w is null ? null : _ui.ReadInside(_op, w, everything: false, includeOffscreen: false),
+                ReadInside = w is not null && _ui.IsRevitMain(w) ? _ui.ReadInside(_op, w, everything: false, includeOffscreen: false) : null,
                 Budget = TimeSpan.FromSeconds(15),
             }, _ => _ui.Refs.NextRef(), _op.Token);
             var sb = new StringBuilder();
