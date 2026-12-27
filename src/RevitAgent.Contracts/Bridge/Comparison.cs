@@ -44,6 +44,11 @@ namespace RevitAgent.Contracts.Bridge
 
         public List<WireObject> Differs { get; } = new List<WireObject>();
 
+        /// <summary>What was asked and could not be compared, with the reason.</summary>
+        public List<(string What, string Why)> Skipped { get; } = new List<(string What, string Why)>();
+
+        public void Skip(string what, string why) => Skipped.Add((what, why));
+
         /// <summary>A length in feet; null for what Revit does not have.</summary>
         public bool Length(string what, double asked, double? got)
         {

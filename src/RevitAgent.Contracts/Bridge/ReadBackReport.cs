@@ -29,7 +29,15 @@ namespace RevitAgent.Contracts.Bridge
         /// </summary>
         public static void Attach(WireObject result, IEnumerable<(long Id, Comparison Check)> checks)
         {
-            var compared = checks.Where(c => c.Check.Count > 0).ToList();
+            var all = checks.ToList();
+            var skipped = all.SelectMany(c => c.Check.Skipped.Select(s => (c.Id, s.What, s.Why))).GroupBy(s => s.What).ToList();
+            if (skipped.Count > 0)
+            {
+                result["notes"] = (result["notes"] as IEnumerable ?? new List<object?>()).Cast<object?>()
+                    .Concat(skipped.Select(s => (object?)("'" + s.Key + "' was written on " + s.Select(x => x.Id).Distinct().Count() + " element(s) but not compared: " + s.First().Why + "."))).ToList();
+            }
+
+            var compared = all.Where(c => c.Check.Count > 0).ToList();
             if (compared.Count == 0)
             {
                 return;

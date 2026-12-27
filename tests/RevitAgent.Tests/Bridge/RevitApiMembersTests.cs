@@ -4,6 +4,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.Mep;
 using Xunit.Abstractions;
 
 namespace RevitAgent.Tests.Bridge;
@@ -126,6 +127,27 @@ public class RevitApiMembersTests(ITestOutputHelper output)
         {
             var numbers = Members(file, returnTypes: ["Double"]).Select(m => m.Type + "." + m.Name).ToHashSet();
             Assert.All(MemberUnits.Lengths, m => Assert.True(numbers.Contains(m), year + " " + m));
+        }
+    }
+
+    [RevitApiFact]
+    public void CalculatedMembersOfANetwork_AreRealOnes_AndNoNewOneIsMissing()
+    {
+        // Looked at on 2026-12-27: what a family assigns, and connections. A year that adds a flow or a pressure fails this until somebody has put it into MepCalculated or here.
+        string[] reviewed =
+        [
+            "Connector.AssignedDuctFlowConfiguration", "Connector.AssignedDuctLossMethod", "Connector.AssignedFlow", "Connector.AssignedFlowDirection", "Connector.AssignedFlowFactor",
+            "Connector.AssignedLossCoefficient", "Connector.AssignedPipeFlowConfiguration", "Connector.AssignedPipeLossMethod", "Connector.AssignedPressureDrop", "Connector.AssignedKCoefficient",
+            "Connector.AssignedFixtureUnits", "MechanicalSystem.IsPressureDropServerMissing", "PipingSystem.IsPressureDropServerMissing", "PipingSystem.IsFlowServerMissing",
+        ];
+        foreach (var (year, file) in Assemblies)
+        {
+            var members = Members(file).Where(m => MemberReadPolicy.AllowsName(m.Name, m.IsMethod)).Select(m => (m.Type, m.Name)).ToHashSet();
+            Assert.All(MepCalculated.Members.SelectMany(t => t.Value.Select(n => (t.Key, n))), m => Assert.Contains(m, members));
+
+            var missed = members.Where(m => MepCalculated.Members.ContainsKey(m.Type) && Regex.IsMatch(m.Name, "Flow|Pressure|Velocity|Friction|Reynolds|Demand|Coefficient|Loss|FixtureUnits")
+                && !MepCalculated.IsMember(m.Type, m.Name) && !reviewed.Contains(m.Type + "." + m.Name)).ToList();
+            Assert.True(missed.Count == 0, $"Revit {year}: calculated or not? {string.Join(", ", missed)}");
         }
     }
 

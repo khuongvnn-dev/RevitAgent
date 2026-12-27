@@ -127,6 +127,8 @@ namespace RevitAgent.Bridge.Tools
                     return EditVocabulary.VisualStyles.FirstOrDefault(s => s.Style == style).Word ?? style;
                 case Kind.Parameter when ScaleParameters.Contains(BuiltIn(p)) && ScaledView(doc, e) is { } scaled:
                     return "1:" + scaled.Scale; // the parameter shows "Custom" for a scale that is not in Revit's list
+                case Kind.Parameter when ParameterReader.NoValue(p!) != null:
+                    return null;
                 case Kind.Parameter:
                     var shown = ParameterReader.Display(p!);
                     return p!.StorageType == StorageType.Double && p.HasValue ? Exactly(doc, p, shown ?? string.Empty)
@@ -168,6 +170,8 @@ namespace RevitAgent.Bridge.Tools
                     return StoredValue.Element(Ids.OrNull(e.GetTypeId()) as long?, shown);
                 case Kind.Parameter when ScaleParameters.Contains(BuiltIn(p)) && ScaledView(doc, e) is { } scaled:
                     return StoredValue.Whole(scaled.Scale, shown);
+                case Kind.Parameter when ParameterReader.NoValue(p!) != null:
+                    return null;
                 case Kind.Parameter when ParameterReader.IsYesNo(p!):
                     return StoredValue.YesNo(p!.AsInteger() != 0);
                 case Kind.Parameter when p!.StorageType == StorageType.Integer:
@@ -614,10 +618,10 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("'" + given + "' is not a number.");
             }
 
-            var now = WireValues.AsString(Describe.Round(UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit)));
+            var now = ParameterReader.NoValue(p) != null ? null : WireValues.AsString(Describe.Round(UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit)));
             var symbol = FormatOptions.GetValidSymbols(unit).FirstOrDefault(s => !s.Empty());
-            throw ToolArgs.Invalid("'" + given + "' is not a value for it. Pass a number in " + LabelUtils.GetLabelForUnit(unit) + " (it is " + now +
-                " now) or a text with a unit such as \"" + (symbol == null ? ParameterReader.Display(p) : now + " " + LabelUtils.GetLabelForSymbol(symbol)) + "\".");
+            throw ToolArgs.Invalid("'" + given + "' is not a value for it. Pass a number in " + LabelUtils.GetLabelForUnit(unit) + (now == null ? string.Empty : " (it is " + now + " now)") +
+                " or a text with a unit such as \"" + (symbol == null ? ParameterReader.Display(p) : (now ?? "100") + " " + LabelUtils.GetLabelForSymbol(symbol)) + "\".");
         }
 
         private void TellUnit(Parameter p, string written, double number)

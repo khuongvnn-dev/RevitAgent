@@ -105,9 +105,12 @@ namespace RevitAgent.Contracts.Bridge
         public bool IsWord => Kind == QueryKind.Number && Raw == 0 && Text is { } text && text.Any(char.IsLetter) && !text.Any(char.IsDigit);
 
         public static QueryValue OfNumber(double raw, double number, string? unit = null, double? metric = null, string? metricUnit = null, IQuantity? quantity = null, Func<string?>? shown = null) =>
-            double.IsNaN(raw) || double.IsInfinity(raw)
+            !IsFinite(raw)
                 ? Nothing
                 : new QueryValue(QueryKind.Number) { Raw = raw, Number = number, Unit = unit, Metric = metric, MetricUnit = metricUnit, Quantity = quantity, _shown = shown };
+
+        /// <summary>False for NaN and the infinite: Revit has them for a flow that it could not calculate, and fails on them itself.</summary>
+        public static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
 
         /// <summary>A stored whole number: a count when Revit shows that number, else an entry of a list.</summary>
         public static QueryValue OfInteger(long value, string? shown)

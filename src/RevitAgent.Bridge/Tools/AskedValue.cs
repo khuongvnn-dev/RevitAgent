@@ -44,6 +44,12 @@ namespace RevitAgent.Bridge.Tools
 
         public void Compare(Comparison check, Element e)
         {
+            if (ParameterWriter.Lookup(e, _key.Trim()) is { } calculated && ParameterReader.NoValue(calculated) is { } why)
+            {
+                check.Skip(_key, why);
+                return;
+            }
+
             var now = ParameterWriter.Now(_doc, e, _key);
             if (_asked.Real is { } asked && now?.Real is { } got && ParameterWriter.Lookup(e, _key.Trim()) is { } p)
             {

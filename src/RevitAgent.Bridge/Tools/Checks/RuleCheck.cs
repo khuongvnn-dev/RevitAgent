@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
+    using RevitAgent.Contracts.Protocol;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
     /// <summary>model_check rules: a table of requirements against the values in the model.</summary>
@@ -40,6 +41,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                     if (!result.Try<RevitException>("reading '" + rule.Parameter + "'", Ids.Of(e.Id), () => value = Read(run, e, rule.Parameter, rule.Unit)))
                     {
                         unread++;
+                        continue;
+                    }
+
+                    if (value is { Late: { } late })
+                    {
+                        unread++;
+                        result.NotChecked("'" + rule.Parameter + "': " + late, Ids.Of(e.Id));
                         continue;
                     }
 
@@ -96,7 +104,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var met = 0;
             foreach (var rule in run.Rules.Where(r => IsFor(run, r, e)))
             {
-                if (Read(run, e, rule.Parameter, rule.Unit) is { } v && rule.Judge(v.Text, v.Number) == Verdict.Passed)
+                if (Known(Read(run, e, rule.Parameter, rule.Unit), rule.Parameter) is { } v && rule.Judge(v.Text, v.Number) == Verdict.Passed)
                 {
                     met++;
                 }
@@ -113,7 +121,11 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static bool IsFor(CheckRun run, Requirement rule, Element e) =>
             (rule.Category == null ? CheckRun.IsBody(e) || e is SpatialElement : e.Category?.Id == run.CategoryOf(rule.Category))
-            && rule.Filters.All(f => Read(run, e, f.Parameter, f.Unit) is { } v && f.Judge(v.Text, v.Number) == Verdict.Passed);
+            && rule.Filters.All(f => Known(Read(run, e, f.Parameter, f.Unit), f.Parameter) is { } v && f.Judge(v.Text, v.Number) == Verdict.Passed);
+
+        /// <summary>For a value that decides what is looked at: while Revit calculates it, there is no answer that could be trusted.</summary>
+        private static Value? Known(Value? value, string parameter) =>
+            value is { Late: { } late } && late != ParameterReader.NotCalculated ? throw new BridgeToolException(GatewayErrorCodes.Busy, "'" + parameter + "': " + late + ".") : value;
 
         /// <summary>The value on the element, else on its type; null when neither has the parameter.</summary>
         private static Value? Read(CheckRun run, Element e, string name, string? unit)
@@ -128,6 +140,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (p == null)
             {
                 return null;
+            }
+
+            if (ParameterReader.NoValue(p) is { } late)
+            {
+                return new Value(null, null, null, onType) { Late = late };
             }
 
             var text = p.HasValue ? ParameterReader.Display(p) : null;
@@ -182,6 +199,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         private sealed class Value
         {
             public Value(string? text, double? number, object? shown, bool onType) => (Text, Number, Shown, OnType) = (text, number, shown, onType);
+
+            /// <summary>Why there is no value now; see <see cref="ParameterReader.NoValue"/>.</summary>
+            public string? Late { get; set; }
 
             public string? Text { get; }
 

@@ -83,8 +83,13 @@ namespace RevitAgent.Bridge.Tools
             var limit = args.Limit("limit", 100, 1000);
             var offset = args.Offset();
             var schedule = Find(doc, args);
-            var table = schedule.GetTableData();
             var definition = schedule.Definition;
+            if (NetworkCalculation.WhyNot(doc) is { } why && Calculated(definition) is { Count: > 0 } late)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Busy, "The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole. " + why);
+            }
+
+            var table = schedule.GetTableData();
 
             var fields = new List<object?>();
             var headings = new List<string?>();
@@ -117,6 +122,10 @@ namespace RevitAgent.Bridge.Tools
             };
             return result;
         }
+
+        /// <summary>The fields that are results of Revit's calculation of a network, also the hidden ones.</summary>
+        private static List<string> Calculated(ScheduleDefinition definition) => Enumerable.Range(0, definition.GetFieldCount()).Select(definition.GetField)
+            .Where(f => f.ParameterId is { } id && NetworkCalculation.IsResult((BuiltInParameter)(int)Ids.Of(id))).Select(f => f.GetName()).ToList();
 
         /// <summary>
         /// Creates a regular schedule of one category with the given fields and sort order, in one transaction (any error

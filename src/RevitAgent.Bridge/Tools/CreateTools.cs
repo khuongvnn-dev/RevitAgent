@@ -221,7 +221,7 @@ namespace RevitAgent.Bridge.Tools
             var created = new List<Made>();
             var neighbours = Neighbours.OfItems(doc, items, unit);
             var bare = new BareNumbers(takesUnits: true);
-            var (starts, pieces, sides) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces(), WallSides.OfCall(ctx, doc, unit, items));
+            var (starts, pieces, sides) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces(MepFlowReader.Before(ctx, doc, items)), WallSides.OfCall(ctx, doc, unit, items));
             void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces, sides);
             void Then(ModelEdit.FailureCollector failures)
             {

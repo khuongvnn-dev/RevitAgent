@@ -32,6 +32,8 @@ namespace RevitAgent.Bridge.Tools
         private readonly Dictionary<string, Quantity?> _quantities = new Dictionary<string, Quantity?>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _namesakes = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly Dictionary<string, (int Count, string Message)> _unread = new Dictionary<string, (int Count, string Message)>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _late = new Dictionary<string, string>(StringComparer.Ordinal); // Revit is calculating them
+        private readonly Dictionary<string, HashSet<long>> _notCalculated = new Dictionary<string, HashSet<long>>(StringComparer.Ordinal);
         private string? _familyName; // in the language of Revit
         private int _alternatives;
         private int _demolished;
@@ -62,6 +64,7 @@ namespace RevitAgent.Bridge.Tools
 
             if (p != null)
             {
+                _ = HasNoValue(e, p, name);
                 var o = ParameterReader.Field(p, _doc);
                 if (ofType)
                 {
@@ -96,7 +99,41 @@ namespace RevitAgent.Bridge.Tools
 
             var p = Locate(e, name, out _);
             return FamilyOf(e, name, p) is { } family ? QueryValue.OfText(family)
-                : p != null ? Value(p) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e)) : null;
+                : p != null ? (HasNoValue(e, p, name) ? QueryValue.Nothing : Value(p)) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e)) : null;
+        }
+
+        /// <summary>The value for a filter or a group. Without it other elements would be listed or counted, so a value that Revit is calculating ends the call.</summary>
+        public QueryValue? Needed(Element e, string name)
+        {
+            var value = Value(e, name);
+            return _late.TryGetValue(name, out var why)
+                ? throw new BridgeToolException(GatewayErrorCodes.Busy, "'" + name + "' decides which elements are listed or how they are grouped, so there is no answer without it. " + why)
+                : value;
+        }
+
+        /// <summary>Whether the parameter gives no value now; the reason is remembered for the notes.</summary>
+        private bool HasNoValue(Element e, Parameter p, string name)
+        {
+            if (!(ParameterReader.NoValue(p) is { } why))
+            {
+                return false;
+            }
+
+            if (why != ParameterReader.NotCalculated)
+            {
+                _late[name] = _late.TryGetValue(name, out var known) ? known : NetworkCalculation.WhyNot(_doc) ?? why;
+            }
+            else
+            {
+                if (!_notCalculated.TryGetValue(name, out var ids))
+                {
+                    _notCalculated[name] = ids = new HashSet<long>();
+                }
+
+                ids.Add(Ids.Of(e.Id));
+            }
+
+            return true;
         }
 
         /// <summary>The value under one name of <c>group_by</c>.</summary>
@@ -117,7 +154,7 @@ namespace RevitAgent.Bridge.Tools
             // The parameter Family shows the name of the family but refers to the type.
             return Locate(e, name, out _) is { Definition: InternalDefinition { BuiltInParameter: BuiltInParameter.ELEM_FAMILY_PARAM } } family
                 ? QueryValue.OfText(ParameterReader.Display(family))
-                : Value(e, name) ?? QueryValue.Nothing;
+                : Needed(e, name) ?? QueryValue.Nothing;
         }
 
         /// <summary>Remembers what makes a total other than what a schedule of the same category shows.</summary>
@@ -149,6 +186,16 @@ namespace RevitAgent.Bridge.Tools
             foreach (var n in _namesakes)
             {
                 yield return "'" + n.Key + "': " + n.Value + " times an element had several parameters with this name and different values; one that has a value was read, a built-in one first. Use the BuiltInParameter name to be sure.";
+            }
+
+            foreach (var l in _late)
+            {
+                yield return "'" + l.Key + "' was not read and is null: " + l.Value;
+            }
+
+            foreach (var n in _notCalculated)
+            {
+                yield return "'" + n.Key + "' is null on " + n.Value.Count + " elements (not calculated: Revit has no finite number for it), for example " + string.Join(", ", n.Value.Take(5)) + "; no total has them.";
             }
 
             foreach (var u in _unread)
@@ -199,6 +246,12 @@ namespace RevitAgent.Bridge.Tools
                 case MemberPathErrors.BudgetExceeded:
                     // Totals of a part of the elements would look like totals of all of them.
                     throw new BridgeToolException(GatewayErrorCodes.Timeout, "'" + name + "' takes too long on this many elements, so there is no total. Narrow the query with filters or view_id, or use a parameter.");
+            }
+
+            if (code == MemberPathErrors.Calculating)
+            {
+                _late[name] = message;
+                return QueryValue.Nothing;
             }
 
             if (code != MemberPathErrors.Null)

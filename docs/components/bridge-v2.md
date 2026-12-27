@@ -139,6 +139,15 @@ within `tolerance`. A difference: an open end elsewhere than asked, a run beside
 joining an end within the tolerance changed it), an end that was connected when its item was done and is open after the commit. Runs named in
 `element` are not in `also_changed`: `notes` and `connections` tell what became of them.
 
+**What Revit calculates for a pipe or duct network.** `Connector.Direction`, `Flow` and `PressureDrop`, the flow of a system and parameters such as
+`RBS_DUCT_FLOW_PARAM` or `RBS_VELOCITY` are results (`Contracts/Bridge/Mep/MepCalculated.cs` has the list). Asked for one while it calculates, Revit 2024
+waited for itself for ever: no CPU, no answer, everything unsaved lost; inside a transaction, and also by a read just after 600 fittings were deleted.
+So no code of the Bridge names one (`CalculatedFlowGuardTests` scans the source), and when a caller does, `Tools/NetworkCalculation.cs` decides: not inside
+a transaction, and not within 60 seconds of a change of that document by anybody (`DocumentChanged`, except changes of notes, tags, dimensions and views only;
+also after a call that was rolled back). Then the value is null and a note says when to ask again; the other fields of the call are there. A filter or `group_by`
+on such a value, and `schedule_read` of a schedule with such a column, end with BUSY. The side of a tee comes from what is connected
+(`Contracts/Bridge/Mep/MepFlow.cs`: roles of equipment and terminals, read once by `Tools/MepFlowReader.cs` before the first change, and the system classification).
+
 **Source of sizes.** `source` of an item or a change is kept on the element in Extensible Storage (`Tools/SourceStore.cs`, schema id in
 `Contracts/Bridge/ElementSource.cs`; everybody reads, vendor RVAG writes). `model_get_element` returns it (null: none);
 `model_query_elements` has it under the name `@source` in `fields`, `filters` and `group_by` (`Tools/QueryReader.cs`), a filter on it also without
@@ -183,7 +192,7 @@ subject to `ActionGuard` (a Revit the gateway did not launch needs the owner's d
   depth-limited nesting, 30 s per call for all member paths (checked between evaluations; a started Revit call cannot be
   interrupted).
 * Per field `{value, type}` or `{error:{code, message}}` with `invalid_path`, `not_found`, `member_not_allowed`, `threw`,
-  `null`, `budget_exceeded`; one failed field never fails the call. The result adds `member_paths_note` (units).
+  `null`, `budget_exceeded`, `calculating` (a flow or pressure within 60 seconds of a change); one failed field never fails the call. The result adds `member_paths_note` (units).
 * Code: `src/RevitAgent.Contracts/Bridge/MemberPaths.cs` (parser + policy, pure BCL, linked as source like
   `CommandSafety.cs`; tested without Revit in `tests/RevitAgent.Tests/Bridge/MemberPathTests.cs`) and
   `src/RevitAgent.Bridge/Tools/MemberReader.cs` (reflection and converters). `RevitApiMembersTests` checks the policy against the

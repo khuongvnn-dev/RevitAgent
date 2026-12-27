@@ -24,17 +24,19 @@ namespace RevitAgent.Bridge.Tools
 
         public static MepUnits Units(CreateItem item) => new MepUnits(item.Unit?.Name);
 
+        public static ConnectorManager? ManagerOf(Element? e) => e switch
+        {
+            InsulationLiningBase => null, // a curve to Revit, but nothing connects to it
+            MEPCurve curve => curve.ConnectorManager,
+            FamilyInstance instance => instance.MEPModel?.ConnectorManager,
+            FabricationPart part => part.ConnectorManager,
+            _ => null,
+        };
+
         /// <summary>The connectors at the ends of an element; none for an element without any.</summary>
         public static List<Connector> Ends(Element? e)
         {
-            var manager = e switch
-            {
-                InsulationLiningBase => null, // a curve to Revit, but nothing connects to it
-                MEPCurve curve => curve.ConnectorManager,
-                FamilyInstance instance => instance.MEPModel?.ConnectorManager,
-                FabricationPart part => part.ConnectorManager,
-                _ => null,
-            };
+            var manager = ManagerOf(e);
             return manager == null
                 ? new List<Connector>()
                 : manager.Connectors.Cast<Connector>().Where(c => c.ConnectorType == ConnectorType.End && c.Domain is Domain.DomainHvac or Domain.DomainPiping or Domain.DomainCableTrayConduit).ToList();
@@ -125,7 +127,8 @@ namespace RevitAgent.Bridge.Tools
             return name != null && (Enum.IsDefined(typeof(Autodesk.Revit.DB.Plumbing.PipeSystemType), name) || Enum.IsDefined(typeof(Autodesk.Revit.DB.Mechanical.DuctSystemType), name)) ? Named(name) : null;
         }
 
-        private static string? SystemOf(Connector c)
+        /// <summary>What a connector is for; null when Revit knows no system for it.</summary>
+        public static string? SystemOf(Connector c)
         {
             try
             {

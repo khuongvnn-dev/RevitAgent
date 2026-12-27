@@ -68,6 +68,7 @@ namespace RevitAgent.Bridge.Tools
                 catch (Exception)
                 {
                     group.RollBack();
+                    NetworkCalculation.Touch(doc);
                     throw;
                 }
 
@@ -113,11 +114,13 @@ namespace RevitAgent.Bridge.Tools
                         t.RollBack();
                     }
 
+                    NetworkCalculation.Touch(doc);
                     throw;
                 }
 
                 if (t.Commit() != TransactionStatus.Committed)
                 {
+                    NetworkCalculation.Touch(doc);
                     throw new BridgeToolException(
                         GatewayErrorCodes.Conflict,
                         "Revit refused the change and rolled it back; nothing was changed. " + failures.ErrorText(),

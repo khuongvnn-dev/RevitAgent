@@ -41,6 +41,7 @@ namespace RevitAgent.Bridge
                 _executor.CreateEvent();
                 application.DialogBoxShowing += _dialogs.OnDialogBoxShowing;
                 _saveGuard = SaveGuardEvents.TryAttach(ca, _log);
+                ca.DocumentChanged += NetworkCalculation.OnDocumentChanged;
 
                 var pipeName = BridgePipeNames.ForProcess(pid);
                 _server = new BridgeServerCore(pipeName, BridgePipeFactory.Create(pipeName), _executor, _log);
@@ -83,6 +84,7 @@ namespace RevitAgent.Bridge
                 }
 
                 _saveGuard?.Detach(application.ControlledApplication);
+                application.ControlledApplication.DocumentChanged -= NetworkCalculation.OnDocumentChanged;
 
                 _server?.Stop();
                 _executor?.DisposeEvent();

@@ -29,7 +29,7 @@
 4. **Bounded, per-field results.**
    - At most 6 member segments (plus an optional trailing `*`), 200 members per listing, the first 50 items of a collection, depth-limited nesting.
    - A 30 s time budget per call for all member paths, checked between evaluations (a started Revit call cannot be interrupted).
-   - Each field returns `{value, type}` or `{error: {code, message}}` with `invalid_path`, `not_found`, `member_not_allowed`, `threw`, `null` or `budget_exceeded`. A per-field error never fails the whole call.
+   - Each field returns `{value, type}` or `{error: {code, message}}` with `invalid_path`, `not_found`, `member_not_allowed`, `threw`, `null`, `budget_exceeded` or `calculating` (a calculated flow or pressure soon after a change, which could hang Revit). A per-field error never fails the whole call.
 5. **Explicit units.** Converters return feet plus `mm` for points, boxes, outlines and curves, `{id, name}` for ids, names for enums. The result carries `member_paths_note`: viewport and sheet values are paper space, a view crop box is model space.
 6. **The policy is pure BCL code in Contracts.** The path parser and the policy are in `src/RevitAgent.Contracts/Bridge/MemberPaths.cs`, linked into the Bridge as source (like `CommandSafety.cs`) and unit-tested without Revit (`tests/RevitAgent.Tests/Bridge/MemberPathTests.cs`). The Revit-side reader and converters are in `src/RevitAgent.Bridge/Tools/MemberReader.cs`.
 7. **Own implementation; RevitLookup / LookupEngine is not reused.**
