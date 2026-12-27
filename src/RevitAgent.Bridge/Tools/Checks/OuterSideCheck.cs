@@ -24,9 +24,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         private const string Unread = "Revit gave an error for it";
 
         /// <summary>The walls in the scope that are inside out, with where their outer side faces and where the outside is.</summary>
-        public static List<(Wall Wall, double Rank, List<(string Name, object? Value)> Facts)> Run(CheckRun run, IEnumerable<double> levels, CheckResult result)
+        public static List<(Wall Wall, List<(string Name, object? Value)> Facts)> Run(CheckRun run, IEnumerable<double> levels, CheckResult result)
         {
-            var found = new List<(Wall Wall, double Rank, List<(string Name, object? Value)> Facts)>();
+            var found = new List<(Wall Wall, List<(string Name, object? Value)> Facts)>();
             var notJudged = new SortedDictionary<string, int>(StringComparer.Ordinal);
             void Not(string why) => notJudged[why] = notJudged.TryGetValue(why, out var n) ? n + 1 : 1;
 
@@ -35,7 +35,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 try
                 {
-                    if (WallSides.Matters(wall))
+                    if (WallSides.Matters(wall) && OuterSideText.NotForOutside(wall.WallType.Function.ToString()) is { } inside)
+                    {
+                        Not(inside);
+                    }
+                    else if (WallSides.Matters(wall))
                     {
                         walls.Add(wall);
                     }
@@ -46,7 +50,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
-            if (walls.Count == 0)
+            if (walls.Count == 0 && notJudged.Count == 0)
             {
                 return found;
             }
@@ -57,7 +61,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return found; // half of the storeys tell nothing
             }
 
-            var judged = 0;
+            var (judged, same, withoutRoom) = (0, 0, new List<long>());
             foreach (var wall in walls)
             {
                 if (!(wall.Location is LocationCurve { Curve: Line { IsBound: true } line }))
@@ -70,24 +74,40 @@ namespace RevitAgent.Bridge.Tools.Checks
                 if (side.Side == null || beside.Contains(Ids.Of(wall.Id)))
                 {
                     Not(side.Why ?? Double);
+                    if (side.Why == OuterSide.NoRoom)
+                    {
+                        withoutRoom.Add(Ids.Of(wall.Id));
+                    }
+
                     continue;
                 }
 
                 judged++;
                 var left = XYZ.BasisZ.CrossProduct(line.Direction).Normalize();
                 var (outside, faces) = (side.Side == OuterSide.Left ? left : left.Negate(), wall.Orientation);
-                if (faces.DotProduct(outside) < 0)
+                if (faces.DotProduct(outside) >= 0)
                 {
-                    var layered = WallSides.IsLayered(wall);
-                    found.Add((wall, layered ? 1 : 3, new List<(string Name, object? Value)>
-                    {
-                        ("level", LevelReader.LevelOf(wall)?.Name), ("outer_side", OuterSideText.Pair(faces.X, faces.Y)), ("outside", OuterSideText.Pair(outside.X, outside.Y)),
-                        ("layers", layered ? null : "the same from both sides"),
-                    }));
+                    continue;
                 }
+
+                if (!WallSides.IsLayered(wall))
+                {
+                    same++; // nobody can see it
+                    continue;
+                }
+
+                found.Add((wall, new List<(string Name, object? Value)>
+                {
+                    ("level", LevelReader.LevelOf(wall)?.Name), ("outer_side", OuterSideText.Pair(faces.X, faces.Y)), ("outside", OuterSideText.Pair(outside.X, outside.Y)),
+                }));
             }
 
             var summary = new WireObject { { "judged", judged }, { "inside_out", found.Count } };
+            if (same > 0)
+            {
+                summary["inside_out_but_same_layers"] = same;
+            }
+
             if (notJudged.Count > 0)
             {
                 var why = new WireObject();
@@ -100,6 +120,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             result.Summary["outer_sides"] = summary;
+            if (OuterSideText.WithoutRoom(withoutRoom) is { } note)
+            {
+                result.Notes.Add(note);
+            }
+
             if (found.Count > 0)
             {
                 result.Notes.Add(OuterSideText.Inside + ": the outer side of the wall ('outer_side') faces the closed side of the plan, 'outside' is the open one. Turn it with model_transform_elements flip_facing.");
@@ -113,6 +138,11 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             var sides = new Dictionary<long, List<OuterSide>>();
             beside = new HashSet<long>();
+            if (walls.Count == 0)
+            {
+                return sides;
+            }
+
             var asked = new HashSet<long>(walls.Select(w => Ids.Of(w.Id)));
             var standing = run.Sources.SelectMany(StandingWall.Of).ToList();
             var columns = run.Sources.SelectMany(Columns).ToList();

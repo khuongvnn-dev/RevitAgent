@@ -12,6 +12,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Inside = "outer_side_inside";
 
         private const int MaxDirections = 8;
+        private const int MaxIds = 5;
         private const double Moves = 1 / 304.8;
         private static readonly string[] Winds = { "east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east" };
 
@@ -45,6 +46,21 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     + (groups.Count > MaxDirections ? "; and " + (groups.Count - MaxDirections) + " more directions" : string.Empty) + ". Pass flip to choose.";
             }
         }
+
+        /// <summary>
+        /// Why a wall of this function is not judged; null for the one that is. The outer side of a lining is its board and faces the room: only a
+        /// type that says Exterior promises that its outer side belongs outside.
+        /// </summary>
+        /// <param name="function">Name of the WallFunction of Revit.</param>
+        public static string? NotForOutside(string function) =>
+            function == "Exterior" ? null
+            : function == "Retaining" || function == "Foundation" ? "the type is meant for the ground (Function " + function + ")"
+            : "the type is meant for inside (Function " + function + ")";
+
+        /// <summary>The note about walls that stand between the open side and a closed face without a room; null when there are none.</summary>
+        public static string? WithoutRoom(IReadOnlyList<long> walls) => walls.Count == 0 ? null
+            : walls.Count + (walls.Count == 1 ? " wall of a closed outline has no room behind it, so its" : " walls of a closed outline have no room behind them, so their")
+                + " outer side was not judged: place the rooms and check again (" + string.Join(", ", walls.Take(MaxIds)) + (walls.Count > MaxIds ? ", ..." : string.Empty) + ").";
 
         /// <summary>What a turned wall did not keep in its place, in feet; null when body and core stand where they stood.</summary>
         /// <param name="core">Null when the type has no core that can be told.</param>

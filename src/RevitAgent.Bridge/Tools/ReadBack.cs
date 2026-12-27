@@ -135,24 +135,7 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 var check = c.Check(wall);
-                var (start, end) = (axis.Curve.GetEndPoint(0), axis.Curve.GetEndPoint(1));
-                var same = check.Point("start", Flat(asked[i]), Flat(start));
-                if (!same)
-                {
-                    check.Because(c.JoinedAt(wall, axis, 0));
-                }
-
-                if (!check.Point("end", Flat(asked[i + 1]), Flat(end)))
-                {
-                    same = false;
-                    check.Because(c.JoinedAt(wall, axis, 1));
-                }
-
-                if (!same)
-                {
-                    check.Length("length", asked[i].DistanceTo(asked[i + 1]), axis.Curve.Length);
-                }
-
+                Ends(c, check, wall, axis, asked[i], asked[i + 1]);
                 if (!c.SetMovesIt)
                 {
                     check.Length("base (z)", points[0].Z, Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET));
@@ -165,6 +148,18 @@ namespace RevitAgent.Bridge.Tools
 
                 OuterFace(c, check, wall, points[i], points[i + 1]);
                 LevelOf(c, check, wall);
+            }
+        }
+
+        /// <summary>Where the wall starts and ends. What a join at a corner takes from its location line, or adds to it, is a note and no difference.</summary>
+        private static void Ends(Case c, Comparison check, Wall wall, LocationCurve axis, XYZ from, XYZ to)
+        {
+            double Give(int end) => axis.get_ElementsAtJoin(end).Cast<Element>().OfType<Wall>().Where(w => w.Id != wall.Id && w.WallType.Kind != WallKind.Curtain).Select(w => w.Width).DefaultIfEmpty(0).Max();
+            var moved = DesignLine.Ends(
+                check, ModelSource.Of(from), ModelSource.Of(to), ModelSource.Of(axis.Curve.GetEndPoint(0)), ModelSource.Of(axis.Curve.GetEndPoint(1)), Give(0), Give(1), end => c.JoinedAt(wall, axis, end));
+            if (moved > check.Places)
+            {
+                c.Item.Notes.Add("where Revit joined it to other walls the location line ends up to " + CreateModelKinds.Num(c.Item, moved) + " off along the wall: the corner, no difference.");
             }
         }
 
@@ -215,8 +210,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 var along = axis.Curve.GetEndPoint(1) - axis.Curve.GetEndPoint(0);
                 var sorted = corners.OrderBy(p => p.DotProduct(along)).ToList();
-                check.Point("start", Flat(sorted[0]), Flat(axis.Curve.GetEndPoint(0)));
-                check.Point("end", Flat(sorted[sorted.Count - 1]), Flat(axis.Curve.GetEndPoint(1)));
+                Ends(c, check, wall, axis, sorted[0], sorted[sorted.Count - 1]);
             }
 
             if (wall.WallType.Kind != WallKind.Curtain || c.Item.Has("flip"))

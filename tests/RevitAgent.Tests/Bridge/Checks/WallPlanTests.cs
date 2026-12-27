@@ -319,6 +319,23 @@ public class WallPlanTests
     [InlineData(300, null, "Revit moved the body 300 mm: move the wall back if it has to stand where it stood")]
     public void Moved_SaysWhatDidNotStay(double body, double? core, string? text) => Assert.Equal(text, OuterSideText.Moved(body * Mm, core * Mm));
 
+    [Theory]
+    [InlineData("Exterior", null)]
+    [InlineData("Interior", "the type is meant for inside (Function Interior)")]
+    [InlineData("Soffit", "the type is meant for inside (Function Soffit)")]
+    [InlineData("Coreshaft", "the type is meant for inside (Function Coreshaft)")]
+    [InlineData("Retaining", "the type is meant for the ground (Function Retaining)")]
+    [InlineData("Foundation", "the type is meant for the ground (Function Foundation)")]
+    public void Function_OnlyExteriorIsJudged(string function, string? why) => Assert.Equal(why, OuterSideText.NotForOutside(function));
+
+    [Fact]
+    public void WithoutRoom_NamesFiveWalls()
+    {
+        Assert.Null(OuterSideText.WithoutRoom([]));
+        Assert.Equal("1 wall of a closed outline has no room behind it, so its outer side was not judged: place the rooms and check again (7).", OuterSideText.WithoutRoom([7]));
+        Assert.Equal("6 walls of a closed outline have no room behind them, so their outer side was not judged: place the rooms and check again (1, 2, 3, 4, 5, ...).", OuterSideText.WithoutRoom([1, 2, 3, 4, 5, 6]));
+    }
+
     [Fact]
     public void Notes_AreFolded()
     {

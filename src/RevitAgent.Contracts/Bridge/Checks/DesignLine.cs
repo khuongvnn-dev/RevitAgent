@@ -66,6 +66,46 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>
+        /// Compares the two ends of one new wall in plan. Where Revit joins it to another wall it cuts or extends its location line, while the
+        /// bodies meet as asked: an end that lies on the asked line and moved along it by no more than the join allows is as asked.
+        /// </summary>
+        /// <param name="giveStart">The thickness of the wall joined at this end; 0 when there is none.</param>
+        /// <param name="why">What to tell about the start (0) or the end (1) when it is off.</param>
+        /// <returns>How far a join moved an end that counts as asked.</returns>
+        public static double Ends(Comparison check, P3 from, P3 to, P3 start, P3 end, double giveStart, double giveEnd, Func<int, string?> why)
+        {
+            var (a, b) = (Flat(from), Flat(to));
+            var way = (b - a).Unit();
+            var moved = 0.0;
+            var first = Compare("start", 0, a, Flat(start), giveStart, out var startAt);
+            var last = Compare("end", 1, b, Flat(end), giveEnd, out var endAt);
+            if (!first || !last)
+            {
+                check.Length("length", (b - a).Length, startAt.DistanceTo(endAt));
+            }
+
+            return moved;
+
+            bool Compare(string what, int number, P3 asked, P3 got, double give, out P3 counts)
+            {
+                counts = Given(asked, got, way, give);
+                if (counts.DistanceTo(asked) > check.Places)
+                {
+                    counts = got; // beside the line: told as it is
+                }
+
+                if (!check.Point(what, Numbers(asked), Numbers(counts)))
+                {
+                    check.Because(why(number));
+                    return false;
+                }
+
+                moved = Math.Max(moved, got.DistanceTo(counts));
+                return true;
+            }
+        }
+
+        /// <summary>
         /// The stretches of a run that nothing covers though its ends there are connected: a fitting takes a piece off a run, but no more than
         /// <paramref name="fitting"/>. Open ends are told by the comparison of the segment.
         /// </summary>
