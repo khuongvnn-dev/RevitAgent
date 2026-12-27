@@ -56,6 +56,9 @@ namespace RevitAgent.Bridge.Tools
 
         public View View { get; }
 
+        /// <summary>The caller named a view that does not exist, and a view template has that name.</summary>
+        public bool TakenForView { get; set; }
+
         public List<string> Problems { get; } = new List<string>();
 
         public List<string> Notes { get; } = new List<string>();
@@ -623,6 +626,14 @@ namespace RevitAgent.Bridge.Tools
         {
             var template = Template;
             row["name"] = View.Name;
+            if (View.IsTemplate)
+            {
+                var users = new FilteredElementCollector(_doc).OfClass(typeof(View)).Cast<View>().Where(v => !v.IsTemplate && v.ViewTemplateId == View.Id).Select(v => v.Name).ToList();
+                row["is_template"] = true;
+                row["views_using"] = users.Count;
+                Notes.Add(ViewWords.TemplateNote(users, TakenForView));
+            }
+
             row["template"] = template?.Name;
             if (template != null)
             {

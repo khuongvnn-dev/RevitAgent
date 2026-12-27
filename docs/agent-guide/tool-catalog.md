@@ -310,6 +310,7 @@ One entry of `changes` does the same to all its `views` (names, sheet numbers, i
 | `place` | on its sheet: `at` (middle of the viewport; top left corner of a schedule), `title` (`on`, `off` or a viewport type), `title_at`, `title_length` |
 
 - **Everything is read back** from the views after the commit: `elements` has per view the values before and after, `read_back` counts what is as asked, and a row with `differs` says what is not and why (an element that was shown while its category is hidden).
+- **A name that no view has can be a view template.** The change then goes to every view that uses it: the row says `is_template` and `views_using`, and `notes` name the views. A view goes first when both have the name.
 - **A view template locks settings.** Then nothing is changed and the error names the template and both ways out: `set: {"template": "none"}` in the same entry, or the id of the template in `views`. `template_locks` of each row lists what its template locks.
 - **A scope box decides the crop** of its views: `set: {"scope_box": "none"}` first. A crop with a shape of its own or with a break becomes a rectangle; `notes` say so.
 - **On a sheet** a new crop or scale changes the room a view takes: `on_sheet` has its rectangle beside the paper, and `notes` say when it reaches over the edge.

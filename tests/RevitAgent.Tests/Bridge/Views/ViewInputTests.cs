@@ -130,6 +130,14 @@ public class ViewInputTests
     [InlineData("Walls", null)]
     public void Classes_AreKnownWithAndWithoutS(string word, string? expected) => Assert.Equal(expected, ViewWords.Class(word));
 
+    [Theory]
+    [InlineData(0, false, "it is a view template; no view uses it, so no view has changed")]
+    [InlineData(1, false, "it is a view template, and what it controls has changed in the 1 view that uses it ('L1')")]
+    [InlineData(2, true, "no view has this name, it is a view template, and what it controls has changed in all 2 views that use it ('L1', 'L2'); if a view was meant, change it back and pass its exact name or id")]
+    [InlineData(7, false, "it is a view template, and what it controls has changed in all 7 views that use it ('L1', 'L2', 'L3', 'L4', 'L5', ...)")]
+    public void AChangedTemplate_SaysWhichViewsFollow_AndThatNoViewWasFound(int views, bool takenForView, string expected) =>
+        Assert.Equal(expected, ViewWords.TemplateNote(Enumerable.Range(1, views).Reverse().Select(i => "L" + i).ToList(), takenForView));
+
     // ---- schedule ----
 
     [Fact]

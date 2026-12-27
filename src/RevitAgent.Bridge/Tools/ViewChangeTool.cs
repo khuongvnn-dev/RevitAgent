@@ -48,7 +48,8 @@ namespace RevitAgent.Bridge.Tools
                 {
                     try
                     {
-                        jobs.Add(new ViewJob(ViewNamed(doc, key), change, unit));
+                        var view = ViewNamed(doc, key);
+                        jobs.Add(new ViewJob(view, change, unit) { TakenForView = view.IsTemplate && WireValues.AsString(key)?.Trim() != WireValues.AsString(Ids.Of(view.Id)) });
                     }
                     catch (BridgeToolException ex)
                     {
