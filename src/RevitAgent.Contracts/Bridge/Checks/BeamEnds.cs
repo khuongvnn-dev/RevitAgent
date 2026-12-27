@@ -46,7 +46,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// the far side of the other. Too short is one only at a free end: a beam that Revit joined to a column or to another beam ends at its
         /// face, as it should.
         /// </summary>
-        /// <param name="corner">The width of the beams this end is joined to (<see cref="Across"/>); 0 when it is joined to something else too.</param>
+        /// <param name="corner">The width of the beams this end meets in a corner (<see cref="Corner"/>); 0 when it is none, or joined to something else too.</param>
         /// <param name="held">How far a column or beam that stands at this end, but that Revit does not name, reaches back along the beam; 0 without one.</param>
         /// <returns>True when the body is as asked.</returns>
         public static bool Body(Comparison check, string end, double past, double slack, bool isJoined, double corner = 0, double held = 0)
@@ -59,6 +59,32 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="corners">Points on the edges of the body of the other one.</param>
         public static double Across(P3 beam, P3 other, IReadOnlyCollection<P3> corners) =>
             Side(beam, other, out var sine) is { } side && corners.Count > 0 ? (corners.Max(p => p.Dot(side)) - corners.Min(p => p.Dot(side))) / sine : 0;
+
+        /// <summary>
+        /// The width over which a beam may run on in a corner. 0 when it is none: a joined beam passes the end or goes on in the same line, or two of
+        /// them meet there in one line, which is a T joint, where a beam ends at the near face.
+        /// </summary>
+        /// <param name="end">The asked end.</param>
+        /// <param name="others">The line and the body of every beam that is joined there.</param>
+        public static double Corner(P3 end, P3 beam, IReadOnlyCollection<(P3 From, P3 To, IReadOnlyCollection<P3> Corners)> others)
+        {
+            double InPlan(P3 p) => Math.Sqrt(((p.X - end.X) * (p.X - end.X)) + ((p.Y - end.Y) * (p.Y - end.Y)));
+            var (widest, ways) = (0.0, new List<P3>());
+            foreach (var other in others)
+            {
+                var (near, far) = InPlan(other.From) <= InPlan(other.To) ? (other.From, other.To) : (other.To, other.From);
+                var wide = Across(beam, other.To - other.From, other.Corners);
+                if (wide <= 0 || InPlan(near) > wide)
+                {
+                    return 0;
+                }
+
+                widest = Math.Max(widest, wide);
+                ways.Add((far - near).Unit());
+            }
+
+            return ways.Any(a => ways.Any(b => a.Dot(b) < 0 && a.Cross(b).Length < Crosses)) ? 0 : widest;
+        }
 
         /// <summary>How far the body of a beam may stay short of an end that lies in the other beam; 0 when the end does not lie in it.</summary>
         public static double HeldByBeam(P3 end, P3 beam, P3 other, IReadOnlyCollection<P3> corners)
