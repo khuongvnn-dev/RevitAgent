@@ -52,6 +52,17 @@ public class ClosePlanTests
         Assert.Contains("doc_open first", ClosePlan.Refusal("M", true, false, false, false, losesChanges: true)); // a person's Revit: as before
     }
 
+    /// <summary>Review finding 2026-12-27: a helper that stayed open, because somebody had drawn in it, came to the front before a real model.</summary>
+    [Theory]
+    [InlineData(null, "helper,B,C", "B")]
+    [InlineData("C", "helper,B,C", "C")]
+    [InlineData("helper", "helper,B", "B")]
+    [InlineData(null, "helper", "helper")]
+    [InlineData("helper", "helper", "helper")]
+    [InlineData(null, "", null)]
+    public void TheHelper_ComesToTheFront_OnlyWhenThereIsNoOther(string? named, string open, string? expected) =>
+        Assert.Equal(expected, ClosePlan.PickOther(named, open.Split(',', StringSplitOptions.RemoveEmptyEntries), d => d == "helper"));
+
     [Fact]
     public void AHelperThatSomebodySaved_IsNoEmptyOneAnyMore()
     {
