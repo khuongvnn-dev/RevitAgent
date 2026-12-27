@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.ShopDrawing;
     using RevitAgent.Contracts.Bridge.Wire;
@@ -70,6 +71,9 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>The elements that an earlier item of the call made, by its index; set by the dispatcher.</summary>
         public Func<long, IEnumerable<long>>? MadeBy { get; set; }
+
+        /// <summary>Asked for a wall without "flip": where the outside is, seen along its points.</summary>
+        public Func<OuterSide>? Outside { get; set; }
 
         /// <summary>What was cut off the runs that this call broke; shared by its items.</summary>
         public MepPieces Pieces { get; set; } = new MepPieces();
@@ -217,8 +221,8 @@ namespace RevitAgent.Bridge.Tools
             var created = new List<Made>();
             var neighbours = Neighbours.OfItems(doc, items, unit);
             var bare = new BareNumbers(takesUnits: true);
-            var (starts, pieces) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces());
-            void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces);
+            var (starts, pieces, sides) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces(), WallSides.OfCall(ctx, doc, unit, items));
+            void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces, sides);
             void Then(ModelEdit.FailureCollector failures)
             {
                 for (var n = 1; n < starts.Count; n++)
@@ -263,7 +267,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The items from <paramref name="from"/> up to but not including <paramref name="to"/>: all of them, or one of the <see cref="RoomSteps"/>.</summary>
-        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, int from, int to, List<Made> created, BareNumbers bare, MepPieces pieces)
+        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, int from, int to, List<Made> created, BareNumbers bare, MepPieces pieces, WallSides sides)
         {
             var errors = new List<string>();
             var hint = string.Empty;
@@ -271,11 +275,11 @@ namespace RevitAgent.Bridge.Tools
                 ?? throw ToolArgs.Invalid("'element_items' has " + index + ": it takes the index of an earlier item of this call that was made (0 is the first).");
             for (var i = from; i < to; i++)
             {
-                var kind = "?";
+                var (kind, index) = ("?", i);
                 try
                 {
                     var raw = items[i] as WireObject ?? throw ToolArgs.Invalid("must be an object with 'kind'.");
-                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces, Bare = bare };
+                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces, Bare = bare, Outside = () => sides.Of(index) };
                     kind = item.ReqStr("kind").ToLowerInvariant();
                     if (!Kinds.TryGetValue(kind, out var handler))
                     {
@@ -369,7 +373,7 @@ namespace RevitAgent.Bridge.Tools
                 notes.AddRange(made.Notes.Select(n => (made.Item, n)));
             }
 
-            var told = ReadBackReport.Grouped(notes);
+            var told = WallSides.Notes(doc, created.Select(m => (m.Item, m.Asked, (IReadOnlyList<ElementId>)m.Ids))).Concat(ReadBackReport.Grouped(notes)).ToList();
             var connections = Connections(doc, created, unit, told);
             var result = NewElements.WithRows(created.Select(m => (m.Item, m.Asked.Rows)), NewElements.Created(
                 list,
@@ -381,6 +385,7 @@ namespace RevitAgent.Bridge.Tools
                     row["name"] = Describe.SafeName(x.Element);
                     row["type"] = type == null ? null : Find.TypeName(type);
                     x.Made.Asked.Door?.Describe(row);
+                    WallSides.Describe(x.Element, row);
                 },
                 told));
             if (connections.Count > 0)

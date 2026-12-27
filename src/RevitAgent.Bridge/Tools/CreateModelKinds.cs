@@ -34,7 +34,7 @@ namespace RevitAgent.Bridge.Tools
 
         internal const double Millimeter = 1 / 304.8;
         internal const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
-        private const double DefaultHeight = 3000 * Millimeter;
+        internal const double DefaultHeight = 3000 * Millimeter;
         private const double NearHeight = 1500 * Millimeter; // a wall this much over or under a point is told as near
         private const double GridMargin = 10; // feet above the highest and below the lowest level
         internal const double NoZ = -1e9; // marks a point that was given without z

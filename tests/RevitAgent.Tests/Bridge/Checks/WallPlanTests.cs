@@ -140,8 +140,16 @@ public class WallPlanTests
     {
         var walls = Ring(0, 0, 8000, 5000).Append(Wall(2000, 40, 5000, 40, 60)).ToArray();
         Assert.Equal([Right, Right, Right, Right, OuterSide.Part], Sides(walls));
-        Assert.True(new WallPlan(walls, Mm).IsPart(4));
-        Assert.False(new WallPlan(walls, Mm).IsPart(0));
+        Assert.Equal((0, -1), (new WallPlan(walls, Mm).WholeOf(4), new WallPlan(walls, Mm).WholeOf(0)));
+    }
+
+    [Fact]
+    public void AGable_IsJudgedByTheWallBelowIt_SeenAlongItself()
+    {
+        var walls = Ring(0, 0, 8000, 5000).Append(Wall(8000, 5000, 8000, 0)).Append(Wall(0, 0, 8000, 0)).ToArray();
+        var plan = new WallPlan(walls, Mm);
+        Assert.Equal((Left, Right), (plan.OfWhole(4).Side, plan.OfWhole(5).Side));
+        Assert.Equal(In, new WallPlan([.. walls, Wall(4000, 0, 4000, 5000), Wall(4000, 5000, 4000, 1000)], Mm).OfWhole(7).Why);
     }
 
     [Fact]
@@ -188,6 +196,11 @@ public class WallPlanTests
         Assert.Equal(In, OuterSide.Together([On(Right), Not(In)]).Why);
         Assert.Equal(Free, OuterSide.Together([Not(Free)]).Why);
         Assert.Equal(Free, OuterSide.Together([]).Why);
+
+        Assert.Equal(Right, OuterSide.OfRoute([On(Right), Not(In), Not(Free)]).Side);
+        Assert.Equal(OuterSide.Mixed, OuterSide.OfRoute([On(Right), On(Left)]).Why);
+        Assert.Equal(In, OuterSide.OfRoute([Not(Free), Not(In)]).Why);
+        Assert.Equal(Free, OuterSide.OfRoute([Not(Free)]).Why);
     }
 
     [Fact]

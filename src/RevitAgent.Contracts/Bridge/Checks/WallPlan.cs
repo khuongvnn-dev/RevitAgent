@@ -30,8 +30,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public static OuterSide Unknown(string why) => new OuterSide(null, why);
 
         /// <summary>
-        /// One answer for a wall that stands in several storeys, or for a route of several walls. Where it is open on both sides it may be the
-        /// parapet of a lower roof, which says nothing; any other disagreement leaves it open.
+        /// One answer for a wall that stands in several storeys. Where it is open on both sides it may be the parapet of a lower roof, which
+        /// says nothing; any other disagreement leaves it open.
         /// </summary>
         public static OuterSide Together(IEnumerable<OuterSide> all)
         {
@@ -41,6 +41,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 : telling.FirstOrDefault(s => s.Side == null) is { Why: { } why } ? Unknown(why)
                 : telling.All(s => s.Side == telling[0].Side) ? telling[0]
                 : Unknown(Mixed);
+        }
+
+        /// <summary>One answer for a route of walls that all have their outer side on the same hand: what its outer walls say, unless they disagree.</summary>
+        public static OuterSide OfRoute(IEnumerable<OuterSide> walls)
+        {
+            var list = walls.ToList();
+            var sides = list.Where(s => s.Side != null).Select(s => s.Side!).Distinct().ToList();
+            return sides.Count == 1 ? On(sides[0]) : Unknown(sides.Count > 1 ? Mixed : list.Select(s => s.Why!).Where(w => w != BothOpen).DefaultIfEmpty(BothOpen).First());
         }
     }
 
@@ -60,7 +68,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private const double ClosedSide = 0.4;
 
         private readonly IReadOnlyList<RoomEdge> _walls;
-        private readonly bool[] _inside;
+        private readonly int[] _whole; // the wall in whose body each one lies, or -1
         private readonly double[,] _length; // per wall: { left, right } x { open, closed, closed without a room }
 
         /// <param name="gap">Up to this distance between the bodies of two walls the outline still counts as closed.</param>
@@ -68,7 +76,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public WallPlan(IReadOnlyList<RoomEdge> walls, double gap, IReadOnlyList<P3>? rooms = null)
         {
             _walls = walls;
-            _inside = Parts(walls);
+            _whole = Wholes(walls);
             _length = new double[walls.Count, 6];
             var net = new Net();
             foreach (var piece in Pieces(gap))
@@ -92,13 +100,29 @@ namespace RevitAgent.Contracts.Bridge.Checks
             Small,
         }
 
-        /// <summary>Whether the wall lies in the body of another one, as a window wall in its host.</summary>
-        public bool IsPart(int wall) => _inside[wall];
+        /// <summary>The wall in whose body this one lies, as a window wall in its host; -1 when there is none.</summary>
+        public int WholeOf(int wall)
+        {
+            while (_whole[wall] >= 0 && _whole[_whole[wall]] >= 0)
+            {
+                _whole[wall] = _whole[_whole[wall]];
+            }
+
+            return _whole[wall];
+        }
+
+        /// <summary>Where the outside is for the wall in whose body this one lies, seen along this one: for a gable on top of its wall.</summary>
+        public OuterSide OfWhole(int wall)
+        {
+            var (part, whole) = (_walls[wall], _walls[WholeOf(wall)]);
+            var side = Of(WholeOf(wall));
+            return side.Side == null || (part.To - part.From).Dot(whole.To - whole.From) > 0 ? side : OuterSide.On(side.Side == OuterSide.Left ? OuterSide.Right : OuterSide.Left);
+        }
 
         /// <summary>Where the outside is for the wall with this index.</summary>
         public OuterSide Of(int wall)
         {
-            if (_inside[wall])
+            if (_whole[wall] >= 0)
             {
                 return OuterSide.Unknown(OuterSide.Part);
             }
@@ -130,7 +154,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             var along = (own.To - own.From).Unit();
             var outward = new P3(-along.Y, along.X, 0) * (side == OuterSide.Left ? 1 : -1);
             var near = own.Extent.Grown(reach);
-            var others = _walls.Where((w, i) => i != wall && !_inside[i] && w.Extent.Overlaps(near)).ToList();
+            var others = _walls.Where((w, i) => i != wall && _whole[i] < 0 && w.Extent.Overlaps(near)).ToList();
             return new[] { 0.1, 0.3, 0.5, 0.7, 0.9 }.Count(at =>
             {
                 var p = own.From + ((own.To - own.From) * at) + (outward * ((own.Width / 2) + Snap));
@@ -138,21 +162,27 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }) >= 2;
         }
 
-        private static bool[] Parts(IReadOnlyList<RoomEdge> walls)
+        private static int[] Wholes(IReadOnlyList<RoomEdge> walls)
         {
-            var parts = new bool[walls.Count];
+            var whole = Enumerable.Repeat(-1, walls.Count).ToArray();
             BoxPairs.Within(walls.Select(w => w.Extent).ToList(), Snap, (i, j) =>
             {
                 // Of two that lie in each other, the same wall twice, the first one stays.
-                if (!parts[i] && !parts[j])
+                if (whole[i] < 0 && whole[j] < 0)
                 {
-                    parts[j] = LiesIn(walls[j], walls[i]);
-                    parts[i] = !parts[j] && LiesIn(walls[i], walls[j]);
+                    if (LiesIn(walls[j], walls[i]))
+                    {
+                        whole[j] = i;
+                    }
+                    else if (LiesIn(walls[i], walls[j]))
+                    {
+                        whole[i] = j;
+                    }
                 }
 
                 return true;
             });
-            return parts;
+            return whole;
         }
 
         private static bool LiesIn(RoomEdge part, RoomEdge whole)
@@ -173,7 +203,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             var nearest = new (double Distance, P3 To)?[_walls.Count * 2];
             for (var i = 0; i < _walls.Count; i++)
             {
-                if (!_inside[i] && _walls[i].From.DistanceTo(_walls[i].To) > Snap)
+                if (_whole[i] < 0 && _walls[i].From.DistanceTo(_walls[i].To) > Snap)
                 {
                     pieces.Add((_walls[i].From, _walls[i].To, i));
                 }
@@ -201,7 +231,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             BoxPairs.Within(_walls.Select(w => w.Extent).ToList(), Math.Max(gap, Snap), (i, j) =>
             {
-                if (!_inside[i] && !_inside[j])
+                if (_whole[i] < 0 && _whole[j] < 0)
                 {
                     Look(i, 0, _walls[j]);
                     Look(i, 1, _walls[j]);
