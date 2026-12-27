@@ -285,8 +285,11 @@ namespace RevitAgent.Bridge.Tools
                 return own.BoxOf(e) is { } box ? grid.Near(box).Select(i => hanging[i]).ToList() : new List<Line>();
             }
 
-            bool MayHold(FamilyInstance f) => !MepReader.IsMep(f) && own.BoxOf(f) is { } box && Beside(f).Any(l => box.Touches(l.Geometry.From, l.Geometry.Point(l.Geometry.Length)));
-            bool ReachesUp(Element e, HangerShape shape) => Beside(e).Any(l => shape.PlaceOn(l.Geometry) is { } at && hosts.Underside(l.Geometry.Point(at), out _) is { } above && Math.Abs(above.Z - shape.Top) <= NearHost);
+            bool IsSleeve(FamilyInstance f) => HangerNames.IsSleeve(f.Symbol.FamilyName, f.Symbol.Name, f.Category?.Name);
+            bool MayHold(FamilyInstance f) => !MepReader.IsMep(f) && own.BoxOf(f) is { } box && !IsSleeve(f) && Beside(f).Any(l => box.Touches(l.Geometry.From, l.Geometry.Point(l.Geometry.Length)));
+
+            // Without a name that says hanger, what goes around the run in a wall, floor or beam is its sleeve: no hanger stands there.
+            bool ReachesUp(Element e, HangerShape shape) => !shape.IsTube && Beside(e).Any(l => shape.PlaceOn(l.Geometry) is { } at && (!shape.HasRing || l.Geometry.CanStand(at, 0)) && hosts.Underside(l.Geometry.Point(at), out _) is { } above && Math.Abs(above.Z - shape.Top) <= NearHost);
             var there = own.Near(HangerStandIn.Categories, around).Where(HangerStandIn.Is).Concat(own.Near(null, around).OfType<FamilyInstance>().Where(f => f.SuperComponent == null && (IsHanger(f) || MayHold(f)))).Where(e => Beside(e).Count > 0)
                 .Select(e => (Element: e, Shape: FamilyPlacer.MeasureHanger(e))).Where(t => t.Shape != null && (IsHanger(t.Element) || ReachesUp(t.Element, t.Shape)))
                 .Select(t => new There(

@@ -22,11 +22,17 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private static readonly Regex Words = Of(
             @"hanger|clevis|trapeze|\bsuspension|(pipe|duct|tray|conduit|cable)[ _-]*supports?\b|giá[ _-]*(treo|đỡ)|\bty[ _-]*treo|(ab|auf)h(ä|ae)ng|(rohr|kanal)(schelle|halter)|\bsuspente|\bcolgante|\bcolgador|吊");
 
+        private static readonly Regex SleeveWords = Of(@"sleeve|スリーブ|套管|\bfourreau|hülse|huelse|\bpasamuro|\bpasatubo|ống[ _-]*(lót|chờ|lồng)");
+
         private static readonly Regex SteelWords = Of(@"steel|galvani|\bthép|stahl|verzinkt|\bacier|\bacero");
         private static readonly Regex Coated = Of(@"galvani|verzinkt|mạ kẽm");
         private static readonly Regex Concrete = Of(@"concrete|bê ?tông|beton|béton|reinforc|rebar|cốt|bewehr");
 
-        public static bool IsHanger(string? family, string? type) => new[] { family, type }.Any(n => n != null && Words.IsMatch(Composed(n)));
+        public static bool IsHanger(string? family, string? type) => new[] { family, type }.Any(n => n != null && Words.IsMatch(Composed(n))) && !IsSleeve(family, type);
+
+        /// <summary>A sleeve goes around a run too, and one near a slab reaches up to it like a hanger does.</summary>
+        /// <param name="names">Of the family, the type and the category.</param>
+        public static bool IsSleeve(params string?[] names) => names.Any(n => n != null && SleeveWords.IsMatch(Composed(n)));
 
         /// <summary>What a stand-in keeps of its level and run: Revit has no level for such an element. Unique ids, which stay when ids are given anew.</summary>
         public static string Mark(string level, string run) => Data + "|level=" + level + "|run=" + run;
