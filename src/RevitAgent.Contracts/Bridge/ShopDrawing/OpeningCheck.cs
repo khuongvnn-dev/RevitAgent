@@ -50,9 +50,24 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         /// <summary>Of the host along the opening.</summary>
         public double Depth { get; private set; }
 
-        /// <summary>What is there on the axis of the opening.</summary>
+        /// <summary>
+        /// What is there on the axis of the opening. An axis that goes exactly through the edge between two faces, the ridge of a roof, meets neither
+        /// of them: then it is looked at a hair beside it, on both sides.
+        /// </summary>
         /// <param name="near">How far along the axis the host may be from <paramref name="center"/>, in feet, or <see cref="Anywhere"/>.</param>
         public static HoleMeasure Of(IReadOnlyList<HostFace> faces, HostFrame frame, P3 center, double near = 1)
+        {
+            var seen = On(faces, frame, center, near);
+            if (seen.State != HoleState.Beside)
+            {
+                return seen;
+            }
+
+            var hair = ((frame.U * 0.8) + (frame.V * 0.6)) * (Tolerance / 10); // square to neither side of the opening
+            return new[] { hair, hair * -1 }.Select(h => On(faces, frame, center + h, near)).FirstOrDefault(s => s.State != HoleState.Beside) ?? seen;
+        }
+
+        private static HoleMeasure On(IReadOnlyList<HostFace> faces, HostFrame frame, P3 center, double near)
         {
             if (near == Anywhere) // look from the middle of the host: it may be a slab 150 m above the origin
             {

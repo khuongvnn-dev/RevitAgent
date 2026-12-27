@@ -256,6 +256,58 @@ public class OpeningPlanTests
         }
     }
 
+    /// <summary>
+    /// A gable roof of 20 x 6 m, both slopes 40 degrees, the ridge along x at y = <paramref name="ridge"/>; an opening across the ridge is a notch in all
+    /// four faces. <paramref name="noise"/>: Revit's corners are never exact.
+    /// </summary>
+    private static List<HostFace> Gable(double thickness, double ridge, double noise, (double X0, double X1, double Y0, double Y1)? cut = null)
+    {
+        var slope = Math.Tan(40 * Math.PI / 180);
+        var faces = new List<HostFace>();
+        foreach (var (drop, up) in new[] { (0.0, 1), (thickness / Math.Cos(40 * Math.PI / 180), -1) })
+        {
+            foreach (var side in new[] { -1, 1 })
+            {
+                P3 At(double x, double y) => P(x, y, 8000 - (Math.Abs(y - ridge) * slope) - drop + (noise * side));
+                var (eaves, top) = (ridge + (side * 3000), ridge + (noise * side));
+                var loop = new List<P3> { At(0, eaves), At(20_000, eaves), At(20_000, top) };
+                if (cut is { } c)
+                {
+                    var edge = side < 0 ? c.Y0 : c.Y1;
+                    loop.AddRange([At(c.X1, top), At(c.X1, edge), At(c.X0, edge), At(c.X0, top)]);
+                }
+
+                loop.Add(At(0, top));
+                faces.Add(HostFace.Flat(At(0, eaves), new P3(0, side * slope, 1) * up, [loop]));
+            }
+        }
+
+        return faces;
+    }
+
+    [Theory]
+    [InlineData(230)]
+    [InlineData(165)]
+    public void AnOpeningAcrossTheRidge_IsMeasured_ThoughAPlaceOnTheRidgeBelongsToNoFace(double thickness)
+    {
+        P3[] outline = [P(18_700, 2700, 0), P(19_300, 2700, 0), P(19_300, 3300, 0), P(18_700, 3300, 0)];
+        var probe = new OutlineProbe(outline, HoleMeasure.Anywhere);
+        foreach (var noise in new[] { 0, 1e-9, -1e-9, 1e-7, -1e-7 })
+        {
+            var before = probe.SolidAround(Gable(thickness, 3000, noise));
+            Assert.Equal(12, before);
+            foreach (var after in new[] { 0, 1e-9, -1e-9, 1e-7, -1e-7 })
+            {
+                Assert.Null(probe.Wrong(Gable(thickness, 3000, after, (18_700, 19_300, 2700, 3300)), before));
+                Assert.Equal("more of the host is gone than the outline", probe.Wrong(Gable(thickness, 3000, after, (18_700, 19_300, 2650, 3300)), before));
+                Assert.Equal("the host is still solid in a part of the outline", probe.Wrong(Gable(thickness, 3000, after, (18_700, 19_290, 2700, 3300)), before));
+            }
+
+            // By its middle, too: that one lies on the ridge.
+            Assert.Equal(HoleState.Solid, HoleMeasure.Of(Gable(thickness, 3000, noise), HostFrame.Slab(new P3(0, 0, 1)), P(19_000, 3000, 0), HoleMeasure.Anywhere).State);
+        }
+    }
+
     [Fact]
     public void ASlabInAShaft_IsCut_OrSaysWhyNot()
     {
