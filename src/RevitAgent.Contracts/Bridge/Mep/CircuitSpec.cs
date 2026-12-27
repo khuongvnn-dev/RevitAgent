@@ -53,7 +53,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
                 }
                 else if (!loads && !new[] { "panel", "name", "rating", "wire_type" }.Any(Has))
                 {
-                    problems.Add("with circuit it needs what to add or change: element, panel, name, rating or wire_type");
+                    problems.Add("with circuit it needs what to add or change: element, panel, name, rating or wire_type"
+                        + (Has("distribution_system") ? "; distribution_system changes no circuit but its panel: pass panel too, or use the kind distribution_system" : string.Empty));
                 }
             }
             else if (!loads || !Has("panel"))

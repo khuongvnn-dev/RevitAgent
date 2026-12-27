@@ -19,6 +19,8 @@ public class CircuitTests
     [InlineData("""{"element":[1]}""", "needs panel (id or Panel Name of the board that feeds it), or circuit")]
     [InlineData("""{"element":[]}""", "needs element (ids of sockets, lights, equipment) and panel")]
     [InlineData("""{"circuit":5}""", "with circuit it needs what to add or change")]
+    [InlineData("""{"circuit":5,"distribution_system":"230/400 Wye"}""", "distribution_system changes no circuit but its panel: pass panel too, or use the kind distribution_system")]
+    [InlineData("""{"circuit":5,"distribution_system":"230/400 Wye","panel":"DB1"}""", "")]
     [InlineData("""{"circuit":"DB1/3","element":[3]}""", "circuit must be the id")]
     [InlineData("""{"element":[1],"panel":"DB1","rating":0}""", "rating must be the amperes")]
     [InlineData("""{"element":[1],"panel":"DB1","rating":"B16"}""", "rating must be the amperes")]
@@ -230,7 +232,7 @@ public class CircuitTests
     [InlineData("""{"circuit":9001,"element":[7],"name":"Kitchen"}""", 0, false)] // 7 is on it already
     [InlineData("""{"circuit":9001,"element":[8]}""", 1, true)]
     [InlineData("""{"circuit":9001,"panel":"DB2"}""", 0, true)]
-    [InlineData("""{"circuit":9001,"distribution_system":"230/400 Wye"}""", 0, true)]
+    [InlineData("""{"circuit":9001,"name":"Kitchen","distribution_system":"230/400 Wye"}""", 0, true)]
     [InlineData("""{"element":[8],"panel":"DB1"}""", 1, true)]
     public void AVoltage_IsLookedAtWhenSomethingIsConnected(string json, int added, bool expected)
     {
