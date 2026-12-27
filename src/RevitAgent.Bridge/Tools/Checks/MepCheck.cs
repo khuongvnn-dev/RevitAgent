@@ -114,6 +114,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             int noCircuit = 0, noPanel = 0;
             var unfed = new List<long>();
+            var isElectric = false;
             foreach (var e in run.Elements.Where(e => e is FamilyInstance))
             {
                 result.Try<RevitException>("reading its electrical connectors, so they were not looked at", Ids.Of(e.Id), () =>
@@ -123,6 +124,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                     {
                         return;
                     }
+
+                    isElectric = true;
 
                     if (MepReader.Ends(e).Count == 0)
                     {
@@ -170,6 +173,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (unfed.Count > 0)
             {
                 result.Notes.Add(CircuitRules.FeedNote(run.WithoutFeed) + ".");
+            }
+
+            if (isElectric && run.UnreadBoards.Count > 0)
+            {
+                result.Notes.Add(CircuitRules.UnreadNote(run.UnreadBoards) + ".");
             }
         }
 

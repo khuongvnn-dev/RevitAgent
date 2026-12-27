@@ -20,6 +20,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private List<Element>? _mep;
         private SizeTables? _sizes;
         private HashSet<long>? _withoutFeed;
+        private List<long> _unreadBoards = new List<long>();
         private Belonging? _belonging;
         private readonly Dictionary<string, ElementId> _categories = new Dictionary<string, ElementId>();
 
@@ -95,7 +96,10 @@ namespace RevitAgent.Bridge.Tools.Checks
         public SizeTables Sizes => _sizes ??= new SizeTables(Doc);
 
         /// <summary>Boards that feed circuits while nothing feeds them, when only one of them can be the first of the building.</summary>
-        public HashSet<long> WithoutFeed => _withoutFeed ??= ElectricReader.WithoutFeed(Doc);
+        public HashSet<long> WithoutFeed => _withoutFeed ??= ElectricReader.WithoutFeed(Doc, out _unreadBoards);
+
+        /// <summary>Boards that Revit could not read; known after <see cref="WithoutFeed"/>.</summary>
+        public IReadOnlyCollection<long> UnreadBoards => _unreadBoards;
 
         /// <summary>The level of parts and fittings that have none of their own.</summary>
         public Belonging Belonging => _belonging ??= new Belonging(Doc);

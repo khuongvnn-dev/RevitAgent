@@ -248,6 +248,29 @@ namespace RevitAgent.Contracts.Bridge.Mep
             return open.Count > 1 ? open : new List<long>();
         }
 
+        /// <summary>Reads each board by itself, so that one that Revit cannot read does not take the answer of all others with it. Returns those that were not read.</summary>
+        public static List<T> NotRead<T, TError>(IEnumerable<T> boards, Action<T> read)
+            where TError : Exception
+        {
+            var unread = new List<T>();
+            foreach (var board in boards)
+            {
+                try
+                {
+                    read(board);
+                }
+                catch (TError)
+                {
+                    unread.Add(board);
+                }
+            }
+
+            return unread;
+        }
+
+        /// <summary>What it means for the other boards that some could not be read.</summary>
+        public static string UnreadNote(IReadOnlyCollection<long> boards) => "Revit gave an error for board " + Ids(boards) + ", so it is not known whether a circuit feeds it, nor which board is the first of the building";
+
         /// <summary>What to do about them.</summary>
         public static string FeedNote(IReadOnlyCollection<long> boards) => "boards " + Ids(boards) + " feed circuits, but no circuit feeds them. Only one can be the first board of the building: "
             + "put each other one on a circuit of the board before it (model_create_elements kind circuit, element = the sub-board, panel = that board). A building with several supplies has several first boards";

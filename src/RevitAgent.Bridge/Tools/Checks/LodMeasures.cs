@@ -8,6 +8,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB.Electrical;
     using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
     /// <summary>
@@ -45,6 +46,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly Dictionary<ElementId, TriMesh> _hosts = new Dictionary<ElementId, TriMesh>();
         private List<BarSet>? _bars;
         private List<long>? _firstBoards;
+        private List<long> _unreadBoards = new List<long>();
         private HashSet<ElementId>? _connected;
         private bool? _hasRooms;
 
@@ -373,9 +375,21 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var circuits = ElectricReader.CircuitsOf(s.Element);
             var isSwitched = s.Category == "OST_LightingDevices" && connectors.Any(c => c.MEPSystem != null);
-            _firstBoards ??= new FilteredElementCollector(_run.Doc).OfClass(typeof(FamilyInstance)).OfCategory(BuiltInCategory.OST_ElectricalEquipment).Where(ModelSource.IsBuilt)
-                .Where(b => ElectricReader.FedBy(b).Count > 0 && !IsFed(b)).Select(b => Ids.Of(b.Id)).ToList();
-            var answer = LodSupply.Circuit(IsFed(s.Element), ElectricReader.FedBy(s.Element).Count > 0, isSwitched, circuits.Count > 0, _firstBoards.Where(b => b != Ids.Of(s.Element.Id)).ToList(), out var why);
+            if (_firstBoards == null)
+            {
+                var first = new List<long>();
+                _unreadBoards = CircuitRules.NotRead<Element, RevitException>(new FilteredElementCollector(_run.Doc).OfClass(typeof(FamilyInstance)).OfCategory(BuiltInCategory.OST_ElectricalEquipment), b =>
+                {
+                    if (ModelSource.IsBuilt(b) && ElectricReader.FedBy(b).Count > 0 && !IsFed(b))
+                    {
+                        first.Add(Ids.Of(b.Id));
+                    }
+                }).Select(b => Ids.Of(b.Id)).ToList();
+                _firstBoards = first;
+            }
+
+            List<long> Others(List<long> boards) => boards.Where(b => b != Ids.Of(s.Element.Id)).ToList();
+            var answer = LodSupply.Circuit(IsFed(s.Element), ElectricReader.FedBy(s.Element).Count > 0, isSwitched, circuits.Count > 0, Others(_firstBoards), Others(_unreadBoards), out var why);
             s.Why = why;
             return answer == LodAnswer.Unknown ? s.Unknown(why) : answer;
         }

@@ -6,6 +6,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     using System.Text;
     using System.Text.RegularExpressions;
     using RevitAgent.Contracts.Bridge.AlongRuns;
+    using RevitAgent.Contracts.Bridge.Mep;
 
     /// <summary>
     /// Which rules of 350 are asked of which kind of element. LOD 350 is 300 plus "interfaces with adjacent or dependent Model Elements" (AIA and
@@ -150,16 +151,18 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="isSwitched">It is a switch in a switch system.</param>
         /// <param name="hasCircuit">It is on a circuit, with a panel or without.</param>
         /// <param name="others">The other boards that feed circuits and are fed by none. The first board of a building has its supply from outside the model, but only one of them can be it.</param>
+        /// <param name="unread">The other boards that Revit could not read: each may be the first one. Only the answer for a board that feeds and is not fed depends on them.</param>
         /// <param name="why">For no and for unknown.</param>
-        public static LodAnswer Circuit(bool isFed, bool feeds, bool isSwitched, bool hasCircuit, IReadOnlyCollection<long> others, out string why)
+        public static LodAnswer Circuit(bool isFed, bool feeds, bool isSwitched, bool hasCircuit, IReadOnlyCollection<long> others, IReadOnlyCollection<long> unread, out string why)
         {
             why = string.Empty;
-            if (isFed || isSwitched || (feeds && others.Count == 0))
+            if (isFed || isSwitched || (feeds && others.Count == 0 && unread.Count == 0))
             {
                 return LodAnswer.Yes;
             }
 
-            why = feeds ? "no circuit feeds this board, and none feeds board " + string.Join(", ", others.Take(5)) + ": only one of them can be the first board of the building"
+            why = feeds && others.Count == 0 ? "no circuit feeds this board. " + CircuitRules.UnreadNote(unread)
+                : feeds ? "no circuit feeds this board, and none feeds board " + string.Join(", ", others.Take(5)) + ": only one of them can be the first board of the building"
                 : hasCircuit ? "its circuit has no panel" : string.Empty;
             return feeds ? LodAnswer.Unknown : LodAnswer.No;
         }

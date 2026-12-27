@@ -1,4 +1,5 @@
 using System.IO;
+using RevitAgent.Contracts.Bridge.Checks;
 using RevitAgent.Contracts.Bridge.Mep;
 
 namespace RevitAgent.Tests.Bridge;
@@ -224,6 +225,24 @@ public class CircuitTests
         var note = CircuitRules.FeedNote([1, 2]);
         Assert.Contains("boards 1, 2 feed circuits, but no circuit feeds them", note);
         Assert.Contains("element = the sub-board, panel = that board", note);
+    }
+
+    [Fact]
+    public void ABoardThatCannotBeRead_LeavesTheAnswersOfTheOthers()
+    {
+        List<long> read = [];
+        var unread = CircuitRules.NotRead<long, InvalidOperationException>([1, 12, 3], b => read.Add(b == 12 ? throw new InvalidOperationException() : b));
+        Assert.Equal([1L, 3L], read);
+        Assert.Equal([12L], unread);
+        Assert.Throws<ArgumentException>(() => CircuitRules.NotRead<long, InvalidOperationException>([1], _ => throw new ArgumentException("a fault of the code"))); // only errors of Revit are passed over
+
+        // A socket on a circuit, one on none and a sub-board do not depend on it; only who the first board is does.
+        LodAnswer Of(bool isFed, bool feeds, out string why) => LodSupply.Circuit(isFed, feeds, false, isFed, [], unread, out why);
+        Assert.Equal(LodAnswer.Yes, Of(isFed: true, feeds: false, out _));
+        Assert.Equal(LodAnswer.No, Of(isFed: false, feeds: false, out _));
+        Assert.Equal(LodAnswer.Yes, Of(isFed: true, feeds: true, out _));
+        Assert.Equal(LodAnswer.Unknown, Of(isFed: false, feeds: true, out var why));
+        Assert.Contains("Revit gave an error for board 12", why);
     }
 
     [Theory]
