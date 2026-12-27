@@ -142,8 +142,8 @@ Bridge build: the user chooses *Always Load*. `bridge_install` / `bridge_uninsta
 approval (first page of the dashboard, or Telegram when configured; no answer in 5 minutes = denied). An agent cannot approve it; the owner can also use the
 dashboard's Install Bridge button (Settings, Revit and Bridge) directly.
 
-Rules are applied only to dialogs that were read completely (`Complete`): when a text could not be read in time or UI
-Automation did not answer, the dialog stays `unknown` and nothing is clicked automatically. Password edit fields are
+Rules are applied only to dialogs that were read completely (`Complete`): when a text could not be read in time, UI
+Automation did not answer, or the dialog was empty or changed while it was read, it stays `unknown` and nothing is clicked automatically. Password edit fields are
 never read.
 
 ### 4b. Telegram escalation (unattended runs)

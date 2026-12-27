@@ -252,7 +252,7 @@ localized equivalents included). An unknown `action` is a validation error. Warn
     an add-in are data.
 
   "Read-only" also means a native text box of several lines without a tab stop: Revit shows its warnings ("319 elements and 4 views
-  will be deleted") in one. A message that cannot be read is refused too, and so is a modal prompt that did not come back completely (a busy Revit): the error says so. Take a `ui_screenshot`, wait a moment and try again.
+  will be deleted") in one. A message that cannot be read is refused too, and so is a modal prompt that did not come back completely (a busy Revit), that shows nothing at all, or whose controls changed while it was read: the error says so. Take a `ui_screenshot`, wait a moment and try again.
 - In level Safe (the default, [README.md](README.md), section 4) input to a script tool is refused with `PERMISSION_DENIED`: the ribbon
   buttons of Dynamo, macros, Python and the Add-In Manager, also when clicked at coordinates, their windows, and the windows these own.
   Snapshots and screenshots of them still work. F10 and Alt+letter (key tips) are refused in the main window of Revit too.

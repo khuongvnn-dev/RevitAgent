@@ -43,7 +43,7 @@ public sealed record DialogTextBox(bool ReadOnly, bool MultiLine, string? Text)
 /// <param name="HasInput">It has a list, tree, combo box, tab or grid. What stands in them is data and is not here.</param>
 /// <param name="TextBoxes">A read-only one counts in a prompt, and next to a list or tree when it holds a message (<see cref="DialogTextBox.IsMessage"/>).</param>
 /// <param name="HasComboBox">Somebody chooses something in it.</param>
-/// <param name="Complete">False when the application stopped answering or took too long: there may be more than this.</param>
+/// <param name="Complete">False when the application stopped answering or took too long, or when there was nothing at all or the dialog changed meanwhile: there may be more than this.</param>
 public sealed record DialogContent(
     IReadOnlyList<string> Texts, IReadOnlyList<string> Buttons, bool HasInput, IReadOnlyList<DialogTextBox> TextBoxes, bool HasComboBox = false, bool Complete = true)
 {
@@ -58,18 +58,22 @@ public sealed record DialogContent(
     /// </summary>
     private bool TakesValues => HasComboBox || TextBoxes.Any(b => !b.ReadOnly);
 
-    /// <summary>A prompt whose message could not be read: nobody knows what its buttons answer.</summary>
-    public bool HasUnreadMessage => !IsForm && TextBoxes.Any(b => b.Text is null);
+    /// <summary>
+    /// A message that could not be read, in a prompt or in a warning with a list of what it is about: nobody knows what the buttons answer.
+    /// In a window to fill in it would not count anyway.
+    /// </summary>
+    public bool HasUnreadMessage => !TakesValues && TextBoxes.Any(b => b.Text is null);
 
     /// <summary>
     /// The same with what the native controls say. UI Automation can leave a text box out without an error (seen on 2026-12-25 on a busy machine:
     /// ENTER went into a delete warning), so its answer is never the only one. A dialog whose native texts were read is not unread.
     /// </summary>
-    public DialogContent With(IReadOnlyList<string> labels, IReadOnlyList<DialogTextBox> boxes) => this with
+    /// <param name="wholeDialog">False: a part of the dialog has no native texts, so these do not make up for what UI Automation did not read.</param>
+    public DialogContent With(IReadOnlyList<string> labels, IReadOnlyList<DialogTextBox> boxes, bool wholeDialog = true) => this with
     {
         Texts = [.. labels, .. Texts],
         TextBoxes = [.. TextBoxes, .. boxes],
-        Complete = Complete || labels.Count + boxes.Count > 0,
+        Complete = Complete || (wholeDialog && labels.Count + boxes.Count > 0),
     };
 
     /// <summary>The words that are checked for forbidden terms.</summary>
