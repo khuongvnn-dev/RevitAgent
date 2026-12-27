@@ -73,6 +73,7 @@ namespace RevitAgent.Bridge.Tools
                         LeftOut.Compare(one.Check(first), m.Asked.LeftOut); // first: only some differences of an element are told
                     }
 
+                    JoinOrders.Compare(one); // early, because only some differences of an element are told
                     if (Kinds.TryGetValue(m.Kind, out var read))
                     {
                         read(one);

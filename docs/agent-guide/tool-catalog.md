@@ -86,7 +86,7 @@
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
 | `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `format`, `group_by`, `totals`, `view_id`, `include_types`, `offset`, `limit` | Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). |
 | `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
-| `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
+| `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip, delete, join elements or attach walls to a roof or floor (Revit 2026+) in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
 
 ## `notify_*`
 
@@ -249,7 +249,7 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 - **Concrete**: the specification puts dowels and embeds at 350 and all other reinforcement at 400. `dowels` follows the line of every bar: one has to lie at least 50 mm in the member and at least 50 mm in another wall (masonry too), slab, beam, column, foundation or stair. A cage that stays inside is no proof, and a bar that ends in the air ties nothing. What a member is made of is told by its material (class, physical asset, then its name) before its family: a timber rafter drawn with a family for concrete is asked for its ends only. Slabs, walls and foundations under floors are not asked for reinforcement, so a 350 says nothing about it.
 - **Railings have no grade**: Revit counts no material for their category, and that is how the checks know a body. Only `stair_railing` looks at them, as a part of what a stair needs.
 - **Not looked at**: anchor bolts, embeds, joints, chamfers, stiffeners, seismic bracing, clear zones for access, and the hangers that a pipe or duct needs. `suspension` of a ceiling is no until its framing or hangers are modelled.
-- **`without_own_solid`** `{elements, ids}`: beams and columns whose whole volume a join gave to the wall or beam around them, such as a lintel inside its wall. They are measured as they were placed.
+- **`without_own_solid`** `{elements, ids}`: beams and columns whose whole volume a join gave to the wall or beam around them, such as a lintel inside its wall. They are measured as they were placed. Give it back with `model_transform_elements`, action `cut_joined` ([recipes.md](recipes.md), "Lintels and ring beams in masonry").
 - **Furniture and casework**: the specification stops at 300 for them; the rules here are the fundamental definition only.
 - **`no_350_defined`** `{elements, categories}`: planting, entourage (people, cars), topography, parking, roads, masses and loose generic models. They stay at 300 and never pass. For plants the specification asks for clear zones and stakes, which nothing here measures.
 

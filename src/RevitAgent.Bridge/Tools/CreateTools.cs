@@ -257,6 +257,7 @@ namespace RevitAgent.Bridge.Tools
 
                 CreateLater(created, failures);
                 WallJoins.Try(doc, created, failures);
+                JoinOrders.Apply(doc, created, failures);
             }
 
             WireObject ReadBack() => AfterCommit.Read(
@@ -272,11 +273,11 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// A stair, an opening (a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit) or a wall with an
-        /// outline, whose joins are tried after the commit.
+        /// A stair, an opening (a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit), a wall with an
+        /// outline, whose joins are tried after the commit, or a wall or beam whose joins are turned round then.
         /// </summary>
         private static bool NeedsGroup(object? item) =>
-            KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening || (KindOf(item) == "wall" && WallJoins.IsOutline((WireObject)item!));
+            KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening || (KindOf(item) == "wall" && WallJoins.IsOutline((WireObject)item!)) || (item as WireObject)?[JoinOrders.Option] != null;
 
         private static string? KindOf(object? item) => item is WireObject raw ? WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() : null;
 
@@ -330,6 +331,7 @@ namespace RevitAgent.Bridge.Tools
                     item.ApplySet(elements);
                     SourceStore.Write(pieces.Own(elements), source);
                     item.Place.Connected = MepReadBack.Connected(elements);
+                    JoinOrders.Read(kind, item, elements);
                     item.Extras = item.Unread.ToList();
                     DefaultNotes.Add(item, kind, elements);
                     item.Notes.AddRange(OwnDialogs.TakeNotes());
@@ -435,8 +437,17 @@ namespace RevitAgent.Bridge.Tools
                 {
                     result[ReadBackReport.Line] = hung;
                 }
-
-                ReadBackReport.AddOthers(result, neighbours.Changes(unit?.Name));
+            });
+            var (taken, unmeasured) = (new List<WireObject>(), new List<string>());
+            RevitAgent.Bridge.Tools.ReadBack.Try(result, () => taken = JoinOrders.Taken(doc, created, unit?.Name, unmeasured));
+            RevitAgent.Bridge.Tools.ReadBack.Try(result, () =>
+            {
+                ModelEdit.AddNotes(result, unmeasured);
+                ReadBackReport.AddOthers(result, ReadBackReport.Together(taken, neighbours.Changes(unit?.Name)));
+                if (JoinOrder.Line(result[ReadBackReport.Line] as string, taken.Count) is { } line)
+                {
+                    result[ReadBackReport.Line] = line;
+                }
             });
             return result;
         }

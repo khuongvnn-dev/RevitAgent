@@ -14,6 +14,7 @@ namespace RevitAgent.Contracts.Bridge
     {
         public const string Line = "read_back";
         public const string Differs = "differs";
+        public const string Changes = "changes";
         public const int MaxElements = 40; // whose differences are told: an answer of more than 120,000 characters is cut
         public const int MaxPerElement = 5;
         public const int MaxOthers = 30;
@@ -105,6 +106,27 @@ namespace RevitAgent.Contracts.Bridge
                     warning["items"] = items;
                 }
             }
+        }
+
+        /// <summary>Two lists of such elements as one: one that is in both has one row, with the changes of both. The first list is the more important one.</summary>
+        public static List<WireObject> Together(IReadOnlyList<WireObject> first, IReadOnlyList<WireObject> second)
+        {
+            var all = first.ToList();
+            foreach (var row in second)
+            {
+                if (first.FirstOrDefault(r => Convert.ToInt64(r["id"]) == Convert.ToInt64(row["id"])) is not { } same)
+                {
+                    all.Add(row);
+                    continue;
+                }
+
+                foreach (var key in row.Keys.ToList())
+                {
+                    same[key] = key == Changes && same[key] is IEnumerable known && row[key] is IEnumerable more ? known.Cast<object?>().Concat(more.Cast<object?>()).ToList() : row[key];
+                }
+            }
+
+            return all;
         }
 
         /// <summary>Elements that were in the model before and changed with the call, though nobody asked for it.</summary>

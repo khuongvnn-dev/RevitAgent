@@ -88,7 +88,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         };
 
         /// <summary>They tell how something is made or where a value comes from, not what is there then.</summary>
-        private static readonly string[] NoValues = { "kind", "source", "tolerance", "any_size", "units", "join" };
+        private static readonly string[] NoValues = { "kind", "source", "tolerance", "any_size", "units", "join", "beams_cut" };
 
         /// <summary>Categories of one group are built instead of each other by mistake.</summary>
         private static readonly string[][] Groups =

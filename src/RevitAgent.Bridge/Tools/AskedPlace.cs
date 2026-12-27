@@ -41,6 +41,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The outer side of a wall made from the corners of its face; null for a route.</summary>
         public XYZ? Outside { get; set; }
 
+        /// <summary>The beams shall cut the walls they are joined to (<see cref="JoinOrders"/>).</summary>
+        public bool BeamsCut { get; set; }
+
         public List<SolidPart>? Parts { get; set; }
 
         /// <summary>A pipe, duct, tray or conduit route as it was drawn; <see cref="Points"/> has the points without the slope.</summary>

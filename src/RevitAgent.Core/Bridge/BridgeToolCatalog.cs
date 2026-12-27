@@ -216,7 +216,7 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelSetValues,
             ToolPermission.Write,
-            "Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). All or nothing: an error rolls everything back and lists each bad value with the valid ones. Returns before/after.",
+            "Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). All or nothing: an error lists each bad value with the valid ones. Returns before/after.",
             s => s
                 .String("document", EditDocArg)
                 .Raw("changes", EditToolSupport.ChangesSchema(), required: true),
@@ -227,11 +227,11 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelCreateElements,
             ToolPermission.Write,
-            "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns ids, notes on defaults it chose and what 'differs' there. " +
+            "Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Returns ids, notes on defaults it chose and what differs. " +
             "Needs per kind: wall, pipe, duct, cable_tray, conduit: points (a route; MEP gets elbows, transitions); level: elevation; grid: 2 points; family_instance: type, 1 point; " +
             "view: view_type; sheet: nothing; viewport: sheet, view; tag: view, element; text: view, text, 1 point; " +
             "floor, ceiling, ground, roof: points (outline); stair: 2 points, top_level (made last); material: name; layered_type (wall, floor, roof, ceiling): name, type to copy, layers (none = its own); family (found by family_search): path; " +
-            "family_type (of any family or system family): name, type to copy, set with its lengths in units; solid (simple shapes, when no family fits): parts, 1 point; " +
+            "family_type (also of a system family): name, type to copy, set with its lengths in units; solid (when no family fits): parts, 1 point; " +
             "fitting (elbow, tee, cross, transition, union, takeoff where ends meet, on runs and equipment): element (type); inline_part (valve, damper): type, element, 1 point; " +
             "insulation: element, thickness; cap (open ends): element; mep_type (pipe or duct type with its fittings): name, type to copy, routing. connections = fittings, open ends. " +
             "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: placed or why not. " +
@@ -250,16 +250,16 @@ public static class BridgeToolCatalog
         new BridgeToolDefinition(
             BridgeToolNames.ModelTransformElements,
             ToolPermission.Write,
-            "Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. " +
-            "Returns new ids and locations; delete counts what Revit deleted along.",
+            "Move, copy, rotate, flip, delete, join elements or attach walls to a roof or floor (Revit 2026+) in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. " +
+            "Returns new ids, locations, volumes, what a delete took along.",
             s => s
                 .String("document", EditDocArg)
-                .String("action", "move, copy need vector, rotate angle, attach_* target. flip_*: doors, windows (walls: facing).", required: true, enumValues: EditVocabulary.TransformActions)
+                .String("action", "move, copy need vector, rotate angle, attach_*, join target. flip_*: doors, windows (walls: facing). cut_joined: ids cut what they are joined to (a lintel its wall).", required: true, enumValues: EditVocabulary.TransformActions)
                 .Raw("ids", EditToolSupport.IdsSchema("Element ids."), required: true)
                 .Raw("vector", EditToolSupport.NumbersSchema("[dx,dy,dz]"))
                 .Number("angle", "Degrees, counter-clockwise from above.")
-                .Raw("center", EditToolSupport.NumbersSchema("[x,y] to rotate all around; default: each around itself."))
-                .Integer("target", "Roof, floor, ceiling or wall; detach: default all.")
+                .Raw("center", EditToolSupport.NumbersSchema("[x,y] to rotate all around; default: each its own."))
+                .Integer("target", "attach_*: roof, floor, ceiling, wall. detach, unjoin, cut_joined: default all.")
                 .Units("vector and center"),
             TimeoutSeconds: 180,
             Prepare: EditToolSupport.PrepareTransform,
