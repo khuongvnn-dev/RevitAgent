@@ -262,15 +262,18 @@ namespace RevitAgent.Bridge.Tools
                 return;
             }
 
+            var risers = curves.Select(c => Math.Abs(Direction(c).Z) >= Parallel).ToList();
             for (var i = 0; i < curves.Count; i++)
             {
-                var riser = Direction(curves[i]);
-                var neighbour = curves[i > 0 ? i - 1 : 1];
-                var bend = Direction(neighbour).CrossProduct(riser);
-                if (Math.Abs(riser.Z) < Parallel || bend.IsZeroLength())
+                var beside = risers[i] ? MepRoute.BendOf(risers, i) : -1;
+                if (beside < 0)
                 {
                     continue;
                 }
+
+                var riser = Direction(curves[i]);
+                var neighbour = curves[beside];
+                var bend = Direction(neighbour).CrossProduct(riser);
 
                 var wanted = Transform.CreateRotation(bend.Normalize(), Direction(neighbour).AngleTo(riser)).OfVector(ProfileUp(neighbour));
                 var start = Axis(curves[i]).GetEndPoint(0);

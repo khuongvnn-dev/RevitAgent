@@ -246,6 +246,22 @@ public class MepRouteTests
 
     private static MepEnd End(double x, double y, double z, double dx, double dy, double dz) => new(1, P(x, y, z), new Vec(dx, dy, dz), MepProfile.Round(100 * Mm), false);
 
+    // ---- risers ----
+
+    /// <summary>r is a vertical segment, h one that is not; two r side by side are a riser that changes its size on the way.</summary>
+    [Theory]
+    [InlineData("hrh", 1, 0)] // the bend before it
+    [InlineData("rh", 0, 1)] // a riser at the start has only one after it
+    [InlineData("hrrh", 1, 0)]
+    [InlineData("hrrh", 2, 0)] // not the riser below it, which has no bend
+    [InlineData("rrh", 0, 2)]
+    [InlineData("rrh", 1, 2)]
+    [InlineData("hrhr", 3, 2)]
+    [InlineData("rr", 0, -1)]
+    [InlineData("rr", 1, -1)]
+    public void EveryPieceOfARiser_TurnsByTheBendAtItsEnd(string route, int riser, int bend) =>
+        Assert.Equal(bend, MepRoute.BendOf(route.Select(s => s == 'r').ToList(), riser));
+
     /// <summary>Rodrigues' formula: what Revit's RotateElement does to a direction.</summary>
     private static Vec Rotate(Vec v, Vec axis, double angle) =>
         (v * Math.Cos(angle)) + (axis.Cross(v) * Math.Sin(angle)) + (axis * (axis.Dot(v) * (1 - Math.Cos(angle))));

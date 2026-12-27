@@ -110,6 +110,17 @@ namespace RevitAgent.Contracts.Bridge.Mep
             return corners;
         }
 
+        /// <summary>
+        /// The segment whose bend gives a riser its orientation: the nearest one before it that is no riser, else the nearest one after it. The
+        /// pieces of a riser that changes its size on the way all turn by the same bend. -1 when the whole route is a riser.
+        /// </summary>
+        /// <param name="risers">For every segment of the route whether it is vertical.</param>
+        public static int BendOf(IReadOnlyList<bool> risers, int riser)
+        {
+            var before = Enumerable.Range(0, riser).Where(i => !risers[i]).DefaultIfEmpty(-1).Last();
+            return before >= 0 ? before : Enumerable.Range(riser + 1, risers.Count - riser - 1).Where(i => !risers[i]).DefaultIfEmpty(-1).First();
+        }
+
         /// <summary>True when a point lies on the straight way from one point to the other, up to a millimetre beside it.</summary>
         public static bool IsBetween(Vec from, Vec to, Vec point)
         {
