@@ -62,7 +62,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The model or a link shows where the ground is.</summary>
         public bool IsKnown => _grounds.Count > 0;
 
-        public List<LeftOut> Along(HangerLine line) => Buried.Along(line, line.Pieces.Max(p => HangerShape.Below(p.Body)), FloorBelow, _grounds, _unit);
+        public List<BarePart> Along(HangerLine line) => Buried.Along(line, line.Pieces.Max(p => HangerShape.Below(p.Body)), FloorBelow, _grounds, _unit);
 
         /// <summary>A floor or a foundation slab lies anywhere below the place.</summary>
         public bool FloorBelow(P3 p)

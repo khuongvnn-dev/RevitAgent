@@ -78,9 +78,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     }
 
     /// <summary>A part of a line that needs no hanger, with the reason.</summary>
-    public sealed class LeftOut
+    public sealed class BarePart
     {
-        public LeftOut(double from, double to, string why, bool ground) => (From, To, Why, Ground) = (from, to, why, ground);
+        public BarePart(double from, double to, string why, bool ground) => (From, To, Why, Ground) = (from, to, why, ground);
 
         public double From { get; }
 
@@ -122,9 +122,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>The parts of a line that lie in the ground, ascending.</summary>
         /// <param name="half">From the axis up to the outside of the run.</param>
-        public static List<LeftOut> Along(HangerLine line, double half, Func<P3, bool> floorBelow, IReadOnlyList<GroundSurface> grounds, CheckUnit unit)
+        public static List<BarePart> Along(HangerLine line, double half, Func<P3, bool> floorBelow, IReadOnlyList<GroundSurface> grounds, CheckUnit unit)
         {
-            var parts = new List<LeftOut>();
+            var parts = new List<BarePart>();
             if (grounds.Count == 0)
             {
                 return parts;
@@ -172,7 +172,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
             public double Depth { get; set; }
 
-            public LeftOut Told(CheckUnit unit) => new LeftOut(
+            public BarePart Told(CheckUnit unit) => new BarePart(
                 _from, To, "in the ground: no floor is below it and the ground " + Ground.Name + (Beside ? " beside it" : string.Empty) + " ends " + unit.Text(Depth) + " above its axis", true);
         }
     }

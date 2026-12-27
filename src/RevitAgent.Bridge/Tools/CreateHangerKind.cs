@@ -934,7 +934,7 @@ namespace RevitAgent.Bridge.Tools
             public bool NeedsMore { get; set; }
 
             /// <summary>The parts in the ground or in a floor.</summary>
-            public List<LeftOut> LeftOut { get; } = new List<LeftOut>();
+            public List<BarePart> LeftOut { get; } = new List<BarePart>();
 
             /// <summary>Hangers of another type that this line gets new ones for.</summary>
             public HashSet<long> Old { get; } = new HashSet<long>();
