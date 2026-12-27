@@ -10,12 +10,12 @@ namespace RevitAgent.Bridge.Tools
     /// <summary>
     /// A view made for one look at the model. It exists only inside a transaction that is always rolled back, so the model, its undo list and
     /// its state "modified" stay as they were; <see cref="StateOf"/> before and after tells whether that is so. Sandbox copies only: an original
-    /// gets no transaction at all.
+    /// gets no transaction at all, whatever the owner's switches say, and a Revit that the user started only with "Let AI act" (the gateway sees to both).
     /// </summary>
     internal static class TemporaryView
     {
         /// <summary>
-        /// Why this document must not get a temporary view; null when nothing here forbids it. The sandbox is known only in a Revit that the
+        /// Why this document must not get a temporary view, or another transaction that is rolled back; null when nothing here forbids it. The sandbox is known only in a Revit that the
         /// gateway launched; for any other the gateway has to check the document before the call.
         /// </summary>
         public static string? Refusal(Document doc)
@@ -24,9 +24,15 @@ namespace RevitAgent.Bridge.Tools
             return SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.ChangeRefusal(file);
         }
 
-        /// <summary>For a tool that also works without such a view: only when the gateway has said that the document is a sandbox copy, and nothing is in the way now.</summary>
-        public static bool IsAllowed(ToolContext ctx, Document doc) =>
-            ctx.Args.Bool(CheckVocabulary.OnCopy, false) && Refusal(doc) == null && !doc.IsReadOnly && !doc.IsModifiable && !doc.IsLinked;
+        /// <summary>
+        /// For a tool that also works without such a view: null only when the gateway has said that it may be made here (<see cref="CheckVocabulary.OnCopy"/>),
+        /// and nothing is in the way now. Else a word of <see cref="CheckVocabulary"/>; empty when the gateway did not say why.
+        /// </summary>
+        public static string? WhyNot(ToolContext ctx, Document doc) =>
+            !ctx.Args.Bool(CheckVocabulary.OnCopy, false) ? ctx.Args.Str(CheckVocabulary.NoPlanBecause) ?? string.Empty
+            : Refusal(doc) != null ? CheckVocabulary.Original
+            : doc.IsReadOnly || doc.IsModifiable || doc.IsLinked ? CheckVocabulary.NotNow
+            : null;
 
         /// <summary>Runs <paramref name="look"/> inside a transaction and undoes whatever it made.</summary>
         public static T Undone<T>(Document doc, string tool, Func<T> look)

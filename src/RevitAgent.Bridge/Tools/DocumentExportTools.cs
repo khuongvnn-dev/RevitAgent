@@ -244,6 +244,12 @@ namespace RevitAgent.Bridge.Tools
 
         private static Writer Ifc(Document doc, string? setup, List<View> views, List<string> notes)
         {
+            // The gateway has checked the document; in a Revit that it launched the sandbox is known here too.
+            if (TemporaryView.Refusal(doc) is { } refusal)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.SandboxViolation, "doc_export to ifc " + EditVocabulary.IfcNeeds + " and works on sandbox copies only. '" + doc.Title + "': " + refusal + ". " + EditVocabulary.IfcWayOut);
+            }
+
             if (views.Count > 1 || views.Any(v => !(v is View3D)))
             {
                 throw ToolArgs.Invalid("ifc exports the whole model, or what one 3D view shows: leave 'views' out or pass one 3D view.");

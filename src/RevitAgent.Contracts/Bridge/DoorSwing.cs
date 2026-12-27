@@ -94,7 +94,7 @@ namespace RevitAgent.Contracts.Bridge
         /// Which of the two sides that an item can ask cannot be compared with a door that is in the model, and why; empty when both can. Where nothing
         /// is drawn, the side that the family faces is no answer: there are families that open to the other one.
         /// </summary>
-        /// <param name="noSwing">Why no swing was found, as <see cref="NoPlanShowsIt"/>.</param>
+        /// <param name="noSwing">Why no swing was found, as <see cref="NoPlanShowsIt"/> or <see cref="NoPlanMayBeMade"/>.</param>
         public IEnumerable<(string Why, string[] Properties)> NotSeen(string noSwing)
         {
             if (Leaves == 0)
@@ -124,6 +124,19 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>Of a family that is there and was not in the plan: nothing is known about how it is drawn.</summary>
         public static string NotInOwnPlan(string level) =>
             "a plan made for level '" + level + "' does not show this element either: its workset, phase or design option can be hidden there. Look at it in a view that shows it";
+
+        /// <summary>
+        /// The same where not even a temporary plan may be made, with what is missing: one of <see cref="Checks.CheckVocabulary.NoGrant"/>,
+        /// <see cref="Checks.CheckVocabulary.Original"/> and <see cref="Checks.CheckVocabulary.NotNow"/>; null when nobody said which.
+        /// </summary>
+        public static string NoPlanMayBeMade(string level, string? because = null) =>
+            "no plan of level '" + level + "' shows a swing of this family, and no temporary one was made: " + (because switch
+            {
+                Checks.CheckVocabulary.NoGrant => "the user started this Revit, and \"Let AI act\" is off for it. Check again when the owner has turned it on",
+                Checks.CheckVocabulary.Original => "this document is no sandbox copy, and an original gets no transaction. Check again in a copy (sandbox_copy_model, doc_open)",
+                Checks.CheckVocabulary.NotNow => "this copy cannot be changed now (it is read-only, a link, or something else changes it). Check again later",
+                _ => "that takes a sandbox copy that can be changed now, in a Revit that the gateway launched or that has \"Let AI act\" on. Check again there",
+            });
 
         public const string DrawsNone = "this family draws no swing, also not in a plan made for it at detail level Fine: a fixed or sliding one, or one that turns around a level axis";
 

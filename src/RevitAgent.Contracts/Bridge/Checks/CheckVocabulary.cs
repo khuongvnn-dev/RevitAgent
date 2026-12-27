@@ -21,10 +21,22 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Lod = "lod";
 
         /// <summary>
-        /// Argument that the gateway adds for the Bridge, never the caller: the document is a sandbox copy, so a temporary view may be made in it to
-        /// see what no view of the project shows.
+        /// Argument that the gateway adds for the Bridge, never the caller: the document is a sandbox copy in a Revit that the gateway launched or the
+        /// owner released, so a temporary view may be made in it to see what no view of the project shows.
         /// </summary>
         public const string OnCopy = "on_copy";
+
+        /// <summary>The same for a temporary view that may not be made: why. The gateway alone knows it, and the answer has to say what to do about it.</summary>
+        public const string NoPlanBecause = "no_plan_because";
+
+        /// <summary>The user started this Revit and the owner has not released it.</summary>
+        public const string NoGrant = "no_grant";
+
+        /// <summary>The document is no sandbox copy, or cannot be verified as one.</summary>
+        public const string Original = "original";
+
+        /// <summary>A copy that is read-only, a link, or being changed. Only the Bridge sees this.</summary>
+        public const string NotNow = "not_now";
 
         public const int DefaultLimit = 20;
         public const int MaxLimit = 500;

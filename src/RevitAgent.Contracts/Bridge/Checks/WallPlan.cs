@@ -64,10 +64,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const double CutAbove = 1200 / 304.8;
 
         private const double Snap = 1 / 304.8;
+        private const double Digit = 1e-6; // round lengths and shares are often exactly at a limit: the last digit must not decide
         private const double SmallArea = 0.25 / 0.09290304; // what is left between the lines at a corner
         private const double Cavity = 600 / 304.8; // no room is as narrow as this from wall to wall
         private const double Parallel = 0.02; // sine of the angle between a wall and one that lies in it
         private const double OpenSide = 0.9;
+        private const double AlmostNone = 0.1;
         private const double ClosedSide = 0.4;
 
         private readonly IReadOnlyList<RoomEdge> _walls;
@@ -152,7 +154,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             double Share(int side, int first, int last)
             {
                 var all = _length[wall, side] + _length[wall, side + 1] + _length[wall, side + 2];
-                return all <= 0 ? 0 : Enumerable.Range(first, last - first + 1).Sum(i => _length[wall, side + i]) / all;
+                return all <= 0 ? 0 : (Enumerable.Range(first, last - first + 1).Sum(i => _length[wall, side + i]) / all) + Digit;
             }
 
             var (left, right) = (Share(0, 0, 0), Share(3, 0, 0));
@@ -165,9 +167,15 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             return OuterSide.Unknown(left >= OpenSide && right >= OpenSide ? OuterSide.BothOpen
-                : left <= 1 - OpenSide && right <= 1 - OpenSide ? OuterSide.BothClosed
+                : left <= AlmostNone + (2 * Digit) && right <= AlmostNone + (2 * Digit) ? OuterSide.BothClosed
                 : OuterSide.Mixed);
         }
+
+        /// <summary>
+        /// The same for a wall that may stand there already: when it lies in one that <paramref name="counts"/> as itself or as the wall below it,
+        /// that one tells.
+        /// </summary>
+        public OuterSide Of(int wall, Func<int, bool> counts) => WholeOf(wall) is >= 0 and var whole && counts(whole) ? OfWhole(wall) : Of(wall);
 
         /// <summary>Whether another wall stands along this one within <paramref name="reach"/> on that side; a wall that only ends there does not count.</summary>
         public bool HasNeighbour(int wall, string side, double reach)
@@ -175,7 +183,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             var own = _walls[wall];
             var along = (own.To - own.From).Unit();
             var outward = new P3(-along.Y, along.X, 0) * (side == OuterSide.Left ? 1 : -1);
-            var near = own.Extent.Grown(reach);
+            var near = own.Extent.Grown(reach + Snap);
             var others = _walls.Where((w, i) => i != wall && _whole[i] < 0 && w.Extent.Overlaps(near)).ToList();
             return new[] { 0.1, 0.3, 0.5, 0.7, 0.9 }.Count(at =>
             {
@@ -187,7 +195,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private static int[] Wholes(IReadOnlyList<RoomEdge> walls)
         {
             var whole = Enumerable.Repeat(-1, walls.Count).ToArray();
-            BoxPairs.Within(walls.Select(w => w.Extent).ToList(), Snap, (i, j) =>
+            BoxPairs.Within(walls.Select(w => w.Extent).ToList(), 2 * Snap, (i, j) =>
             {
                 // Of two that lie in each other, the same wall twice, the first one stays.
                 if (whole[i] < 0 && whole[j] < 0)
@@ -207,14 +215,22 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return whole;
         }
 
+        /// <summary>
+        /// Whether the line of one wall runs in the body of the other, at most on its face: that is where a wall drawn along its face finds itself.
+        /// At a corner such a line is longer or shorter than the wall, so it may stick out by the thickness as long as most of it lies inside.
+        /// </summary>
         private static bool LiesIn(RoomEdge part, RoomEdge whole)
         {
             var (a, b) = ((part.To - part.From).Unit(), (whole.To - whole.From).Unit());
-            return Math.Abs((a.X * b.Y) - (a.Y * b.X)) <= Parallel && new[] { part.From, part.To }.All(p =>
+            var (length, end) = (part.From.DistanceTo(part.To), whole.From.DistanceTo(whole.To));
+            if (Math.Abs((a.X * b.Y) - (a.Y * b.X)) > Parallel || new[] { part.From, part.To }.Any(p => (p - whole.From - (b * (p - whole.From).Dot(b))).Length > (whole.Width / 2) + Snap))
             {
-                var at = (p - whole.From).Dot(b);
-                return at >= -Snap && at <= whole.From.DistanceTo(whole.To) + Snap && ((p - whole.From) - (b * at)).Length <= Math.Max(whole.Width / 2, Snap);
-            });
+                return false;
+            }
+
+            var (from, to) = ((part.From - whole.From).Dot(b), (part.To - whole.From).Dot(b));
+            var (first, last) = (Math.Min(from, to), Math.Max(from, to));
+            return first >= -whole.Width - Snap && last <= end + whole.Width + Snap && Math.Min(last, end) - Math.Max(first, 0) >= Math.Min(length - (2 * Snap), length / 2);
         }
 
         /// <summary>The middle lines and the links between them.</summary>
@@ -245,13 +261,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
                         pieces.Add((p, to, -1));
                     }
                 }
-                else if (apart <= gap && (nearest[index] == null || apart < nearest[index]!.Value.Distance))
+                else if (apart <= gap + Digit && (nearest[index] == null || apart < nearest[index]!.Value.Distance))
                 {
                     nearest[index] = (apart, to);
                 }
             }
 
-            BoxPairs.Within(_walls.Select(w => w.Extent).ToList(), Math.Max(gap, Snap), (i, j) =>
+            BoxPairs.Within(_walls.Select(w => w.Extent).ToList(), Math.Max(gap, Snap) + Snap, (i, j) =>
             {
                 if (_whole[i] < 0 && _whole[j] < 0)
                 {
@@ -296,7 +312,6 @@ namespace RevitAgent.Contracts.Bridge.Checks
         {
             private readonly List<(P3 From, P3 To, int Wall)> _lines = new List<(P3 From, P3 To, int Wall)>();
             private readonly List<P3> _points = new List<P3>();
-            private readonly Dictionary<(long X, long Y), List<int>> _grid = new Dictionary<(long X, long Y), List<int>>();
             private readonly List<(int From, int To)> _ways = new List<(int From, int To)>(); // every edge twice, there and back
             private readonly Dictionary<(int From, int To), int> _wayOf = new Dictionary<(int From, int To), int>();
             private readonly List<(int Way, int Wall)> _of = new List<(int Way, int Wall)>();
@@ -315,19 +330,22 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 var loops = Loops();
                 var net = Nets();
                 var area = loops.Select(Area).ToList();
-                var round = Enumerable.Range(0, loops.Count).Where(i => area[i] > 1e-6).OrderBy(i => area[i]).ToList();
-                int Around(P3 p, int not) => round.Where(i => (not < 0 || net[_ways[loops[i][0]].From] != not) && Holds(loops[i], p)).DefaultIfEmpty(-1).First();
 
-                // A loop that turns the other way is the outside of a net of its own: that net stands in the smallest loop around it, or in the open.
+                // One loop of each net runs around its outside and turns the other way, so its area is the lowest, however thin the faces inside are.
+                // The net stands in the smallest loop of another one around it, or in the open.
+                int NetOf(int loop) => net[_ways[loops[loop][0]].From];
+                var outsides = Enumerable.Range(0, loops.Count).GroupBy(NetOf).Select(g => g.OrderBy(i => area[i]).First()).ToList();
+                var round = Enumerable.Range(0, loops.Count).Except(outsides).OrderBy(i => area[i]).ToList();
+                int Around(P3 p, int not) => round.Where(i => (not < 0 || NetOf(i) != not) && Holds(loops[i], p)).DefaultIfEmpty(-1).First();
                 var face = Enumerable.Range(0, loops.Count).ToArray();
                 var length = loops.Select(Length).ToList();
-                foreach (var i in Enumerable.Range(0, loops.Count).Except(round))
+                foreach (var i in outsides)
                 {
-                    face[i] = Around(_points[_ways[loops[i][0]].From], net[_ways[loops[i][0]].From]);
+                    face[i] = Around(_points[_ways[loops[i][0]].From], NetOf(i));
                 }
 
                 var (free, edge) = (area.ToArray(), length.ToArray());
-                foreach (var i in Enumerable.Range(0, loops.Count).Except(round).Where(i => face[i] >= 0))
+                foreach (var i in outsides.Where(i => face[i] >= 0))
                 {
                     free[face[i]] += area[i]; // below 0
                     edge[face[i]] += length[i];
@@ -339,8 +357,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 {
                     var f = face[i];
                     kinds[i] = f < 0 ? Face.Open
-                        : free[f] < SmallArea ? Face.Small
-                        : rooms.Count == 0 || withRoom.Contains(f) || 2 * free[f] / Math.Max(edge[f], 1e-9) < Cavity ? Face.Closed
+                        : free[f] < SmallArea - Digit ? Face.Small
+                        : rooms.Count == 0 || withRoom.Contains(f) || 2 * free[f] / Math.Max(edge[f], Digit) < Cavity - Digit ? Face.Closed
                         : Face.NoRoom;
                 }
 
@@ -350,7 +368,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             private void Cut()
             {
                 var cuts = _lines.Select(l => new List<double> { 0, l.From.DistanceTo(l.To) }).ToList();
-                BoxPairs.Within(_lines.Select(l => Box.Around(new[] { l.From, l.To })!.Value).ToList(), Snap, (i, j) =>
+                BoxPairs.Within(_lines.Select(l => Box.Around(new[] { l.From, l.To })!.Value).ToList(), 2 * Snap, (i, j) =>
                 {
                     var (a, b) = (_lines[i], _lines[j]);
                     foreach (var (end, line, at) in new[] { (a.From, b, cuts[j]), (a.To, b, cuts[j]), (b.From, a, cuts[i]), (b.To, a, cuts[i]) })
@@ -372,46 +390,72 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     return true;
                 });
 
+                var places = new List<P3>();
+                var ends = new int[_lines.Count + 1]; // where the places of each line begin
                 for (var i = 0; i < _lines.Count; i++)
                 {
-                    var (from, to, wall) = _lines[i];
-                    var along = (to - from).Unit();
-                    var before = PointAt(from);
-                    foreach (var at in cuts[i].OrderBy(c => c).Skip(1))
+                    var (from, along) = (_lines[i].From, (_lines[i].To - _lines[i].From).Unit());
+                    places.AddRange(cuts[i].OrderBy(c => c).Select(c => from + (along * c)));
+                    ends[i + 1] = places.Count;
+                }
+
+                var point = Points(places);
+                for (var i = 0; i < _lines.Count; i++)
+                {
+                    for (var at = ends[i] + 1; at < ends[i + 1]; at++)
                     {
-                        var next = PointAt(from + (along * at));
-                        if (next != before)
+                        if (point[at] != point[at - 1])
                         {
-                            _of.Add((Way(before, next), wall));
-                            before = next;
+                            _of.Add((Way(point[at - 1], point[at]), _lines[i].Wall));
                         }
                     }
                 }
             }
 
-            /// <summary>The point of the net at this place, a new one when there is none yet.</summary>
-            private int PointAt(P3 p)
+            /// <summary>
+            /// The points of the net: places that lie together are one. An end and the cut that it makes in another line are up to the snap
+            /// distance apart and must become the same point whatever lies near them, so the places are joined by pairs, not to the first one found.
+            /// </summary>
+            private int[] Points(List<P3> places)
             {
-                var (x, y) = ((long)Math.Floor(p.X / (2 * Snap)), (long)Math.Floor(p.Y / (2 * Snap)));
-                for (var dx = -1; dx <= 1; dx++)
+                var groups = new Groups(places.Count);
+                var grid = new Dictionary<(long X, long Y), List<int>>();
+                for (var i = 0; i < places.Count; i++)
                 {
-                    for (var dy = -1; dy <= 1; dy++)
+                    var (x, y) = ((long)Math.Floor(places[i].X / (2 * Snap)), (long)Math.Floor(places[i].Y / (2 * Snap)));
+                    for (var cell = 0; cell < 9; cell++)
                     {
-                        if (_grid.TryGetValue((x + dx, y + dy), out var near) && near.Where(i => _points[i].DistanceTo(p) <= 1.5 * Snap).Select(i => (int?)i).FirstOrDefault() is { } known)
+                        if (grid.TryGetValue((x + (cell % 3) - 1, y + (cell / 3) - 1), out var near))
                         {
-                            return known;
+                            foreach (var other in near.Where(o => places[o].DistanceTo(places[i]) <= 1.5 * Snap))
+                            {
+                                groups.Join(other, i);
+                            }
                         }
+                    }
+
+                    if (!grid.TryGetValue((x, y), out var here))
+                    {
+                        grid[(x, y)] = here = new List<int>();
+                    }
+
+                    if (!here.Any(o => places[o].DistanceTo(places[i]) < Digit)) // the same place again tells nothing new
+                    {
+                        here.Add(i);
                     }
                 }
 
-                if (!_grid.TryGetValue((x, y), out var here))
+                var number = new Dictionary<int, int>();
+                return Enumerable.Range(0, places.Count).Select(i =>
                 {
-                    _grid[(x, y)] = here = new List<int>();
-                }
+                    if (!number.TryGetValue(groups.Of(i), out var known))
+                    {
+                        number[groups.Of(i)] = known = _points.Count;
+                        _points.Add(places[i]);
+                    }
 
-                here.Add(_points.Count);
-                _points.Add(p);
-                return _points.Count - 1;
+                    return known;
+                }).ToArray();
             }
 
             private int Way(int from, int to)
@@ -473,23 +517,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             /// <summary>For every point the number of the net it hangs together with.</summary>
             private int[] Nets()
             {
-                var up = Enumerable.Range(0, _points.Count).ToArray();
-                int Top(int i)
-                {
-                    while (up[i] != i)
-                    {
-                        i = up[i] = up[up[i]];
-                    }
-
-                    return i;
-                }
-
+                var groups = new Groups(_points.Count);
                 foreach (var (from, to) in _ways)
                 {
-                    up[Top(from)] = Top(to);
+                    groups.Join(from, to);
                 }
 
-                return Enumerable.Range(0, up.Length).Select(Top).ToArray();
+                return Enumerable.Range(0, _points.Count).Select(groups.Of).ToArray();
             }
 
             private double Area(List<int> loop)
@@ -520,6 +554,26 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
                 return inside;
             }
+        }
+
+        /// <summary>Numbers that belong together because pairs of them do.</summary>
+        private sealed class Groups
+        {
+            private readonly int[] _up;
+
+            public Groups(int count) => _up = Enumerable.Range(0, count).ToArray();
+
+            public int Of(int i)
+            {
+                while (_up[i] != i)
+                {
+                    i = _up[i] = _up[_up[i]];
+                }
+
+                return i;
+            }
+
+            public void Join(int a, int b) => _up[Of(a)] = Of(b);
         }
     }
 }

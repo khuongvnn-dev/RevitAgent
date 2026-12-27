@@ -53,6 +53,7 @@ public static class ModelCheckSupport
     {
         var problems = new List<string>();
         args.Remove(CheckVocabulary.OnCopy); // only the gateway says so
+        args.Remove(CheckVocabulary.NoPlanBecause);
         foreach (var name in Lists)
         {
             if (EditToolSupport.Parsed(args[name]) is { } given)

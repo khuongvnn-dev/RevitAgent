@@ -9,7 +9,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
     /// <summary>
     /// Plans made only to see how doors and windows open, when no plan of the project shows it. One plan tells every type on its level, and it is
-    /// undone before the check goes on (<see cref="TemporaryView"/>). In an original none is made.
+    /// undone before the check goes on (<see cref="TemporaryView"/>). In an original, or in a Revit that the owner has not released, none is made.
     /// </summary>
     internal sealed class SwingPlans
     {
@@ -38,7 +38,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             var (doc, type) = (_run.Doc, leaf.Door.Symbol.Id);
             bool IsKnown() => _drawNone.Contains(type) || (_known.TryGetValue(type, out var swing) && swing.Leaves > 0);
-            if (!IsKnown() && TemporaryView.IsAllowed(_run.Context, doc))
+            var refusal = IsKnown() ? null : TemporaryView.WhyNot(_run.Context, doc);
+            if (!IsKnown() && refusal == null)
             {
                 var levels = new[] { leaf.Level }.Concat(new FilteredElementCollector(doc).WherePasses(new FamilyInstanceFilter(doc, type)).Select(d => doc.GetElement(d.LevelId)).OfType<Level>())
                     .GroupBy(l => l.Id).Select(g => g.First()).Where(l => !_planned.ContainsKey(l.Id)).ToList();
@@ -49,6 +50,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             return _drawNone.Contains(type) ? DoorSwing.DrawsNone
+                : refusal != null ? DoorSwing.NoPlanMayBeMade(leaf.Level.Name, refusal)
                 : !_planned.TryGetValue(leaf.Level.Id, out var failed) ? DoorSwing.NoPlanShowsIt(leaf.Level.Name)
                 : failed == null ? DoorSwing.NotInOwnPlan(leaf.Level.Name)
                 : DoorSwing.NoPlanShowsIt(leaf.Level.Name) + " (Revit made no temporary plan: " + failed + ")";

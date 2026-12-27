@@ -493,6 +493,9 @@ public static class EditToolSupport
         return args;
     }
 
+    /// <summary>Whether the export starts a transaction (<see cref="EditVocabulary.Ifc"/>).</summary>
+    internal static bool IsIfc(JsonObject prepared) => prepared["format"]?.ToString() == EditVocabulary.Ifc;
+
     /// <summary>The export folder: <c>folder</c> inside the runs or captures folder, else <c>evidence\exports</c> of the current run, else <c>captures\exports</c>.</summary>
     public static JsonObject PrepareExport(ToolCall call, JsonObject args, BridgeToolServices services)
     {

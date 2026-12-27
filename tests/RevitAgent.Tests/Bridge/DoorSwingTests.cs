@@ -1,4 +1,5 @@
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.Checks;
 
 namespace RevitAgent.Tests.Bridge;
 
@@ -148,5 +149,34 @@ public class DoorSwingTests
         double[] hinge = [x, side * Wall / 2];
         return new DoorSwing.Arc(hinge, Width, 90, [.. new[] { 0, 0.5, 1 }.Select(t => t * Math.PI / 2)
             .Select(a => new[] { hinge[0] - (Math.Sign(x) * Width * Math.Cos(a)), hinge[1] + (side * Width * Math.Sin(a)) })]);
+    }
+
+    /// <summary>A check that was not allowed to look closer says so, and does not send the agent to a tool that is refused for the same reason.</summary>
+    [Fact]
+    public void WithoutTheRightToMakeAPlan_TheReasonSaysWhatIsMissing()
+    {
+        var why = DoorSwing.NoPlanMayBeMade("Level 1");
+        Assert.Contains("'Level 1'", why, StringComparison.Ordinal);
+        Assert.Contains("no temporary one was made", why, StringComparison.Ordinal);
+        Assert.Contains("sandbox copy", why, StringComparison.Ordinal);
+        Assert.Contains(RevitAgent.Core.Policy.ActionGuard.DashboardSwitch, why, StringComparison.Ordinal);
+        Assert.DoesNotContain("view_export_image", why, StringComparison.Ordinal);
+    }
+
+    /// <summary>Each reason has its own way out: ask the owner, make a copy, wait, look elsewhere, or nothing at all.</summary>
+    [Fact]
+    public void EveryReasonWhyNoSwingIsKnown_IsAnotherOne()
+    {
+        string[] reasons =
+        [
+            DoorSwing.NoPlanMayBeMade("L1", CheckVocabulary.NoGrant), DoorSwing.NoPlanMayBeMade("L1", CheckVocabulary.Original), DoorSwing.NoPlanMayBeMade("L1", CheckVocabulary.NotNow),
+            DoorSwing.NoPlanMayBeMade("L1", string.Empty), DoorSwing.NoPlanShowsIt("L1"), DoorSwing.NotInOwnPlan("L1"), DoorSwing.DrawsNone,
+        ];
+        Assert.Equal(reasons.Length, reasons.Distinct().Count());
+        Assert.Contains(RevitAgent.Core.Policy.ActionGuard.DashboardSwitch, reasons[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("sandbox", reasons[0], StringComparison.Ordinal);
+        Assert.Contains("sandbox_copy_model", reasons[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(RevitAgent.Core.Policy.ActionGuard.DashboardSwitch, reasons[1], StringComparison.Ordinal);
+        Assert.All(reasons[..6], r => Assert.DoesNotContain("draws no swing", r, StringComparison.Ordinal)); // only a plan that showed it proves that
     }
 }

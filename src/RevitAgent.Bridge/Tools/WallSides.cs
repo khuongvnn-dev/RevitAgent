@@ -18,6 +18,7 @@ namespace RevitAgent.Bridge.Tools
     internal sealed class WallSides
     {
         private const double OnTop = 50 / 304.8;
+        private const double Rounding = 0.01; // of the height of a cut, by which walls are taken together
 
         private readonly Document _doc;
         private readonly Func<int, CreateItem?> _read;
@@ -137,7 +138,7 @@ namespace RevitAgent.Bridge.Tools
             foreach (var slice in fresh.GroupBy(f => (Height: Math.Round(f.Wall.Slice, 2), f.Wall.OnTop)))
             {
                 var z = slice.Key.Height;
-                var spare = slice.Key.OnTop ? OnTop : 0;
+                var spare = slice.Key.OnTop ? OnTop : Rounding;
                 var edges = new List<RoomEdge>();
                 var tops = new List<double>();
                 var places = new Dictionary<int, (int First, int Count)>();
@@ -160,7 +161,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var (first, count) = places[index];
                     _sides[index] = Enumerable.Range(first, count).Select(i =>
-                        plan.WholeOf(i) is >= 0 and var whole && (tops[whole] <= wall.Low + OnTop || (_others == Others.BuiltModel && whole >= asked)) ? plan.OfWhole(i) : plan.Of(i)).ToList();
+                        plan.Of(i, whole => tops[whole] <= wall.Low + OnTop || (_others == Others.BuiltModel && whole >= asked))).ToList();
                 }
             }
         }
