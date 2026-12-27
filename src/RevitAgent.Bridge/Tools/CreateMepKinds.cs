@@ -82,7 +82,7 @@ namespace RevitAgent.Bridge.Tools
             return fittings.Concat(joiner.Runs.Select(id => doc.GetElement(id))).ToList();
         }
 
-        /// <summary>The fitting that 'type' names: one type, or a family, then its types are tried in turn. And what it is: elbow, tee...</summary>
+        /// <summary>The fitting that 'type' names: one type, or a family, then its types are tried in turn (<see cref="NamedParts"/>). And what it is: elbow, tee...</summary>
         private static (string? Sort, IReadOnlyList<FamilySymbol> Types) Wanted(CreateItem item, List<ElementId> ids)
         {
             if (!item.Has("type"))
@@ -138,7 +138,7 @@ namespace RevitAgent.Bridge.Tools
         {
             var doc = item.Doc;
             var units = Units(item);
-            var symbol = Symbol(item);
+            var types = NamedParts.Of(item);
             var hasHeight = item.Points(1, 1, CreateModelKinds.NoZ)[0].Z != CreateModelKinds.NoZ;
             var point = item.Points(1, 1)[0];
             var tolerance = MepJoiner.Tolerance(item);
@@ -164,7 +164,8 @@ namespace RevitAgent.Bridge.Tools
 
             var domain = Ends(run)[0].Domain;
             var size = Profile(Ends(run)[0]);
-            var part = Placed(item, symbol, at, MepJoiner.LevelOf(run), size, domain);
+            var part = Placed(item, types, run, at, MepJoiner.LevelOf(run), size, domain);
+            var symbol = part.Symbol;
             (MepEnd First, MepEnd Second) Sides() => MepInline.Pair(PartEnds(part, domain))
                 ?? throw ToolArgs.Invalid("'" + Find.TypeName(symbol) + "' has no two connectors in one line for a " + DomainOf(Ends(run)[0]) + ": it is no in-line part.");
             var line = Sides();
@@ -229,11 +230,40 @@ namespace RevitAgent.Bridge.Tools
 
         // ---- a family instance on a run ----
 
-        private static FamilySymbol Symbol(CreateItem item)
+        /// <summary>The first of the named types that takes the size of the run.</summary>
+        /// <param name="run">Its type says which of several is meant; null when the part goes on no run.</param>
+        private static FamilyInstance Placed(CreateItem item, IReadOnlyList<FamilySymbol> types, MEPCurve? run, XYZ at, Level level, MepProfile size, Domain domain)
         {
-            var symbol = (FamilySymbol)Find.Type(item.Doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
-            Activate(symbol);
-            return symbol;
+            if (types.Count == 1)
+            {
+                Activate(types[0]);
+                return Placed(item, types[0], at, level, size, domain);
+            }
+
+            BridgeToolException? first = null;
+            var routed = NamedParts.Routed(item, run == null ? null : item.Doc.GetElement(run.GetTypeId()) as MEPCurveType, types[0], size);
+            foreach (var type in NamedParts.InTurn(item, types, routed, size.Width))
+            {
+                using (var attempt = ModelEdit.Attempt(item.Doc))
+                {
+                    try
+                    {
+                        Activate(type);
+                        var part = Placed(item, type, at, level, size, domain);
+                        attempt.Commit();
+                        NamedParts.Tell(item, types, type, routed);
+                        return part;
+                    }
+                    catch (BridgeToolException ex)
+                    {
+                        first ??= ex;
+                    }
+
+                    attempt.RollBack();
+                }
+            }
+
+            throw new BridgeToolException(first!.Code, first.Message + " The other types of the family do not fit either: " + string.Join(", ", types.Select(t => t.Name)) + ".");
         }
 
         private static void Activate(FamilySymbol symbol)
@@ -409,7 +439,7 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("these elements have no open end.");
             }
 
-            var given = item.Has("type") ? Symbol(item) : null;
+            var given = item.Has("type") ? NamedParts.Of(item) : null;
             var made = new List<Element>();
             if (given == null && !item.Has("points"))
             {
@@ -427,11 +457,10 @@ namespace RevitAgent.Bridge.Tools
                 var like = owner as MEPCurve ?? Ends(owner).Where(c => c.IsConnected).SelectMany(c => c.AllRefs.Cast<Connector>()).Select(c => c.Owner).OfType<MEPCurve>().FirstOrDefault();
                 var type = like == null ? null : doc.GetElement(like.GetTypeId()) as MEPCurveType;
                 var word = MepRouting.Find(MepRouting.Cap)!;
-                var symbol = given ?? (type == null ? null : MepCatalog.InType(type, word).OfType<FamilySymbol>().FirstOrDefault())
-                    ?? throw ToolArgs.Invalid(type == null
-                        ? "element " + end.Element + " is connected to no run whose type names a cap: pass a cap family type as 'type'."
-                        : MepCatalog.Advice(type, MepRouting.Cap, 0, "no cap for the open end of " + end.Element) + " Or pass a loaded cap as 'type'.");
-                made.Add(Cap(item, symbol, owner, end, like == null ? null : MepJoiner.LevelOf(like)));
+                var types = given ?? (type == null ? new List<FamilySymbol>() : MepCatalog.InType(type, word).OfType<FamilySymbol>().Take(1).ToList());
+                made.Add(types.Count > 0 ? Cap(item, types, owner, end, like) : throw ToolArgs.Invalid(type == null
+                    ? "element " + end.Element + " is connected to no run whose type names a cap: pass a cap family type as 'type'."
+                    : MepCatalog.Advice(type, MepRouting.Cap, 0, "no cap for the open end of " + end.Element) + " Or pass a loaded cap as 'type'."));
             }
 
             item.Notes.Add("capped " + made.Count + " open end(s).");
@@ -467,14 +496,14 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static Element Cap(CreateItem item, FamilySymbol symbol, Element owner, MepEnd end, Level? level)
+        /// <param name="run">The run that ends here, or the one that is connected to the fitting that does.</param>
+        private static Element Cap(CreateItem item, IReadOnlyList<FamilySymbol> types, Element owner, MepEnd end, MEPCurve? run)
         {
             var doc = item.Doc;
-            Activate(symbol);
             var at = P(end.At);
             var domain = EndAt(owner, at).Domain;
-            level ??= doc.GetElement(owner.LevelId) as Level ?? CreateModelKinds.Levels(doc).FirstOrDefault() ?? throw ToolArgs.Invalid("The model has no level.");
-            var cap = Placed(item, symbol, at, level, end.Profile, domain);
+            var level = (run == null ? null : MepJoiner.LevelOf(run)) ?? doc.GetElement(owner.LevelId) as Level ?? CreateModelKinds.Levels(doc).FirstOrDefault() ?? throw ToolArgs.Invalid("The model has no level.");
+            var cap = Placed(item, types, run, at, level, end.Profile, domain);
             TurnTo(doc, cap, PartEnds(cap, domain)[0].Out, -end.Out);
             var mouth = PartEnds(cap, domain)[0];
             if (end.Profile.Shape != MepProfile.RoundShape)
@@ -490,7 +519,7 @@ namespace RevitAgent.Bridge.Tools
             doc.Regenerate();
             return EndAt(cap, at).IsConnected
                 ? cap
-                : throw new BridgeToolException(GatewayErrorCodes.Conflict, "'" + Find.TypeName(symbol) + "' did not connect to the open end of " + end.Element + " at " + Units(item).Point(end.At) + ".");
+                : throw new BridgeToolException(GatewayErrorCodes.Conflict, "'" + Find.TypeName(cap.Symbol) + "' did not connect to the open end of " + end.Element + " at " + Units(item).Point(end.At) + ".");
         }
 
         // ---- mep_type ----

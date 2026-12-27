@@ -197,6 +197,7 @@ Format details and checks: [scenarios.md](scenarios.md).
    - A type without a tee, cross or cap in its routing preferences cannot make one; the error names loaded families for `mep_type`. None loaded: `family_search`, then kind `family`.
    - A size that no catalogue has is refused with the nearest valid ones; `"any_size": true` allows it.
    - `inline_part` turns the part along the run, gives it the size of the run and joins both sides; `rotation` turns the handle around the run.
+   - Name a fitting, part or cap with its type ("Round Elbow: 1.5 D"). Of a family alone, the type is taken that the pipe, duct, tray or conduit type uses at this size, else the one that the model uses most, else the first; a note tells when it was not the one of the run: "'Round Elbow' has the types 1 D, 1.5 D: took 1 D."
 
    A small building, from materials to roof. Later items use earlier ones by name:
    ```json

@@ -120,10 +120,20 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The fittings that the rules of a type have for a joint of this size, in their order. Revit takes the first and never tries the next.</summary>
-        public static List<FamilySymbol> Choices(MEPCurveType type, MepRoutingWord word, string group, double size) => UsesRouting(type)
-            ? Rules(type, GroupOf(group)).Where(r => Allows(Limits(r), size)).Select(r => type.Document.GetElement(r.MEPPartId)).OfType<FamilySymbol>().Where(s => Is(s, word))
-                .GroupBy(s => s.Id).Select(g => g.First()).ToList()
-            : InType(type, word).OfType<FamilySymbol>().ToList();
+        public static List<FamilySymbol> Choices(MEPCurveType type, MepRoutingWord word, string group, double size) => Written(type, group)(word, size);
+
+        /// <summary>The rules of a group as they are now, to be asked later, when others may stand before them.</summary>
+        public static Func<MepRoutingWord, double, List<FamilySymbol>> Written(MEPCurveType type, string group)
+        {
+            if (!UsesRouting(type))
+            {
+                var own = MepRouting.Words.Where(w => group.StartsWith(w.Group, StringComparison.Ordinal)).ToDictionary(w => w.Word, w => InType(type, w).OfType<FamilySymbol>().ToList());
+                return (word, _) => own[word.Word];
+            }
+
+            var rules = Rules(type, GroupOf(group)).Select(r => (Part: type.Document.GetElement(r.MEPPartId) as FamilySymbol, Limits: Limits(r))).ToList();
+            return (word, size) => rules.Where(r => r.Part != null && Allows(r.Limits, size) && Is(r.Part, word)).Select(r => r.Part!).GroupBy(s => s.Id).Select(g => g.First()).ToList();
+        }
 
         /// <summary>
         /// Puts a fitting before all others that a type uses, so that Revit takes it for the next joint. The returned action gives the type back
