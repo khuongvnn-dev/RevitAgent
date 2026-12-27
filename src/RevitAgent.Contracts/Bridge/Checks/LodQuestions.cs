@@ -40,19 +40,27 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private static readonly string[] Nothing = { };
         private static readonly string[] Furnishing = { Supported, ClashFree, InRoom };
         private static readonly string[] Outside = { Supported, ClashFree };
-        private static readonly string[] Fixture = { Supported, ServiceConnector, Circuit };
-        private static readonly string[] Stair = { StairEnds, StairOpening, StairRailing };
+        private static readonly string[] Fixture = { Supported, ServiceConnector, Circuit, ClashFree };
+        private static readonly string[] Stair = { StairEnds, StairOpening, StairRailing, ClashFree };
+
+        /// <summary>Their other rules of 350 (connected, joints, in_wall) are measured for all kinds alike.</summary>
+        private static readonly string[] Coordinated = { ClashFree };
 
         private static readonly Dictionary<string, string[]> Asked = new Dictionary<string, string[]>
         {
-            { "OST_StructuralFraming", new[] { EndsBear, Openings, Dowels, SteelConnections } },
-            { "OST_StructuralColumns", new[] { StandsOn, Carries, Dowels, SteelConnections } },
-            { "OST_Columns", new[] { StandsOn, Carries } },
-            { "OST_StructuralFoundation", new[] { Carries, Dowels } },
-            { "OST_Walls", new[] { Openings } },
-            { "OST_Floors", new[] { Carried, Openings } },
-            { "OST_Roofs", new[] { Carried, Openings } },
-            { "OST_Ceilings", new[] { Suspension, Openings } },
+            { "OST_StructuralFraming", new[] { EndsBear, Openings, Dowels, SteelConnections, ClashFree } },
+            { "OST_StructuralColumns", new[] { StandsOn, Carries, Dowels, SteelConnections, ClashFree } },
+            { "OST_Columns", new[] { StandsOn, Carries, ClashFree } },
+            { "OST_StructuralFoundation", new[] { Carries, Dowels, ClashFree } },
+            { "OST_Walls", new[] { Openings, ClashFree } },
+            { "OST_Floors", new[] { Carried, Openings, ClashFree } },
+            { "OST_Roofs", new[] { Carried, Openings, ClashFree } },
+            { "OST_Ceilings", new[] { Suspension, Openings, ClashFree } },
+            { "OST_Doors", Coordinated }, { "OST_Windows", Coordinated },
+            { "OST_PipeCurves", Coordinated }, { "OST_FlexPipeCurves", Coordinated }, { "OST_PipeFitting", Coordinated }, { "OST_PipeAccessory", Coordinated },
+            { "OST_DuctCurves", Coordinated }, { "OST_FlexDuctCurves", Coordinated }, { "OST_DuctFitting", Coordinated }, { "OST_DuctAccessory", Coordinated },
+            { "OST_CableTray", Coordinated }, { "OST_CableTrayFitting", Coordinated }, { "OST_Conduit", Coordinated }, { "OST_ConduitFitting", Coordinated },
+            { "OST_FabricationPipework", Coordinated }, { "OST_FabricationDuctwork", Coordinated }, { "OST_FabricationContainment", Coordinated },
             { "OST_Stairs", Stair }, { "OST_StairsRuns", Stair }, { "OST_StairsLandings", Stair }, { "OST_StairsSupports", Stair }, { "OST_StairsStringerCarriage", Stair },
             { "OST_StairsRailing", new[] { Supported } }, { "OST_RailingTopRail", new[] { Supported } }, { "OST_RailingHandRail", new[] { Supported } }, { "OST_RailingSupport", new[] { Supported } },
             { "OST_Rebar", new[] { BarInHost } },
@@ -91,19 +99,22 @@ namespace RevitAgent.Contracts.Bridge.Checks
             {
                 if (HangerNames.IsHanger(family, type))
                 {
-                    return new[] { HoldsRun, HangsOn };
+                    return new[] { HoldsRun, HangsOn, ClashFree };
                 }
 
                 if (HangerNames.IsSleeve(family, type))
                 {
-                    return new[] { SleeveFits };
+                    return new[] { SleeveFits, ClashFree };
                 }
             }
 
             // A trim or a cover on a wall is a part of that; a loose generic model can be anything.
-            return category == "OST_GenericModel" ? isHosted ? new[] { Supported } : Nothing
+            return category == "OST_GenericModel" ? isHosted ? new[] { Supported, ClashFree } : Nothing
                 : Asked.TryGetValue(category, out var rules) ? rules : Nothing;
         }
+
+        /// <summary>The kinds that a rule is asked of.</summary>
+        public static IReadOnlyCollection<string> Asking(string rule) => Asked.Where(a => a.Value.Contains(rule)).Select(a => a.Key).ToList();
 
         /// <summary>No rule of 350 is meant for this kind; it is counted apart and never passes.</summary>
         public static bool IsUndefined(string? category, IReadOnlyCollection<string> asked) =>
