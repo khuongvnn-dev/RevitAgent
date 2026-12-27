@@ -77,6 +77,14 @@ namespace RevitAgent.Contracts.Bridge
                         RememberCut(column, id, read["count"]);
                     }
 
+                    if (code == MemberPathErrors.Calculating)
+                    {
+                        column.Late ??= error!["message"] as string;
+                        row.Add(null);
+                        continue;
+                    }
+
+                    column.NotCalculated |= read["note"] is string;
                     cell = error == null ? Flat(column, id, read["mm"] ?? read["value"], read["mm"] == null ? QueryValue.Internal : "mm")
                         : code == MemberPathErrors.Null ? null
                         : Fail(column, id, code ?? "failed", error["message"] as string);
@@ -120,6 +128,16 @@ namespace RevitAgent.Contracts.Bridge
             foreach (var c in _columns.Where(c => Count > 0 && !c.Found))
             {
                 yield return "Field '" + c.Field + "': none of the listed elements has it, nor has their type.";
+            }
+
+            foreach (var c in _columns.Where(c => c.Late != null))
+            {
+                yield return "'" + c.Field + "' was not read and is null: " + c.Late;
+            }
+
+            foreach (var c in _columns.Where(c => c.NotCalculated))
+            {
+                yield return "'" + c.Field + "': null where it is not calculated (Revit has no finite number for it).";
             }
 
             foreach (var n in _notes)
@@ -324,6 +342,11 @@ namespace RevitAgent.Contracts.Bridge
                     throw QueryRequest.Invalid("'" + Name + "' lists members, which do not fit into a table. Leave format out for it.");
                 }
             }
+
+            /// <summary>Why Revit was not asked for it: it may be calculating it.</summary>
+            public string? Late { get; set; }
+
+            public bool NotCalculated { get; set; }
 
             /// <summary>As the caller wrote it.</summary>
             public string Field { get; }

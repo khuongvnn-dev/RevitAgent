@@ -24,6 +24,9 @@ namespace RevitAgent.Contracts.Bridge
         public const string Threw = "threw";
         public const string Null = "null";
         public const string BudgetExceeded = "budget_exceeded";
+
+        /// <summary>Revit may be calculating the value just now, and asking for it could hang Revit.</summary>
+        public const string Calculating = "calculating";
     }
 
     /// <summary>One member of a path: a name and, only for the BoundingBox descriptor, an argument (owner / active).</summary>
@@ -614,6 +617,9 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>An element or an element id: a path does not go through a list of these, they are queried on their own.</summary>
         public virtual bool IsElement(Type type) => false;
 
+        /// <summary>Why a member that the policy allows must not be asked for just now; null when it may.</summary>
+        public virtual string? WhyNotNow(MemberInfo member) => null;
+
         /// <summary>Converts an API value (XYZ, BoundingBoxXYZ, ElementId, ...) to wire values; false when not an API value it knows.</summary>
         public virtual bool TryConvert(object value, MemberPathReader reader, int depth, out object? converted)
         {
@@ -722,7 +728,11 @@ namespace RevitAgent.Contracts.Bridge
                 { "value", member != null && MemberDirection.Is(member.Name) ? MemberDirection.Of(value) : value },
                 { "type", MemberReadPolicy.TypeName(current.GetType()) },
             };
-            if (current is double number)
+            if (current is double unknown && !QueryValue.IsFinite(unknown))
+            {
+                (o["value"], o["note"]) = (null, "not calculated: Revit has no finite number for it");
+            }
+            else if (current is double number)
             {
                 o["unit"] = QueryValue.Internal; // Revit gives a number and no unit: 0.656 is a wall of 200 mm
                 if (MemberUnits.IsLength(member))
@@ -776,7 +786,7 @@ namespace RevitAgent.Contracts.Bridge
                         length = one["mm"];
                     }
                 }
-                catch (Exception ex) when (!(ex is MemberPathFault { Code: MemberPathErrors.NotAllowed or MemberPathErrors.BudgetExceeded }))
+                catch (Exception ex) when (!(ex is MemberPathFault { Code: MemberPathErrors.NotAllowed or MemberPathErrors.BudgetExceeded or MemberPathErrors.Calculating }))
                 {
                     var fault = FaultOf(ex, path);
                     if (fault.Code != MemberPathErrors.Null)
@@ -935,6 +945,11 @@ namespace RevitAgent.Contracts.Bridge
 
             // Properties are read through their getter only (the policy allowed none without one); a setter is never called.
             member = lookup.Member;
+            if (_host.WhyNotNow(member!) is { } why)
+            {
+                throw new MemberPathFault(MemberPathErrors.Calculating, why);
+            }
+
             var method = lookup.Member is PropertyInfo p ? p.GetGetMethod(false)! : (MethodInfo)lookup.Member!;
             return method.Invoke(target, Array.Empty<object>());
         }

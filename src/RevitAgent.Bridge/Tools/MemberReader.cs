@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
@@ -108,6 +109,8 @@ namespace RevitAgent.Bridge.Tools
         }
 
         public override bool IsElement(Type type) => typeof(Element).IsAssignableFrom(type) || type == typeof(ElementId);
+
+        public override string? WhyNotNow(System.Reflection.MemberInfo member) => MepCalculated.IsMember(member.DeclaringType?.Name, member.Name) ? NetworkCalculation.WhyNot(_doc) : null;
 
         public override bool TryConvert(object value, MemberPathReader reader, int depth, out object? converted)
         {

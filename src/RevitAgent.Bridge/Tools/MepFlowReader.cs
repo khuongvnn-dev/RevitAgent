@@ -10,49 +10,22 @@ namespace RevitAgent.Bridge.Tools
     using static MepElements;
 
     /// <summary>
-    /// What a call knows about the flow in the networks it changes. The one file of the Bridge that may name a value which Revit calculates for
-    /// a network (a test looks for them in all others): asked for one inside a transaction, after the network has changed, Revit 2024 can wait
-    /// for its own calculation for ever, and everything that is not saved is lost. So it is read before the first change, or not at all.
+    /// What a call knows about the flow in the networks it changes: only what families and connections say, never what Revit calculates (see
+    /// <see cref="MepCalculated"/>). What equipment and terminals do is read once, before the first change.
     /// </summary>
     internal sealed class MepFlowReader
     {
         private const int MostElements = 5000;
 
-        /// <summary>
-        /// Whether the direction that Revit calculated is read too, once for the runs of a call and before it changes anything. Off until such a
-        /// read has proved safe in Revit; everything else here is what families and connections say, which needs no calculation.
-        /// </summary>
-        private static readonly bool ReadsCalculatedDirection = false;
-
         private static readonly string[] Joining = { "fitting", "pipe", "duct" };
 
         private static readonly BuiltInCategory[] Terminals = { BuiltInCategory.OST_DuctTerminal, BuiltInCategory.OST_Sprinklers, BuiltInCategory.OST_PlumbingFixtures };
 
-        /// <summary>The parameters that are results of the calculation, not what somebody has set.</summary>
-        private static readonly HashSet<BuiltInParameter> Results = new HashSet<BuiltInParameter>
-        {
-            BuiltInParameter.RBS_PIPE_FLOW_PARAM, BuiltInParameter.RBS_PIPE_VELOCITY_PARAM, BuiltInParameter.RBS_PIPE_PRESSUREDROP_PARAM, BuiltInParameter.RBS_PIPE_FRICTION_PARAM,
-            BuiltInParameter.RBS_PIPE_REYNOLDS_NUMBER_PARAM, BuiltInParameter.RBS_PIPE_FLOW_STATE_PARAM, BuiltInParameter.RBS_PIPE_FIXTURE_UNITS_PARAM,
-            BuiltInParameter.RBS_PIPE_STATIC_PRESSURE, BuiltInParameter.RBS_DUCT_FLOW_PARAM, BuiltInParameter.RBS_DUCT_PRESSURE_DROP, BuiltInParameter.RBS_DUCT_STATIC_PRESSURE,
-            BuiltInParameter.RBS_VELOCITY, BuiltInParameter.RBS_VELOCITY_PRESSURE, BuiltInParameter.RBS_PRESSURE_DROP, BuiltInParameter.RBS_FRICTION, BuiltInParameter.RBS_REYNOLDSNUMBER_PARAM,
-            BuiltInParameter.RBS_LOSS_COEFFICIENT, BuiltInParameter.RBS_MAX_FLOW, BuiltInParameter.RBS_MIN_FLOW,
-#if !REVIT2024_OR_GREATER
-            BuiltInParameter.RBS_PIPE_FRICTION_FACTOR_PARAM,
-#endif
-        };
-
         private readonly Dictionary<(long Element, int Connector), MepRole> _roles = new Dictionary<(long Element, int Connector), MepRole>();
-        private readonly Dictionary<long, Vec> _directions = new Dictionary<long, Vec>();
 
         private MepFlowReader()
         {
         }
-
-        /// <summary>
-        /// Whether reading the parameter now could wait for Revit's calculation: a result, asked for while a transaction is open. Such a value is
-        /// left out; it would be the one from before the change at best.
-        /// </summary>
-        public static bool MustWait(Parameter p) => p.Definition is InternalDefinition { BuiltInParameter: var name } && Results.Contains(name) && p.Element?.Document.IsModifiable == true;
 
         /// <summary>Reads what the equipment and terminals on the networks of the items do, before the call changes anything. An item with 'toward' needs none of it.</summary>
         public static MepFlowReader Before(ToolContext ctx, Document doc, IEnumerable<object?> items)
@@ -68,12 +41,7 @@ namespace RevitAgent.Bridge.Tools
             try
             {
                 var looked = reader.ReadRoles(doc, named);
-                if (ReadsCalculatedDirection)
-                {
-                    reader.ReadDirections(doc, named);
-                }
-
-                ctx.Runtime.Log?.Info("flow: " + looked + " elements looked at before the change, " + reader._roles.Count + " connectors of equipment and terminals, " + reader._directions.Count + " calculated directions, " + watch.ElapsedMilliseconds + " ms");
+                ctx.Runtime.Log?.Info("flow: " + looked + " elements looked at before the change, " + reader._roles.Count + " connectors of equipment and terminals, " + watch.ElapsedMilliseconds + " ms");
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
@@ -102,9 +70,6 @@ namespace RevitAgent.Bridge.Tools
                 ends[1],
                 ends[2]);
         }
-
-        /// <summary>The direction of the flow in a run as Revit had calculated it before the call; null when it was not read.</summary>
-        public Vec? Direction(long run) => _directions.TryGetValue(run, out var way) ? way : default(Vec?);
 
         private static IEnumerable<long> Named(WireObject item)
         {
@@ -150,26 +115,6 @@ namespace RevitAgent.Bridge.Tools
             }
 
             return looked;
-        }
-
-        private void ReadDirections(Document doc, IEnumerable<long> runs)
-        {
-            foreach (var run in runs.Select(id => doc.GetElement(Ids.Make(id))).Where(IsRun))
-            {
-                try
-                {
-                    var ends = Ends(run);
-                    var (into, outOf) = (ends.FirstOrDefault(c => c.Direction == FlowDirectionType.In), ends.FirstOrDefault(c => c.Direction == FlowDirectionType.Out));
-                    if (into != null && outOf != null)
-                    {
-                        _directions[Ids.Of(run.Id)] = V(outOf.Origin - into.Origin);
-                    }
-                }
-                catch (Autodesk.Revit.Exceptions.InvalidOperationException)
-                {
-                    // a tray or conduit, or a system without a calculation
-                }
-            }
         }
 
         /// <summary>What the family says; it is no result of a calculation.</summary>

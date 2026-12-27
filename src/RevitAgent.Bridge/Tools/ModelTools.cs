@@ -153,7 +153,7 @@ namespace RevitAgent.Bridge.Tools
                     continue;
                 }
 
-                if (!request.Filters.All(f => f.Matches(reader.Value(e, f.Name))))
+                if (!request.Filters.All(f => f.Matches(reader.Needed(e, f.Name))))
                 {
                     continue;
                 }

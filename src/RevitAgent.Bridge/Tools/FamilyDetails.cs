@@ -184,6 +184,8 @@ namespace RevitAgent.Bridge.Tools
         {
             switch (p.StorageType)
             {
+                case StorageType.Double when ParameterReader.NoValue(p) != null:
+                    return null;
                 case StorageType.Double:
                     var spec = p.Definition.GetDataType();
                     var (kind, unit) = Unit(spec);

@@ -742,6 +742,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                     continue;
                 }
 
+                if (ParameterReader.NoValue(p) is { } why)
+                {
+                    item.Gaps.Add("'" + key + "' in 'set' was not compared: " + why);
+                    continue;
+                }
+
                 if (p.StorageType == StorageType.Double && NumberOf(writer, p, value) is { } number)
                 {
                     if (_reader.Unit != null && ParameterWriter.IsLength(p))

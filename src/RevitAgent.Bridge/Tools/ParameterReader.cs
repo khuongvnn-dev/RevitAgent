@@ -26,9 +26,16 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>What Revit has instead of a number for a flow or pressure that it could not calculate; other code would fail as a whole on it.</summary>
+        public const string NotCalculated = "not calculated";
+
+        /// <summary>Why the parameter gives no value now, in a few words: Revit is calculating it, or has no finite number for it. Null for all others.</summary>
+        public static string? NoValue(Parameter p) =>
+            NetworkCalculation.Short(p) ?? (p.StorageType == StorageType.Double && !QueryValue.IsFinite(p.AsDouble()) ? NotCalculated : null);
+
         public static object? RawValue(Parameter p)
         {
-            if (MepFlowReader.MustWait(p))
+            if (NoValue(p) != null)
             {
                 return null;
             }
@@ -47,7 +54,7 @@ namespace RevitAgent.Bridge.Tools
         {
             try
             {
-                return p.StorageType == StorageType.String ? p.AsString() : MepFlowReader.MustWait(p) ? null : p.AsValueString();
+                return NoValue(p) != null ? null : p.StorageType == StorageType.String ? p.AsString() : p.AsValueString();
             }
             catch (Exception)
             {
@@ -101,6 +108,11 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Compact field value used by model_query_elements.</summary>
         public static WireObject Field(Parameter p, Document doc)
         {
+            if (NoValue(p) is { } why)
+            {
+                return new WireObject { { "value", null }, { "display", null }, { "storage", StorageName(p.StorageType) }, { "note", why } };
+            }
+
             var o = new WireObject
             {
                 { "value", RawValue(p) },
@@ -120,16 +132,25 @@ namespace RevitAgent.Bridge.Tools
         public static WireObject Full(Parameter p, Document doc)
         {
             var def = p.Definition;
+            var why = NoValue(p);
             var o = new WireObject
             {
                 { "name", def?.Name },
                 { "storage", StorageName(p.StorageType) },
                 { "value", RawValue(p) },
                 { "display", Display(p) },
-                { "has_value", p.HasValue },
+                { "has_value", why == null && p.HasValue },
                 { "read_only", p.IsReadOnly },
             };
-            AddUnit(o, p, doc);
+            if (why == null)
+            {
+                AddUnit(o, p, doc);
+            }
+            else
+            {
+                o["note"] = why;
+            }
+
             if (def is InternalDefinition internalDef && internalDef.BuiltInParameter != BuiltInParameter.INVALID)
             {
                 o["builtin"] = internalDef.BuiltInParameter.ToString();
