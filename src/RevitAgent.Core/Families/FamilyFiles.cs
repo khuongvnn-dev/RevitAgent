@@ -46,8 +46,9 @@ public sealed class FamilyFiles
         _paths = services.Paths;
         _probe = probe;
         // Only opening a file may answer dialogs: a list of the open model has no business with what its user is asked.
+        // Opening acts on the Revit of its user, so the grant and the ceiling are checked when it happens: a big file is copied for minutes before.
         BridgeForwardingTool Tool(bool opens) => new(
-            new BridgeToolDefinition(BridgeToolNames.FamilyRead, ToolPermission.Read, string.Empty, s => s, (int)ReadTime.TotalSeconds, WatchDialogs: opens), client, services, readiness);
+            new BridgeToolDefinition(BridgeToolNames.FamilyRead, opens ? ToolPermission.Write : ToolPermission.Read, string.Empty, s => s, (int)ReadTime.TotalSeconds, WatchDialogs: opens), client, services, readiness);
         _list = Tool(opens: false);
         _open = Tool(opens: true);
     }
