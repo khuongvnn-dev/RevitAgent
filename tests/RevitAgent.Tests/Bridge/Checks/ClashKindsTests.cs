@@ -48,7 +48,7 @@ public class ClashKindsTests
     {
         var kinds = LodQuestions.Asking(LodQuestions.ClashFree);
         Assert.True(kinds.Count > 40);
-        Assert.All(kinds.Except(["OST_StairsSupports", "OST_StairsStringerCarriage"]), k => Assert.True(ClashKinds.AreCompared(k, "OST_Walls"), k));
+        Assert.All(kinds, k => Assert.True(ClashKinds.AreCompared(k, "OST_Walls"), k));
         Assert.All(ClashKinds.Solid.Except(["OST_CurtainWallPanels", "OST_CurtainWallMullions", "OST_StructuralTruss", "OST_StructConnections", "OST_Ramps", "OST_Fascia", "OST_Gutter", "OST_EdgeSlab", "OST_Cornices", "OST_GenericModel"]), k => Assert.Contains(k, kinds));
     }
 
@@ -61,7 +61,44 @@ public class ClashKindsTests
     [InlineData(600, 8, 900, 4_320_000, 4_320_000, true)] // a mirror wholly inside a wall
     [InlineData(40, 40, 5, 8_000, 900_000, false)] // the leg of a chair in a carpet
     public void SharedSpace_IsAClashByItsDepth_OrWhenHalfOfOneIsInside(double x, double y, double z, double volume, double smaller, bool clash) =>
-        Assert.Equal(clash, ClashKinds.IsClash(new P3(x * Mm, y * Mm, z * Mm), volume * CubicMm, smaller * CubicMm));
+        Assert.Equal(clash, ClashKinds.IsClash(ClashKinds.Depth(Box(0, 0, 0, x, y, z).Corners().ToList(), []), volume * CubicMm, smaller * CubicMm));
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(30, 2)] // the box along the axes of the model is more than 300 mm wide
+    [InlineData(45, 2)]
+    [InlineData(30, 40)] // a cupboard that really is in the wall
+    public void TheDepth_IsMeasuredAcrossTheWall_HoweverTheHouseIsTurned(double degrees, double thick)
+    {
+        var (sin, cos) = Math.SinCos(degrees * Math.PI / 180);
+        P3 Turned(P3 p) => new((p.X * cos) - (p.Y * sin), (p.X * sin) + (p.Y * cos), p.Z);
+        var sliver = Box(0, 0, 0, 600, thick, 900).Corners().Select(Turned).ToList();
+        P3[] faces = [Turned(new P3(0, 1, 0)), Turned(new P3(0, -5, 0)), Turned(new P3(1, 0, 0)), new P3(0, 0, 1), new P3(0, 0, 0)];
+        Assert.Equal(thick, ClashKinds.Depth(sliver, faces) / Mm, 6);
+        Assert.Equal(thick > 10, ClashKinds.IsClash(ClashKinds.Depth(sliver, faces), 1, 1000));
+        Assert.True(degrees == 0 || ClashKinds.Depth(sliver, []) / Mm > 300);
+    }
+
+    [Fact]
+    public void ANeighbourWithoutASolid_IsAskedAboutOnlyWhenItsBoxIsReallyEntered()
+    {
+        var pump = Box(0, 0, 0, 400, 300, 500);
+        Assert.True(ClashKinds.MayClash(pump, Box(-1000, 100, 200, 1000, 150, 250))); // a pipe through it
+        Assert.True(ClashKinds.MayClash(Box(-1000, 100, 200, 1000, 150, 250), pump));
+        Assert.True(ClashKinds.MayClash(pump, Box(100, 100, 100, 108, 200, 200))); // a sheet of 8 mm wholly inside
+        Assert.False(ClashKinds.MayClash(pump, Box(-1000, -1000, -200, 1000, 1000, 0))); // the slab it stands on
+        Assert.False(ClashKinds.MayClash(pump, Box(-1000, -1000, -200, 1000, 1000, 4)));
+        Assert.False(ClashKinds.MayClash(pump, Box(401, 0, 0, 500, 300, 500)));
+    }
+
+    [Fact]
+    public void WhenTheTimeIsOver_AClashStaysAClash_AndTheRestIsNotKnown()
+    {
+        LodMeeting wall = new(5L, "OST_Walls") { IsClash = true, Text = " 40 x 40 x 150 mm" };
+        Assert.Equal(LodAnswer.No, LodCoordination.Judge(true, [wall], out _, isLate: true));
+        Assert.Equal(LodAnswer.Unknown, LodCoordination.Judge(true, [], out var why, isLate: true));
+        Assert.Contains("no time was left", why, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void ARunInItsSleeve_IsRight_AndBesideItNot()

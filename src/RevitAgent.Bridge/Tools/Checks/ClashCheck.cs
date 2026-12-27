@@ -28,8 +28,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             var mep = new HashSet<ElementId>(Categories(CheckVocabulary.MepCategories));
             var solid = new HashSet<ElementId>(Categories(ClashKinds.Solid));
             // Runs and equipment first: when the time is over, at least they were compared.
-            var first = Things(own, run.ScopeGiven ? run.Elements : run.Elements.Where(e => e.Category is { } c && solid.Contains(c.Id) && !IsOnlyParts(e)).OrderBy(e => mep.Contains(e.Category.Id) ? 0 : 1), result);
-            result.InScope = first.Count;
+            var asked = (run.ScopeGiven ? run.Elements.AsEnumerable() : run.Elements.Where(e => e.Category is { } c && solid.Contains(c.Id) && !IsOnlyParts(e)).OrderBy(e => mep.Contains(e.Category.Id) ? 0 : 1)).ToList();
+            var first = Things(own, asked, result, run.Clock);
+            result.InScope = result.Stopped ? asked.Count : first.Count;
             if (first.Count == 0)
             {
                 return result;
@@ -42,15 +43,15 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 foreach (var source in run.Sources)
                 {
-                    second.AddRange(Things(source, source.Near(others, all).Where(e => run.AgainstGiven || !IsOnlyParts(e)), result));
+                    second.AddRange(Things(source, source.Near(others, all).Where(e => run.AgainstGiven || !IsOnlyParts(e)), result, run.Clock));
                 }
             }
 
             var known = new HashSet<string>(second.Select(t => t.Key));
-            second.AddRange(Things(own, run.AgainstElements(result), result).Where(t => known.Add(t.Key)));
+            second.AddRange(Things(own, run.AgainstElements(result), result, run.Clock).Where(t => known.Add(t.Key)));
             run.NameMissingLinks(result);
             Tell(run, second, solid, result);
-            if (second.Count == 0)
+            if (second.Count == 0 && !result.Stopped)
             {
                 result.InScope = 0;
                 result.Notes.Add("There is nothing of the other side ('against') near the scope.");
@@ -152,7 +153,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (result.Complete)
             {
-                var (nothing, why) = ClashPairs.Judge(first.Count, hosted.Count, pairs.Sum(p => p.Count), tested);
+                var (nothing, why) = ClashPairs.Judge(first.Count, hosted.Count, pairs.Sum(p => p.Count), tested, ways);
                 result.InScope = nothing && run.AgainstGiven ? 0 : result.InScope;
                 if (why != null)
                 {
@@ -239,11 +240,16 @@ namespace RevitAgent.Bridge.Tools.Checks
         private static bool IsOnlyParts(Element e) => e is Wall { CurtainGrid: not null } || (e as FootPrintRoof)?.CurtainGrids is { Size: > 0 } || (e as ExtrusionRoof)?.CurtainGrids is { Size: > 0 } || e is CurtainSystem;
 
         /// <summary>The elements that can be hit. One that Revit cannot read is told, and the others are still compared.</summary>
-        private static List<Thing> Things(ModelSource source, IEnumerable<Element> elements, CheckResult result)
+        private static List<Thing> Things(ModelSource source, IEnumerable<Element> elements, CheckResult result, CheckClock? clock = null)
         {
             var things = new List<Thing>();
             foreach (var e in elements)
             {
+                if (clock != null && result.StopIfOver(clock))
+                {
+                    break;
+                }
+
                 result.Try<RevitException>("reading it, so it was compared with nothing", source.IdOf(e), () =>
                 {
                     if (CheckRun.IsPart(e) && Thing.Of(source, e) is { } thing)
@@ -259,7 +265,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         private static string Pair(Thing a, Thing b) => a.Name + " x " + b.Name;
 
         /// <param name="nozzles">Where the two may touch, because they are connected to the same equipment there.</param>
-        private static Hit? Compare(Thing a, Thing b, double clearance, List<Box> nozzles, CheckResult result)
+        /// <param name="keepsLumps">For an answer that needs the depth of each common body, not only of the biggest.</param>
+        private static Hit? Compare(Thing a, Thing b, double clearance, List<Box> nozzles, CheckResult result, bool keepsLumps = false)
         {
             double? round = null;
             (double Gap, P3 At)? beyond = null;
@@ -285,7 +292,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return null;
             }
 
-            var (hard, zone) = (new Common(), new Common());
+            var (hard, zone) = (new Common(keepsLumps), new Common(false));
             var bare = 0.0;
             var failed = false;
             foreach (var p in a.Bare.Concat(a.Insulation))
@@ -312,7 +319,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var (first, second) = (Ids.Of(a.Element.Id), Ids.Of(b.Element.Id));
             if (hard.Volume > Clashes.NoVolume)
             {
-                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, CommonBox = hard.Around, Whole = hard.Whole, Pieces = hard.Pieces };
+                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, CommonBox = hard.Around, Whole = hard.Whole, Pieces = hard.Pieces, Lumps = hard.Lumps, IsPartial = failed };
             }
 
             var inZone = zone.Volume <= Clashes.NoVolume ? null : new Hit(first, second, zone.At, zone.Volume, 0, null, false)
@@ -377,8 +384,13 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 if (a.Bare.Count == 0 || b.Bare.Count == 0)
                 {
+                    if (!ClashKinds.MayClash(a.Box, b.Box) || HasItsBodyElsewhere(second) || Belong(_run, a, b))
+                    {
+                        return null;
+                    }
+
                     WithoutSolid.UnionWith(new[] { a, b }.Where(t => t.Bare.Count == 0 && t.Source.Link == null).Select(t => Ids.Of(t.Element.Id)));
-                    return null; // the one without a body has no pass itself
+                    return new LodMeeting(b.Source.IdOf(b.Element), b.Category ?? string.Empty) { IsUnclear = true, Text = ", which has no solid (a mesh, or only lines)" };
                 }
 
                 var key = string.CompareOrdinal(a.Key, b.Key) < 0 ? (a.Key, b.Key) : (b.Key, a.Key);
@@ -400,30 +412,71 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 Tested++;
                 var told = new CheckResult(CheckVocabulary.Clash);
-                var hit = Compare(a, b, 0, Nozzles(_run, a, b), told);
+                var hit = Compare(a, b, 0, Nozzles(_run, a, b), told, keepsLumps: true);
                 if (told.NotCheckedCount > 0 || hit is { FreeZone: null, Common: null })
                 {
                     return new LodMeeting(b.Key, string.Empty) { IsUnclear = true }; // the surfaces meet, and nobody can tell how far
                 }
 
-                if (!IsClash(a, b, hit))
+                if (!(DeepIn(a, b, hit) is { } deep))
+                {
+                    return hit is { IsPartial: true } ? new LodMeeting(b.Key, string.Empty) { IsUnclear = true } : null; // Revit failed on one of their solids
+                }
+
+                var text = " " + string.Join(" x ", _run.Unit.Point(deep.Size).Select(WireValues.AsString)) + " " + _run.Unit.Name + " at (" + string.Join(", ", _run.Unit.Point(deep.At).Select(WireValues.AsString)) + ")";
+                return new LodMeeting(b.Key, string.Empty) { IsClash = true, Text = text + (hit!.OnlyInsulation ? ", insulation only" : ClashKinds.CanBeJoined(a.Category, b.Category) ? ", not joined" : string.Empty) };
+            }
+
+            /// <summary>The common body that is a clash: the deepest, not the biggest; null when none is.</summary>
+            private (P3 Size, P3 At)? DeepIn(Thing a, Thing b, Hit? hit)
+            {
+                if (hit is not { FreeZone: null, Common: { } common })
                 {
                     return null;
                 }
 
-                var text = " " + string.Join(" x ", _run.Unit.Point(hit!.Common!.Value).Select(WireValues.AsString)) + " " + _run.Unit.Name + " at (" + string.Join(", ", _run.Unit.Point(hit.At).Select(WireValues.AsString)) + ")";
-                return new LodMeeting(b.Key, string.Empty) { IsClash = true, Text = text + (hit.OnlyInsulation ? ", insulation only" : ClashKinds.CanBeJoined(a.Category, b.Category) ? ", not joined" : string.Empty) };
-            }
-
-            private bool IsClash(Thing a, Thing b, Hit? hit)
-            {
-                if (hit is not { FreeZone: null, Common: { } common } || !ClashKinds.IsClash(common, hit.Volume ?? 0, Math.Min(a.Volume, b.Volume)))
+                var (depth, deep) = (0.0, (Size: common, hit.At));
+                foreach (var lump in hit.Lumps ?? new List<Solid>())
                 {
-                    return false;
+                    if (Common.BoxOf(lump) is { } box && ClashKinds.Depth(box.Corners().ToList(), Enumerable.Empty<P3>()) > Math.Max(depth, ClashKinds.Into) && DepthOf(lump, box) is var own && own > depth)
+                    {
+                        (depth, deep) = (own, (box.Max - box.Min, Common.MiddleOf(lump) ?? box.Middle));
+                    }
+                }
+
+                if (!ClashKinds.IsClash(depth, hit.Volume ?? 0, Math.Min(a.Volume, b.Volume)))
+                {
+                    return null;
                 }
 
                 _natural ??= new Natural(_run);
-                return !_natural.IsSleeveInPlace(a, b) && !_natural.Is(a, b, hit);
+                return _natural.IsSleeveInPlace(a, b) || _natural.Is(a, b, hit) ? ((P3 Size, P3 At)?)null : deep;
+            }
+
+            /// <summary>Across its own flat faces too: a sliver along a wall at 30 degrees is thin, though its box is not.</summary>
+            private static double DepthOf(Solid lump, Box box)
+            {
+                try
+                {
+                    return ClashKinds.Depth(HostSolids.Corners(lump).Select(ModelSource.Of).ToList(), lump.Faces.OfType<PlanarFace>().Select(f => ModelSource.Of(f.FaceNormal)));
+                }
+                catch (RevitException)
+                {
+                    return ClashKinds.Depth(box.Corners().ToList(), Enumerable.Empty<P3>());
+                }
+            }
+
+            /// <summary>No solid of its own, and nothing to miss: its parts are compared themselves, or a join gave its volume to another element that is.</summary>
+            private static bool HasItsBodyElsewhere(Element e)
+            {
+                try
+                {
+                    return IsOnlyParts(e) || (e is FamilyInstance family && family.GetSubComponentIds().Count > 0) || JoinGeometryUtils.GetJoinedElements(e.Document, e).Count > 0;
+                }
+                catch (RevitException)
+                {
+                    return false; // a kind that can never be joined
+                }
             }
 
             /// <summary>What is hosted is right in its host, but only its family can cut the hole: one that does not is told.</summary>
@@ -431,7 +484,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 var (x, y) = (Top(a.Element), Top(b.Element));
                 var hosted = IsHost(x, y) ? y : IsHost(y, x) ? x : null;
-                if (hosted != null && IsClash(a, b, Compare(a, b, 0, new List<Box>(), new CheckResult(CheckVocabulary.Clash))))
+                if (hosted != null && DeepIn(a, b, Compare(a, b, 0, new List<Box>(), new CheckResult(CheckVocabulary.Clash), keepsLumps: true)) != null)
                 {
                     HostNotCut.Add(Ids.Of(hosted.Id));
                 }
@@ -730,6 +783,11 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             private double _biggest;
 
+            public Common(bool keepsLumps) => Lumps = keepsLumps ? new List<Solid>() : null;
+
+            /// <summary>Each connected body of it.</summary>
+            public List<Solid>? Lumps { get; }
+
             public double Volume { get; private set; }
 
             public P3 At { get; private set; }
@@ -755,10 +813,23 @@ namespace RevitAgent.Bridge.Tools.Checks
                     (_biggest, At, Around, Pieces) = (volume, MiddleOf(common) ?? around?.Middle ?? At, around, (a, b));
                 }
 
+                Lumps?.AddRange(Split(common));
                 Volume += volume; // last: when Revit fails above, nothing of this body counts
             }
 
-            private static P3? MiddleOf(Solid solid)
+            private static IEnumerable<Solid> Split(Solid common)
+            {
+                try
+                {
+                    return SolidUtils.SplitVolumes(common);
+                }
+                catch (RevitException)
+                {
+                    return new[] { common };
+                }
+            }
+
+            public static P3? MiddleOf(Solid solid)
             {
                 try
                 {
@@ -791,6 +862,12 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             /// <summary>Around everything that both fill, not only the biggest part.</summary>
             public Box? Whole { get; set; }
+
+            /// <summary>Kept only for clash_free.</summary>
+            public List<Solid>? Lumps { get; set; }
+
+            /// <summary>Revit could not cut some of their solids, so there may be more.</summary>
+            public bool IsPartial { get; set; }
 
             /// <summary>The two solids with the biggest common body.</summary>
             public (Piece? A, Piece? B) Pieces { get; set; }

@@ -65,10 +65,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return Math.Max(free, 1 - at) * (to - from).Length;
         }
 
-        /// <summary>The axis lies below the surface of the ground, and not in a cellar, which has a slab below it.</summary>
+        /// <summary>The axis lies below the surface of the ground, and not in a cellar, which has a slab below it; a higher one has a slab below and above.</summary>
         public static bool IsInGround(P3 from, P3 to, IReadOnlyCollection<Neighbour> ground, IReadOnlyCollection<Neighbour> slabs) =>
             ground.Count > 0 && new[] { 0.1, 0.5, 0.9 }.Select(k => from + ((to - from) * k)).All(p =>
-                ground.Any(g => Contacts.TopAt(g.Mesh, p.X, p.Y) > p.Z) && !slabs.Any(s => Contacts.FirstBelow(s.Mesh, p) is { } z && p.Z - z <= Storey));
+                ground.Any(g => Contacts.TopAt(g.Mesh, p.X, p.Y) > p.Z) && !(slabs.Select(s => Contacts.FirstBelow(s.Mesh, p)).Max() is { } floor && (p.Z - floor <= Storey || slabs.Any(s => Contacts.FirstAbove(s.Mesh, p) != null))));
 
         /// <summary>The part of the axis of the next run that is near the end of this one; null when there is none.</summary>
         public static (P3 From, P3 To)? Within(P3 from, P3 to, P3 end)

@@ -44,7 +44,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>Flights and landings in place of their stair, and the ground for what stands on it.</summary>
         private List<Neighbour> Solids => _solids ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(
-            Categories(ClashKinds.Solid.Where(c => c != "OST_Stairs").Concat(new[] { "OST_StairsRuns", "OST_StairsLandings", "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads" }))), CheckRun.IsPart)).ToList();
+            Categories(ClashKinds.Solid.Where(c => c != "OST_Stairs").Concat(new[] { "OST_StairsRuns", "OST_StairsLandings", "OST_StairsSupports", "OST_StairsStringerCarriage", "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads" }))), CheckRun.IsPart)).ToList();
 
         /// <summary>The railings, which are no bodies for the checks (see <see cref="LodStairs.Rails"/>).</summary>
         private List<Neighbour> Rails => _rails ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(Categories(LodStairs.Rails)), _ => true)).ToList();

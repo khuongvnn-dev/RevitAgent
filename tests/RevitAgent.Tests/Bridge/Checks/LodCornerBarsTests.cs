@@ -27,6 +27,14 @@ public class LodCornerBarsTests
         Assert.Equal(x > 6635, course.Lies); // what the rule asked before
     }
 
+    [Theory]
+    [InlineData(9, 0, LodAnswer.Yes)]
+    [InlineData(8, 1, LodAnswer.Yes)] // the sets of the house: one bar of each stands in the corner
+    [InlineData(0, 9, LodAnswer.No)] // the set of the wall lies wholly in its footing
+    [InlineData(0, 1, LodAnswer.Unknown)] // one bar: it may be the corner bar, or the one of another member
+    [InlineData(0, 0, LodAnswer.No)]
+    public void ASet_NeedsABarInItsOwnHost(int own, int corner, LodAnswer answer) => Assert.Equal(answer, LodBars.OfSet(own, corner));
+
     [Fact]
     public void ACornerBarThatSticksOut_IsInTheAir()
     {

@@ -73,7 +73,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         public int RunsAsked { get; private set; }
 
         /// <summary>Sets that lie in their host only with the concrete that touches it.</summary>
-        public int CornerBars { get; private set; }
+        public List<long> CornerBars { get; } = new List<long>();
 
         /// <summary>Fills the answers of the element, and says where one is no.</summary>
         /// <param name="why">Rule and place, only for what fails.</param>
@@ -100,7 +100,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 else if (answer == null)
                 {
                     subject.Unknown("no time was left for this rule");
-                    _result.NotChecked("no time was left for the rule " + rule + ": narrow the scope (categories, level, ids) or raise max_seconds", id);
+                    NoTime(rule, id);
                 }
 
                 facts.Measured[rule] = answer ?? LodAnswer.Unknown;
@@ -120,6 +120,9 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>Beams and columns whose whole volume a join gave to another element.</summary>
         public SortedSet<long> Swallowed { get; } = new SortedSet<long>();
+
+        private void NoTime(string rule, object id) =>
+            _result.NotChecked("no time was left for the rule " + rule + ": narrow the scope (categories, level, ids) or raise max_seconds", id);
 
         private LodAnswer Ask(string rule, Subject s)
         {
@@ -302,7 +305,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private bool IsInGround(Subject s, P3 from, P3 to)
         {
-            var wide = new Box(s.Box.Min - new P3(0, 0, LodSupports.Storey), s.Box.Max + new P3(0, 0, 1000));
+            var wide = new Box(s.Box.Min - new P3(0, 0, 1000), s.Box.Max + new P3(0, 0, 1000));
             var near = _near.Near(s.Element, wide, 0);
             return LodSupports.IsInGround(from, to, near.Where(n => Grounds.Contains(n.Category)).ToList(), near.Where(n => n.Category is "OST_Floors" or "OST_StructuralFoundation").ToList());
         }
@@ -563,10 +566,16 @@ namespace RevitAgent.Bridge.Tools.Checks
             };
             var bodies = parts.Where(e => e != null).Select(e => (Element: e, Box: _pairs.BodyOf(_own, e))).Where(b => b.Box != null).ToList();
             var met = new List<LodMeeting>();
+            var (clock, isLate) = (new CheckClock(Clock.Left(LodQuestions.ClashFree)), false); // a large slab alone can have thousands of neighbours
             foreach (var (body, box) in bodies)
             {
                 foreach (var n in _near.SolidsNear(body, box!.Value).Where(n => ClashKinds.AreCompared(s.Category, n.Category)))
                 {
+                    if (isLate |= clock.IsOver)
+                    {
+                        break;
+                    }
+
                     var (source, other) = _near.Of(n);
                     if (_pairs.Meet(_own, body, source, other) is { } meeting)
                     {
@@ -575,7 +584,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
-            var answer = LodCoordination.Judge(bodies.Count > 0, met, out var why);
+            var answer = LodCoordination.Judge(bodies.Count > 0, met, out var why, isLate);
+            if (isLate && answer == LodAnswer.Unknown)
+            {
+                NoTime(LodQuestions.ClashFree, Ids.Of(s.Element.Id));
+            }
+
             s.Why = why;
             return answer == LodAnswer.Unknown ? s.Unknown(why) : answer;
         }
@@ -628,13 +642,19 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var beside = s.Near.Where(n => Structure.Contains(n.Category)).ToList();
-            var (isCorner, unclear) = (false, (string?)null);
-            foreach (var course in set.Bars.Select(b => LodBars.Follow(b, body, beside)).Where(c => !c.Lies))
+            var (own, corner, unclear) = (0, new List<BarCourse>(), (string?)null);
+            foreach (var course in set.Bars.Select(b => LodBars.Follow(b, body, beside)))
             {
+                if (course.Lies)
+                {
+                    own++;
+                    continue;
+                }
+
                 switch (course.LiesIn(n => GoesOn(host, body, n)))
                 {
                     case LodAnswer.Yes:
-                        isCorner = true;
+                        corner.Add(course);
                         break;
                     case LodAnswer.No:
                         s.Why = course.InAir >= LodBars.Least ? "a bar is in the air for " + _run.Unit.Text(course.InAir) + ", first at " + s.Text(course.AirAt)
@@ -651,7 +671,18 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return s.Unknown(unclear);
             }
 
-            CornerBars += isCorner ? 1 : 0;
+            var answer = LodBars.OfSet(own, corner.Count);
+            if (answer != LodAnswer.Yes)
+            {
+                s.Why = "no bar of the set lies in its host " + Ids.Of(host.Id) + (corner.Count > 0 ? ", they lie in " + string.Join(", ", corner.SelectMany(c => c.Into.Keys).Distinct().Select(n => n.Id + " (" + n.Category + ")")) : string.Empty);
+                return answer == LodAnswer.Unknown ? s.Unknown(s.Why) : answer;
+            }
+
+            if (corner.Count > 0)
+            {
+                CornerBars.Add(Ids.Of(s.Element.Id));
+            }
+
             return LodAnswer.Yes;
         }
 
