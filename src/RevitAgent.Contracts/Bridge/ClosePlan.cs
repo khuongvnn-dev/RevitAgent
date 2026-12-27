@@ -29,18 +29,37 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>Argument of doc_close that only the gateway sets: the folder for the helper, in the sandbox.</summary>
         public const string HelperFolder = "helper_folder";
 
+        /// <summary>Argument of doc_close that only the gateway sets: the caller said save=false in so many words.</summary>
+        public const string MayDiscard = "may_discard";
+
+        /// <summary>
+        /// The time that is written on the file of a new helper. A save gives it another one, whoever saves: then somebody's work is in it, and
+        /// it is not used as the empty one and not deleted any more.
+        /// </summary>
+        public static readonly DateTime Untouched = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        public static bool IsUntouched(DateTime lastWriteUtc) => Math.Abs((lastWriteUtc - Untouched).TotalSeconds) < 3;
+
         /// <summary>How the files of all helpers begin.</summary>
         public const string HelperPrefix = "empty-helper-";
 
         /// <summary>The helper of one Revit process; a later process with the same pid gets another file.</summary>
-        public static string HelperName(int pid, DateTime started) =>
-            HelperPrefix + pid.ToString(CultureInfo.InvariantCulture) + "-" + started.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ".rvt";
+        /// <param name="number">From 2 on when somebody saved in the ones before.</param>
+        public static string HelperName(int pid, DateTime started, int number = 1) =>
+            HelperPrefix + pid.ToString(CultureInfo.InvariantCulture) + "-" + started.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) +
+            (number > 1 ? "-" + number.ToString(CultureInfo.InvariantCulture) : string.Empty) + ".rvt";
+
+        /// <summary>Why doc_save does not write the helper in place.</summary>
+        public static string SaveRefusal(string title) =>
+            "'" + title + "' is the empty helper project of doc_close, which closes at the next doc_open, so it is not saved in place. " +
+            "To keep what is in it, pass save_as: the absolute path of a new .rvt file in the sandbox. For a new project use doc_new.";
 
         /// <param name="activateOther">The caller allows another document to become the active one.</param>
         /// <param name="hasOther">Another open document has a local file.</param>
         /// <param name="mayOpenEmpty">The gateway launched this Revit and named a folder for the helper.</param>
         /// <param name="isEmptyProject">The document to close is that helper.</param>
-        public static CloseStep First(bool isActive, bool activateOther, bool hasOther, bool mayOpenEmpty, bool isEmptyProject)
+        /// <param name="losesChanges">It has unsaved changes, and the caller did not say save=false.</param>
+        public static CloseStep First(bool isActive, bool activateOther, bool hasOther, bool mayOpenEmpty, bool isEmptyProject, bool losesChanges)
         {
             if (!isActive)
             {
@@ -52,12 +71,17 @@ namespace RevitAgent.Contracts.Bridge
                 return CloseStep.Refuse;
             }
 
-            return hasOther ? CloseStep.SwitchToOther : mayOpenEmpty && !isEmptyProject ? CloseStep.OpenEmptyProject : CloseStep.Refuse;
+            return hasOther ? CloseStep.SwitchToOther : mayOpenEmpty && !isEmptyProject && !losesChanges ? CloseStep.OpenEmptyProject : CloseStep.Refuse;
         }
 
         /// <param name="activateOther">It was allowed, and still no other document is active.</param>
-        public static string Refusal(string title, bool activateOther, bool hasOther, bool mayOpenEmpty, bool isEmptyProject)
+        public static string Refusal(string title, bool activateOther, bool hasOther, bool mayOpenEmpty, bool isEmptyProject, bool losesChanges)
         {
+            if (activateOther && !hasOther && mayOpenEmpty && !isEmptyProject && losesChanges)
+            {
+                return "'" + title + "' is the last model with a file and has unsaved changes, so it stays open. Keep them with doc_save, then call doc_close again; or pass save=false to close it without them.";
+            }
+
             var active = "'" + title + "' is the active document, and Revit cannot close the active document through the API. ";
             if (isEmptyProject && !hasOther)
             {

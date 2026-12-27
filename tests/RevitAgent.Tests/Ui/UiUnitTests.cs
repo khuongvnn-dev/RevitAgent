@@ -195,6 +195,19 @@ public class UiUnitTests
         Assert.Equal(GatewayErrorCodes.ValidationFailed, Assert.Throws<GatewayException>(() => InputSender.ParseSendKeys("^")).Code);
     }
 
+    /// <summary>A stale ref goes to the element that was made anew only when no twin can be left in the part that was not read.</summary>
+    [Theory]
+    [InlineData(1, null, true)]
+    [InlineData(1, "3s time budget", false)]
+    [InlineData(0, null, false)]
+    [InlineData(2, null, false)]
+    public void OneMatch_IsUnique_OnlyWhenTheSearchRanToItsEnd(int matches, string? stopped, bool unique)
+    {
+        var found = new SearchResult { Stopped = stopped };
+        found.Matches.AddRange(new Interop.UIAutomationClient.IUIAutomationElement[matches]);
+        Assert.Equal(unique, found.IsUnique);
+    }
+
     /// <summary>
     /// Untargeted input (ui_keys / ui_type without ref, ui_click x/y) must reach the very window that passed the safety check:
     /// activating Revit's main window brings its modal "Security - Unsigned Add-In" dialog (same pid) to the front, and Enter

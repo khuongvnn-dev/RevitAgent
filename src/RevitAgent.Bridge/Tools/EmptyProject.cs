@@ -16,10 +16,17 @@ namespace RevitAgent.Bridge.Tools
     internal static class EmptyProject
     {
         /// <summary>One file for each Revit: two may not share one, and an older Revit cannot open the file of a newer one.</summary>
-        private static string File(string folder)
+        private static string PathIn(string folder)
         {
             using var me = Process.GetCurrentProcess();
-            return Path.Combine(folder, ClosePlan.HelperName(me.Id, me.StartTime));
+            for (var n = 1; ; n++)
+            {
+                var path = Path.Combine(folder, ClosePlan.HelperName(me.Id, me.StartTime, n));
+                if (!File.Exists(path) || ClosePlan.IsUntouched(File.GetLastWriteTimeUtc(path)))
+                {
+                    return path;
+                }
+            }
         }
 
         private static string? _path;
@@ -28,15 +35,23 @@ namespace RevitAgent.Bridge.Tools
 
         public static Document? Activate(ToolContext ctx, string folder)
         {
-            var path = File(folder);
+            var path = PathIn(folder);
             if (SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.SaveRefusal(path) is { } outside)
             {
                 throw new BridgeToolException(GatewayErrorCodes.SandboxViolation, "The empty helper project was not made: " + outside + ".");
             }
 
-            if (!System.IO.File.Exists(path))
+            if (!File.Exists(path))
             {
                 DocumentNewTools.SaveAndClose(ctx.App.Application.NewProjectDocument(UnitSystem.Metric), path);
+                try
+                {
+                    File.SetLastWriteTimeUtc(path, ClosePlan.Untouched);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    ctx.Runtime.Log?.Error("The empty helper project is not marked, so its file is kept", ex);
+                }
             }
 
             _path = path;

@@ -91,7 +91,7 @@ public static class BridgeToolCatalog
             ToolPermission.Write,
             "Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). Revit cannot close the active document through the API: " +
             "if the target is the active document, pass activate_other=true to first switch to another ALREADY-open document (activate_document names which), " +
-            "otherwise you get CONFLICT with guidance. When no other one has a file, a Revit that the gateway launched gets an empty helper project instead; in the user's own Revit it stays open. " +
+            "otherwise you get CONFLICT with guidance. When no other one has a file, a Revit that the gateway launched gets an empty helper project instead (with unsaved changes only when save=false is passed); in the user's own Revit it stays open. " +
             "Identify the document by path or title (doc_list_open); default is the active document. save=true is rejected (VALIDATION_FAILED)." + Requires,
             s => s
                 .String("path", "Full path of the open document to close.")
@@ -99,7 +99,7 @@ public static class BridgeToolCatalog
                 .String("document", "Title or full path (alternative to path/title).")
                 .Boolean("activate_other", "If the target is the active document, first make another already-open document (saved to a local file) active.", defaultValue: false)
                 .String("activate_document", "With activate_other: title or path of the already-open document to make active (falls back to any other qualifying one).")
-                .Boolean("save", "Must be false: documents are always closed without saving.", defaultValue: false),
+                .Boolean("save", "Never true: documents are closed without saving. An explicit false also closes the last model with its unsaved changes."),
             TimeoutSeconds: 120,
             Prepare: PrepareDocClose,
             SandboxDocument: true),
@@ -596,8 +596,15 @@ public static class BridgeToolCatalog
             args["document"] = keys[0];
         }
 
-        args.Remove(RevitAgent.Contracts.Bridge.ClosePlan.HelperFolder); // not an argument of callers
-        if (call.GetBool("activate_other") && services.Actions is { } actions && call.RequireInt("pid") is var pid && actions.IsRevit(pid) && !actions.IsRevitOfUser(pid))
+        args.Remove(RevitAgent.Contracts.Bridge.ClosePlan.HelperFolder); // both are no arguments of callers
+        args.Remove(RevitAgent.Contracts.Bridge.ClosePlan.MayDiscard);
+        if (call.Has("save"))
+        {
+            args[RevitAgent.Contracts.Bridge.ClosePlan.MayDiscard] = true; // save=false in so many words
+        }
+
+        // Also without activate_other: only then the refusal can say that it is the way out.
+        if (services.Actions is { } actions && call.RequireInt("pid") is var pid && actions.IsRevit(pid) && !actions.IsRevitOfUser(pid))
         {
             args[RevitAgent.Contracts.Bridge.ClosePlan.HelperFolder] = EmptyProjects.Folder(services.Paths);
         }

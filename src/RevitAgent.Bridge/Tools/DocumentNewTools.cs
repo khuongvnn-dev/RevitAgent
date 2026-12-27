@@ -17,21 +17,22 @@ namespace RevitAgent.Bridge.Tools
     internal static class DocumentNewTools
     {
         private const int MostTemplates = 400;
-        private const int MostTold = 60;
 
         /// <summary>Without 'path' it only chooses the template: a wrong name must not leave an empty run behind.</summary>
         public static object? New(ToolContext ctx)
         {
             var app = ctx.App.Application;
             var year = ctx.Runtime.RevitVersionNumber;
-            var found = Templates(app.DefaultProjectTemplate, year);
-            var template = ProjectTemplates.Choose(ctx.Args.Str("template"), app.DefaultProjectTemplate, found, File.Exists, out var refusal)
-                ?? throw Refused(refusal!, found);
-            CheckHeader(template, year, found);
+            var wanted = ctx.Args.Str("template");
+            var searched = new Lazy<List<string>>(() => Templates(app.DefaultProjectTemplate, year), isThreadSafe: false);
+            var known = ProjectTemplates.IsOneFile(wanted, app.DefaultProjectTemplate, File.Exists) ? new List<string>() : searched.Value;
+            var template = ProjectTemplates.Choose(wanted, app.DefaultProjectTemplate, known, File.Exists, out var refusal)
+                ?? throw Refused(refusal!, searched.Value);
+            CheckHeader(template, year, searched);
             var path = ctx.Args.Str("path");
             if (path == null)
             {
-                return new WireObject { { "template", template }, { "templates_found", found.Count } };
+                return new WireObject { { "template", template } };
             }
 
             if (SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.SaveRefusal(path) is { } outside)
@@ -52,7 +53,7 @@ namespace RevitAgent.Bridge.Tools
             }
             catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.ApplicationException)
             {
-                throw Refused("Revit made no project from '" + template + "': " + ModelEdit.Reason(ex) + " The file may be another kind of Revit file with the name of a template.", found);
+                throw Refused("Revit made no project from '" + template + "': " + ModelEdit.Reason(ex) + " The file may be another kind of Revit file with the name of a template.", searched.Value);
             }
 
             SaveAndClose(doc, path);
@@ -89,7 +90,7 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static void CheckHeader(string template, string year, List<string> found)
+        private static void CheckHeader(string template, string year, Lazy<List<string>> searched)
         {
             string? refusal;
             try
@@ -99,26 +100,26 @@ namespace RevitAgent.Bridge.Tools
             }
             catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.ApplicationException)
             {
-                throw Refused("The header of '" + template + "' cannot be read (" + ModelEdit.Reason(ex) + "), so it is no template of this Revit or of an older one.", found);
+                throw Refused("The header of '" + template + "' cannot be read (" + ModelEdit.Reason(ex) + "), so it is no template of this Revit or of an older one.", searched.Value);
             }
 
             if (refusal != null)
             {
-                throw Refused(refusal, found);
+                throw Refused(refusal, searched.Value);
             }
         }
 
         private static BridgeToolException Refused(string message, List<string> found) => new BridgeToolException(
             GatewayErrorCodes.ValidationFailed,
             message,
-            new WireObject { { "templates", found.Take(MostTold).Cast<object?>().ToList() }, { "templates_found", found.Count } });
+            new WireObject { { "templates", ProjectTemplates.Told(found).Cast<object?>().ToList() }, { "templates_found", found.Count } });
 
         private static List<string> Templates(string? defaultTemplate, string year)
         {
             var files = new List<string>();
             foreach (var folder in ProjectTemplates.Folders(defaultTemplate, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), year))
             {
-                Add(folder, 4);
+                Add(folder, ProjectTemplates.SearchesBelow(folder) ? 4 : 0);
             }
 
             return files.Distinct(StringComparer.OrdinalIgnoreCase).ToList();

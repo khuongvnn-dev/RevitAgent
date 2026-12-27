@@ -66,9 +66,43 @@ public class ProjectTemplatesTests
     {
         var many = Enumerable.Range(1, 200).Select(n => $@"D:\T\Sheet{n}.rte").Append(@"D:\T\Plumbing-Default.rte").ToArray();
         Assert.Null(ProjectTemplates.Choose("Plumbing", null, many, _ => true, out var refusal));
-        Assert.Contains(@"Templates of this Revit: D:\T\Plumbing-Default.rte", refusal);
+        Assert.Contains("Templates of this Revit: Plumbing-Default.rte, Sheet1.rte", refusal);
+        Assert.DoesNotContain(@"D:\T", refusal);
         Assert.Contains("189 more", refusal);
         Assert.True(refusal!.Length < 500, refusal);
+    }
+
+    [Fact]
+    public void Told_AreFileNames_WithTheFolderOnlyWhereTwoHaveOneName()
+    {
+        Assert.Equal(
+            [Default, "Systems-Default_Metric.rte", "Default_M_DEU.rte", @"C:\ProgramData\Autodesk\RVT 2024\Templates\English\Default_Metric.rte"],
+            ProjectTemplates.Told(Found));
+        Assert.Equal(40, ProjectTemplates.Told([.. Enumerable.Range(1, 200).Select(n => $@"D:\T\Sheet{n}.rte")]).Count);
+    }
+
+    [Theory]
+    [InlineData(@"D:\Office\Templates", true)]
+    [InlineData(@"C:\ProgramData\Autodesk\RVT 2024\templates\English", true)]
+    [InlineData(@"D:\Projects", false)] // a default template beside the projects: only its own folder
+    [InlineData(@"D:\Our Templates Of 2019", false)]
+    [InlineData(@"\\server\share\Start", false)]
+    public void OnlyAFolderOfTemplates_IsSearchedWithItsSubfolders(string folder, bool below) => Assert.Equal(below, ProjectTemplates.SearchesBelow(folder));
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(@"D:\Else\Ours.rte", true)]
+    [InlineData(@"D:\Else\Gone.rte", false)]
+    [InlineData(@"D:\Else\House.rvt", false)]
+    [InlineData("Ours", false)]
+    public void ThePathOfOneFile_NeedsNoSearch(string? wanted, bool one)
+    {
+        bool Exists(string f) => !f.Contains("Gone", StringComparison.Ordinal);
+        Assert.Equal(one, ProjectTemplates.IsOneFile(wanted, Default, Exists));
+        if (one)
+        {
+            Assert.Equal(wanted ?? Default, ProjectTemplates.Choose(wanted, Default, [], Exists, out _));
+        }
     }
 
     [Fact]

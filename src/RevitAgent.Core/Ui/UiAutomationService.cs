@@ -591,11 +591,17 @@ public sealed class UiAutomationService : IDisposable
 
             var sel = Selector.Parse(string.Join(";", parts));
             var found = ElementSearch.Find(op.Core, op.Core.FromHandle(window.Hwnd), sel, 2, TimeSpan.FromSeconds(3), op.Token, ribbonFirst: sel.Id is not null && RibbonFirst(window, sel));
-            if (found.Matches.Count == 1)
+            if (found.IsUnique)
             {
                 op.Notes.Add($"ref {reference} was re-created by the app; matched it uniquely by type+id+name");
                 var node = op.Core.ReadLive(found.Matches[0]);
                 return new UiTarget { Window = window, Element = node.Element, Node = node, Ref = reference };
+            }
+
+            if (found.Matches.Count == 1)
+            {
+                throw GatewayException.NotFound(
+                    $"Ref '{reference}' is stale (the UI changed or the element is gone). One element like it was found, but the search stopped early ({found.Stopped}), so it may be another one. Take a new ui_snapshot, or pass a selector.");
             }
         }
 
