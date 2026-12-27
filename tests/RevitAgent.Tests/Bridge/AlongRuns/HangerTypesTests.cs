@@ -35,7 +35,7 @@ public class HangerTypesTests
     }
 
     [Fact]
-    public void WithoutOtherTypes_NothingIsTried() => Assert.Equal(0, Try([], "Bar", false, _ => true).Tried.Count);
+    public void WithoutOtherTypes_NothingIsTried() => Assert.Empty(Try([], "Bar", false, _ => true).Tried);
 
     [Fact]
     public void TheNote_AdvisesOnlyWhatHelps()
