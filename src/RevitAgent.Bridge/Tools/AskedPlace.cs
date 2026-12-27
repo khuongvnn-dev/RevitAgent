@@ -55,6 +55,12 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What new hangers reach into, and how far, in words.</summary>
         public List<(ElementId Hanger, string With, string Into, string? Because)> Hits { get; } = new List<(ElementId Hanger, string With, string Into, string? Because)>();
 
+        /// <summary>An electrical circuit that was made or added to.</summary>
+        public AskedCircuit? Circuit { get; set; }
+
+        /// <summary>The distribution system of the kind distribution_system, new or found.</summary>
+        public ElementId? Supply { get; set; }
+
         /// <summary>New hangers without a solid, so nobody knows what they reach into.</summary>
         public HashSet<ElementId> NotCompared { get; } = new HashSet<ElementId>();
 

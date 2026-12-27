@@ -17,7 +17,7 @@ namespace RevitAgent.Tests;
 public class ToolProfileTests
 {
     /// <summary>Core tools/list without macro_list / macro_run + server instructions, in characters.</summary>
-    private const int CoreBudgetChars = 42_430;
+    private const int CoreBudgetChars = 43_030;
 
     /// <summary>The same with the macro tools (≈ 8k tokens; model_get_element and the six editing tools added to core on 2026-12-23, ADR-005;
     /// +300 on 2026-12-24 for title, from, columns and confirm of human_ask;
@@ -40,8 +40,9 @@ public class ToolProfileTests
     /// +40 on 2026-12-27 for what a wall without flip does;
     /// +1,900 on 2026-12-27 for view_change and the kind schedule: crop, hide, section box, grid ends and schedules had no tool;
     /// +650 on 2026-12-27 for doc_new and closing the last document;
-    /// +90 on 2026-12-27 for rotation, join and replace of model_create_elements).</summary>
-    private const int CoreWithMacrosBudgetChars = 43_930;
+    /// +90 on 2026-12-27 for rotation, join and replace of model_create_elements;
+    /// +600 on 2026-12-28 for the kinds circuit and distribution_system of model_create_elements).</summary>
+    private const int CoreWithMacrosBudgetChars = 44_530;
 
     /// <summary>Legacy revision with the initialize handshake; null = the SDK default (2026-07-28: server/discover + per-request _meta).</summary>
     private const string LegacyProtocol = "2025-06-18";

@@ -65,6 +65,8 @@ public static partial class EditToolSupport
         ["room_separation"] = ["points"],
         ["railing"] = [],
         ["schedule"] = ["category", "fields"],
+        ["circuit"] = [],
+        ["distribution_system"] = ["volts"],
     };
 
     // ---- schemas ----
@@ -108,8 +110,8 @@ public static partial class EditToolSupport
             ["type"] = Text("Type name, \"Family: Type\" or id (sheet: title block)."),
             ["level"] = Text("Name or id."),
             ["elevation"] = Number("Of a new level; else above level (floor: top; ceiling: underside, default 2400 mm)."),
-            ["system"] = Text("Pipe or duct system type."),
-            ["name"] = Text("Of the new element."),
+            ["system"] = Text("Pipe or duct system type; circuit: power, data... (default: by its elements)."),
+            ["name"] = Text("Of the new element; circuit: its load."),
             ["number"] = Text("Sheet number."),
             ["view"] = Text("Name or id of the view to draw in, place or duplicate."),
             ["sheet"] = Text("Number or id."),
@@ -182,6 +184,12 @@ public static partial class EditToolSupport
             },
             ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting, replace: true}. " +
                               "params: {diameter|width|height|length|rod: its name}, else found. Opening with for: {clearance, step or sizes, shape: rect|round, gap}."),
+            ["panel"] = Text("Circuit: id or Panel Name of the board."),
+            ["circuit"] = new JsonObject { ["type"] = "integer", ["description"] = "Id of one to add to." },
+            ["rating"] = Number("Its breaker, A."),
+            ["wire_type"] = Text(null),
+            ["distribution_system"] = Text("For a panel without one."),
+            ["volts"] = NumbersSchema("[to ground, line to line]: [230,400]."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
@@ -308,7 +316,7 @@ public static partial class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward", "for", "refs", "fields", "filters", "group_by", "sort_by", "totals" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward", "for", "refs", "fields", "filters", "group_by", "sort_by", "totals", "volts" })
             {
                 if (item[list] is { } sent)
                 {
@@ -359,6 +367,16 @@ public static partial class EditToolSupport
             if (kind == "schedule")
             {
                 problems.AddRange(ViewInput.ScheduleProblems(item.ToJsonString()).Select(p => $"{what}: {p}"));
+            }
+
+            if (kind == "circuit")
+            {
+                problems.AddRange(CircuitInput.Problems(item.ToJsonString()).Select(p => $"{what}: {p}"));
+            }
+
+            if (kind == "distribution_system" && item["volts"] is not null)
+            {
+                problems.AddRange(CircuitInput.SystemProblems(item.ToJsonString()).Select(p => $"{what}: {p}"));
             }
 
             if (!NormalizeValues(item, "set"))

@@ -80,6 +80,11 @@ namespace RevitAgent.Bridge.Tools
                 return new WireObject { { "value", n }, { "display", n }, { "storage", "string" } };
             }
 
+            if (CircuitOf(e, name) is { } on)
+            {
+                return new WireObject { { "value", on.Text }, { "display", on.Text }, { "storage", "string" }, { "circuit_ids", on.Ids } };
+            }
+
             return IsLate(e, name) ? new WireObject { { "value", null }, { "display", null }, { "note", NetworkCalculation.Short(_doc) } } : null;
         }
 
@@ -100,7 +105,24 @@ namespace RevitAgent.Bridge.Tools
             var p = Locate(e, name, out _);
             return FamilyOf(e, name, p) is { } family ? QueryValue.OfText(family)
                 : p != null ? (HasNoValue(e, p, name) ? QueryValue.Nothing : Value(p)) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e))
+                : CircuitOf(e, name) is { } on ? QueryValue.OfText(on.Text, on.Text != null)
                 : IsLate(e, name) ? QueryValue.Nothing : null;
+        }
+
+        /// <summary>
+        /// The circuits ("DB1: 3") or the panels of an element with electrical connectors, for the names circuit and panel where it has no
+        /// parameter of that name: Panel is one only in an English Revit. The text is null when it is on no circuit; null for every other name or element.
+        /// </summary>
+        private static (string? Text, List<long> Ids)? CircuitOf(Element e, string name)
+        {
+            var isPanel = string.Equals(name.Trim(), "panel", StringComparison.OrdinalIgnoreCase);
+            if ((!isPanel && !string.Equals(name.Trim(), "circuit", StringComparison.OrdinalIgnoreCase)) || !(ElectricReader.Labels(e) is { } labels))
+            {
+                return null;
+            }
+
+            var texts = labels.Select(l => isPanel ? l.Panel : l.Label).Where(t => t != null).Distinct().ToList();
+            return (texts.Count == 0 ? null : string.Join(", ", texts), labels.Select(l => l.Id).ToList());
         }
 
         /// <summary>The value for a filter, a group or a total. Without it the answer would be another one, not an incomplete one, so a value that Revit is calculating ends the call.</summary>

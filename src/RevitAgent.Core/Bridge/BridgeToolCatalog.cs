@@ -237,7 +237,8 @@ public static class BridgeToolCatalog
             "sleeve (where runs go through hosts), hanger (along runs, up to the slab; type stand-in: no family): type, rule, element or category; rows: what was placed or why not. " +
             "opening: 1 point, sizes (element = host), or for, rule; shaft: level, top_level; dimension (rows = what Revit measures): view, refs, 1 point; room, space: 1 point or all; " +
             "room_separation (lines for open plans): points; railing: points (path) or element (stair, ramp), type; " +
-            "schedule (sheet, points: its top left corner; rows: count): category, fields.",
+            "schedule (sheet, points: its top left corner; rows: count): category, fields; " +
+            "circuit (sockets, lights, equipment on a board): element, panel; distribution_system (of a board): volts.",
             s => s
                 .String("document", EditDocArg)
                 .Units("points, elevation and other lengths")

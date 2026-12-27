@@ -146,6 +146,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                 facts.SizeInTable = MepReader.IsRun(e) ? run.Sizes.Has(e, out _) : null;
             }
 
+            var supply = ElectricReader.Ends(e);
+            (facts.Ends, facts.OpenEnds) = (facts.Ends + supply.Ends, facts.OpenEnds + supply.Open);
             if (run.Design is { } design && design.Compared.Contains(Ids.Of(e.Id)))
             {
                 facts.AsDesigned = design.Differing.Contains(Ids.Of(e.Id)) ? LodAnswer.No : LodAnswer.Yes;
