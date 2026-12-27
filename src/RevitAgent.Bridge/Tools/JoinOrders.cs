@@ -100,7 +100,11 @@ namespace RevitAgent.Bridge.Tools
             var plan = JoinOrder.BeamsOverWalls(
                 asked.Select(a => a.Id),
                 id => JoinedTo(doc, id),
-                id => bodies.Around(doc.GetElement(Ids.Make(id))).Select(o => Ids.Of(o.Id)),
+                id =>
+                {
+                    var (found, isAll) = bodies.Around(doc.GetElement(Ids.Make(id)));
+                    return (found.Select(o => o.Id).ToList(), isAll);
+                },
                 id => IsBeam(doc.GetElement(Ids.Make(id))),
                 id => doc.GetElement(Ids.Make(id)) is Wall,
                 (by, of) => Cuts(doc, by, of));
@@ -114,6 +118,12 @@ namespace RevitAgent.Bridge.Tools
                 {
                     item.Notes.Add("no beam lies in this wall yet, so " + Option + " turned nothing. Give it on the beams that are made in it later.");
                 }
+            }
+
+            foreach (var item in asked.Where(a => plan.Unseen.Contains(a.Id)).Select(a => a.Asked).Distinct())
+            {
+                item.Leave(Option, "no time was left to look at all beams and walls around it. What Revit had joined and what was found is done; a beam that only lies in its wall may be left. "
+                    + "Join it with model_transform_elements, action " + JoinOrder.Join + ", then " + JoinOrder.Cut + ", both with the wall as target, or pass fewer items per call.");
             }
 
             if (bodies.Unread is { } unread)
@@ -259,20 +269,15 @@ namespace RevitAgent.Bridge.Tools
             var mine = made.SelectMany(m => m.Ids).Where(id => !asked.Contains(id)).Distinct().Select(id => doc.GetElement(id)).Where(e => (e is Wall || IsBeam(e)) && HasBody(e)).ToList();
             var bodies = new BeamsInWalls(doc);
             var pairs = new Dictionary<(long Beam, long Wall), double>();
-            var clock = Stopwatch.StartNew();
             var left = 0;
             foreach (var e in mine)
             {
-                if (clock.ElapsedMilliseconds > MaxMs)
+                var (found, isAll) = bodies.Around(e);
+                left += isAll ? 0 : 1;
+                var joined = found.Count == 0 ? new List<long>() : JoinedTo(doc, Ids.Of(e.Id));
+                foreach (var (id, volume) in found.Where(o => !asked.Contains(Ids.Make(o.Id)) && !joined.Contains(o.Id)))
                 {
-                    left++;
-                    continue;
-                }
-
-                var joined = JoinedTo(doc, Ids.Of(e.Id));
-                foreach (var (id, volume) in bodies.Around(e).Where(o => !asked.Contains(o.Id) && !joined.Contains(Ids.Of(o.Id))))
-                {
-                    pairs[e is Wall ? (Ids.Of(id), Ids.Of(e.Id)) : (Ids.Of(e.Id), Ids.Of(id))] = volume;
+                    pairs[e is Wall ? (id, Ids.Of(e.Id)) : (Ids.Of(e.Id), id)] = volume;
                 }
             }
 
@@ -280,7 +285,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 JoinOrder.InTwo(pairs.Select(p => (p.Key.Beam, p.Key.Wall, p.Value)).ToList(), unit),
                 bodies.Unread,
-                left == 0 ? null : "Not looked at, to save time: whether " + left + " more of the new walls and beams hold the same volume as a beam or wall that they are not joined to. With fewer of them in one call all are looked at.",
+                left == 0 ? null : "Not looked at in full, to save time: whether " + left + " of the new walls and beams hold the same volume as a beam or wall that they are not joined to. With fewer of them in one call all are looked at.",
             }.OfType<string>());
         }
 
@@ -341,6 +346,13 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>An element that is made of something: a curtain or stacked wall has its body in other elements.</summary>
         public static bool HasBody(Element e) => Is(e, Bodies) && !(e is Wall { WallType: { Kind: not WallKind.Basic } });
+
+        /// <summary>Whether another element stands at the same time as a new one: a demolished wall and one of another design option are not there for it.</summary>
+        public static bool StandsWith(Element other, Element mine) => JoinOrder.StandsWith(
+            other.DemolishedPhaseId is { } phase && phase != ElementId.InvalidElementId,
+            other.DesignOption is { } option ? Ids.Of(option.Id) : (long?)null,
+            other.DesignOption is { IsPrimary: true },
+            mine.DesignOption is { } own ? Ids.Of(own.Id) : (long?)null);
 
         public static bool IsBeam(Element? e) => e is FamilyInstance && Is(e, BuiltInCategory.OST_StructuralFraming);
 

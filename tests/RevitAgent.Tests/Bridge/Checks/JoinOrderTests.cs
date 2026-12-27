@@ -217,6 +217,30 @@ public class JoinOrderTests
         Assert.Equal([(Beam, Wall)], model.Beams([Wall, Beam]).Loose); // both ask: joined once
     }
 
+    /// <summary>A long wall across a hall has thousands of beams in its box. When the time is over, "it lies in none" would be a guess.</summary>
+    [Fact]
+    public void BeamsOverWalls_WhatWasNotLookedAtInFull_IsNamed_NotCalledAlone_AndWhatWasFoundIsDone()
+    {
+        var plan = new Joins { Bodies = [(OtherBeam, Wall)], Late = [Beam, Wall] }.Beams([Beam, Wall]);
+
+        Assert.Equal([Beam, Wall], plan.Unseen);
+        Assert.Empty(plan.Alone);
+        Assert.Equal([(OtherBeam, Wall)], plan.Loose);
+    }
+
+    /// <summary>A renovation: the old wall is demolished, and the new beam lies where it stood. A join would change the plan of what was there.</summary>
+    [Theory]
+    [InlineData(false, null, false, null, true)]
+    [InlineData(true, null, false, null, false)] // demolished
+    [InlineData(false, 7L, true, null, true)] // the primary option is what stands beside the main model
+    [InlineData(false, 8L, false, null, false)] // another option
+    [InlineData(false, 8L, false, 8L, true)] // both in one option, also when it is not the primary one
+    [InlineData(true, 8L, false, 8L, false)]
+    [InlineData(false, 7L, true, 8L, false)] // the primary option instead of the own one
+    [InlineData(false, null, false, 8L, true)]
+    public void StandsWith_OnlyWhatIsThereAtTheSameTime(bool isDemolished, long? option, bool isPrimary, long? mine, bool expected) =>
+        Assert.Equal(expected, JoinOrder.StandsWith(isDemolished, option, isPrimary, mine));
+
     [Fact]
     public void InTwo_NamesBeamsAndWallsThatHoldTheSameVolume_AndTheWayOut()
     {
@@ -255,9 +279,12 @@ public class JoinOrderTests
         /// <summary>Which beam lies in which wall, joined or not.</summary>
         public (long Beam, long Wall)[] Bodies { get; init; } = [];
 
+        /// <summary>Elements whose neighbours were not all looked at.</summary>
+        public long[] Late { get; init; } = [];
+
         public JoinPlan Plan(string action, long[] ids, long? target = null) => JoinOrder.Plan(action, ids, To, Cuts, target);
 
-        public JoinPlan Beams(long[] asked) => JoinOrder.BeamsOverWalls(asked, To, id => Bodies.Where(b => b.Beam == id || b.Wall == id).Select(b => b.Beam == id ? b.Wall : b.Beam), id => id is Beam or OtherBeam, id => id is Wall or OldWall, Cuts);
+        public JoinPlan Beams(long[] asked) => JoinOrder.BeamsOverWalls(asked, To, id => ([.. Bodies.Where(b => b.Beam == id || b.Wall == id).Select(b => b.Beam == id ? b.Wall : b.Beam)], !Late.Contains(id)), id => id is Beam or OtherBeam, id => id is Wall or OldWall, Cuts);
 
         private IEnumerable<long> To(long id) => pairs.Where(p => p.By == id || p.Of == id).Select(p => p.By == id ? p.Of : p.By);
 

@@ -97,6 +97,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 + Some(pairs.Select(p => "beam " + p.Beam + " in wall " + p.Wall + " (" + Comparison.VolumeText(unit, p.Volume) + ")").ToList())
                 + ". To let the beam cut the wall: model_transform_elements, action " + Join + ", with the beam in ids and the wall as target, then " + Cut + " with the same";
 
+        /// <summary>
+        /// Whether another element stands at the same time as a new one, so that a join can be meant: not demolished, and in the main model or in the option
+        /// of the new one. A new one of the main model stands with the primary options too.
+        /// </summary>
+        /// <param name="option">The design option of the other element; null in the main model.</param>
+        /// <param name="mine">The design option of the new element.</param>
+        public static bool StandsWith(bool isDemolished, long? option, bool isPrimary, long? mine) => !isDemolished && (option == null || option == mine || (mine == null && isPrimary));
+
         /// <summary>Reads the volume of each element until it is late; the rest is null, and counted.</summary>
         public static (Dictionary<long, double?> Volumes, int Left) Read(IEnumerable<long> ids, Func<long, double?> volume, Func<bool> isLate)
         {
@@ -167,10 +175,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// For new beams and walls that ask for it: every beam cuts the walls it is joined to, also a beam that stood there before the wall. Revit does not
         /// join every beam to the wall it lies in; then both have a body in one place, and they are joined first.
         /// </summary>
-        /// <param name="inside">The beams that lie in a wall, or the walls that a beam lies in, by their bodies; joined or not.</param>
-        /// <returns><see cref="JoinPlan.Alone"/> has the beams without a wall and the walls without a beam.</returns>
+        /// <param name="inside">The beams that lie in a wall, or the walls that a beam lies in, by their bodies; joined or not. IsAll is false when the time was over before all were looked at.</param>
+        /// <returns><see cref="JoinPlan.Alone"/> has the beams without a wall and the walls without a beam, <see cref="JoinPlan.Unseen"/> those of which that is not known.</returns>
         public static JoinPlan BeamsOverWalls(
-            IEnumerable<long> asked, Func<long, IEnumerable<long>> joined, Func<long, IEnumerable<long>> inside, Func<long, bool> isBeam, Func<long, bool> isWall, Func<long, long, bool> cuts)
+            IEnumerable<long> asked, Func<long, IEnumerable<long>> joined, Func<long, (IReadOnlyCollection<long> Found, bool IsAll)> inside, Func<long, bool> isBeam, Func<long, bool> isWall, Func<long, long, bool> cuts)
         {
             var plan = new JoinPlan();
             var seen = new HashSet<(long, long)>();
@@ -179,8 +187,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 var beam = isBeam(id);
                 (long By, long Of) Pair(long other) => beam ? (id, other) : (other, id);
                 var others = joined(id).Where(beam ? isWall : isBeam).ToList();
-                var loose = inside(id).Where(beam ? isWall : isBeam).Except(others).ToList();
-                if (others.Count + loose.Count == 0)
+                var (found, isAll) = inside(id);
+                var loose = found.Where(beam ? isWall : isBeam).Except(others).ToList();
+                if (!isAll)
+                {
+                    plan.Unseen.Add(id);
+                }
+                else if (others.Count + loose.Count == 0)
                 {
                     plan.Alone.Add(id);
                 }
@@ -214,5 +227,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Joined to nothing that is meant.</summary>
         public List<long> Alone { get; } = new List<long>();
+
+        /// <summary>Not looked at in full, to save time: what was found is in the other lists, and there may be more.</summary>
+        public List<long> Unseen { get; } = new List<long>();
     }
 }

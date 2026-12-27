@@ -181,7 +181,7 @@ namespace RevitAgent.Bridge.Tools
                 var end = new[] { corner[0] + (along * outline.Way[0]), corner[1] + (along * outline.Way[1]) };
                 var place = new Outline(new XYZ(end[0] - half, end[1] - half, low), new XYZ(end[0] + half, end[1] + half, Math.Max(low + Storey, box.Max.Z - Storey)));
                 return new FilteredElementCollector(doc).OfClass(typeof(Wall)).WherePasses(new BoundingBoxIntersectsFilter(place)).Cast<Wall>()
-                    .Where(w => w.Id != wall.Id && !w.IsStackedWallMember && w.WallType.Kind != WallKind.Curtain && w.Location is LocationCurve)
+                    .Where(w => w.Id != wall.Id && !w.IsStackedWallMember && w.WallType.Kind != WallKind.Curtain && w.Location is LocationCurve && JoinOrders.StandsWith(w, wall))
                     .Where(w => OutlineJoins.Draws(end, outline.Way, wall.Width, AxisAt(w, end))).Select(w => Ids.Of(w.Id)).ToList();
             }).Distinct().OrderBy(id => id).ToList();
             return others.Count == 0 ? null : OutlineJoins.Moves(string.Join(", ", others.Take(5)));
