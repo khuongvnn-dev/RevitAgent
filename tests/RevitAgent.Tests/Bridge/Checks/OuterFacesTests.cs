@@ -95,6 +95,18 @@ public class OuterFacesTests
     }
 
     [Theory]
+    [InlineData(5380, 5600, true)] // a balcony at the height of the beam
+    [InlineData(5560, 5760, false)] // it hides only the top of the end
+    [InlineData(4000, 4200, false)]
+    [InlineData(5650, 5850, false)]
+    public void ASlabOutsideHidesTheEndThatItMeets(double bottom, double top, bool expected)
+    {
+        IReadOnlyList<P3> Loop(double z) => [P(0, -1500, z), P(9000, -1500, z), P(9000, 0, z), P(0, 0, z)];
+        IReadOnlyList<HostFace> slab = [HostFace.Flat(P(0, 0, bottom), new P3(0, 0, -1), [Loop(bottom)]), HostFace.Flat(P(0, 0, top), new P3(0, 0, 1), [Loop(top)])];
+        Assert.Equal(expected, OuterFaces.IsCovered(RingBeam(0)!, South, [slab]));
+    }
+
+    [Theory]
     [InlineData(0, 9000, 182.5, 1)] // the gable on top of it
     [InlineData(9000, 0, 182.5, -1)]
     [InlineData(2000, 4000, 182.5, 1)]

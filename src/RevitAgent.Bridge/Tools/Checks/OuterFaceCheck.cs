@@ -123,15 +123,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                     continue;
                 }
 
-                var carries = false;
-                if (end.End.IsFar && !result.Try<RevitException>("looking what it carries outside", Ids.Of(beam.Id), () => carries = Carries(source, beam, wall.Wall, end.End)))
+                string? why = null;
+                if (!result.Try<RevitException>("looking what is outside the wall", Ids.Of(beam.Id), () => why = Why(source, beam, wall.Wall, end.End, end.Outside)))
                 {
                     continue;
                 }
 
-                if (carries)
+                if (why != null)
                 {
-                    Not(OuterFaces.Carries);
+                    Not(why);
                     continue;
                 }
 
@@ -143,13 +143,13 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (notJudged.Count > 0)
             {
-                var why = new WireObject();
+                var reasons = new WireObject();
                 foreach (var entry in notJudged.OrderByDescending(n => n.Value))
                 {
-                    why[entry.Key] = entry.Value;
+                    reasons[entry.Key] = entry.Value;
                 }
 
-                result.Summary["beam_ends_not_judged"] = why;
+                result.Summary["beam_ends_not_judged"] = reasons;
             }
 
             if (found.Count > 0)
@@ -179,15 +179,16 @@ namespace RevitAgent.Bridge.Tools.Checks
             return (HostSolids.Solids(source, beam).SelectMany(HostSolids.Corners).Select(source.Point).ToList(), from, to);
         }
 
-        private static bool Carries(ModelSource source, Element beam, Element wall, FaceEnd end)
+        /// <summary>Why the end is no fault: a slab hides it, or it carries something outside; null when nothing speaks for it.</summary>
+        private static string? Why(ModelSource source, Element beam, Element wall, FaceEnd end, P3 outside)
         {
             List<Element> Close(BuiltInCategory[] categories, Box box) =>
                 source.Near(categories.Select(c => new ElementId(c)).ToList(), box).Where(e => e.Id != beam.Id && e.Id != wall.Id && !(e is Wall { IsStackedWall: true })).ToList();
-            var reach = new Box(end.Beyond.Min, end.Beyond.Max + new P3(0, 0, 1)); // the slab above
-            return OuterFaces.CarriesSomething(
-                end,
-                Close(Members, end.Beyond.Grown(Near)).Select(source.BoxOf).Where(b => b != null).Select(b => b!.Value),
-                Close(Slabs, reach).SelectMany(s => HostSolids.Faces(source, s)));
+            var reach = new Box(end.Beyond.Min, end.Beyond.Max + new P3(0, 0, 1)).Grown(Near); // the slab above
+            var slabs = Close(Slabs, reach).Select(s => (IReadOnlyList<HostFace>)HostSolids.Faces(source, s)).ToList();
+            return OuterFaces.IsCovered(end, outside, slabs) ? OuterFaces.Hidden
+                : end.IsFar && OuterFaces.CarriesSomething(end, Close(Members, end.Beyond.Grown(Near)).Select(source.BoxOf).Where(b => b != null).Select(b => b!.Value), slabs.SelectMany(s => s)) ? OuterFaces.Carries
+                : null;
         }
 
         private static bool IsUpright(Wall wall)

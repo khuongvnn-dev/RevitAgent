@@ -42,7 +42,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Sloping = "a sloping member: a rafter or a brace";
         public const string Curved = "not a straight member";
         public const string Carries = "carries something outside: a roof, a floor or another member";
-        public const string Hidden = "another wall stands before the face";
+        public const string Hidden = "a wall or a slab stands before the face";
 
         /// <summary>Farther out than this it may be meant.</summary>
         public const double Projection = 100 / 304.8;
@@ -141,6 +141,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             return false;
+        }
+
+        /// <summary>The middle of the end meets the body of a slab outside: a balcony at the height of the beam, the eaves.</summary>
+        /// <param name="slabs">The faces of each floor, roof or ceiling near it.</param>
+        public static bool IsCovered(FaceEnd end, P3 outside, IEnumerable<IReadOnlyList<HostFace>> slabs)
+        {
+            var before = end.At + (outside * (end.By + Bit));
+            return slabs.Any(s => s.SelectMany(f => f.Hits(before, new P3(0, 0, 1))).Where(h => h.At > 0).OrderBy(h => h.At).Take(1).Any(h => h.Cosine > 0 && h.Hole == null));
         }
 
         /// <summary>Something rests on the part before the face, or it ends at something: a member, column or wall beside it, or a slab close above it.</summary>
