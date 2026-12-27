@@ -320,9 +320,10 @@ namespace RevitAgent.Bridge.Tools
                     hanger.There = here.Where(t => !line.Old.ContainsKey(t.There.Id) && (HangerShape.IsAt(t.At, at) || t.There.Shape.StandsAt(hanger.Run.Body, hanger.At))).Select(t => t.There).FirstOrDefault();
                 }
 
-                // Those that an earlier call moved out of the way of something stand for the place they come from.
+                // Those that an earlier call moved out of the way of something stand for the place they come from. A bracket that only looks like a
+                // hanger counts where it stands, not farther away.
                 var places = line.Hangers.Select(h => line.Geometry.At(h.At)).ToList();
-                var free = here.Where(t => t.At != null && !line.Old.ContainsKey(t.There.Id) && line.Hangers.All(h => h.There != t.There)).ToList();
+                var free = here.Where(t => t.At != null && (t.There.IsOwn || t.There.IsCertain) && !line.Old.ContainsKey(t.There.Id) && line.Hangers.All(h => h.There != t.There)).ToList();
                 foreach (var pair in HangerMove.Stood(line.Geometry, places, Enumerable.Range(0, places.Count).Where(i => line.Hangers[i].There != null).ToList(), free.Select(f => f.At!.Value).ToList(), line.Spacing))
                 {
                     var (hanger, at) = (line.Hangers[pair.Key], free[pair.Value].At!.Value);
@@ -340,6 +341,24 @@ namespace RevitAgent.Bridge.Tools
                     if (!found.IsOwn)
                     {
                         others.Add(found);
+                    }
+                }
+            }
+
+            // A hanger that goes may carry a run of the item on a second tier too: that run needs a new one there as well.
+            foreach (var other in there.Where(t => hanging.Any(l => l.Old.ContainsKey(t.Id))))
+            {
+                if (HangerObstacles.BodyOf(item.Doc.GetElement(Ids.Make(other.Id)), other.Shape.Middle, other.Shape.Along) is not { } body)
+                {
+                    continue;
+                }
+
+                foreach (var line in hanging.Where(l => !l.Old.ContainsKey(other.Id)))
+                {
+                    var at = line.Geometry.At(other.Shape.Middle);
+                    if (line.Geometry.Hanging.Any(h => at >= h.From && at <= h.To) && body.Spans(other.Shape.Middle, line.Geometry.PieceAt(at).Body))
+                    {
+                        line.Old[other.Id] = at;
                     }
                 }
             }
@@ -550,10 +569,10 @@ namespace RevitAgent.Bridge.Tools
                 doc.Regenerate();
                 foreach (var hanger in some.Where(_ => rod != null))
                 {
-                    if (Shape(hanger) is { } now)
+                    if (Shape(hanger) is { } now && FamilyPlacer.Target(hanger.Element!, rod!) is { } length)
                     {
                         var wanted = hanger.Underside - now.HoldsRunAt(hanger.Run.Body, hanger.At);
-                        var value = ParameterWriter.Lookup(hanger.Element!, rod!.Name)!.AsDouble() + ((wanted - now.Height) / rod.Factor);
+                        var value = length.AsDouble() + ((wanted - now.Height) / rod!.Factor);
                         try
                         {
                             FamilyPlacer.Set(hanger.Element!, rod, value);

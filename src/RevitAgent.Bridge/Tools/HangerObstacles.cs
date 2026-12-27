@@ -111,8 +111,9 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// What lies on a hanger besides the runs in <paramref name="hung"/>, in the model and in links; null when the hanger has no box. A fabrication
-        /// part or a flexible run has no axis to measure from, so it counts when it is in the box of the hanger.
+        /// What may lie on a hanger besides the runs in <paramref name="hung"/>, in the model and in links; null when the hanger has no box. Everything
+        /// between its outermost parts counts, because a trapeze can have a second tier. A fabrication part or a flexible run has no axis to
+        /// measure from, so its box decides.
         /// </summary>
         public static List<string>? AlsoOn(RunScope scope, Element hanger, HangerShape shape, ICollection<long> hung)
         {
@@ -122,12 +123,15 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var found = new List<string>();
+            var body = BodyOf(hanger, shape.Middle, shape.Along);
             foreach (var source in scope.Check.Sources)
             {
-                foreach (var e in source.Near(Carried, box).Where(e => (e is FabricationPart || MepReader.IsRun(e)) && !(source.Link == null && hung.Contains(Ids.Of(e.Id)))))
+                foreach (var e in source.Near(Carried, box.Grown(Insulated)).Where(e => (e is FabricationPart || MepReader.IsRun(e)) && !(source.Link == null && hung.Contains(Ids.Of(e.Id)))))
                 {
-                    var body = e is FabricationPart ? null : MepReader.Body(e, out _);
-                    if (body == null ? source.BoxOf(e) is { } other && other.Overlaps(box) : Holds(shape, new HangerRun(Ids.Of(e.Id), 0, InModel(source, body), body.Width)))
+                    scope.StopWhenLate();
+                    var run = e is FabricationPart || MepReader.Body(e, out _) is not { } straight ? null : InModel(source, straight);
+                    if (run == null ? source.BoxOf(e) is { } other && other.Overlaps(box)
+                        : Holds(shape, new HangerRun(Ids.Of(e.Id), 0, run, run.Width)) || (body == null ? run.Box.Overlaps(box) : body.Spans(shape.Middle, run)))
                     {
                         found.Add(source.IdOf(e).ToString() ?? string.Empty);
                     }

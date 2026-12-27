@@ -244,6 +244,33 @@ public class HangerPlacesTests
     public void OnlyASearchThatFailed_SaysThatThereIsNoOtherPlace(bool moved, bool searched, bool besideSame, bool chain, string text) =>
         Assert.StartsWith(text, HangerNames.WhyStill(moved, searched, besideSame, chain));
 
+    [Fact] // a pipe on the lower bar, and something on the upper one that the shape of a hanger with one shelf does not know
+    public void ARunOnTheSecondTier_LiesInTheHanger()
+    {
+        var body = new HangerBody(
+            [(P(-20, -150, -91), P(20, 150, -50)), (P(-20, -150, 250), P(20, 150, 290)), (P(-5, -145, -91), P(5, -135, 800)), (P(-5, 135, -91), P(5, 145, 800))], new P3(1, 0, 0));
+        Assert.True(body.Spans(P(1000, 0, 0), Pipe(P(0, 0, 345), P(5000, 0, 345), 110)));
+        Assert.True(body.Spans(P(1000, 0, 0), Duct(P(0, 50, 440), P(5000, 50, 440), 160, 300)));
+        Assert.True(body.Spans(P(1000, 0, 0), Pipe(P(0, 0, 0), P(5000, 0, 0))));
+        Assert.False(body.Spans(P(1000, 0, 0), Pipe(P(0, 260, 345), P(5000, 260, 345), 110))); // beside it
+        Assert.False(body.Spans(P(1000, 0, 0), Pipe(P(0, 0, -150), P(5000, 0, -150), 110))); // below it
+        Assert.False(body.Spans(P(1000, 0, 0), Pipe(P(1200, 0, 345), P(5000, 0, 345), 110))); // begins behind it
+    }
+
+    [Fact]
+    public void TheParameterThatWasTried_KeepsItsId()
+    {
+        var (before, after) = (Bar(0, -150, 150, 0, 400), Bar(0, -150, 150, 0, 500));
+        ParameterTry Try(string name, long id, bool moves) => new(name, false, 400 * Mm, 500 * Mm, Shape(400), Shape(moves ? 500 : 400), id);
+        var problems = new List<string>();
+        var (rod, _, _) = HangerShape.Find(Shape(400), [Try("Length", 11, false), Try("Length", 77, true)], new Dictionary<string, string>(), problems);
+        Assert.Empty(problems);
+        Assert.Equal(("Length", 77L), (rod!.Name, rod.Id));
+        Assert.True(after.Height > before.Height);
+
+        static FamilyShape Shape(double rods) => FamilyShape.Of([], new[] { new Box(P(-20, -150, -41), P(20, 150, 0)), new Box(P(-5, -135, -41), P(5, 135, rods)) }.SelectMany(b => b.Corners()).ToList(), [new Shelf(0, 1)], true)!;
+    }
+
     // ---- another place ----
 
     [Fact]
