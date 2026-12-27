@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using Autodesk.Revit.DB;
     using Autodesk.Revit.UI;
     using RevitAgent.Contracts.Bridge;
@@ -292,7 +293,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 throw new BridgeToolException(
                     GatewayErrorCodes.Conflict,
-                    ClosePlan.Refusal(doc.Title, activateOther, other != null, helperFolder != null, isEmpty, losesChanges),
+                    ClosePlan.Refusal(doc.Title, activateOther, hasOther, helperFolder != null, isEmpty, losesChanges),
                     new WireObject { { "title", doc.Title }, { "open_documents", openCount }, { "is_modified", doc.IsModified } });
             }
 
@@ -317,23 +318,20 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>
         /// An open, non-linked document other than <paramref name="target"/> that can be made active by path: the one named by
-        /// <paramref name="preferred"/> (title or path) when it qualifies, else the first that does. Only documents saved to a local
-        /// file qualify (OpenAndActivateDocument takes a path; detached copies and cloud models have none).
+        /// <paramref name="preferred"/> (title or path) when it qualifies, else the first that does, the empty helper last. Only documents
+        /// saved to a local file qualify (OpenAndActivateDocument takes a path; detached copies and cloud models have none).
         /// </summary>
         private static Document? PickOtherToActivate(ToolContext ctx, Document target, string? preferred)
         {
             bool Qualifies(Document? d) =>
                 d != null && !d.IsLinked && !d.Equals(target) && !string.IsNullOrEmpty(d.PathName) && Path.IsPathRooted(d.PathName) && File.Exists(d.PathName);
 
+            Document? named = null;
             if (!string.IsNullOrWhiteSpace(preferred))
             {
                 try
                 {
-                    var named = ctx.FindOpenDocument(preferred!);
-                    if (Qualifies(named))
-                    {
-                        return named;
-                    }
+                    named = ctx.FindOpenDocument(preferred!);
                 }
                 catch (BridgeToolException)
                 {
@@ -341,15 +339,8 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            foreach (Document d in ctx.App.Application.Documents)
-            {
-                if (Qualifies(d))
-                {
-                    return d;
-                }
-            }
-
-            return null;
+            var open = ctx.App.Application.Documents.Cast<Document>().Where(Qualifies).ToList();
+            return ClosePlan.PickOther(Qualifies(named) ? named : null, open, EmptyProject.Is);
         }
 
         private static int CountOpen(UIApplication app)

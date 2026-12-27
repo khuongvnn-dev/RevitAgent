@@ -1,7 +1,9 @@
 namespace RevitAgent.Contracts.Bridge
 {
     using System;
+    using System.Collections.Generic;
     using System.Globalization;
+    using System.Linq;
 
     /// <summary>What doc_close does first.</summary>
     public enum CloseStep
@@ -53,6 +55,16 @@ namespace RevitAgent.Contracts.Bridge
         public static string SaveRefusal(string title) =>
             "'" + title + "' is the empty helper project of doc_close, which closes at the next doc_open, so it is not saved in place. " +
             "To keep what is in it, pass save_as: the absolute path of a new .rvt file in the sandbox. For a new project use doc_new.";
+
+        /// <summary>
+        /// The document to make active: the named one, else the first of the open ones; the helper only when there is no other, also when it is
+        /// the named one (it stays open when somebody has drawn in it).
+        /// </summary>
+        /// <param name="named">What the caller asked for, when it can be made active.</param>
+        /// <param name="open">All that can be made active.</param>
+        public static T? PickOther<T>(T? named, IReadOnlyList<T> open, Func<T, bool> isHelper)
+            where T : class =>
+            named != null && !isHelper(named) ? named : open.FirstOrDefault(d => !isHelper(d)) ?? open.FirstOrDefault();
 
         /// <param name="activateOther">The caller allows another document to become the active one.</param>
         /// <param name="hasOther">Another open document has a local file.</param>
