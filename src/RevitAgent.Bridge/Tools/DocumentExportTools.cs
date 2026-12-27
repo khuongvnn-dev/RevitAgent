@@ -281,7 +281,7 @@ namespace RevitAgent.Bridge.Tools
                     }
                     finally
                     {
-                        t.RollBack();
+                        ModelEdit.End(doc, t.RollBack, onlyViews: true);
                     }
                 }
             };

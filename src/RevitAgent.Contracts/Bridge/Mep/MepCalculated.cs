@@ -12,8 +12,11 @@ namespace RevitAgent.Contracts.Bridge.Mep
     /// </summary>
     internal static class MepCalculated
     {
-        /// <summary>So long after the last change such a value is not asked for. A minute after 600 deleted fittings it came at once.</summary>
-        public const int QuietSeconds = 60;
+        /// <summary>Why such a value is not asked for while Revit may be calculating, for the notes of a call.</summary>
+        public const string Reason = "Revit is still calculating the network after the last change; asking now can hang Revit for good. Ask again later, or leave the field out.";
+
+        /// <summary>The same for one value among many.</summary>
+        public const string Short = "not read, Revit is still calculating the network: ask again later";
 
         private static readonly Regex Result = new Regex("^RBS_.*(FLOW|VELOCITY|PRESSURE|FRICTION|REYNOLDS|FIXTURE_UNIT)|^RBS_(.*_)?LOSS", RegexOptions.CultureInvariant);
 
@@ -46,14 +49,6 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
         public static bool IsMember(string? type, string member) => type != null && Members.TryGetValue(type, out var names) && names.Contains(member);
 
-        /// <summary>Why such a value is not asked for, for the notes of a call; null when the last change is long enough ago or there was none.</summary>
-        public static string? Reason(double? since) => since is { } s && s < QuietSeconds
-            ? "Revit is calculating the network after the change of " + (int)s + " s ago; asking now can hang Revit for good. Ask again in " + Rest(s) + " s, or leave the field out."
-            : null;
-
-        /// <summary>The same for one value among many.</summary>
-        public static string? Short(double? since) => since is { } s && s < QuietSeconds ? "not read, Revit is calculating the network: ask again in " + Rest(s) + " s" : null;
-
         /// <summary>
         /// Which of the parameters that a category is known to have a name means; decided without asking the element, because fetching the
         /// parameter already waits. Exact names first, then those that differ in case only.
@@ -66,34 +61,5 @@ namespace RevitAgent.Contracts.Bridge.Mep
             found = found.Count > 0 ? found : Those(StringComparison.OrdinalIgnoreCase);
             return found.Any(i => known[i].IsResult) ? null : found;
         }
-
-        private static int Rest(double since) => Math.Max(1, (int)Math.Ceiling(QuietSeconds - since));
-    }
-
-    /// <summary>When each open document was changed last, seen from the start of the running call: what a call may ask for does not change while it runs.</summary>
-    internal sealed class ChangeClock
-    {
-        private readonly Func<double> _now;
-        private readonly Dictionary<int, double> _changed = new Dictionary<int, double>();
-        private double _call;
-
-        /// <param name="now">Seconds from any start on.</param>
-        public ChangeClock(Func<double> now) => _now = now;
-
-        public void BeginCall() => _call = _now();
-
-        public void Touch(int document)
-        {
-            var now = _now();
-            foreach (var old in _changed.Where(c => now - c.Value >= 60 * MepCalculated.QuietSeconds).Select(c => c.Key).ToList())
-            {
-                _changed.Remove(old); // the documents of a whole day of work
-            }
-
-            _changed[document] = now;
-        }
-
-        /// <summary>Seconds from the last change to the start of the call, 0 for a change of the call itself; null when none is known.</summary>
-        public double? Since(int document) => _changed.TryGetValue(document, out var at) ? Math.Max(0, _call - at) : (double?)null;
     }
 }

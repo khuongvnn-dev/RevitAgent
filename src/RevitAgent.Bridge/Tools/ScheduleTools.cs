@@ -119,12 +119,12 @@ namespace RevitAgent.Bridge.Tools
             return result;
         }
 
-        /// <summary>Ends the call when the table has values that Revit may be calculating: reading the schedule and showing it both compute the table as a whole.</summary>
-        public static void NeedsNoCalculation(ViewSchedule schedule)
+        /// <summary>Ends the call when the table has values that Revit may be calculating: reading the schedule computes the table as a whole.</summary>
+        private static void NeedsNoCalculation(ViewSchedule schedule)
         {
-            if (NetworkCalculation.WhyNot(schedule.Document) is { } why && Calculated(schedule.Document, schedule.Definition) is { Count: > 0 } late)
+            if (NetworkCalculation.IsLate(schedule.Document) && Calculated(schedule.Document, schedule.Definition) is { Count: > 0 } late)
             {
-                throw new BridgeToolException(GatewayErrorCodes.Busy, "The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole. " + why);
+                throw NetworkCalculation.NotNow("The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole.");
             }
         }
 
@@ -220,7 +220,6 @@ namespace RevitAgent.Bridge.Tools
                 throw new BridgeToolException(GatewayErrorCodes.TargetNotReady, "'" + doc.Title + "' is read-only right now; no schedule was created.");
             }
 
-            var calculating = NetworkCalculation.WhyNot(doc); // before the transaction, in which the answer is always no
             ViewSchedule schedule;
             var fieldsOut = new List<object?>();
             var sortOut = new List<object?>();
@@ -245,11 +244,6 @@ namespace RevitAgent.Bridge.Tools
                     foreach (var w in wanted)
                     {
                         var match = Match(available, w) ?? throw UnknownField(w, available, categoryInfo);
-                        if (IsResult(match.ParameterId) && calculating != null)
-                        {
-                            throw new BridgeToolException(GatewayErrorCodes.Busy, "No schedule was created: Revit computes its table at once, and '" + w + "' is a column of it. " + calculating);
-                        }
-
                         var field = definition.AddField(match);
                         added[w] = field;
                         fieldsOut.Add(new WireObject { { "name", field.GetName() }, { "heading", field.ColumnHeading } });
@@ -287,7 +281,7 @@ namespace RevitAgent.Bridge.Tools
                         }
                     }
 
-                    var status = t.Commit();
+                    var status = ModelEdit.End(doc, t.Commit, onlyViews: true);
                     if (status != TransactionStatus.Committed)
                     {
                         throw new BridgeToolException(
@@ -299,7 +293,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     if (t.GetStatus() == TransactionStatus.Started)
                     {
-                        t.RollBack();
+                        ModelEdit.End(doc, t.RollBack, onlyViews: true);
                     }
 
                     throw;

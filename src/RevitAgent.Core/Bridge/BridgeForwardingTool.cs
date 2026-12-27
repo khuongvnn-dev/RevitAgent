@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.Checks;
+using RevitAgent.Contracts.Bridge.Mep;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Composition;
 using RevitAgent.Core.Install;
@@ -49,7 +50,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
     public JsonElement InputSchema { get; }
 
-    public TimeSpan Timeout => TimeSpan.FromSeconds(_definition.TimeoutSeconds);
+    /// <summary>With the time that the Bridge may wait for Revit's own calculation before the tool begins.</summary>
+    public TimeSpan Timeout => TimeSpan.FromSeconds(_definition.TimeoutSeconds + QuietRules.ExtraSeconds(Name));
 
     /// <summary>How often <see cref="BridgeToolDefinition.WatchDialogs"/> looks for rule-matched dialogs (tests shorten it).</summary>
     internal TimeSpan DialogWatchInterval { get; init; } = TimeSpan.FromSeconds(1.5);

@@ -119,11 +119,11 @@ namespace RevitAgent.Bridge.Tools
                             throw new BridgeToolException(GatewayErrorCodes.Conflict, "the round opening did not become what was asked: " + wrong);
                         }
 
-                        group.Assimilate();
+                        ModelEdit.End(_doc, group.Assimilate);
                     }
                     catch (Exception ex) when (ex is RevitException || ex is BridgeToolException)
                     {
-                        group.RollBack();
+                        ModelEdit.End(_doc, group.RollBack);
                         _faces.Remove(wall.Id);
                         var reason = ModelEdit.Reason(ex).TrimEnd('.') + ". A round hole goes into the profile of its wall; that works in other walls, but Revit refuses it in this one. A rectangular opening needs no profile";
                         if (mustWork)

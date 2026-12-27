@@ -63,8 +63,8 @@ powershell -File scripts\build-bridge.ps1 -Years 2024 -Configuration Debug
   busy. **Revit** tools run one at a time on the UI thread through the ExternalEvent; a second Revit call
   while one is in flight gets `BUSY` immediately (with `running_tool`, `running_sec`). The gateway waits and
   asks again for up to 15 s, because the caller of the running one may have left.
-* A caller that cancels or disconnects is not noticed: a call that Revit has not started yet can still start until
-  its `timeout_sec` is over.
+* A caller that cancels or disconnects is noticed within half a second (`PeekNamedPipe`): a call that Revit has not started yet is cancelled and
+  never runs. One that has started runs to its end.
 * A modal dialog keeps Revit from starting any call. When one and the same dialog stands in the way of a waiting call for
   10 s without a break, the call is cancelled and never runs: `MODAL_BLOCKED` with `details.started=false` and the title of
   the dialog (`ModalDialogs`: Revit's main window is disabled; a window with a progress bar does not count). The Bridge does
@@ -141,22 +141,23 @@ joining an end within the tolerance changed it), an end that was connected when 
 
 **What Revit calculates for a pipe or duct network.** `Connector.Direction`, `Flow` and `PressureDrop`, the flow of a system and parameters such as
 `RBS_DUCT_FLOW_PARAM` or `RBS_VELOCITY` are results (`Contracts/Bridge/Mep/MepCalculated.cs` has the list). Asked for one while it calculates, Revit 2024
-waited for itself for ever: no CPU, no answer, everything unsaved lost. Two things keep that away:
+waited for itself for ever: no CPU, no answer, everything unsaved lost. It calculates in the background after a change, 22 s after 834 deleted fittings, while
+its main thread is idle. An edit that starts meanwhile can hang it in the same way at the next read. Revit tells it itself: `Document.IsBackgroundCalculationInProgress()`
+answers at once, on the main thread only. So:
 
-- **The calculation stands still during a change.** After some batches of new fittings the calculation in the background never ended, so that the first click on
-  a duct hung Revit. `Tools/NetworkPause.cs` puts `CalculationLevel` of all duct and pipe system types to None as the first action of a transaction and back
-  as the last one, so one undo or a rollback covers both (`InOwnTransactions` = true: three transactions in one group instead). Used by `model_create_elements`,
-  `model_set_values` and `model_transform_elements` when a pipe, duct, fitting, terminal, piece of equipment, insulation or system is changed, or something they
-  hang on. Decisions and notes are in `Contracts/Bridge/Mep/CalculationPause.cs`: a type that is read-only or, in a workshared model, not checked out to the
-  user is left out with a note, the central model is never asked; the level of each type is read again after the commit. A new tool that changes networks passes
-  `NetworkPause.For(...)` to `ModelEdit.Run`.
+- **Calls wait for the end.** `Contracts/Bridge/Mep/QuietRules.cs` has the rule of each tool, `QuietWork.cs` the wait: the call asks on Revit's thread, gives
+  the thread back and asks again every 400 ms, 90 s at most and never more than two thirds of its `timeout_sec`; the gateway gives these tools 90 s more. It
+  counts as not started meanwhile and can be cancelled. An edit (`Must`) that sees no end is answered with BUSY and does not start. `doc_save`, `doc_close`,
+  `doc_export`, `view_activate`, `view_export_image` and `selection_set` (`Before`) go on then. A read (`OnDemand`) is not delayed unless it comes to a calculated
+  value; then it ends, waits and runs again from its start. The log has every wait, the answer those over 3 s: `waited`.
 - **Nobody asks too early.** No code of the Bridge names a result (`CalculatedFlowGuardTests` scans the source), and when a caller does,
-  `Tools/NetworkCalculation.cs` decides: not inside a transaction, and not within 60 seconds of a change of that document by anybody (`DocumentChanged`, except
-  changes of notes, tags, dimensions and views only; also after a call that was rolled back). It is decided once per call, and by the name: `get_Parameter` already
-  waits, before anybody asks for the value. So in that minute `ParameterReader` neither looks up a display name nor goes through all parameters on an element of a
-  network, but takes the list that Revit has for the category (`Tools/QuietParameters.cs`), without the results and without what only the family has. Such a field
-  is null and a note says when to ask again; the other fields of the call are there. A filter, `group_by` or total on it, `schedule_read`, `schedule_create` and
-  `view_activate` of a schedule with such a column end with BUSY.
+  `Tools/NetworkCalculation.cs` decides: not inside a transaction, not after a change of the same call, not while Revit calculates. That matters when the wait
+  saw no end. It is decided by the name: `get_Parameter` already waits, before anybody asks for the value. So `ParameterReader` then neither looks up a display
+  name nor goes through all parameters on an element of a network, but takes the list that Revit has for the category (`Tools/QuietParameters.cs`), without the
+  results and without what only the family has. Such a field is null and a note says so; the other fields of the call are there. A filter, `group_by` or
+  total on it and `schedule_read` of a schedule with such a column end with BUSY.
+- **A change ends in one place.** `ModelEdit.End` commits, rolls back and assimilates for every transaction of the Bridge; what has to happen before or after
+  that goes there.
 
 The side of a tee comes from what is connected (`Contracts/Bridge/Mep/MepFlow.cs`: roles of equipment and terminals, read once by `Tools/MepFlowReader.cs` before
 the first change, and the system classification).
@@ -208,7 +209,7 @@ it is not refused where they are missing: `TellCopy` adds `on_copy` when grant a
   depth-limited nesting, 30 s per call for all member paths (checked between evaluations; a started Revit call cannot be
   interrupted).
 * Per field `{value, type}` or `{error:{code, message}}` with `invalid_path`, `not_found`, `member_not_allowed`, `threw`,
-  `null`, `budget_exceeded`, `calculating` (a flow or pressure within 60 seconds of a change); one failed field never fails the call. The result adds `member_paths_note` (units).
+  `null`, `budget_exceeded`, `calculating` (a flow or pressure while Revit calculates it); one failed field never fails the call. The result adds `member_paths_note` (units).
 * Code: `src/RevitAgent.Contracts/Bridge/MemberPaths.cs` (parser + policy, pure BCL, linked as source like
   `CommandSafety.cs`; tested without Revit in `tests/RevitAgent.Tests/Bridge/MemberPathTests.cs`) and
   `src/RevitAgent.Bridge/Tools/MemberReader.cs` (reflection and converters). `RevitApiMembersTests` checks the policy against the

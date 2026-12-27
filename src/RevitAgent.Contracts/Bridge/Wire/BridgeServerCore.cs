@@ -6,9 +6,11 @@ namespace RevitAgent.Contracts.Bridge.Wire
     using System.Globalization;
     using System.IO;
     using System.IO.Pipes;
+    using System.Runtime.InteropServices;
     using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
+    using Microsoft.Win32.SafeHandles;
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>Where a Bridge tool runs.</summary>
@@ -62,7 +64,8 @@ namespace RevitAgent.Contracts.Bridge.Wire
 
         object? RunImmediate(string tool, WireObject args, BridgeServerCore server);
 
-        IBridgeWork Schedule(string tool, WireObject args);
+        /// <param name="timeout">After this the caller is answered; the work must have had its time before.</param>
+        IBridgeWork Schedule(string tool, WireObject args, TimeSpan timeout);
 
         /// <summary>Maps an unexpected exception (e.g. a Revit API exception) to an error. Must not leak stack traces.</summary>
         BridgeToolException MapException(string tool, Exception exception);
@@ -320,7 +323,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
                         break;
                     }
 
-                    var response = await HandleRequestAsync(request).ConfigureAwait(false);
+                    var response = await HandleRequestAsync(request, () => CallerLeft(pipe)).ConfigureAwait(false);
                     await WireFraming.WriteFrameAsync(pipe, response, token).ConfigureAwait(false);
                 }
             }
@@ -344,7 +347,8 @@ namespace RevitAgent.Contracts.Bridge.Wire
         }
 
         /// <summary>Handles one request JSON and returns the response JSON. Never throws.</summary>
-        public async Task<string> HandleRequestAsync(string requestJson)
+        /// <param name="callerLeft">Whether nobody waits for the answer any more; a call that Revit has not started is then cancelled.</param>
+        public async Task<string> HandleRequestAsync(string requestJson, Func<bool>? callerLeft = null)
         {
             Interlocked.Increment(ref _requestCount);
             var sw = Stopwatch.StartNew();
@@ -400,7 +404,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 timeoutSec = Math.Min(timeoutSec, BridgeWire.MaxTimeoutSec);
 
                 _log.Info("-> " + tool + " id=" + id + " args=" + Clip(WireJson.Serialize(args), LogArgsChars));
-                var result = await ExecuteAsync(tool, args, TimeSpan.FromSeconds(timeoutSec)).ConfigureAwait(false);
+                var result = await ExecuteAsync(tool, args, TimeSpan.FromSeconds(timeoutSec), callerLeft).ConfigureAwait(false);
                 response = WireJson.Serialize(new WireObject { { "id", id }, { "ok", true }, { "result", result } });
                 _log.Info("<- " + tool + " id=" + id + " ok " + sw.ElapsedMilliseconds + " ms, " + response.Length + " chars");
             }
@@ -450,14 +454,14 @@ namespace RevitAgent.Contracts.Bridge.Wire
             return response;
         }
 
-        private async Task<object?> ExecuteAsync(string tool, WireObject args, TimeSpan timeout)
+        private async Task<object?> ExecuteAsync(string tool, WireObject args, TimeSpan timeout, Func<bool>? callerLeft)
         {
             switch (_executor.GetKind(tool))
             {
                 case BridgeToolKind.Immediate:
                     return _executor.RunImmediate(tool, args, this);
                 case BridgeToolKind.Revit:
-                    return await RunOnRevitAsync(tool, args, timeout).ConfigureAwait(false);
+                    return await RunOnRevitAsync(tool, args, timeout, callerLeft).ConfigureAwait(false);
                 default:
                     throw new BridgeToolException(
                         GatewayErrorCodes.NotFound,
@@ -466,7 +470,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
             }
         }
 
-        private async Task<object?> RunOnRevitAsync(string tool, WireObject args, TimeSpan timeout)
+        private async Task<object?> RunOnRevitAsync(string tool, WireObject args, TimeSpan timeout, Func<bool>? callerLeft)
         {
             long generation;
             string running;
@@ -497,7 +501,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
             IBridgeWork work;
             try
             {
-                work = _executor.Schedule(tool, args);
+                work = _executor.Schedule(tool, args, timeout);
             }
             catch
             {
@@ -519,12 +523,13 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 try
                 {
                     var delay = Task.Delay(timeout, delayCts.Token);
-                    var dialog = DialogInTheWayAsync(work, delayCts.Token);
+                    var dialog = InVainAsync(work, callerLeft, delayCts.Token);
                     var finished = await Task.WhenAny(work.Completion, delay, dialog).ConfigureAwait(false);
                     if (finished == dialog && work.TryCancelIfNotStarted())
                     {
                         ReleaseBusy(generation);
-                        var title = await dialog.ConfigureAwait(false);
+                        var title = await dialog.ConfigureAwait(false)
+                            ?? throw new BridgeToolException(GatewayErrorCodes.Timeout, "The caller of '" + tool + "' left before Revit started it, so it did NOT run.", new WireObject { { "started", false } });
                         throw new BridgeToolException(
                             GatewayErrorCodes.ModalBlocked,
                             "Revit shows the dialog '" + title + "' and runs no call until it is closed, so '" + tool + "' was cancelled and did NOT run. " +
@@ -578,23 +583,38 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 new WireObject { { "started", true } });
         }
 
-        /// <summary>Ends with the title of the dialog that kept Revit from starting the work for <see cref="ModalGrace"/>; until then, and for work that has started, it does not end.</summary>
-        private async Task<string> DialogInTheWayAsync(IBridgeWork work, CancellationToken token)
+        /// <summary>
+        /// Ends when the work waits in vain: with the title of the dialog that kept Revit from starting it for <see cref="ModalGrace"/>, or with null when
+        /// its caller has left. Until then, and while the work runs, it does not end. Work that has started can wait again (<see cref="Mep.QuietWork{TApp}"/>).
+        /// </summary>
+        private async Task<string?> InVainAsync(IBridgeWork work, Func<bool>? callerLeft, CancellationToken token)
         {
             long? window = null;
             var since = Stopwatch.StartNew();
-            while (ModalDialog is { } look && !work.Started)
+            var look = ModalDialog;
+            while (look != null || callerLeft != null)
             {
                 await Task.Delay(ModalPoll, token).ConfigureAwait(false);
-                (long Window, string Title)? now;
+                if (work.Started)
+                {
+                    window = null;
+                    continue;
+                }
+
+                if (callerLeft?.Invoke() == true)
+                {
+                    return null;
+                }
+
+                (long Window, string Title)? now = null;
                 try
                 {
-                    now = look();
+                    now = look?.Invoke();
                 }
                 catch (Exception ex)
                 {
                     _log.Error("Could not look for a modal dialog", ex);
-                    break;
+                    look = null;
                 }
 
                 if (now?.Window != window)
@@ -612,6 +632,23 @@ namespace RevitAgent.Contracts.Bridge.Wire
             await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
             return string.Empty;
         }
+
+        /// <summary>A pipe only tells by itself that the other end is gone when it is read or written.</summary>
+        private static bool CallerLeft(PipeStream pipe)
+        {
+            try
+            {
+                return !PeekNamedPipe(pipe.SafePipeHandle, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is IOException)
+            {
+                return true; // closed or broken on this side
+            }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PeekNamedPipe(SafePipeHandle pipe, IntPtr buffer, uint size, IntPtr read, IntPtr available, IntPtr left);
 
         private void ReleaseBusy(long generation)
         {

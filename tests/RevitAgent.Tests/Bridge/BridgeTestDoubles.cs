@@ -82,7 +82,7 @@ internal sealed class FakeRevitThread : IDisposable
     }
 }
 
-/// <summary>Same state machine as the add-in's RevitWorkItem (Pending → Running → Done, or Cancelled).</summary>
+/// <summary>Same state machine as QuietWork without its wait (Pending → Running → Done, or Cancelled).</summary>
 internal sealed class FakeWork : IBridgeWork
 {
     private readonly Func<object?> _work;
@@ -151,7 +151,7 @@ internal sealed class FakeExecutor : IBridgeExecutor
     public object? RunImmediate(string tool, WireObject args, BridgeServerCore server) =>
         new WireObject { { "pong", true }, { "busy_tool", server.BusyTool } };
 
-    public IBridgeWork Schedule(string tool, WireObject args)
+    public IBridgeWork Schedule(string tool, WireObject args, TimeSpan timeout)
     {
         var work = new FakeWork(() => tool switch
         {
