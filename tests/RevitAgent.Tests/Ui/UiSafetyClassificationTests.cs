@@ -266,6 +266,7 @@ public class UiSafetyClassificationTests
                 ExtendedWindowStyle = 0x08000080, // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
             });
             var box = textBox(dialog.Handle);
+            var controls = new List<Forms.Control>();
             if (box is UIElement element)
             {
                 var panel = new StackPanel();
@@ -278,7 +279,7 @@ public class UiSafetyClassificationTests
             }
             else
             {
-                var controls = new List<Forms.Control> { new Forms.Label { Text = "Warning" }, new Forms.Button { Text = "OK" }, new Forms.Button { Text = "Cancel" } };
+                controls.AddRange([new Forms.Label { Text = "Warning" }, new Forms.Button { Text = "OK" }, new Forms.Button { Text = "Cancel" }]);
                 if (box is Forms.Control control)
                 {
                     controls.Add(control);
@@ -291,6 +292,10 @@ public class UiSafetyClassificationTests
             var window = UiFixTests.Win(dialog.Handle, title, cls: "#32770");
             refusal = await UiFixTests.InAction(op => Record.Exception(() => UiSafety.EnsureActionAllowed(op, window)));
             answer = await Task.Run(() => RevitReadiness.VerdictOf(title, DialogInspector.Inspect(Win32Windows.Describe(dialog.Handle)!, TimeSpan.FromSeconds(5))));
+
+            // Nothing else holds the controls, and WinForms destroys the window of a collected one: in a full Release run on 2026-12-27 the
+            // dialog was empty before it was read, and nothing was left to refuse.
+            controls.ForEach(c => c.Dispose());
         });
         return (refusal?.Message, answer!);
     }
