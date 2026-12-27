@@ -70,6 +70,23 @@ public class InstanceTurnTests
         Assert.Equal(0.1, check.Angles); // the slope of a pipe is still compared more exactly
     }
 
+    [Theory]
+    [InlineData(0, -1, 0)] // as it is drawn: the front to -y
+    [InlineData(1, 0, 90)]
+    [InlineData(0, 1, 180)]
+    [InlineData(-1, 0, 270)]
+    public void AWall_GivesTheRotationWithWhichTheFrontLooksOutOfIt(double x, double y, double degrees)
+    {
+        Assert.Equal(degrees, InstanceTurn.OfWall(x, y));
+        Assert.Equal(degrees, InstanceTurn.OfWall(x + 1e-9, y - 1e-9)); // never 360
+        Assert.True(InstanceTurn.IsSame(degrees - 360, InstanceTurn.OfWall(x, y)));
+        Assert.True(InstanceTurn.IsSame(degrees + 0.9, InstanceTurn.OfWall(x, y)));
+        Assert.False(InstanceTurn.IsSame(degrees + 180, InstanceTurn.OfWall(x, y)));
+
+        // The same as the heading of the x axis that model_create_elements gives a family on that face: up x normal.
+        Assert.Equal(0, InstanceTurn.Left(degrees, InstanceTurn.Heading(-y, x, false)!.Value), 6);
+    }
+
     [Fact]
     public void Heading_OfAnAxisThatPointsUp_IsNotKnown() => Assert.Null(InstanceTurn.Heading(0, 1e-9, false));
 

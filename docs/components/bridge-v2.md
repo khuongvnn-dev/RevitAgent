@@ -141,7 +141,8 @@ the host face, and nothing else. A property that an item gives and nothing uses 
 **Family instances.** `Tools/InstanceTurner.cs` turns by `rotation` until the measured heading of the x axis is the asked one, or refuses (`Contracts/Bridge/Checks/InstanceTurn.cs`).
 `Tools/InstanceHost.cs` finds the wall, floor, ceiling or roof for a family made for a face or a host when `element` is missing (`FaceNear.cs`: within 100 mm, or in the wall), and turns a
 family in a wall over when its body stands on the other side than its point. Of the families that are only based on a work plane
-just sockets, switches and the like look for a wall; the others stay on their plane. `Tools/BeamJoins.cs` measures the body of a beam
+just sockets, switches and the like look for a wall; the others stay on their plane. Of those made for a face only these and lamps go on a wall by themselves
+(`FaceNear.SeeksWall`); the rest lies on a level face in reach or on the plane of its level. `Tools/BeamJoins.cs` measures the body of a beam
 beside its asked ends, because Revit can lengthen the body and leave the location line as it was; `join`: false disallows the join at both ends (`BeamEnds.cs`). A corner of beams alone may be as long as
 the other beam is wide, and an end at a column or in another beam may be short by what that one holds back. `HostFaces.cs` reads the faces of a
 host once per item, in `model_check` once for all items.

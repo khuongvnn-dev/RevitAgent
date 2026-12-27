@@ -365,7 +365,10 @@ namespace RevitAgent.Bridge.Tools
                     + ": pass the id of the host as 'element'.");
             }
 
-            InstanceTurner.Allow(item, symbol, host is Wall ? 0 : (double?)null);
+            if (!(host is Wall) || InstanceHost.IsOpening(symbol))
+            {
+                InstanceTurner.Allow(item, symbol, host is Wall ? 0 : (double?)null);
+            }
 
             // In a wall the point is projected onto the axis, and the family stands on or beside the axis.
             var axis = ((host as Wall)?.Location as LocationCurve)?.Curve;
@@ -388,6 +391,7 @@ namespace RevitAgent.Bridge.Tools
                 if (!InstanceHost.IsOpening(symbol))
                 {
                     InstanceHost.FaceThePoint(item, instance, (Wall)host, points[0]);
+                    InstanceTurner.AllowOnWall(item, symbol, InstanceHost.SideOf(instance, (Wall)host) ?? item.Place.Side);
                 }
 
                 if (IsCategory(symbol, BuiltInCategory.OST_Windows) && sill < Millimeter && !Sets(item, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM))
@@ -438,7 +442,15 @@ namespace RevitAgent.Bridge.Tools
                 var across = XYZ.BasisZ.CrossProduct(normal); // horizontal, so the family stands upright on a wall
                 if (count == 1)
                 {
-                    InstanceTurner.Allow(item, symbol, normal.Z);
+                    if (InstanceTurn.IsVertical(normal.Z))
+                    {
+                        InstanceTurner.AllowOnWall(item, symbol, normal);
+                    }
+                    else
+                    {
+                        InstanceTurner.Allow(item, symbol, normal.Z);
+                    }
+
                     item.Place.Normal = normal;
                 }
 
@@ -754,15 +766,16 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The face of <paramref name="host"/> nearest to the points, with the points projected onto it.</summary>
-        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(CreateItem item, Element host, List<XYZ> points) => NearestFace(item.Faces, host, points)
+        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(CreateItem item, Element host, List<XYZ> points) => NearestFace(item.Faces, host, points, item.Place.Flat)
             ?? throw ToolArgs.Invalid("Element " + Ids.Of(host.Id) + " has no face opposite the point(s). Pass a wall, floor, ceiling or roof as 'element' and points beside it; on a wall also pass 'elevation' or z.");
 
         /// <summary>The same; null when no face lies opposite all points.</summary>
-        internal static (Face Face, List<IntersectionResult> Hits)? NearestFace(HostFaces faces, Element host, List<XYZ> points)
+        internal static (Face Face, List<IntersectionResult> Hits)? NearestFace(HostFaces faces, Element host, List<XYZ> points, bool onlyLevel = false)
         {
             var nearest = faces.Of(host)
                 .Select(f => (Face: f, Hits: points.Select(p => f.Project(p)).ToList()))
                 .Where(x => x.Hits.All(h => h != null))
+                .Where(x => !onlyLevel || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) > 0.9999)
                 .Where(x => !(host is Wall) || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) < Parallel) // points without z lie at the foot of a wall, on its bottom face
                 .OrderBy(x => x.Hits.Max(h => h.Distance))
                 .FirstOrDefault();

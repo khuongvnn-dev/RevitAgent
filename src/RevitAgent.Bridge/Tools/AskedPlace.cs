@@ -73,6 +73,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Why a family made for a face has none.</summary>
         public string? NoFace { get; set; }
 
+        /// <summary>The family lies on a level face of <see cref="Found"/>: the edge of a slab is not meant.</summary>
+        public bool Flat { get; set; }
+
         /// <summary>The normal of the face a family was put on.</summary>
         public XYZ? Normal { get; set; }
 

@@ -24,11 +24,45 @@ namespace RevitAgent.Bridge.Tools
             var refusal = InstanceTurn.Refusal(symbol.Family.FamilyPlacementType.ToString(), InstanceHost.IsOpening(symbol), normalZ);
             if (refusal != null && !InstanceTurn.IsNone(degrees))
             {
-                throw ToolArgs.Invalid("'" + Find.TypeName(symbol) + "' cannot be turned by " + degrees.ToString(System.Globalization.CultureInfo.InvariantCulture) + " degrees: " + refusal);
+                throw Refused(symbol, degrees, refusal);
             }
 
             item.Place.Turn = refusal == null ? degrees : (double?)null;
         }
+
+        /// <summary>
+        /// The same for what hangs on a wall. The wall gives its direction, so 'rotation' is accepted when it says the same, and refused with the right
+        /// number when it does not.
+        /// </summary>
+        /// <param name="outward">The way out of the wall on the side of the family; null when that is not known.</param>
+        public static void AllowOnWall(CreateItem item, FamilySymbol symbol, XYZ? outward)
+        {
+            item.Place.Turn = null;
+            if (!(item.Number(Property) is { } degrees))
+            {
+                return;
+            }
+
+            var given = outward == null ? (double?)null : InstanceTurn.OfWall(outward.X, outward.Y);
+            if (given is { } same && InstanceTurn.IsSame(degrees, same))
+            {
+                return;
+            }
+
+            var told = given == null ? string.Empty : " On this side the wall gives " + given.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".";
+            if (!InstanceTurn.IsNone(degrees))
+            {
+                throw Refused(symbol, degrees, InstanceTurn.Refusal(symbol.Family.FamilyPlacementType.ToString(), false, 0) + told);
+            }
+
+            if (given != null)
+            {
+                item.Notes.Add("rotation 0 not used: the wall gives the direction." + told);
+            }
+        }
+
+        private static BridgeToolException Refused(FamilySymbol symbol, double degrees, string why) =>
+            ToolArgs.Invalid("'" + Find.TypeName(symbol) + "' cannot be turned by " + degrees.ToString(System.Globalization.CultureInfo.InvariantCulture) + " degrees: " + why);
 
         /// <summary>The direction for the x axis of a family on a face that is not upright, or on a level plane.</summary>
         public static XYZ Direction(CreateItem item, XYZ normal)
@@ -79,10 +113,16 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var placement = f.Symbol.Family.FamilyPlacementType;
-            var normalZ = placement == FamilyPlacementType.WorkPlaneBased ? f.GetTransform().BasisZ.Z : placement == FamilyPlacementType.OneLevelBasedHosted && f.Host is Wall ? 0 : (double?)null;
+            var wall = placement == FamilyPlacementType.OneLevelBasedHosted ? f.Host as Wall : null;
+            var normal = placement == FamilyPlacementType.WorkPlaneBased ? f.GetTransform().BasisZ : wall != null ? InstanceHost.SideOf(f, wall) : null;
+            var normalZ = wall != null ? 0 : normal?.Z;
             if (InstanceTurn.Refusal(placement.ToString(), InstanceHost.IsOpening(f.Symbol), normalZ) is not { } refusal)
             {
                 InstanceTurn.CompareDesign(check, asked, Heading(f));
+            }
+            else if (!InstanceTurn.IsNone(asked) && normal != null && !InstanceHost.IsOpening(f.Symbol))
+            {
+                InstanceTurn.CompareDesign(check, asked, InstanceTurn.OfWall(normal.X, normal.Y));
             }
             else if (!InstanceTurn.IsNone(asked))
             {
