@@ -68,6 +68,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Found(wall, new Finding(OuterSideText.Inside, 1) { More = facts });
             }
 
+            foreach (var (member, atStart, by, facts) in OuterFaceCheck.Run(run, levels.Select(l => l.ProjectElevation), result))
+            {
+                Found(member, new Finding(OuterFaces.Problem, 1) { By = by, More = facts, Mark = atStart ? " start" : " end" });
+            }
+
             foreach (var level in Fold.By(farRuns, largest: true))
             {
                 result.Add(10, "runs_far_from_level " + level.Key + ":" + level.Count, () => new WireObject
