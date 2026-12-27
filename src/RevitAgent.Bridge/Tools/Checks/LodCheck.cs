@@ -124,7 +124,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 IsPlaceholder = e is Pipe { IsPlaceholder: true } || e is Duct { IsPlaceholder: true },
                 IsSolid = e is DirectShape,
                 NoCategoryMeaning = CheckRun.Is(e, BuiltInCategory.OST_GenericModel),
-                HasMaterial = e.GetMaterialIds(false).Count > 0,
+                HasMaterial = e.GetMaterialIds(false).Count > 0 || HangerStandIn.HasMaterial(e),
                 HasLevelOrHost = run.Belonging.HasPlace(e),
                 InWall = HostLevelCheck.InWall(run, e),
                 ReachesTop = HostLevelCheck.ReachesTop(run, e),

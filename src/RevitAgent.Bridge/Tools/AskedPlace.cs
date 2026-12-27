@@ -52,6 +52,12 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>New openings, each with its host and the hole it was to become.</summary>
         public List<(ElementId Opening, ElementId Host, Hole Hole)> Holes { get; } = new List<(ElementId Opening, ElementId Host, Hole Hole)>();
 
+        /// <summary>What new hangers reach into, and how far, in words.</summary>
+        public List<(ElementId Hanger, string With, string Into, string? Because)> Hits { get; } = new List<(ElementId Hanger, string With, string Into, string? Because)>();
+
+        /// <summary>New hangers without a solid, so nobody knows what they reach into.</summary>
+        public HashSet<ElementId> NotCompared { get; } = new HashSet<ElementId>();
+
         /// <summary>A new chain of dimensions with the references it holds on to.</summary>
         public (DimensionPlan Plan, DimensionReferences Finder)? Chain { get; set; }
 

@@ -63,6 +63,12 @@ namespace RevitAgent.Bridge.Tools
             return overhead;
         }
 
+        /// <summary>The parts of a line that lie inside a floor: in its build-up they rest on what is below and need no hanger.</summary>
+        public List<LeftOut> InFloors(Overhead overhead) => overhead.InsideParts
+            .Where(p => _hosts[p.Host].Element is Floor)
+            .Select(p => (Part: p, _hosts[p.Host].Element, _hosts[p.Host].Source))
+            .Select(p => new LeftOut(p.Part.From, p.Part.To, "inside floor " + Ids.Of(p.Element.Id) + (p.Source.Link == null ? string.Empty : " (link '" + p.Source.Doc.Title + "')") + ", which carries it", false)).ToList();
+
         /// <summary>The underside of the host that carries a hanger at <paramref name="at"/>; null when there is none in reach, or when the run is inside one.</summary>
         public (double Z, Element Host, ModelSource Source)? Underside(P3 at, out bool inside)
         {

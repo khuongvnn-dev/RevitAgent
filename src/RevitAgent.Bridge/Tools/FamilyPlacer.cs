@@ -60,6 +60,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>An instance of the same family; each size may have a type of its own.</summary>
         public bool IsSame(Element e) => (e as FamilyInstance)?.Symbol.Family.Id == _symbol.Family.Id;
 
+        /// <summary>An instance of exactly this type.</summary>
+        public bool IsSameType(Element e) => (e as FamilyInstance)?.Symbol.Id == _symbol.Id;
+
         /// <summary>
         /// Places one instance for a moment and changes its length parameters one after the other. Everything is undone, only what was
         /// measured stays.

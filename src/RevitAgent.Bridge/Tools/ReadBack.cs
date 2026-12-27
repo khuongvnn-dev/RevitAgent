@@ -45,6 +45,7 @@ namespace RevitAgent.Bridge.Tools
             { "inline_part", MepReadBack.InlinePart },
             { "insulation", MepReadBack.Insulation },
             { "mep_type", MepReadBack.Type },
+            { "hanger", CreateHangerKind.Compare },
             { CreateOpeningKind.Opening, CreateOpeningKind.Compare },
             { CreateDimensionKind.Dimension, CreateDimensionKind.Compare },
             { CreateRoomKind.Room, CreateRoomKind.Compare },
