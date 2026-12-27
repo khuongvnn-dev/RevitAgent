@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.IO;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -117,8 +118,8 @@ namespace RevitAgent.Bridge.Tools
                 Document? editor = null;
                 try
                 {
-                    // The file name becomes the family's name, so only characters a file cannot have are replaced.
-                    var path = Path.Combine(folder, string.Join("_", family.Name.Split(Path.GetInvalidFileNameChars())) + ".rfa");
+                    // The file name becomes the family's name, so only what a file cannot have is replaced.
+                    var path = Path.Combine(folder, FileNames.Valid(family.Name) + ".rfa");
                     editor = doc.EditFamily(family);
                     editor.SaveAs(path, new SaveAsOptions { OverwriteExistingFile = true, MaximumBackups = 1 });
                     row["path"] = path;

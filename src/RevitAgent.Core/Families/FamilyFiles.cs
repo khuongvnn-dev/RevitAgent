@@ -139,7 +139,7 @@ public sealed class FamilyFiles
 
             var key = Key(file.Key, YearOf(pid));
             var folder = Path.Combine(Folder, key);
-            string Target(string name) => Path.Combine(folder, string.Join("_", name.Split(Path.GetInvalidFileNameChars())) + ".rfa");
+            string Target(string name) => Path.Combine(folder, FileNames.Valid(name) + ".rfa"); // as the Bridge names it
             var missing = file.Select(i => Text(i, "name")!).Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !File.Exists(Target(n))).ToList();
             if (missing.Count > 0)
             {

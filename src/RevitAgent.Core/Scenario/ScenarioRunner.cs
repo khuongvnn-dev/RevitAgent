@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.Revit;
@@ -486,7 +487,7 @@ public sealed class ScenarioRunner
         }
         else
         {
-            copy = Path.Combine(ctx.RunDir, Path.GetFileName(source));
+            copy = Path.Combine(ctx.RunDir, FileNames.NoDevice(Path.GetFileName(source)));
             File.Copy(source, copy, overwrite: false);
         }
 
@@ -1865,7 +1866,7 @@ public sealed class ScenarioRunner
         }
 
         var r = sb.ToString().Trim('.', '-');
-        return r.Length == 0 ? "step" : ResultFields.Clip(r, 80).TrimEnd('…');
+        return r.Length == 0 ? "step" : FileNames.NoDevice(ResultFields.Clip(r, 80).TrimEnd('…'));
     }
 
     public static bool IsUnder(string path, string root)

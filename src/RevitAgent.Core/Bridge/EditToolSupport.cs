@@ -478,6 +478,7 @@ public static class EditToolSupport
         }
 
         var full = FullPath(target, "save_as");
+        UiPaths.RefuseDevice(full, target);
         if (Path.GetExtension(full).ToLowerInvariant() is not (".rvt" or ".rfa"))
         {
             throw GatewayException.Validation($"'save_as' must end in .rvt (or .rfa for a family): {target}");

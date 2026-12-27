@@ -133,20 +133,21 @@ public class FamilyToolTests
         await using var sp = Build(out var paths, new Places([], []), 5, (tool, args) => Answer(tool, args, name => new { name, path = "x" }), requests, out var bridge);
         _copy = Path.Combine(paths.RunsDir, "r1", "model.rvt");
 
-        object call = new { items = new object[] { new { kind = "family", path = model, name = "Low/Table" }, new { kind = "family", path = @"C:\F\Chair.rfa" } } };
+        object call = new { items = new object[] { new { kind = "family", path = model, name = "Low/Table" }, new { kind = "family", path = @"C:\F\Chair.rfa" }, new { kind = "family", path = model, name = "Aux" } } };
         Assert.False((await Invoke(sp, "model_create_elements", call)).IsError);
         Assert.False((await Invoke(sp, "model_create_elements", call)).IsError);
         await bridge;
 
         Assert.Equal(["doc_info", "family_read", "model_create_elements", "doc_info", "model_create_elements"], requests.Select(r => r.Tool)); // taken out once
         var read = requests.ElementAt(1).Args;
-        Assert.Equal("Low/Table", Assert.Single(read.GetProperty("export").EnumerateArray()).GetString());
+        Assert.Equal(["Low/Table", "Aux"], read.GetProperty("export").EnumerateArray().Select(e => e.GetString()));
         foreach (var create in requests.Where(r => r.Tool == "model_create_elements"))
         {
             var items = create.Args.GetProperty("items");
             Assert.Equal(Path.Combine(read.GetProperty("folder").GetString()!, "Low_Table.rfa"), items[0].GetProperty("path").GetString());
             Assert.False(items[0].TryGetProperty("name", out _));
             Assert.Equal(@"C:\F\Chair.rfa", items[1].GetProperty("path").GetString());
+            Assert.Equal("_Aux.rfa", Path.GetFileName(items[2].GetProperty("path").GetString())); // Aux.rfa would be a device of Windows
         }
     }
 
@@ -214,7 +215,11 @@ public class FamilyToolTests
 
         var folder = Directory.CreateDirectory(args.GetProperty("folder").GetString()!).FullName;
         var rows = args.GetProperty("export").EnumerateArray().Select(n => exported(n.GetString()!)).ToArray();
-        File.WriteAllText(Path.Combine(folder, "Low_Table.rfa"), "family");
+        foreach (var name in new[] { "Low_Table.rfa", "_Aux.rfa" })
+        {
+            File.WriteAllText(Path.Combine(folder, name), "family");
+        }
+
         return JsonSerializer.Serialize(new { title = "copy", families = Array.Empty<object>(), exported = rows });
     }
 

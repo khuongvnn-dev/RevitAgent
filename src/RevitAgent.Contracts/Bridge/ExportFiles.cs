@@ -29,11 +29,14 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>How long a file name may be in <paramref name="folder"/>, without the extension: <paramref name="wished"/>, or less in a deep folder. Below 1: no file fits.</summary>
         public static int NameLength(string folder, int wished) => Math.Min(wished, LongestPath - folder.Length - Extra);
 
-        /// <summary><paramref name="text"/> as a valid file name of at most <paramref name="length"/> characters: Revit fails on long paths.</summary>
+        /// <summary>
+        /// <paramref name="text"/> as a valid file name of at most <paramref name="length"/> characters, because Revit fails on long paths;
+        /// one more when Windows takes it for a device (<see cref="FileNames"/>).
+        /// </summary>
         public static string FileName(string text, int length)
         {
             var valid = string.Join("_", text.Split(InvalidChars)).Trim();
-            return valid.Length > length ? valid.Substring(0, Math.Max(length, 0)).Trim() : valid;
+            return FileNames.NoDevice(valid.Length > length ? valid.Substring(0, Math.Max(length, 0)).Trim() : valid);
         }
 
         /// <summary>
