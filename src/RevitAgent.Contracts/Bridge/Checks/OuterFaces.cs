@@ -43,6 +43,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Curved = "not a straight member";
         public const string Carries = "carries something outside: a roof, a floor or another member";
         public const string Hidden = "a wall or a slab stands before the face";
+        public const string Bare = "the wall has no layer outside its structure";
 
         /// <summary>Farther out than this it may be meant.</summary>
         public const double Projection = 100 / 304.8;
@@ -57,6 +58,17 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private const double Above = 300 / 304.8; // rafters or battens between a purlin and the roof
 
         public static bool IsLevel(P3 from, P3 to) => Math.Abs((to - from).Unit().Z) <= Level;
+
+        /// <summary>
+        /// The outer face of the wall is its structure itself: one layer of concrete, or plaster on the inside only. A beam that is joined to it ends in
+        /// that face, and that is right.
+        /// </summary>
+        /// <param name="layers">From the real outside to the inside. Structure is what carries and lies in the core.</param>
+        public static bool IsBare(IEnumerable<(double Width, bool IsStructure)> layers)
+        {
+            var thick = layers.Where(l => l.Width > 0).ToList(); // a membrane has no thickness
+            return (thick.Count == 0 || thick[0].IsStructure) && !thick.SkipWhile(l => l.IsStructure).Any(l => l.IsStructure); // an outer leaf before the insulation is a facade
+        }
 
         /// <summary>The end that shows in the face of the wall on the side <paramref name="outside"/>; null when none does.</summary>
         /// <param name="body">The corners of the solids of the beam as Revit cut and joined them.</param>

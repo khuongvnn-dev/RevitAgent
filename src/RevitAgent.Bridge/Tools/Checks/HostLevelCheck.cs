@@ -149,9 +149,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 yield return new Finding(instance == null ? "no_level" : "no_level_and_no_host", 0);
             }
 
-            if (level != null && (whole == null || e is Wall) && FarFrom(run.Sources[0], e, level, levels) is { } far)
+            // Only by a level of its own: the one a fitting takes from the next run does not say where the fitting should be.
+            if ((whole == null || e is Wall) && LevelReader.LevelOf(e) is { } own && FarFrom(run.Sources[0], e, own, levels) is { } far)
             {
-                yield return new Finding("far_from_level", 1) { By = far, Of = level.Name };
+                yield return new Finding("far_from_level", 1) { By = far, Of = own.Name };
             }
 
             if (e is Wall wall)
