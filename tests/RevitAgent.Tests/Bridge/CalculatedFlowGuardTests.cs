@@ -53,6 +53,20 @@ public class CalculatedFlowGuardTests
         Assert.True(found.Count == 0, "Use ParameterReader.Lookup, Named or All instead:\n" + string.Join('\n', found));
     }
 
+    [Fact]
+    public void EveryToolThatChangesNetworks_PausesTheirCalculation()
+    {
+        foreach (var file in new[] { "EditTools.cs", "TransformTools.cs", "CreateTools.cs" })
+        {
+            Assert.Contains("NetworkPause.For(doc, ", Source(file), StringComparison.Ordinal);
+        }
+
+        var runs = Regex.Matches(Source("TransformTools.cs"), @"ModelEdit\.Run\(").Count;
+        var pauses = Regex.Matches(Source("TransformTools.cs"), @"\},?\s+Pause\(doc, ids\)\);").Count;
+        Assert.Equal(runs - 1, pauses); // all but the one that attaches walls
+        Assert.Contains("NetworkPause.Copied(source, type);", Source("CreateResourceKinds.cs"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("ends.FirstOrDefault(c => c.Direction == null)")]
     [InlineData("if (connector.Direction.ToString() == \"In\")")]

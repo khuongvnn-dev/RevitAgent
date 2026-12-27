@@ -159,6 +159,9 @@ public class RevitApiMembersTests(ITestOutputHelper output)
             var missing = MepCalculated.Categories.Except(EnumNames(file, "BuiltInCategory")).ToList();
             Assert.True(year == "2022" ? missing.Count <= 3 : missing.Count == 0, $"Revit {year} has no category {string.Join(", ", missing)}");
             output.WriteLine($"{year}: not there: {string.Join(", ", missing)}");
+            Assert.Contains(CalculationPause.None, EnumNames(file, "SystemCalculationLevel"));
+            Assert.Superset(new HashSet<string> { "OwnedByOtherUser", "OwnedByCurrentUser", "NotOwned" }, EnumNames(file, "CheckoutStatus"));
+            Assert.Superset(new HashSet<string> { "DeletedInCentral", "UpdatedInCentral", "NotYetInCentral" }, EnumNames(file, "ModelUpdatesStatus"));
         }
     }
 
