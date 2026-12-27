@@ -525,6 +525,7 @@
     <sys:String x:Key="Str_Act_ui_type">gõ chữ</sys:String>
     <sys:String x:Key="Str_Act_ui_wait">chờ màn hình thay đổi</sys:String>
     <sys:String x:Key="Str_Act_view_activate">mở một view</sys:String>
+    <sys:String x:Key="Str_Act_view_change">chỉnh view (vùng cắt, ẩn hiện)</sys:String>
     <sys:String x:Key="Str_Act_view_create">tạo view</sys:String>
     <sys:String x:Key="Str_Act_view_export_image">xuất ảnh một view</sys:String>
 

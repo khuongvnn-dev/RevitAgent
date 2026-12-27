@@ -13,7 +13,7 @@ public static class AgentInstructions
     private const string Source = """
 RevitAgent drives Autodesk Revit and its add-ins.
 Use the first that can do the job:
-A. A tool: model_query_elements / model_get_element read; model_set_values / model_create_elements / model_transform_elements change; doc_save, doc_export; macro_list / macro_run.
+A. A tool: model_query_elements / model_get_element read; model_set_values / model_create_elements / model_transform_elements / view_change change; doc_save, doc_export; macro_list / macro_run.
 B. A Revit or add-in command: macro_run run-revit-command / run-addin-command.
 C. The UI, only when A, B cannot: ui_snapshot (refs like e12 live until its next snapshot) or ui_screenshot, then ui_click / ui_type.
 Check the model and view_export_image; the UI can lie.

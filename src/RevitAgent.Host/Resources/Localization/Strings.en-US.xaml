@@ -525,6 +525,7 @@
     <sys:String x:Key="Str_Act_ui_type">typed text|type text</sys:String>
     <sys:String x:Key="Str_Act_ui_wait">waited for the screen|wait for the screen</sys:String>
     <sys:String x:Key="Str_Act_view_activate">opened a view|open a view</sys:String>
+    <sys:String x:Key="Str_Act_view_change">changed views (crop, visible things)|change views</sys:String>
     <sys:String x:Key="Str_Act_view_create">created views|create views</sys:String>
     <sys:String x:Key="Str_Act_view_export_image">exported a picture of a view|export a picture of a view</sys:String>
 

@@ -172,11 +172,13 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Puts a view on a sheet, centered on the point; a schedule by its top-left corner, because its size is only final after the commit.</summary>
-        private static Element PlaceView(CreateItem item)
+        private static Element PlaceView(CreateItem item) => Put(item, Find.View(item.Doc, item.Key("view")));
+
+        /// <summary>The same for a view that the item itself made.</summary>
+        internal static Element Put(CreateItem item, View view)
         {
             var doc = item.Doc;
             var sheet = Find.Sheet(doc, item.Key("sheet"));
-            var view = Find.View(doc, item.Key("view"));
             doc.Regenerate(); // a sheet or view made in this call has no extents yet
             var (min, max) = Paper(sheet);
             var given = item.Has("points");
@@ -225,7 +227,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The extents of the sheet's title block, else of whatever is on the sheet (zeros when it is empty), in sheet coordinates.</summary>
-        private static (XYZ Min, XYZ Max) Paper(ViewSheet sheet)
+        internal static (XYZ Min, XYZ Max) Paper(ViewSheet sheet)
         {
             var block = new FilteredElementCollector(sheet.Document).OwnedByView(sheet.Id).OfCategory(BuiltInCategory.OST_TitleBlocks).FirstElement();
             if (block?.get_BoundingBox(sheet) is { } box)

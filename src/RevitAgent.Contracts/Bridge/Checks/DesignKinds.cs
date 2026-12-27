@@ -48,6 +48,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "tag", Drawing },
             { "text", Drawing },
             { "dimension", Drawing },
+            { "schedule", Drawing },
         };
 
         private const string Drawing = "it belongs to a drawing, not to the building";
