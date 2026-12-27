@@ -150,7 +150,9 @@ host once per item, in `model_check` once for all items. `Tools/JoinOrders.cs` m
 foundations that another element cuts in a join, and for those that stood there and are cut by a new one (`also_changed`, with a count in `read_back`), the volume of the own solids is compared
 with the one before joins (`GetOriginalGeometry` of a family, length x height x thickness of a straight wall without openings, outline x thickness of a new floor). No body, or less than half,
 is a difference that names who holds it (`Contracts/Bridge/Checks/JoinOrder.cs`). What openings and slopes cut off is no join and is not looked at; neither is a beam that only columns cut, unless
-nothing is left. `beams_cut` on a wall or beam turns those joins in a transaction after the commit of the call, inside its group.
+nothing is left, nor a wall that is attached or cut by a void. What an element that stood there had before the call is not measured: `was` is its volume without joins when only new elements cut it, else empty (`without_joins`).
+`beams_cut` on a wall or beam turns those joins in a transaction after the commit of the call, inside its group; a beam that lies in a wall without a join (`Tools/BeamsInWalls.cs` intersects the bodies) is joined first,
+and a join that Revit refuses is a difference of its item. Without `beams_cut` such pairs are a note. Measuring for either stops after 10 s, and a note counts the rest.
 
 Joints change runs on purpose, so `Tools/MepReadBack.cs` and `Contracts/Bridge/Mep/MepCompare.cs` compare a segment of a route with all pieces that
 are left of it. No difference: a piece that a fitting took off an end, a run that a tee or a valve broke, an end that went to a connector or an axis

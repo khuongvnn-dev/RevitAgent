@@ -31,6 +31,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>The outline is where it was asked, though something may have cut a piece off the body.</summary>
         public bool IsThere => Past <= _tolerance && Gaps.All(g => !g.IsWhole);
 
+        /// <summary>The note for a wall with an outline whose ends stayed free.</summary>
+        /// <param name="refusal">What Revit said when it did not join them; null when it did, and that moved the outline.</param>
+        public static string FreeEnds(string? refusal) => "the ends of this wall are not joined: " + (refusal != null
+            ? "Revit refused it: " + refusal.Trim().TrimEnd('.') + ". "
+            : "Revit would draw them to the middle lines of the walls that stand there, and move the whole outline along with them. ")
+            + "Where it reaches into those walls now, end the outline at their faces; an outline that ends on their middle lines is joined.";
+
         /// <param name="asked">The corners in order.</param>
         /// <param name="body">The edges of the body, or of the sketch of a wall that has none.</param>
         /// <param name="giveLow">How much of the wall a join may take or add at its lower end along the wall: the thickness of the wall there, 0 without one.</param>

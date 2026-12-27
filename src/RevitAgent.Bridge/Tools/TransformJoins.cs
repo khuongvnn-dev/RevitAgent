@@ -1,6 +1,7 @@
 namespace RevitAgent.Bridge.Tools
 {
     using System.Collections.Generic;
+    using System.Diagnostics;
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
@@ -33,7 +34,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var others = plan.Pairs.Concat(plan.Done).Select(p => p.Of).Distinct().Where(id => !ids.Contains(Ids.Make(id))).ToList();
-            var before = ids.Select(Ids.Of).Concat(others).ToDictionary(id => id, id => JoinOrders.Volume(doc.GetElement(Ids.Make(id))));
+            var (before, unread) = Volumes(doc, ids.Select(Ids.Of).Concat(others));
             return ModelEdit.Run(
                 doc,
                 Tool,
@@ -54,7 +55,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var notes = new List<string>();
                     NoteShown(notes, ids.Count);
-                    var after = before.Keys.ToDictionary(id => id, id => doc.GetElement(Ids.Make(id)) is { } e ? JoinOrders.Volume(e) : null);
+                    var (after, left) = Volumes(doc, ids.Select(Ids.Of).Concat(others).Where(id => before[id].HasValue));
                     bool IsJoined((long By, long Of) p) => JoinOrders.JoinedTo(doc, p.By).Contains(p.Of);
                     var held = plan.Pairs.Where(p => action switch { JoinOrder.Join => !IsJoined(p), JoinOrder.Unjoin => IsJoined(p), _ => !IsJoined(p) || !JoinOrders.Cuts(doc, p.By, p.Of) }).ToList();
                     Note(notes, "Revit gave no error but did not " + (action == JoinOrder.Cut ? "turn the join order of" : action) + ": ", Pairs(held));
@@ -62,7 +63,12 @@ namespace RevitAgent.Bridge.Tools
                     Note(notes, "Both are in 'ids', so their order stays; name one as 'target' to change it: ", Pairs(plan.Between));
                     Note(notes, "Not joined to " + (target.HasValue ? "the target: " : "anything: "), plan.Alone.Select(id => Label(doc, Ids.Make(id))).ToList());
                     Note(notes, "Nothing is left of these, the elements that cut them hold their volume: ", after.Where(v => v.Value is { } now && JoinOrder.IsNothing(now) && before[v.Key] is { } was && !JoinOrder.IsNothing(was)).Select(v => Label(doc, Ids.Make(v.Key))).ToList());
-                    WireObject Row(long id) => JoinRow(doc, id, before[id], after[id]);
+                    if (unread + left > 0)
+                    {
+                        notes.Add("Not measured, to save time: the volumes of " + (unread + left) + " elements, which are empty here. The change itself is done for all.");
+                    }
+
+                    WireObject Row(long id) => JoinRow(doc, id, before[id], after.TryGetValue(id, out var now) ? now : null);
                     var result = new WireObject
                     {
                         { "action", action },
@@ -79,6 +85,13 @@ namespace RevitAgent.Bridge.Tools
 
                     return NewElements.WithNotes(result, notes);
                 });
+        }
+
+        /// <summary>The volumes of up to 1000 elements and all that is joined to them: the answer must come before the call is over, because the change is made.</summary>
+        private static (Dictionary<long, double?> Volumes, int Left) Volumes(Document doc, IEnumerable<long> ids)
+        {
+            var clock = Stopwatch.StartNew();
+            return JoinOrder.Read(ids, id => doc.GetElement(Ids.Make(id)) is { } e ? JoinOrders.Volume(e) : null, () => clock.ElapsedMilliseconds > JoinOrders.MaxMs);
         }
 
         /// <summary>An element with its volume before and after, what it cuts and what cuts it.</summary>

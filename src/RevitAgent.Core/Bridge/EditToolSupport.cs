@@ -155,7 +155,7 @@ public static partial class EditToolSupport
             ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
             ["hinge_at"] = NumbersSchema("[x,y] at its hinge."),
             ["join"] = Flag("Beam, wall: false keeps their ends."),
-            ["beams_cut"] = Flag("Beam, wall: where joined, the beam cuts."),
+            ["beams_cut"] = Flag("Beam, wall: the beam cuts the wall."),
             ["width"] = Number("Stair."),
             ["risers"] = Number("Stair: count."),
             ["color"] = NumbersSchema("[r,g,b], 0-255."),
