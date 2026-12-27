@@ -92,7 +92,9 @@ public class LodBearingTests
         // A small body in the box of a cut piece must not count as inside it, though the surface is open there.
         var part = Contacts.Slice(rafter, new P3(0.8, 0, 0.6), 0, 300 * Mm);
         Assert.True(part.Count > 0);
-        Assert.Null(Contacts.Nearest(part, [Of("OST_StructuralFraming", 210, 30, 0, 215, 35, 5)]).By);
+        var below = Contacts.Nearest(part, [Of("OST_StructuralFraming", 92, 5, 44, 95, 8, 46)]);
+        Assert.InRange(below.Gap / Mm, 15, 21);
+        Assert.Equal(LodAnswer.No, below.Answer(Contacts.Touch));
     }
 
     [Fact]
@@ -155,8 +157,9 @@ public class LodBearingTests
         Assert.Equal((LodAnswer.Yes, LodAnswer.Yes), (foot.Answer(Contacts.Touch), head.Answer(Contacts.Touch)));
         Assert.Equal(LodAnswer.No, LodStairs.Ends(stair, 180 * Mm, [ground, Of("OST_Floors", 2750, -1000, 1700, 6000, 3000, 1980)]).Head.Answer(Contacts.Touch));
 
-        Assert.Empty(LodStairs.Blocking(stair, path, [ground, first, Of("OST_Floors", -2000, -1000, 4000, 6000, 3000, 4200)]));
-        var closed = Assert.Single(LodStairs.Blocking(stair, path, [Of("OST_Floors", -2000, -1000, 2700, 6000, 3000, 2900, 5L)]));
+        Assert.Empty(LodStairs.Blocking(stair, path, [ground, first, Of("OST_Floors", -2000, -1000, 4000, 6000, 3000, 4200)], out var isMeasured));
+        Assert.True(isMeasured);
+        var closed = Assert.Single(LodStairs.Blocking(stair, path, [Of("OST_Floors", -2000, -1000, 2700, 6000, 3000, 2900, 5L)], out _));
         Assert.Equal(5L, closed.Slab.Id);
         Assert.InRange(closed.Free / Mm, 800, 1100); // above the last tread
 
@@ -169,6 +172,27 @@ public class LodBearingTests
         Assert.Equal(LodAnswer.Yes, Rail(wallLeft, rail));
         Assert.Equal(LodAnswer.No, Rail(rail)); // the other side is open
         Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, path, 0, 0, [], [], out _)); // a sketched run has no width
+    }
+
+    /// <summary>A line that meets no tread, or a slab or wall without a surface, must not read as "nothing is in the way" or "nothing is there".</summary>
+    [Fact]
+    public void AStairThatWasNotMeasured_HasNoAnswer()
+    {
+        var stair = LodStairsMesh(10, 270, 180, 1000);
+        P3[] path = [P(0, 500, 0), P(2700, 500, 0)];
+        P3[] beside = [P(0, 5000, 0), P(2700, 5000, 0)];
+        Neighbour Bare(string category, double z0, double z1) => new("bare", category, new Box(P(-1000, -300, z0), P(4000, 0, z1)), () => new TriMesh());
+        Assert.Empty(LodStairs.Blocking(stair, beside, [], out var isMeasured));
+        Assert.False(isMeasured);
+        Assert.Empty(LodStairs.Blocking(stair, path, [new("glass", "OST_Roofs", new Box(P(-1000, 0, 2500), P(4000, 1000, 2600)), () => new TriMesh())], out isMeasured));
+        Assert.False(isMeasured);
+        Assert.Empty(LodStairs.Blocking(stair, [], [], out isMeasured));
+        Assert.False(isMeasured);
+
+        Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, beside, 1000 * Mm, 0, [], [], out _));
+        var right = Of("OST_Walls", -1000, 1000, 0, 4000, 1300, 4000);
+        Assert.Equal(LodAnswer.No, LodStairs.Railing(stair, path, 1000 * Mm, 0, [right], [], out _));
+        Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, path, 1000 * Mm, 0, [right, Bare("OST_Walls", 0, 4000)], [], out _)); // a curtain wall
     }
 
     private static TriMesh LodStairsMesh(int treads, double going, double rise, double width)
@@ -278,11 +302,21 @@ public class LodBearingTests
         var inside = new Box(P(30, 30, 2730), P(5970, 60, 2750));
         var anchored = new Box(P(-300, 30, 2730), P(5970, 60, 2750));
         var starter = new Box(P(100, 100, 2000), P(110, 110, 2950)); // out of the column below
-        Assert.False(LodMaterials.IsTied(beam, []));
-        Assert.False(LodMaterials.IsTied(beam, [(true, inside)]));
-        Assert.True(LodMaterials.IsTied(beam, [(true, inside), (true, anchored)]));
-        Assert.True(LodMaterials.IsTied(beam, [(false, starter)]));
-        Assert.False(LodMaterials.IsTied(beam, [(false, new Box(P(0, 0, 0), P(10, 10, 2600)))])); // of another member
+        bool Tied(params (bool, Box)[] bars) => LodMaterials.IsTied(beam, TriMesh.Of(beam), bars);
+        Assert.False(Tied());
+        Assert.False(Tied((true, inside)));
+        Assert.True(Tied((true, inside), (true, anchored)));
+        Assert.True(Tied((false, starter)));
+        Assert.True(Tied((false, new Box(P(100, 30, 2000), P(110, 40, 2950))))); // near a face, with its cover
+        Assert.False(Tied((false, new Box(P(100, 30, 2000), P(110, 40, 2730))))); // only 30 mm in
+        Assert.False(Tied((false, new Box(P(-500, 300, 2800), P(7000, 310, 2810))))); // along its face, in the member beside it
+        Assert.False(Tied((false, new Box(P(0, 0, 0), P(10, 10, 2600))))); // of another member
+
+        var rafter = Rafter(4000, 3000, 80, 200);
+        var post = new Box(P(200, 30, 1000), P(210, 40, 4000)); // in the box of the rafter, far above it
+        Assert.True(post.Overlaps(rafter.Around!.Value));
+        Assert.False(LodMaterials.IsTied(rafter.Around.Value, rafter, [(false, post)]));
+        Assert.True(LodMaterials.IsTied(rafter.Around.Value, rafter, [(false, new Box(P(2000, 30, -500), P(2010, 40, 1700)))]));
     }
 
     [Fact]

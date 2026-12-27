@@ -135,14 +135,21 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// Whether a bar ties a concrete member to its neighbour: one of its own that leaves it, or one of a neighbour that comes in. Bars that only lie
         /// inside are reinforcement, which is LOD 400.
         /// </summary>
+        /// <param name="body">Its surface: the box of a member that slopes or runs askew holds bars that never come near it.</param>
         /// <param name="bars">The boxes of the bars, and whether this member is their host.</param>
-        public static bool IsTied(Box member, IEnumerable<(bool IsOwn, Box Box)> bars)
+        public static bool IsTied(Box member, TriMesh body, IEnumerable<(bool IsOwn, Box Box)> bars)
         {
             const double Past = 50 / 304.8;
-            var inner = member.Grown(-Past);
             var outer = member.Grown(Past);
             bool Leaves(Box b) => b.Min.X < outer.Min.X || b.Min.Y < outer.Min.Y || b.Min.Z < outer.Min.Z || b.Max.X > outer.Max.X || b.Max.Y > outer.Max.Y || b.Max.Z > outer.Max.Z;
-            return bars.Any(b => Leaves(b.Box) && (b.IsOwn || b.Box.Overlaps(inner)));
+            bool ComesIn(Box b)
+            {
+                // A bar near a face, with only its cover around it, counts by its length inside. One that only touches the face has no depth.
+                var (x, y, z) = (Math.Min(b.Max.X, member.Max.X) - Math.Max(b.Min.X, member.Min.X), Math.Min(b.Max.Y, member.Max.Y) - Math.Max(b.Min.Y, member.Min.Y), Math.Min(b.Max.Z, member.Max.Z) - Math.Max(b.Min.Z, member.Min.Z));
+                return Math.Min(x, Math.Min(y, z)) > 0 && Math.Max(x, Math.Max(y, z)) >= Past;
+            }
+
+            return bars.Any(b => Leaves(b.Box) && (b.IsOwn || (ComesIn(b.Box) && MeshGap.Between(body, TriMesh.Of(b.Box), 0) != null)));
         }
     }
 

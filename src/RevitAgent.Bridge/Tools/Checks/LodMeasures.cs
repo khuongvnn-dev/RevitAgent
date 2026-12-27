@@ -41,7 +41,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private Passes? _passes;
         private Dictionary<long, double>? _stairsThrough;
         private List<(ElementId Host, Box Box)>? _bars;
-        private (HashSet<ElementId> Named, List<Box> Boxes)? _connections;
+        private HashSet<ElementId>? _connected;
         private bool? _hasRooms;
 
         public LodMeasures(CheckRun run, CheckResult result)
@@ -106,10 +106,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                     return Openings(s);
                 case LodQuestions.Dowels:
                     return s.Material == null ? LodAnswer.Unknown : s.Material != LodMaterials.Concrete ? LodAnswer.NotForThis
-                        : LodMaterials.IsTied(s.Box, Bars.Select(b => (b.Host == s.Element.Id, b.Box))) ? LodAnswer.Yes : LodAnswer.No;
+                        : LodMaterials.IsTied(s.Box, s.Mesh, Bars.Select(b => (b.Host == s.Element.Id, b.Box))) ? LodAnswer.Yes : LodAnswer.No;
                 case LodQuestions.SteelConnections:
                     return s.Material == null ? LodAnswer.Unknown : s.Material != LodMaterials.Steel ? LodAnswer.NotForThis
-                        : Connections.Named.Contains(s.Element.Id) || Connections.Boxes.Any(b => b.Overlaps(s.Box.Grown(Contacts.Touch))) ? LodAnswer.Yes : LodAnswer.No;
+                        : Connected.Contains(s.Element.Id) ? LodAnswer.Yes : s.Tell("connection", Contacts.Nearest(s.Mesh, s.Near.Where(n => n.Category == "OST_StructConnections")), Contacts.Touch);
                 case LodQuestions.StairEnds:
                 case LodQuestions.StairOpening:
                 case LodQuestions.StairRailing:
@@ -301,18 +301,15 @@ namespace RevitAgent.Bridge.Tools.Checks
             foreach (var (run, mesh) in runs)
             {
                 var path = run.GetStairsPath().SelectMany(c => c.Tessellate()).Select(_own.Point).ToList();
-                facts.IsClear &= path.Count > 1 && mesh.Count > 0;
-                if (path.Count > 1)
+                facts.Blocking.AddRange(LodStairs.Blocking(mesh, path, slabs, out var isMeasured));
+                facts.IsClear &= isMeasured;
+                var side = LodStairs.Railing(mesh, path, run.ActualRunWidth, box.Min.Z, walls, rails, out var at);
+                if (side == LodAnswer.No && facts.Railing != LodAnswer.No)
                 {
-                    facts.Blocking.AddRange(LodStairs.Blocking(mesh, path, slabs));
-                    var side = LodStairs.Railing(mesh, path, run.ActualRunWidth, box.Min.Z, walls, rails, out var at);
-                    if (side == LodAnswer.No && facts.Railing != LodAnswer.No)
-                    {
-                        facts.OpenAt = at;
-                    }
-
-                    facts.Railing = Both(facts.Railing, side);
+                    facts.OpenAt = at;
                 }
+
+                facts.Railing = Both(facts.Railing, side);
             }
 
             return facts;
@@ -398,20 +395,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             .WherePasses(new LogicalOrFilter(new List<ElementFilter> { new ElementClassFilter(typeof(Rebar)), new ElementClassFilter(typeof(RebarInSystem)), new ElementClassFilter(typeof(RebarContainer)) }))
             .Where(ModelSource.IsBuilt).Select(b => (Host: _run.Belonging.WholeOf(b)?.Id ?? ElementId.InvalidElementId, Box: _own.BoxOf(b))).Where(b => b.Box != null).Select(b => (b.Host, b.Box!.Value)).ToList();
 
-        private (HashSet<ElementId> Named, List<Box> Boxes) Connections
-        {
-            get
-            {
-                if (_connections == null)
-                {
-                    var all = new FilteredElementCollector(_run.Doc).OfCategory(BuiltInCategory.OST_StructConnections).WhereElementIsNotElementType().Where(ModelSource.IsBuilt).ToList();
-                    _connections = (new HashSet<ElementId>(all.OfType<StructuralConnectionHandler>().SelectMany(c => c.GetConnectedElementIds())),
-                        all.Where(c => !(c is StructuralConnectionHandler)).Select(_own.BoxOf).Where(b => b != null).Select(b => b!.Value).ToList());
-                }
-
-                return _connections.Value;
-            }
-        }
+        /// <summary>The members that a structural connection names; one that is only a family has to touch its member.</summary>
+        private HashSet<ElementId> Connected => _connected ??= new HashSet<ElementId>(new FilteredElementCollector(_run.Doc)
+            .OfClass(typeof(StructuralConnectionHandler)).Where(ModelSource.IsBuilt).Cast<StructuralConnectionHandler>().SelectMany(c => c.GetConnectedElementIds()));
 
         /// <summary>What runs do to hosts and sleeves; an empty text means that nothing is wrong.</summary>
         private sealed class Passes

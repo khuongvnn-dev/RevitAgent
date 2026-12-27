@@ -151,14 +151,19 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The slabs that are closer above the treads than a person is high, each with the free height.</summary>
         /// <param name="path">The walking line in plan.</param>
-        public static List<(Neighbour Slab, double Free, P3 At)> Blocking(TriMesh run, IReadOnlyList<P3> path, IEnumerable<Neighbour> slabs)
+        /// <param name="isMeasured">False when most of the line meets no tread, or when a slab above it has no surface to measure: then an empty list proves nothing.</param>
+        public static List<(Neighbour Slab, double Free, P3 At)> Blocking(TriMesh run, IReadOnlyList<P3> path, IEnumerable<Neighbour> slabs, out bool isMeasured)
         {
             var above = slabs.ToList();
             var found = new List<(Neighbour Slab, double Free, P3 At)>();
-            foreach (var tread in Steps.Select(s => On(path, s).At).Select(p => (P: p, Z: Contacts.TopAt(run, p.X, p.Y))).Where(t => t.Z != null).Select(t => new P3(t.P.X, t.P.Y, t.Z!.Value + Contacts.Touch)))
+            var treads = path.Count < 2 ? new List<P3>()
+                : Steps.Select(s => On(path, s).At).Select(p => (P: p, Z: Contacts.TopAt(run, p.X, p.Y))).Where(t => t.Z != null).Select(t => new P3(t.P.X, t.P.Y, t.Z!.Value + Contacts.Touch)).ToList();
+            isMeasured = treads.Count * 2 > Steps.Length && !run.IsPartial;
+            foreach (var tread in treads)
             {
                 foreach (var slab in above.Where(s => s.Box.Grown(Contacts.Touch).Touches(tread, tread + (Up * Head))))
                 {
+                    isMeasured &= slab.Mesh.Count > 0 && !slab.Mesh.IsPartial;
                     if (Contacts.FirstAbove(slab.Mesh, tread) is { } z && z - tread.Z < Head)
                     {
                         found.Add((slab, z - tread.Z, tread));
@@ -171,7 +176,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Whether every side of a run that has no wall beside it has a railing; the place of the first one that has none.</summary>
         /// <param name="foot">The lowest height of the stair.</param>
-        /// <param name="open">False when every side has a wall, so no railing is asked for.</param>
+        /// <returns>NotForThis when every side has a wall, so no railing is asked for; Unknown when too few treads were met, or what stands beside one has no surface.</returns>
         public static LodAnswer Railing(TriMesh run, IReadOnlyList<P3> path, double width, double foot, IReadOnlyCollection<Neighbour> walls, IReadOnlyCollection<Neighbour> rails, out P3 at)
         {
             at = default;
@@ -180,11 +185,17 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 return LodAnswer.Unknown;
             }
 
-            var answer = LodAnswer.NotForThis;
+            var (answer, met, isUnclear) = (LodAnswer.NotForThis, 0, false);
             foreach (var share in new[] { 0.3, 0.5, 0.7, 0.9 })
             {
                 var (p, way) = On(path, share);
-                if (!(Contacts.TopAt(run, p.X, p.Y) is { } z) || z - foot < Drop)
+                if (!(Contacts.TopAt(run, p.X, p.Y) is { } z))
+                {
+                    continue;
+                }
+
+                met++;
+                if (z - foot < Drop)
                 {
                     continue;
                 }
@@ -195,23 +206,31 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     var strip = new TriMesh();
                     var (low, high) = (new P3(edge.X, edge.Y, z + (100 / 304.8)), new P3(edge.X, edge.Y, z + (1000 / 304.8)));
                     strip.Add(new[] { low, high, high + (way * Contacts.Touch), low + (way * Contacts.Touch) }, new[] { (0, 1, 2), (0, 2, 3) });
-                    bool Has(IEnumerable<Neighbour> of, double reach) => of.Any(n => n.Box.Overlaps(strip.Around!.Value.Grown(reach)) && MeshGap.Between(strip, n.Mesh, reach, firstIsOpen: true) != null);
-                    if (Has(walls, WallNear))
+                    bool? Has(IEnumerable<Neighbour> of, double reach)
+                    {
+                        var close = of.Where(n => n.Box.Overlaps(strip.Around!.Value.Grown(reach))).ToList();
+                        return close.Any(n => MeshGap.Between(strip, n.Mesh, reach, firstIsOpen: true) != null) ? true
+                            : close.Any(n => n.Mesh.Count == 0 || n.Mesh.IsPartial) ? (bool?)null : false; // a curtain wall has no surface of its own
+                    }
+
+                    var (wall, rail) = (Has(walls, WallNear), Has(rails, RailNear));
+                    if (wall == true)
                     {
                         continue;
                     }
 
-                    at = low;
-                    if (!Has(rails, RailNear))
+                    if (wall == false && rail == false)
                     {
+                        at = low;
                         return LodAnswer.No;
                     }
 
+                    isUnclear |= rail != true;
                     answer = LodAnswer.Yes;
                 }
             }
 
-            return answer;
+            return isUnclear || met < 2 ? LodAnswer.Unknown : answer;
         }
 
         /// <summary>The place and the direction at a share of the length of a line in plan.</summary>
