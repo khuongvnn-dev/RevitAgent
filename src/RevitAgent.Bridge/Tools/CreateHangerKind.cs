@@ -288,13 +288,17 @@ namespace RevitAgent.Bridge.Tools
             bool IsSleeve(FamilyInstance f) => HangerNames.IsSleeve(f.Symbol.FamilyName, f.Symbol.Name, f.Category?.Name);
             bool MayHold(FamilyInstance f) => !MepReader.IsMep(f) && own.BoxOf(f) is { } box && !IsSleeve(f) && Beside(f).Any(l => box.Touches(l.Geometry.From, l.Geometry.Point(l.Geometry.Length)));
 
+            // The name says both hanger and sleeve, and no rod goes up: in a wall, floor or beam it is a sleeve, and elsewhere it is not certain.
+            bool MaySleeve(Element e, HangerShape shape) => shape.IsTube && e is FamilyInstance f && placer?.IsSame(f) != true && IsSleeve(f);
+            bool IsInHost(Element e, HangerShape shape) => Beside(e).Any(l => shape.PlaceOn(l.Geometry) is { } at && !l.Geometry.CanStand(at, 0));
+
             // Without a name that says hanger, what goes around the run in a wall, floor or beam is its sleeve: no hanger stands there.
             bool ReachesUp(Element e, HangerShape shape) => !shape.IsTube && Beside(e).Any(l => shape.PlaceOn(l.Geometry) is { } at && (!shape.HasRing || l.Geometry.CanStand(at, 0)) && hosts.Underside(l.Geometry.Point(at), out _) is { } above && Math.Abs(above.Z - shape.Top) <= NearHost);
             var there = own.Near(HangerStandIn.Categories, around).Where(HangerStandIn.Is).Concat(own.Near(null, around).OfType<FamilyInstance>().Where(f => f.SuperComponent == null && (IsHanger(f) || MayHold(f)))).Where(e => Beside(e).Count > 0)
-                .Select(e => (Element: e, Shape: FamilyPlacer.MeasureHanger(e))).Where(t => t.Shape != null && (IsHanger(t.Element) || ReachesUp(t.Element, t.Shape)))
+                .Select(e => (Element: e, Shape: FamilyPlacer.MeasureHanger(e))).Where(t => t.Shape != null && (IsHanger(t.Element) ? !(MaySleeve(t.Element, t.Shape) && IsInHost(t.Element, t.Shape)) : ReachesUp(t.Element, t.Shape)))
                 .Select(t => new There(
                     Ids.Of(t.Element.Id), t.Element is FamilyInstance f ? Find.TypeName(f.Symbol) : StandInName, t.Element is DirectShape,
-                    placer == null ? t.Element is DirectShape : anySize ? placer.IsSame(t.Element) : placer.IsSameType(t.Element), IsHanger(t.Element), t.Shape!))
+                    placer == null ? t.Element is DirectShape : anySize ? placer.IsSame(t.Element) : placer.IsSameType(t.Element), IsHanger(t.Element) && !MaySleeve(t.Element, t.Shape!), t.Shape!))
                 .OrderByDescending(t => t.IsOwn).ToList();
             var (others, beside) = (new List<There>(), new HashSet<There>());
             var hung = new HashSet<long>(hanging.SelectMany(l => l.Carried));
@@ -395,7 +399,7 @@ namespace RevitAgent.Bridge.Tools
                     var e = item.Doc.GetElement(Ids.Make(other.Id));
                     var also = !other.IsCertain || e.Pinned || e.GroupId != ElementId.InvalidElementId ? null : HangerObstacles.AlsoOn(scope, e, other.Shape, hung);
                     (other.IsLookedAt, other.Stays) = (true, !other.IsCertain ? "its name does not say that it is a hanger" : e.Pinned ? "it is pinned" : e.GroupId != ElementId.InvalidElementId ? "it is part of a group"
-                        : also == null ? "what lies on it cannot be read" : also.Count > 0 ? "it also holds " + string.Join(", ", also.Take(5)) + ", which would get no hanger here" : null);
+                        : also == null ? "what lies on it cannot be read" : also.Count > 0 ? HangerNames.AlsoHolds(also) : null);
                 }
 
                 return other.Stays;

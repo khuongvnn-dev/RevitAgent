@@ -20,7 +20,10 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         // Words of hanger families in the languages of common libraries. A name decides only together with a shape that holds the run.
         private static readonly Regex Words = Of(
-            @"hanger|clevis|trapeze|\bsuspension|(pipe|duct|tray|conduit|cable)[ _-]*supports?\b|giá[ _-]*(treo|đỡ)|\bty[ _-]*treo|(ab|auf)h(ä|ae)ng|(rohr|kanal)(schelle|halter)|\bsuspente|\bcolgante|\bcolgador|吊");
+            @"hanger|clevis|trapeze|\bsuspension|giá[ _-]*treo|\bty[ _-]*treo|(ab|auf)h(ä|ae)ng|\bsuspente|\bcolgante|\bcolgador|吊");
+
+        // Supports may hang or stand, and one in a wall is a sleeve with a grand name: a sleeve word beside these wins.
+        private static readonly Regex Supports = Of(@"(pipe|duct|tray|conduit|cable)[ _-]*supports?\b|giá[ _-]*đỡ|(rohr|kanal)(schelle|halter)");
 
         private static readonly Regex SleeveWords = Of(@"sleeve|スリーブ|套管|\bfourreau|hülse|huelse|\bpasamuro|\bpasatubo|ống[ _-]*(lót|chờ|lồng)");
 
@@ -28,11 +31,21 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private static readonly Regex Coated = Of(@"galvani|verzinkt|mạ kẽm");
         private static readonly Regex Concrete = Of(@"concrete|bê ?tông|beton|béton|reinforc|rebar|cốt|bewehr");
 
-        public static bool IsHanger(string? family, string? type) => new[] { family, type }.Any(n => n != null && Words.IsMatch(Composed(n))) && !IsSleeve(family, type);
+        public static bool IsHanger(string? family, string? type)
+        {
+            bool Says(Regex words) => new[] { family, type }.Any(n => n != null && words.IsMatch(Composed(n)));
+            return Says(Words) || (Says(Supports) && !IsSleeve(family, type)); // "Clevis Hanger with Insulation Sleeve" is a hanger
+        }
 
         /// <summary>A sleeve goes around a run too, and one near a slab reaches up to it like a hanger does.</summary>
         /// <param name="names">Of the family, the type and the category.</param>
         public static bool IsSleeve(params string?[] names) => names.Any(n => n != null && SleeveWords.IsMatch(Composed(n)));
+
+        /// <summary>Why a hanger is not replaced, for its row and a note.</summary>
+        /// <param name="runs">Ids of what lies between its outermost parts and gets no hanger from the item.</param>
+        public static string AlsoHolds(IReadOnlyCollection<string> runs) =>
+            "it also holds " + string.Join(", ", runs.Take(5)) + (runs.Count > 5 ? " (+" + (runs.Count - 5) + " more)" : string.Empty)
+            + ", or that only passes between its rods; this item gives it no hanger (add it to 'element' if it is in this model)";
 
         /// <summary>What a stand-in keeps of its level and run: Revit has no level for such an element. Unique ids, which stay when ids are given anew.</summary>
         public static string Mark(string level, string run) => Data + "|level=" + level + "|run=" + run;
