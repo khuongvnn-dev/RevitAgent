@@ -97,6 +97,11 @@ namespace RevitAgent.Bridge.Tools
                 StopWhenLate(always: true);
             }
 
+            if (!andUsual && places.RemoveAll(p => p.Lying != null) is > 0 and var lying)
+            {
+                _item.Notes.Add(lying + " run(s) of the scope lie along inside a host (a floor build-up, a chase) and do not go through it there: left out. model_check penetrations lists them (along_inside_host).");
+            }
+
             return places;
         }
 
