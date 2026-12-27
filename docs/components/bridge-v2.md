@@ -133,8 +133,14 @@ would miss that. `read_back` says "37 of 37 as asked" or "2 of 37 differ..."; th
 `differs: [{what, asked, got, unit, off_by, because}]`, lengths in the `units` of the call. Smaller differences than 0.5 mm or 0.01 degrees do
 not count. Neither does what a join takes from the location line of a wall or adds to it: up to the thickness of the joined wall, along the line, it is a note (`DesignLine.Ends`). A value of `set` is remembered as it was stored (yes/no, whole number, element id, text: `Contracts/Bridge/StoredValue.cs`), never as the text Revit
 shows right after writing: a placed family instance reads its old value until the model is regenerated. A value in `set` that moves an element (offset, elevation, level) takes the direction it moves in out of the comparison, up or square to
-the host face, and nothing else. `also_changed` names elements nearby that the call did not name and that moved, changed their length or are gone, with `was` and
+the host face, and nothing else. A property that an item gives and nothing uses is a difference too (`Contracts/Bridge/Checks/LeftOut.cs`): a handler that reads one and cannot use it calls `CreateItem.Leave`, not only `Notes.Add`. `also_changed` names elements nearby that the call did not name and that moved, changed their length or are gone, with `was` and
 `now`. Each entry of `warnings` names the `items` that made its elements. Whatever fails here becomes a note: the change is made by then.
+
+**Family instances.** `Tools/InstanceTurner.cs` turns by `rotation` until the measured heading of the x axis is the asked one, or refuses (`Contracts/Bridge/Checks/InstanceTurn.cs`).
+`Tools/InstanceHost.cs` finds the wall, floor, ceiling or roof for a family made for a face or a host when `element` is missing (`FaceNear.cs`: within 100 mm, or in the wall), and turns a
+family in a wall over when its body stands on the other side than its point. Of the families that are only based on a work plane
+just sockets, switches and the like look for a wall; the others stay on their plane. `Tools/BeamJoins.cs` measures the body of a beam
+beside its asked ends, because Revit can lengthen the body and leave the location line as it was; `join`: false disallows the join at both ends (`BeamEnds.cs`).
 
 Joints change runs on purpose, so `Tools/MepReadBack.cs` and `Contracts/Bridge/Mep/MepCompare.cs` compare a segment of a route with all pieces that
 are left of it. No difference: a piece that a fitting took off an end, a run that a tee or a valve broke, an end that went to a connector or an axis

@@ -241,6 +241,8 @@ namespace RevitAgent.Bridge.Tools
             var sizer = OpeningSizer.For(item);
             var symbol = sizer?.Type ?? (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
             var host = HostOf(item);
+            CategoryFits(item, symbol);
+            InstanceTurner.Allow(item, symbol, null);
             if (!symbol.IsActive)
             {
                 symbol.Activate();
@@ -268,7 +270,8 @@ namespace RevitAgent.Bridge.Tools
                     break;
                 case FamilyPlacementType.CurveDrivenStructural:
                     var (level, ends) = Place(item, 2, 2);
-                    instance = Placed(item, doc.Create.NewFamilyInstance(Line.CreateBound(ends[0], ends[1]), symbol, level, StructuralType.Beam), ends[0]);
+                    instance = Placed(item, doc.Create.NewFamilyInstance(Line.CreateBound(ends[0], ends[1]), symbol, level, StructuralType.Beam), ends[0], BeamJoins.Reach);
+                    BeamJoins.Settle(item, instance, ends);
                     break;
                 case FamilyPlacementType.ViewBased:
                     instance = InView(item, symbol, 1);
@@ -282,11 +285,35 @@ namespace RevitAgent.Bridge.Tools
 
             if (host != null && !(placement is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased))
             {
-                item.Notes.Add("element not used: this family stands without a host.");
+                item.Leave(item.Has("element") ? "element" : "element_items", "this family stands without a host.");
             }
 
+            InstanceTurner.Turn(item, instance);
             sizer?.Settle(instance);
             return new[] { instance };
+        }
+
+        /// <summary>A category beside a type only repeats it: right when it is the one of the type, else given for nothing.</summary>
+        private static void CategoryFits(CreateItem item, FamilySymbol symbol)
+        {
+            if (!item.Has("type") || !item.Has("category"))
+            {
+                return;
+            }
+
+            try
+            {
+                if (ModelTools.ResolveCategory(item.Doc, item.ReqStr("category")).Id == symbol.Category?.Id)
+                {
+                    return;
+                }
+            }
+            catch (BridgeToolException)
+            {
+                // no category of this name
+            }
+
+            item.Leave("category", "'type' decides it: '" + Find.TypeName(symbol) + "' is of the category " + symbol.Category?.Name + ".");
         }
 
         /// <summary>A family that stands on a level: equipment, furniture, foundations.</summary>
@@ -325,10 +352,20 @@ namespace RevitAgent.Bridge.Tools
             {
                 var inWall = IsCategory(symbol, BuiltInCategory.OST_Doors) || IsCategory(symbol, BuiltInCategory.OST_Windows)
                     || symbol.Family.get_Parameter(BuiltInParameter.FAMILY_HOSTING_BEHAVIOR)?.AsInteger() == (int)FamilyHostingBehavior.Wall;
-                host = (inWall ? WallAt(doc, points[0]) : null) ?? throw ToolArgs.Invalid(
-                    "'" + Find.TypeName(symbol) + "' needs a host" + (inWall ? " and no wall contains points[0]" + OverOrUnder(item, points[0]) : string.Empty) + ": pass the id of the host as 'element'.");
-                item.Notes.Add("element not given: used the wall " + Ids.Of(host.Id) + " at the point.");
+                host = inWall ? WallAt(doc, points[0]) : null;
+                if (host != null)
+                {
+                    item.Place.Found = host.Id;
+                    item.Notes.Add("element not given: used the wall " + Ids.Of(host.Id) + " at the point.");
+                }
+
+                host ??= InstanceHost.OfKind(item, symbol, points[0]) ?? throw ToolArgs.Invalid(
+                    "'" + Find.TypeName(symbol) + "' needs a host"
+                    + (InstanceHost.IsOpening(symbol) ? " and no wall contains points[0]" + OverOrUnder(item, points[0]) : InstanceHost.NoneNear(item, symbol) is { } none ? " and " + none + (inWall ? OverOrUnder(item, points[0]) : string.Empty) : string.Empty)
+                    + ": pass the id of the host as 'element'.");
             }
+
+            InstanceTurner.Allow(item, symbol, host is Wall ? 0 : (double?)null);
 
             // In a wall the point is projected onto the axis, and the family stands on or beside the axis.
             var axis = ((host as Wall)?.Location as LocationCurve)?.Curve;
@@ -348,6 +385,11 @@ namespace RevitAgent.Bridge.Tools
                     SetHeight(item, instance, points[0].Z);
                 }
 
+                if (!InstanceHost.IsOpening(symbol))
+                {
+                    InstanceHost.FaceThePoint(item, instance, (Wall)host, points[0]);
+                }
+
                 if (IsCategory(symbol, BuiltInCategory.OST_Windows) && sill < Millimeter && !Sets(item, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM))
                 {
                     item.Notes.Add("the sill of this window is on the level; pass 'elevation' = sill height to raise it.");
@@ -358,13 +400,14 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// A face- or work-plane-based family, or with two points a line-based one: on the nearest face of <paramref name="host"/>, without
-        /// a host on the plane of the level.
+        /// A face- or work-plane-based family, or with two points a line-based one: on the nearest face of <paramref name="host"/>. Without a host
+        /// a family made for a face goes on the one at its point, everything else on the plane of the level.
         /// </summary>
         private static FamilyInstance OnPlane(CreateItem item, FamilySymbol symbol, Element? host, int count)
         {
             var create = item.Doc.Create;
             var (level, points) = Place(item, count, count, host);
+            host ??= InstanceHost.OfFace(item, symbol, points);
             FamilyInstance instance;
             if (host == null)
             {
@@ -384,18 +427,25 @@ namespace RevitAgent.Bridge.Tools
                 else
                 {
                     var plane = onLevel ? level.GetPlaneReference() : NewPlane(item, points[0]);
-                    instance = Placed(item, create.NewFamilyInstance(plane, points[0], XYZ.BasisX, symbol), points[0]);
+                    instance = Placed(item, create.NewFamilyInstance(plane, points[0], InstanceTurner.Direction(item, XYZ.BasisZ), symbol), points[0]);
                     SetHeight(item, instance, points[0].Z);
                 }
             }
             else
             {
                 var (face, hits) = FaceAt(host, points);
-                var across = XYZ.BasisZ.CrossProduct(face.ComputeNormal(hits[0].UVPoint)); // horizontal, so the family stands upright on a wall
+                var normal = face.ComputeNormal(hits[0].UVPoint);
+                var across = XYZ.BasisZ.CrossProduct(normal); // horizontal, so the family stands upright on a wall
+                if (count == 1)
+                {
+                    InstanceTurner.Allow(item, symbol, normal.Z);
+                    item.Place.Normal = normal;
+                }
+
                 instance = Placed(
                     item,
                     count == 1
-                        ? create.NewFamilyInstance(face, hits[0].XYZPoint, across.IsZeroLength() ? XYZ.BasisX : across.Normalize(), symbol)
+                        ? create.NewFamilyInstance(face, hits[0].XYZPoint, item.Place.Turn != null || across.IsZeroLength() ? InstanceTurner.Direction(item, normal) : across.Normalize(), symbol)
                         : create.NewFamilyInstance(face, Line.CreateBound(hits[0].XYZPoint, hits[1].XYZPoint), symbol),
                     hits[0].XYZPoint);
                 item.Place.Points = hits.Select(h => h.XYZPoint).ToList();
@@ -680,7 +730,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The walls whose thickness contains the point in plan, between two heights over it; the nearest axis first.</summary>
-        private static IEnumerable<Wall> WallsAt(Document doc, XYZ point, double from, double to)
+        internal static IEnumerable<Wall> WallsAt(Document doc, XYZ point, double from, double to)
         {
             double ToAxis(Wall w)
             {
@@ -704,7 +754,11 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The face of <paramref name="host"/> nearest to the points, with the points projected onto it.</summary>
-        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points)
+        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points) => NearestFace(host, points)
+            ?? throw ToolArgs.Invalid("Element " + Ids.Of(host.Id) + " has no face opposite the point(s). Pass a wall, floor, ceiling or roof as 'element' and points beside it; on a wall also pass 'elevation' or z.");
+
+        /// <summary>The same; null when no face lies opposite all points.</summary>
+        internal static (Face Face, List<IntersectionResult> Hits)? NearestFace(Element host, List<XYZ> points)
         {
             var geometry = host.get_Geometry(new Options { ComputeReferences = true }) ?? Enumerable.Empty<GeometryObject>();
             var nearest = geometry.OfType<Solid>().SelectMany(s => s.Faces.Cast<Face>())
@@ -713,9 +767,7 @@ namespace RevitAgent.Bridge.Tools
                 .Where(x => !(host is Wall) || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) < Parallel) // points without z lie at the foot of a wall, on its bottom face
                 .OrderBy(x => x.Hits.Max(h => h.Distance))
                 .FirstOrDefault();
-            return nearest.Face != null
-                ? nearest
-                : throw ToolArgs.Invalid("Element " + Ids.Of(host.Id) + " has no face opposite the point(s). Pass a wall, floor, ceiling or roof as 'element' and points beside it; on a wall also pass 'elevation' or z.");
+            return nearest.Face != null ? nearest : ((Face, List<IntersectionResult>)?)null;
         }
 
         /// <summary>

@@ -242,9 +242,13 @@ namespace RevitAgent.Bridge.Tools
                 _item.Notes.Add("opens_to not used: the family opens to both sides.");
             }
 
-            if (_hingeAt != null && swing.Hinge == 0)
+            if (_hingeAt != null && swing.Hinge == 0 && swing.Leaves > 0)
             {
-                _item.Notes.Add("hinge_at not used: " + (swing.Leaves == 0 ? "the family draws no swing in plan, so nothing tells where its hinge is." : "the family has hinges at both ends."));
+                _item.Notes.Add("hinge_at not used: the family has hinges at both ends."); // so also where it was asked
+            }
+            else if (_hingeAt != null && swing.Hinge == 0)
+            {
+                _item.Leave("hinge_at", "the family draws no swing in plan, so nothing tells where its hinge is.");
             }
 
             // The directions are in the row of the element, so that one text can stand for all doors of the call.

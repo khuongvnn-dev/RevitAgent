@@ -36,6 +36,16 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What the handler chose or could not do (default type used, segments not joined); returned as <c>notes</c>.</summary>
         public List<string> Notes { get; } = new List<string>();
 
+        /// <summary>What the item gave and nothing used: the read-back counts it as a difference.</summary>
+        public List<LeftOut> LeftOut { get; } = new List<LeftOut>();
+
+        /// <summary>To call when a property that was read turns out to be of no use for this element.</summary>
+        public void Leave(string name, string why)
+        {
+            Notes.Add(name + " not used: " + why);
+            LeftOut.Add(new LeftOut(name, Key(name), why));
+        }
+
         /// <summary>
         /// Set by a handler whose element cannot be made inside the transaction of the call (a stair): the dispatcher runs it after that
         /// transaction and lists the ids it returns. The handler itself checks the properties and returns no element.
@@ -301,6 +311,7 @@ namespace RevitAgent.Bridge.Tools
                     if (unread.Count > 0)
                     {
                         item.Notes.Add("ignored, not used for this item: '" + string.Join("', '", unread) + "'.");
+                        item.LeftOut.AddRange(unread.Where(n => LeftOut.Asks(n, raw[n])).Select(n => new LeftOut(n, raw[n], "ignored: this " + kind + " has no use for it")));
                     }
 
                     DefaultNotes.Add(item, kind, elements);
@@ -398,6 +409,11 @@ namespace RevitAgent.Bridge.Tools
             RevitAgent.Bridge.Tools.ReadBack.Try(result, () =>
             {
                 ReadBackReport.Attach(result, checks);
+                if (LeftOut.Line(result[ReadBackReport.Line] as string, created.Where(m => m.Ids.All(id => doc.GetElement(id) == null)).Select(m => (m.Item, (IReadOnlyCollection<LeftOut>)m.Asked.LeftOut))) is { } line)
+                {
+                    result[ReadBackReport.Line] = line;
+                }
+
                 ReadBackReport.AddOthers(result, neighbours.Changes(unit?.Name));
             });
             return result;
