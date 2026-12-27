@@ -140,10 +140,61 @@ public class LodBearingTests
         var wall = Of("OST_Walls", 0, -200, -200, 5000, 0, 3000);
         LodAnswer Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near).Answer(Contacts.Touch);
         Assert.Equal(LodAnswer.Yes, Held(Block(100, 500, 0, 700, 1100, 800), floor, wall));
-        Assert.Equal(LodAnswer.No, Held(Block(100, 0, 20, 700, 600, 870), floor, wall)); // against the wall, but 20 mm above the floor
+        Assert.Equal(LodAnswer.No, Held(Block(100, 10, 20, 700, 610, 870), floor, wall)); // 20 mm above the floor, 10 mm off the wall
+        Assert.Equal(LodAnswer.No, Held(Block(100, 10, 20, 700, 610, 870), floor, wall, Of("OST_Furniture", 700, 10, 0, 1300, 610, 870))); // the cupboard beside it does not hold it
+        Assert.Equal(LodAnswer.Yes, Held(Block(100, 0, 20, 700, 600, 870), floor, wall)); // fixed to the wall
         Assert.Equal(LodAnswer.Yes, Held(Block(100, 0, 1400, 700, 350, 2100), floor, wall)); // a wall cupboard
         Assert.Equal(LodAnswer.No, Held(Block(100, 50, 1400, 700, 400, 2100), floor, wall));
         Assert.Equal(LodAnswer.Yes, Held(Block(300, 700, 800, 400, 800, 1200), floor, Of("OST_Furniture", 100, 500, 0, 700, 1100, 800))); // a lamp on a table
+    }
+
+    /// <summary>What touches wins over a floor that is only near: a grate on the walls of its shaft, a gate leaf on its post.</summary>
+    [Fact]
+    public void AFloorBesideAThing_IsNotWhatItFloatsAbove()
+    {
+        var grate = Block(0, 0, -110, 1400, 600, -20);
+        var paving = Of("OST_Floors", -3000, -2000, -200, -60, 2000, -30); // 60 mm beside it
+        var shaft = Of("OST_Walls", 0, -100, -1500, 1400, 40, -110);
+        Contact Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near);
+        Assert.Equal(("OST_Walls", LodAnswer.Yes), (Held(grate, paving, shaft).By!.Category, Held(grate, paving, shaft).Answer(Contacts.Touch)));
+        Assert.Equal(LodAnswer.No, Held(grate, paving).Answer(Contacts.Touch));
+
+        var (leaf, ground) = (Block(0, 0, 60, 1000, 40, 1000), Of("OST_Floors", -2000, -2000, -200, 3000, 2000, 0));
+        Assert.Equal(LodAnswer.Yes, Held(leaf, ground, Of("OST_Site", -100, 0, 0, 0, 100, 1200)).Answer(Contacts.Touch));
+        var floats = Held(leaf, ground);
+        Assert.Equal((LodAnswer.No, 60.0), (floats.Answer(Contacts.Touch), Math.Round(floats.Gap / Mm, 3)));
+        Assert.Equal(LodAnswer.Unknown, Held(leaf, ground, new Neighbour("curtain", "OST_Walls", new Box(P(-100, 0, 0), P(0, 100, 1200)), () => new TriMesh())).Answer(Contacts.Touch));
+    }
+
+    /// <summary>A house of 10 x 8 m with walls of 300 mm and eaves around it.</summary>
+    [Fact]
+    public void OnlyWhatStandsInsideTheHouse_NeedsARoom()
+    {
+        static PlanWall Wall(double x0, double y0, double x1, double y1, double low = 0, double high = 2700) => new(P(x0, y0, 0), P(x1, y1, 0), low * Mm, high * Mm, 150 * Mm);
+        PlanWall[] house = [Wall(0, 0, 10000, 0), Wall(10000, 0, 10000, 8000), Wall(10000, 8000, 0, 8000), Wall(0, 8000, 0, 0)];
+        var flat = Block(-800, -800, 2700, 10800, 8800, 2900);
+        bool Inside(double x, double y, double z, IEnumerable<PlanWall> walls) => LodPlaces.IsInside(P(x, y, z), walls, [flat]);
+        Assert.True(Inside(5000, 4000, 800, house)); // furniture where somebody forgot the room
+        Assert.True(Inside(200, 200, 800, house)); // in a corner
+        Assert.False(Inside(5000, -200, 1500, house)); // a shutter on the facade, a downpipe
+        Assert.False(Inside(-200, -200, 1500, house)); // at the outer corner
+        Assert.False(Inside(5000, 100, 1500, house)); // in an opening of the wall
+        PlanWall[] angled = [.. house, Wall(10000, 0, 10000, -6000), Wall(10000, -6000, 14000, -6000)];
+        Assert.False(Inside(9700, -300, 1500, angled)); // where two wings meet
+        PlanWall[] shaft = [.. house, Wall(3000, 0, 3000, -900, -2500, -110), Wall(3000, -900, 4500, -900, -2500, -110), Wall(4500, -900, 4500, 0, -2500, -110)];
+        Assert.False(LodPlaces.IsInside(P(3750, -450, -30), [.. shaft.Select(w => new PlanWall(w.From, w.To, -2500 * Mm, w.High, w.Half))], [flat])); // the grate on a light well
+        Assert.False(LodPlaces.IsInside(P(5000, 4000, 800), [], [flat])); // a carport on posts
+    }
+
+    /// <summary>Under a pitched roof that comes down to the floor the slopes close two sides, and the gables the others.</summary>
+    [Fact]
+    public void AnAttic_IsClosedByItsRoof()
+    {
+        var roof = new TriMesh();
+        roof.Add([P(-500, -500, -400), P(10500, -500, -400), P(10500, 4000, 4000), P(-500, 4000, 4000), P(10500, 8500, -400), P(-500, 8500, -400)], [(0, 1, 2), (0, 2, 3), (3, 2, 4), (3, 4, 5)]);
+        PlanWall[] gables = [new(P(0, 0, 0), P(0, 8000, 0), 0, 4000 * Mm, 0.5), new(P(10000, 0, 0), P(10000, 8000, 0), 0, 4000 * Mm, 0.5)];
+        Assert.True(LodPlaces.IsInside(P(5000, 4000, 800), gables, [roof]));
+        Assert.False(LodPlaces.IsInside(P(5000, 4000, 800), gables, []));
     }
 
     [Fact]

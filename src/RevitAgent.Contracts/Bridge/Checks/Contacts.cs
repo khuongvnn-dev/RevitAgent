@@ -135,6 +135,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>The lowest place straight above a point where it meets the surface; null when nothing is above it.</summary>
         public static double? FirstAbove(TriMesh mesh, P3 from) => Heights(mesh, from.X, from.Y).Where(z => z > from.Z).Select(z => (double?)z).DefaultIfEmpty(null).Min();
 
+        /// <summary>The highest place straight below a point where it meets the surface; null when nothing is below it.</summary>
+        public static double? FirstBelow(TriMesh mesh, P3 from) => Heights(mesh, from.X, from.Y).Where(z => z <= from.Z).Select(z => (double?)z).DefaultIfEmpty(null).Max();
+
         private static IEnumerable<double> Heights(TriMesh mesh, double x, double y)
         {
             var boxes = mesh.Boxes();
