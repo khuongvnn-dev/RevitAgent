@@ -102,25 +102,24 @@ public class DocOpenDialogWatchTests
         var pipe = BridgeClientProtocolTests.NewPipeName();
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, pipe, configure: s => s.AddSingleton<IRevitReadiness>(readiness));
         var copy = Path.Combine(paths.RunsDir, "r1", "model.rvt");
-        string Answer(string json)
+        string Answer(byte[] header, string json)
         {
+            if (JsonDocument.Parse(json).RootElement.GetProperty("tool").GetString() != "doc_info")
+            {
+                return "{\"id\":\"x\",\"ok\":true,\"result\":{\"changed\":1}}";
+            }
+
             Thread.Sleep(TimeSpan.FromSeconds(2)); // the first call waits behind the open dialog
-            return "{\"id\":\"x\",\"ok\":true,\"result\":" + json + "}";
+            return "{\"id\":\"x\",\"ok\":true,\"result\":" + JsonSerializer.Serialize(new { title = "m", path = copy }) + "}";
         }
 
-        var server = Task.Run(async () =>
-        {
-            await BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) => Answer(JsonSerializer.Serialize(new { title = "m", path = copy })));
-            if (tool != "doc_info")
-            {
-                await BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) => "{\"id\":\"x\",\"ok\":true,\"result\":{\"changed\":1}}");
-            }
-        });
+        // All pipes are there before the call: on a busy PC it came before the first one, or between two, and nobody answered it.
+        var server = Task.WhenAll(Enumerable.Range(0, tool == "doc_info" ? 1 : 2).Select(_ => BridgeClientProtocolTests.RunFakeBridge(pipe, Answer)).ToList());
         object args = tool == "doc_info" ? new { pid = Pid } : new { pid = Pid, changes = new[] { new { ids = new[] { 1 }, set = new { Comments = "x" } } } };
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None);
-        await server;
 
         Assert.False(r.IsError, (r.Content[0] as TextContent)?.Text);
+        await server;
         Assert.Equal("0xD4", Assert.Single(r.Structured!.Value.GetProperty("handled_dialogs").EnumerateArray()).GetProperty("hwnd").GetString());
         Assert.Contains((Pid, tool), readiness.ReminderCalls);
         Assert.Empty(readiness.Pids); // no other dialog is looked at
@@ -245,19 +244,15 @@ public class DocOpenDialogWatchTests
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, pipe, configure: s => s.AddSingleton<IRevitReadiness>(readiness));
         var copy = Path.Combine(paths.RunsDir, "r1", "model.rvt");
         var sent = new List<string>();
-        var server = Task.Run(async () =>
+        string Answer(byte[] header, string json)
         {
-            for (var i = 0; i < calls; i++)
-            {
-                await BridgeClientProtocolTests.RunFakeBridge(pipe, (_, json) =>
-                {
-                    var name = JsonDocument.Parse(json).RootElement.GetProperty("tool").GetString()!;
-                    var first = !sent.Contains(name);
-                    sent.Add(name);
-                    return first ? GivenBack : "{\"id\":\"x\",\"ok\":true,\"result\":" + JsonSerializer.Serialize(new { title = "m", path = copy }) + "}";
-                });
-            }
-        });
+            var name = JsonDocument.Parse(json).RootElement.GetProperty("tool").GetString()!;
+            var first = !sent.Contains(name);
+            sent.Add(name);
+            return first ? GivenBack : "{\"id\":\"x\",\"ok\":true,\"result\":" + JsonSerializer.Serialize(new { title = "m", path = copy }) + "}";
+        }
+
+        var server = Task.WhenAll(Enumerable.Range(0, calls).Select(_ => BridgeClientProtocolTests.RunFakeBridge(pipe, Answer)).ToList());
         object args = tool == "doc_info" ? new { pid = Pid } : new { pid = Pid, changes = new[] { new { ids = new[] { 1 }, set = new { Comments = "x" } } } };
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None);
         await server.WaitAsync(TimeSpan.FromSeconds(20));
