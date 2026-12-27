@@ -221,6 +221,19 @@ namespace RevitAgent.Bridge.Tools
             return FindOpenDocument(key);
         }
 
+        /// <summary>The same for who only asks about it; the tool says better what is wrong with its arguments.</summary>
+        public Document? DocumentOrNull()
+        {
+            try
+            {
+                return Document();
+            }
+            catch (BridgeToolException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>
         /// The open, non-linked document <paramref name="key"/> names: a full path (its PathName, or for a detached copy
         /// without one, the file doc_open opened it from) or a unique title (<see cref="ToolInput.MatchDocuments"/>).

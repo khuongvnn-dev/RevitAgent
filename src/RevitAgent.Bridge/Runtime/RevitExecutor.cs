@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Runtime
     using System.IO;
     using System.Threading;
     using System.Threading.Tasks;
+    using Autodesk.Revit.DB;
     using Autodesk.Revit.UI;
     using RevitAgent.Bridge.Tools;
     using RevitAgent.Contracts.Bridge.Mep;
@@ -63,6 +64,7 @@ namespace RevitAgent.Bridge.Runtime
 
             var handler = _tools.GetRevitHandler(tool);
             var toolArgs = new ToolArgs(args);
+            var target = new CallTarget<Document>(tool, (first, now) => first.IsValidObject && first.Equals(now), d => d.Title);
             var item = new QuietWork<UIApplication>(
                 tool,
                 QuietRules.Most(timeout),
@@ -73,7 +75,17 @@ namespace RevitAgent.Bridge.Runtime
             Enqueue(tool, item);
             return item;
 
-            ToolContext Context(UIApplication app) => new ToolContext(app, toolArgs, _tools.Runtime, _tools.Dialogs);
+            // Each time that the call comes to Revit's thread: it stays with the document that it found first.
+            ToolContext Context(UIApplication app)
+            {
+                var ctx = new ToolContext(app, toolArgs, _tools.Runtime, _tools.Dialogs);
+                if (QuietRules.Of(tool) != QuietNeed.None)
+                {
+                    target.Look(ctx.DocumentOrNull());
+                }
+
+                return ctx;
+            }
         }
 
         private void Enqueue(string tool, QuietWork<UIApplication> item)
@@ -95,7 +107,7 @@ namespace RevitAgent.Bridge.Runtime
         /// <summary>Runs a tool. A read that came to a value which it should wait for ends with <see cref="NotQuietException"/>, whatever it made of that.</summary>
         private object? Run(string tool, Func<ToolContext, object?> handler, ToolContext ctx, bool mayWait)
         {
-            NetworkCalculation.BeginCall(mayWait && QuietRules.Of(tool) == QuietNeed.OnDemand);
+            NetworkCalculation.BeginCall(mayWait && QuietRules.Of(tool) == QuietNeed.OnDemand ? ctx.DocumentOrNull() : null);
             try
             {
                 var result = handler(ctx);

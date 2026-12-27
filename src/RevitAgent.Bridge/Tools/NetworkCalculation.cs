@@ -26,7 +26,7 @@ namespace RevitAgent.Bridge.Tools
         private static readonly HashSet<int> Changed = new HashSet<int>();
         private static readonly HashSet<int> Begun = new HashSet<int>();
         private static int _writing;
-        private static bool _mayWait;
+        private static int? _waitsFor;
 
         /// <summary>Whether the running call came to a value that it should wait for; some code goes on after any exception, so it is remembered.</summary>
         public static bool WasNotQuiet { get; private set; }
@@ -35,14 +35,15 @@ namespace RevitAgent.Bridge.Tools
         public static IEnumerable<BuiltInCategory> NetworkCategories => Categories.Where(c => c != 0).Select(c => (BuiltInCategory)c);
 
         /// <summary>Before each call of a tool: whether Revit calculates is asked once, however long the call runs.</summary>
-        /// <param name="mayWait">The call can be ended at a calculated value and run again after the calculation.</param>
-        public static void BeginCall(bool mayWait)
+        /// <param name="waitsFor">The call can be ended at a calculated value of this document and run again after the calculation; null: it cannot. The end is
+        /// asked of this one alone, so for a linked or just opened one the call would come again for ever.</param>
+        public static void BeginCall(Document? waitsFor)
         {
             Calculating.Clear();
             Changed.Clear();
             Begun.Clear();
             QuietParameters.Forget();
-            _mayWait = mayWait;
+            _waitsFor = waitsFor?.GetHashCode();
             WasNotQuiet = false;
         }
 
@@ -60,17 +61,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The same for the document that a call names.</summary>
-        public static bool Calculates(ToolContext ctx)
-        {
-            try
-            {
-                return Calculates(ctx.Document());
-            }
-            catch (BridgeToolException)
-            {
-                return false; // the tool says better what is wrong with its arguments
-            }
-        }
+        public static bool Calculates(ToolContext ctx) => ctx.DocumentOrNull() is { } doc && Calculates(doc);
 
         /// <summary>After each transaction of the Bridge, also one that was rolled back (<see cref="ModelEdit.End"/>).</summary>
         /// <param name="onlyViews">It touched no element of the model. After any other one Revit calculates now or will soon.</param>
@@ -89,14 +80,15 @@ namespace RevitAgent.Bridge.Tools
         /// Whether a tool that is no edit must do without the transaction that it wants, such as one for a temporary view, because Revit calculates. Only
         /// asked before its first one: a call that has begun goes on.
         /// </summary>
-        public static bool RefusesChange(Document doc) => !Begun.Contains(doc.GetHashCode()) && Calculates(doc) && (_mayWait ? throw Wait() : true);
+        public static bool RefusesChange(Document doc) => !Begun.Contains(doc.GetHashCode()) && Calculates(doc) && (MayWait(doc) ? throw Wait() : true);
 
         /// <summary>The same for a tool that cannot do without.</summary>
-        public static void NeedsQuiet(Document doc)
+        /// <param name="what">What needs the transaction.</param>
+        public static void NeedsQuiet(Document doc, string what = "the temporary view that this needs")
         {
             if (RefusesChange(doc))
             {
-                throw new BridgeToolException(GatewayErrorCodes.Busy, "Revit is still calculating pipe and duct networks, and the temporary view that this needs can hang it for good now. Try again in a minute.");
+                throw new BridgeToolException(GatewayErrorCodes.Busy, "Revit is still calculating pipe and duct networks, and " + what + " can hang it for good now. Try again in a minute.");
             }
         }
 
@@ -140,7 +132,7 @@ namespace RevitAgent.Bridge.Tools
         public static bool Avoids(Element e) => _writing == 0 && IsLate(e.Document) && IsNetwork(e);
 
         /// <summary>The error of a call that is worth nothing without a calculated value, to be thrown when <see cref="IsLate"/>.</summary>
-        public static Exception NotNow(string what) => _mayWait ? Wait() : new BridgeToolException(GatewayErrorCodes.Busy, what + " " + MepCalculated.Reason);
+        public static Exception NotNow(Document doc, string what) => MayWait(doc) ? Wait() : new BridgeToolException(GatewayErrorCodes.Busy, what + " " + MepCalculated.Reason);
 
         public static bool IsResult(Parameter p) => p.Definition is InternalDefinition { BuiltInParameter: var name } && IsResult(name);
 
@@ -155,7 +147,9 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>Waiting helps against a change that was there before the call, not against one of its own or an open transaction.</summary>
         private static bool Refuses(Document? doc) =>
-            IsLate(doc) && (_mayWait && !doc!.IsModifiable && !Changed.Contains(doc.GetHashCode()) ? throw Wait() : true);
+            IsLate(doc) && (MayWait(doc!) && !doc!.IsModifiable && !Changed.Contains(doc.GetHashCode()) ? throw Wait() : true);
+
+        private static bool MayWait(Document doc) => _waitsFor == doc.GetHashCode();
 
         private static NotQuietException Wait()
         {

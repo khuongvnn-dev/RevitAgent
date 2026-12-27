@@ -44,13 +44,16 @@ namespace RevitAgent.Bridge.Tools.Checks
             foreach (var name in names)
             {
                 run.Clock.Next(names.Count - results.Count);
-                var result = RunOne(name, run);
-                if (!result.Stopped)
+                results.Add(RunOne(name, run));
+            }
+
+            // What is remembered must be what the caller got: a call that comes to a calculated value is thrown away and runs again.
+            if (!NetworkCalculation.WasNotQuiet)
+            {
+                foreach (var (name, result) in names.Zip(results, (n, r) => (Name: n, Result: r)).Where(x => !x.Result.Stopped))
                 {
                     result.Change = Memory.Compare(name + "|" + run.Question, result.Keys, offset > 0, SinceStart.Elapsed.TotalSeconds);
                 }
-
-                results.Add(result);
             }
 
             return new WireObject

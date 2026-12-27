@@ -191,6 +191,70 @@ public class QuietWaitTests
         Assert.InRange(revit.Now, 1009.9, 1010.5);
     }
 
+    // ---- the document ----
+
+    private sealed class Doc(string name)
+    {
+        public string Name => name;
+
+        public bool IsOpen { get; set; } = true;
+    }
+
+    private static CallTarget<Doc> Target(string tool) => new(tool, (first, now) => first.IsOpen && ReferenceEquals(first, now), d => d.Name);
+
+    [Theory]
+    [InlineData(BridgeToolNames.ModelSetValues)]
+    [InlineData(BridgeToolNames.DocSave)]
+    [InlineData(BridgeToolNames.ModelQueryElements)]
+    public async Task ACall_DoesNotMoveToTheDocumentThatIsActivatedWhileItWaits(string tool)
+    {
+        var (revit, target) = (new FakeRevit(), Target(tool));
+        var active = new Doc("Copy");
+        var end = revit.Now + 5;
+        revit.Calculates = now =>
+        {
+            target.Look(active);
+            return now < end;
+        };
+        var call = revit.Start(tool, _ =>
+        {
+            target.Look(active);
+            return revit.Now < end ? throw new NotQuietException() : Fine(); // only a read gets here while Revit calculates
+        });
+        revit.Turn();
+        revit.Turn();
+        var before = revit.MayWait.Count;
+        active = new Doc("Original");
+        var error = await Assert.ThrowsAsync<BridgeToolException>(() => revit.Finish(call));
+        Assert.Equal(GatewayErrorCodes.Conflict, error.Code);
+        Assert.StartsWith("'" + tool + "' did NOT run: it was asked for 'Copy'", error.Message);
+        Assert.Contains("'Original' became the active document", error.Message);
+        Assert.Equal(before, revit.MayWait.Count);
+        Assert.True(revit.IsEmpty);
+        Assert.False(call.TryCancelIfNotStarted());
+    }
+
+    [Fact]
+    public void TheDocumentOfACall_MustStayOpen()
+    {
+        var doc = new Doc("House");
+        var target = Target(BridgeToolNames.ModelSetValues);
+        target.Look(doc);
+        target.Look(doc);
+        doc.IsOpen = false;
+        Assert.Contains("was closed, or", Assert.Throws<BridgeToolException>(() => target.Look(null)).Message);
+        Assert.Contains("another one with its name is in its place", Assert.Throws<BridgeToolException>(() => target.Look(new Doc("House"))).Message);
+        Assert.Contains("did NOT run", Assert.Throws<BridgeToolException>(() => target.Look(doc)).Message);
+    }
+
+    [Fact]
+    public void ACallThatFindsNoDocument_GetsTheErrorOfItsTool()
+    {
+        var target = Target(BridgeToolNames.ModelSetValues);
+        target.Look(null);
+        target.Look(null);
+    }
+
     // ---- cancelled ----
 
     [Theory]
