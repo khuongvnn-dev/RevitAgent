@@ -427,7 +427,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var deleted = item.Doc.Delete(old.Select(Ids.Make).ToList());
-            item.Notes.Add("rule.replace: deleted " + old.Count + " hanger(s) of another type, " + HangerNames.Ids(old)
+            item.Notes.Add("rule.replace: deleted " + old.Count + " hanger(s) of another type" + (lines.Any(l => l.Shared != null && l.Old.Count > 0) ? " or of one run where runs now share theirs, " : ", ") + HangerNames.Ids(old)
                 + (deleted.Count > old.Count ? ", and with them " + (deleted.Count - old.Count) + " element(s) that depend on them, such as parts, tags and dimensions" : string.Empty) + ".");
             item.Doc.Regenerate();
             return old;
@@ -1029,23 +1029,27 @@ namespace RevitAgent.Bridge.Tools
                     return false;
                 }
 
-                if (canGoAside && HangerMove.Aside(hanger.Body!.Slack(hanger.Run.Body), by =>
+                bool IsNew(HangerHit hit) => hit.Key.StartsWith(New, StringComparison.Ordinal);
+                double? Side(bool butNew) => !canGoAside ? null : HangerMove.Aside(hanger.Body!.Slack(hanger.Run.Body), by =>
+                {
+                    _scope.StopWhenLate();
+                    var found = Hits(line, hanger, hanger.Body!.Sideways(by), hanger.At, hanger.HostKey, hanger.Underside);
+                    if (found.Count > 0 && hanger.Element != null)
                     {
-                        _scope.StopWhenLate();
-                        var found = Hits(line, hanger, hanger.Body!.Sideways(by), hanger.At, hanger.HostKey, hanger.Underside);
-                        if (found.Count > 0 && hanger.Element != null)
-                        {
-                            HangerObstacles.Confirm(Mesh().Moved(hanger.Body!.Across * by), found);
-                        }
+                        HangerObstacles.Confirm(Mesh().Moved(hanger.Body!.Across * by), found);
+                    }
 
-                        return found.Count == 0;
-                    }) is { } side)
+                    return found.All(h => butNew && IsNew(h));
+                });
+                if (Side(butNew: false) is { } side)
                 {
                     (hanger.Beside, hanger.Body) = (side, hanger.Body!.Sideways(side));
                     return true;
                 }
 
-                hanger.BesideSame = hits.Any(h => everywhere.Contains(h.Key));
+                // Sideways out of the way of the next run, and along its own run out of that of a hanger there.
+                var beside = line.Chain == null && hits.Any(IsNew) && !hits.All(IsNew) ? Side(butNew: true) ?? 0 : 0;
+                hanger.BesideSame = beside == 0 && hits.Any(h => everywhere.Contains(h.Key));
                 if (hanger.BesideSame || line.Chain != null) // the one hanger of a chain has no other place along it
                 {
                     return false;
@@ -1053,8 +1057,10 @@ namespace RevitAgent.Bridge.Tools
 
                 var at = line.Geometry.At(hanger.At);
                 var others = line.Hangers.Where(h => h != hanger && (h.Why == null || h.HasOne)).Select(h => line.Geometry.At(h.At)).Concat(line.SharedPlaces);
-                HangerBody BodyAt(double x, P3 p, double z) => body?.Invoke(line.Geometry.PieceAt(x), line.Shared?.At(x), z - p.Z) ?? (rodsGrow ? hanger.Body!.Longer(Grown(hanger, p, z)) : hanger.Body!);
-                if (!(HangerMove.Nearest(line.Geometry, at, others, line.Spacing, _rule.FromFitting, x => Free(line, hanger, x, rodsGrow, BodyAt, Mesh)) is { } place))
+                HangerBody BodyAt(double x, P3 p, double z) =>
+                    (body?.Invoke(line.Geometry.PieceAt(x), line.Shared?.At(x), z - p.Z) ?? (rodsGrow ? hanger.Body!.Longer(Grown(hanger, p, z)) : hanger.Body!)).Sideways(beside);
+                TriMesh MeshBeside() => beside == 0 ? Mesh() : Mesh().Moved(hanger.Body!.Across * beside);
+                if (!(HangerMove.Nearest(line.Geometry, at, others, line.Spacing, _rule.FromFitting, x => Free(line, hanger, x, rodsGrow, BodyAt, MeshBeside)) is { } place))
                 {
                     hanger.Searched = true;
                     everywhere.UnionWith(hits.Select(h => h.Key).Where(k => !k.StartsWith(New, StringComparison.Ordinal)));
@@ -1063,7 +1069,7 @@ namespace RevitAgent.Bridge.Tools
 
                 var there = line.Geometry.Point(place);
                 var (height, host, source) = _hosts.Underside(there, out _)!.Value;
-                hanger.Body = BodyAt(place, there, height);
+                (hanger.Body, hanger.Beside) = (BodyAt(place, there, height), beside);
                 (hanger.Run, hanger.At, hanger.Underside, hanger.Host, hanger.HostSource, hanger.Moved, hanger.Carried) = (line.Geometry.PieceAt(place), there, height, host, source, place - at, line.Shared?.At(place));
                 return true;
             }
