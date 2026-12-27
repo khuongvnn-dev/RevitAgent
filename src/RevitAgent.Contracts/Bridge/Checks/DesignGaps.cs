@@ -42,7 +42,19 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             Properties.UnionWith(asked);
-            var reason = asked.Count == 0 ? why : string.Join(" and ", asked.Select(a => "'" + a + "'")) + " not compared: " + why;
+            Tell(asked.Count == 0 ? why : string.Join(" and ", asked.Select(a => "'" + a + "'")) + " not compared: " + why);
+        }
+
+        /// <summary>A value in 'set' that Revit does not give now. The parameter is named, because the others in 'set' were compared.</summary>
+        public void AddSet(string parameter, string why)
+        {
+            var name = "set: " + parameter;
+            Properties.Add(name);
+            Tell("'" + name + "' not compared: " + why);
+        }
+
+        private void Tell(string reason)
+        {
             if (!Reasons.Contains(reason))
             {
                 Reasons.Add(reason);

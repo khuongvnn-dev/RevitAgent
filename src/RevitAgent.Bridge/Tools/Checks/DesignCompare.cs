@@ -586,7 +586,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var check = New();
             check.Text("name", name, name);
-            if (item.Raw["layers"] != null && e is HostObjAttributes layered)
+            if (LayerWords.AreGiven(item.Raw["layers"]) && e is HostObjAttributes layered)
             {
                 Layers(check, item, layered);
             }
@@ -611,6 +611,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private Element? Named(DesignItem item, string name)
         {
+            bool IsNamed(Element e) => e is ElementType type ? DesignNames.Answers(name, type.FamilyName, type.Name, Ids.Of(type.Id)) && !DesignNames.Same(name, type.FamilyName) || DesignNames.Same(name, type.Name) : DesignNames.Same(name, Describe.SafeName(e));
             IEnumerable<Element> all;
             switch (item.Kind)
             {
@@ -621,8 +622,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                     all = new FilteredElementCollector(Doc).OfClass(typeof(Family));
                     break;
                 case "family_type":
-                    all = Find.Types(Doc).Where(t => item.Type == null ? t is FamilySymbol or Autodesk.Revit.DB.Architecture.RailingType : t.GetType() == item.Type.GetType())
-                        .OrderBy(t => item.Type == null || t.FamilyName == item.Type.FamilyName ? 0 : 1);
+                    // What it was copied from can be renamed or gone: then every type that can be a copy counts.
+                    var source = WireValues.AsString(item.Raw["type"]);
+                    all = item.Type != null
+                        ? Find.Types(Doc).Where(t => t.GetType() == item.Type.GetType()).OrderBy(t => t.FamilyName == item.Type.FamilyName ? 0 : 1)
+                        : Find.Types(Doc).Where(t => IsNamed(t) && t.CanBeCopied)
+                            .OrderBy(t => DesignNames.CopyRank(source, t.FamilyName, t is FamilySymbol, t is Autodesk.Revit.DB.Architecture.RailingType))
+                            .ThenBy(t => item.Raw["set"] is WireObject set && set.Keys.Any(k => ParameterOf(t, k) == null) ? 1 : 0);
                     break;
                 case "layered_type":
                     all = CreateResourceKinds.LayeredClasses.SelectMany(t => Find.Types(Doc, typeClass: t)).OrderBy(t => item.Type == null || t.GetType() == item.Type.GetType() ? 0 : 1);
@@ -634,7 +640,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     throw new BridgeToolException(GatewayErrorCodes.ValidationFailed, "the check design does not know this kind yet: look with model_query_elements");
             }
 
-            return all.FirstOrDefault(e => e is ElementType type ? DesignNames.Answers(name, type.FamilyName, type.Name, Ids.Of(type.Id)) && !DesignNames.Same(name, type.FamilyName) || DesignNames.Same(name, type.Name) : DesignNames.Same(name, Describe.SafeName(e)));
+            return all.FirstOrDefault(IsNamed);
         }
 
         private void Layers(Comparison check, DesignItem item, HostObjAttributes type)
@@ -744,7 +750,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 if (ParameterReader.NoValue(p) is { } why)
                 {
-                    item.Gaps.Add("'" + key + "' in 'set' was not compared: " + why);
+                    item.Gaps.AddSet(key, why);
                     continue;
                 }
 

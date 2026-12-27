@@ -26,6 +26,16 @@ public class NearestNamesTests
     public void SeveralThatFitAlike_AreAllNamed() =>
         Assert.Equal(["Basic Wall: W1 Brick", "Basic Wall: W1 Concrete"], NearestNames.Of("PH W1", ["Basic Wall: W1 Concrete", "Basic Wall: W1 Brick", "Basic Wall: W2 Brick"]));
 
+    /// <summary>An empty list made an exact copy, and the check of the design then said that the layers differ.</summary>
+    [Fact]
+    public void AnEmptyListOfLayers_IsNone_ForCreatingAndForChecking()
+    {
+        Assert.False(LayerWords.AreGiven(null));
+        Assert.False(LayerWords.AreGiven(new List<object?>()));
+        Assert.True(LayerWords.AreGiven(new List<object?> { new RevitAgent.Contracts.Bridge.Wire.WireObject() }));
+        Assert.True(LayerWords.AreGiven(new RevitAgent.Contracts.Bridge.Wire.WireObject()));
+    }
+
     [Fact]
     public void TheLayersThatANewTypeLoses_AreNamed()
     {

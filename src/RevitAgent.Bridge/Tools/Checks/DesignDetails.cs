@@ -113,7 +113,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return;
             }
 
-            if (item.Raw["layers"] == null && Layers(item.Type, unit) is { } asked && item.Type!.FamilyName == made.FamilyName)
+            if (!LayerWords.AreGiven(item.Raw["layers"]) && Layers(item.Type, unit) is { } asked && item.Type!.FamilyName == made.FamilyName)
             {
                 check.Text("layers", asked, Layers(made, unit));
             }

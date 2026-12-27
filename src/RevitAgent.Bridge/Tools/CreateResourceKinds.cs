@@ -196,7 +196,7 @@ namespace RevitAgent.Bridge.Tools
         private static string Plain(string word) => word.Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty);
 
         /// <summary>Without layers of its own the new type gets those of the copied one.</summary>
-        private static bool NamesLayers(CreateItem item) => item.Has("layers") && !(item.Key("layers") is List<object?> { Count: 0 });
+        private static bool NamesLayers(CreateItem item) => LayerWords.AreGiven(item.Key("layers"));
 
         private static bool HasLayers(ElementType type) =>
             !(type is WallType { Kind: WallKind.Curtain or WallKind.Stacked }) && ((HostObjAttributes)type).GetCompoundStructure() != null;

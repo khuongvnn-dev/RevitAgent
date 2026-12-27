@@ -200,6 +200,37 @@ public class DesignReportTests
         Assert.DoesNotContain("width", reasons);
     }
 
+    /// <summary>A flow that Revit still calculates was told in not_checked, and its item was counted as right all the same.</summary>
+    [Fact]
+    public void AValueInSetThatRevitDoesNotGive_KeepsItsItemFromBeingRight()
+    {
+        var result = new CheckResult(CheckVocabulary.Design) { InScope = 1, Of = "items" };
+        var report = new DesignReport(result);
+        var gaps = new DesignGaps("pipe", ["kind", "points", "set"]);
+        gaps.AddSet("Flow", "not calculated");
+        gaps.AddSet("Flow", "not calculated");
+        report.Item(0, "pipe", "p", [Right(50)], gaps);
+        report.Finish();
+
+        var summary = WireJson.Serialize(result.Summary["summary"]);
+        Assert.Contains("\"right\":0,\"right_as_far_as_compared\":1", summary);
+        Assert.Equal(CheckResult.Incomplete, result.Result);
+        Assert.Equal(["'set: Flow' not compared: not calculated"], gaps.Reasons);
+        Assert.Contains("'set: Flow' (items 0)", Assert.Single(result.Notes));
+    }
+
+    /// <summary>The source of a copy was renamed or purged: a copied system type was looked for among doors and railings only, and "missing".</summary>
+    [Theory]
+    [InlineData("Curtain Wall: Storefront", "Curtain Wall", false, false, 0)]
+    [InlineData("curtain wall: Storefront", "Curtain Wall", false, false, 0)]
+    [InlineData("Curtain Wall: Storefront", "Curtain Wall Panel", true, false, 1)]
+    [InlineData("Storefront", "Single-Flush", true, false, 1)]
+    [InlineData("Storefront", "Railing", false, true, 2)]
+    [InlineData("Storefront", "Curtain Wall", false, false, 3)]
+    [InlineData(null, "Curtain Wall", false, false, 3)]
+    public void ACopyWithoutItsSource_IsLookedForInEveryFamily_InThisOrder(string? source, string family, bool loadable, bool railing, int rank) =>
+        Assert.Equal(rank, DesignNames.CopyRank(source, family, loadable, railing));
+
     [Theory]
     [InlineData("family_instance", "kind,type,points,rotation", "rotation")] // nothing in this check looks at it
     [InlineData("room", "kind,points,level,type", "type")]

@@ -11,6 +11,9 @@ namespace RevitAgent.Contracts.Bridge
     {
         private const int Most = 8;
 
+        /// <summary>An empty list is as good as none: the new type gets the layers of the copied one.</summary>
+        public static bool AreGiven(object? layers) => layers != null && !(layers is List<object?> { Count: 0 });
+
         /// <summary>"Cedar 18 mm, Air 25 mm", outside or top first.</summary>
         public static string List(IReadOnlyCollection<string> layers, int most = Most) =>
             string.Join(", ", layers.Take(most)) + (layers.Count > most ? " and " + (layers.Count - most) + " more" : string.Empty);

@@ -178,6 +178,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return Same(text, stored) || Same(text, shown) || names.Any(n => Same(text, n));
         }
 
+        /// <summary>
+        /// Where to look first for a copy whose source the model does not have any more: in the family that the source is written with
+        /// ("Curtain Wall: Storefront"), then among loadable families, railings, and the rest.
+        /// </summary>
+        public static int CopyRank(string? source, string family, bool isLoadable, bool isRailing) =>
+            source != null && source.Trim().StartsWith(family + ":", StringComparison.OrdinalIgnoreCase) ? 0 : isLoadable ? 1 : isRailing ? 2 : 3;
+
         internal static bool Same(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
         private static bool? YesNo(string text)
