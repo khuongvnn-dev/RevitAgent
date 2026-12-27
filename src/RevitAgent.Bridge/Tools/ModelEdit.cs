@@ -233,6 +233,17 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>The dialogs of Revit that were answered; returned as <c>notes</c>.</summary>
             public List<string> Notes { get; } = new List<string>();
 
+            /// <summary>Takes over the warnings and notes of a step that had a collector of its own, because it could have been undone.</summary>
+            public void Add(FailureCollector step)
+            {
+                foreach (var warning in step._warnings)
+                {
+                    _warnings[warning.Key] = _warnings.TryGetValue(warning.Key, out var ids) ? ids.Union(warning.Value).ToList() : warning.Value;
+                }
+
+                Notes.AddRange(step.Notes);
+            }
+
             public string ErrorText() => _errors.Count == 0
                 ? "Revit gave no reason."
                 : string.Join(" | ", _errors.Take(5).Select(e => e.Key + (e.Value.Count == 0

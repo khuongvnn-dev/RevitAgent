@@ -255,6 +255,7 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 CreateLater(created, failures);
+                WallJoins.Try(doc, created, failures);
             }
 
             WireObject ReadBack() => AfterCommit.Read(
@@ -269,8 +270,12 @@ namespace RevitAgent.Bridge.Tools
             return result;
         }
 
-        /// <summary>A stair, or an opening: a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit.</summary>
-        private static bool NeedsGroup(object? item) => KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening;
+        /// <summary>
+        /// A stair, an opening (a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit) or a wall with an
+        /// outline, whose joins are tried after the commit.
+        /// </summary>
+        private static bool NeedsGroup(object? item) =>
+            KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening || (KindOf(item) == "wall" && WallJoins.IsOutline((WireObject)item!));
 
         private static string? KindOf(object? item) => item is WireObject raw ? WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() : null;
 

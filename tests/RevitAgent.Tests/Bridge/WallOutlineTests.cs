@@ -38,6 +38,7 @@ public class WallOutlineTests
         }
 
         Near([0, 6000, 6000, 3000, 0], wall.Face.Select(p => p[0] / Mm).ToArray());
+        Assert.All(Gable.Zip(wall.Face), x => Near(x.Second, wall.On(x.First))); // a body is measured where the corners are
         Near([2800, 2800, 3500, 5232, 3500], wall.Face.Select(p => p[1] / Mm).ToArray());
     }
 

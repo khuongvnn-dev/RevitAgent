@@ -57,7 +57,7 @@ public class CalculatedFlowGuardTests
     [Fact]
     public void ATransactionOfAToolThatIsNoEdit_AsksForQuietFirst()
     {
-        string[] edits = ["ModelEdit.cs", "HoleCutter.cs", "ScheduleTools.cs"]; // QuietNeed.Must: they do not start otherwise
+        string[] edits = ["ModelEdit.cs", "HoleCutter.cs", "ScheduleTools.cs", "WallJoins.cs"]; // QuietNeed.Must: they do not start otherwise
         var found = Sources().Where(f => !edits.Contains(Path.GetFileName(f))).SelectMany(f =>
         {
             var lines = File.ReadAllLines(f);

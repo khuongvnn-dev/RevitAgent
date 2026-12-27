@@ -190,6 +190,7 @@ public class ReadToolTransactionTests
                 "ModelEdit.cs 2", // the changing tools
                 "ScheduleTools.cs 1", // schedule_create
                 "TemporaryView.cs 1", // view_export_image: ids, points; model_check: opens_to, hinge_at
+                "WallJoins.cs 1", // model_create_elements: wall with an outline
             ],
             PlacesOf(@"new (Transaction|TransactionGroup|\w*EditScope)\("));
     }
@@ -210,6 +211,7 @@ public class ReadToolTransactionTests
             "SwingPlans.cs 1", // model_check: opens_to, hinge_at (TellCopy)
             "TransformTools.cs 5", // model_transform_elements
             "ViewChangeTool.cs 1", // view_change
+            "WallJoins.cs 1", // model_create_elements: wall with an outline
         ],
         PlacesOf(@"ModelEdit\.(Run|RunGroup|InTransaction)\(|TemporaryView\.Undone(<\w+>)?\("));
 

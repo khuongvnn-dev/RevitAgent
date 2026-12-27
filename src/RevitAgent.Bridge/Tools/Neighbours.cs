@@ -139,6 +139,11 @@ namespace RevitAgent.Bridge.Tools
                 if (check.Differs.Count > 0)
                 {
                     row["changes"] = check.AsChanges();
+                    if (e is Wall wall && wall.SketchId != ElementId.InvalidElementId)
+                    {
+                        row["note"] = "this wall has an outline of its own, which Revit moves along when it draws an end to another wall: compare it with model_check 'design', or look at it";
+                    }
+
                     changed.Add(row);
                 }
             }

@@ -256,7 +256,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             DesignLine.Compare(check, ModelSource.Of(from), ModelSource.Of(to), pieces);
             if (face != null)
             {
-                Gable(c, walls[0], face, pieces.Max(p => Math.Max(p.GiveFrom, p.GiveTo)));
+                Gable(c, walls[0], face);
                 if (c.Item.Has("flip") || (_reader.Outside(part) != null && !WallSides.IsSame(walls[0].WallType)))
                 {
                     check.Side("outer side", ReadBack.Flat(place.Outside!), ReadBack.Flat(walls[0].Orientation));
@@ -304,7 +304,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             return others.Count == 0 ? 0 : (others.Max(w => w.Width) + wall.Width) / 2;
         }
 
-        private static void Gable(ReadBack.Case c, Wall wall, List<XYZ> corners, double give)
+        private static void Gable(ReadBack.Case c, Wall wall, List<XYZ> corners)
         {
             var check = c.Design!;
             if (!(wall.get_BoundingBox(null) is { } box) || c.SetMovesIt)
@@ -313,23 +313,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var same = check.Length("lowest z", corners.Min(p => p.Z), box.Min.Z) & check.Length("highest z", corners.Max(p => p.Z), box.Max.Z);
-            if (!same || check.Differs.Count > 0 || !(wall.Location is LocationCurve { Curve: Line axis }))
+            if (!same || check.Differs.Count > 0 || !(wall.Location is LocationCurve { Curve: Line _ }))
             {
                 return; // its corners are all off then
             }
 
-            var points = HostObjectUtils.GetSideFaces(wall, ShellLayerType.Exterior).Select(wall.GetGeometryObjectFromReference).OfType<Face>()
-                .SelectMany(f => f.GetEdgesAsCurveLoops()).SelectMany(l => l).Select(e => e.GetEndPoint(0)).ToList();
-            double Along(XYZ p) => (p - axis.Origin).DotProduct(axis.Direction);
-            foreach (var corner in corners.Where(_ => points.Count > 0))
-            {
-                var near = points.OrderBy(p => Math.Max(Math.Abs(Along(p) - Along(corner)) - give, 0) + Math.Abs(p.Z - corner.Z)).First();
-                if (Math.Abs(Along(near) - Along(corner)) > give + check.Places || Math.Abs(near.Z - corner.Z) > check.Places)
-                {
-                    var onLine = near + (corner - near) - axis.Direction.Multiply(Along(corner) - Along(near));
-                    check.Point("corner", Full(corner), Full(new XYZ(onLine.X, onLine.Y, near.Z)));
-                }
-            }
+            ReadBack.Outline(c, check, wall, corners);
         }
 
         private static void Slab(ReadBack.Case c, HostObject slab)

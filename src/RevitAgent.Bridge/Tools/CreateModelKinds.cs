@@ -66,7 +66,9 @@ namespace RevitAgent.Bridge.Tools
                 walls.Add(wall);
             }
 
+            WallJoins.Free(item, walls, middle);
             doc.Regenerate(); // the top constraint decides which of the two parameters below can be changed
+            WallJoins.Settle(item, walls, middle);
             foreach (var wall in walls)
             {
                 TrySet(wall, BuiltInParameter.WALL_TOP_OFFSET, placement.TopOffset);
@@ -133,6 +135,7 @@ namespace RevitAgent.Bridge.Tools
         {
             var corners = item.Place.Loops![0];
             var wall = Wall.Create(item.Doc, corners.Select((p, i) => (Curve)Line.CreateBound(p, corners[(i + 1) % corners.Count])).ToList(), type.Id, level.Id, false, outside.Negate());
+            WallJoins.FreeOutline(item, wall);
 
             // Revit keeps the shape but not its height: the wall starts at the base offset it has in store for this type, and may end at a level below its base.
             TrySet(wall, BuiltInParameter.WALL_HEIGHT_TYPE, ElementId.InvalidElementId);
@@ -143,6 +146,7 @@ namespace RevitAgent.Bridge.Tools
                 wall.Flip();
             }
 
+            WallJoins.SettleOutline(item, wall);
             placement.Show(new[] { wall });
             item.Notes.Add("'points' have different z: made one wall with them as the corners of its face.");
             var (low, high) = (corners.Min(p => p.Z), corners.Max(p => p.Z));

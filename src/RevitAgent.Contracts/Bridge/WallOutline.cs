@@ -32,6 +32,7 @@ namespace RevitAgent.Contracts.Bridge
 
             // Counter-clockwise with z up means that the base, below the rest of the face, runs in the direction (x, y).
             var side = Area(Face) < 0 ? -1 : 1;
+            Way = new[] { x, y };
             Outside = new[] { -y * side, x * side, 0 };
         }
 
@@ -40,6 +41,9 @@ namespace RevitAgent.Contracts.Bridge
 
         /// <summary>The same corners in that plane: { distance along the wall from the first one, z }.</summary>
         public List<double[]> Face { get; }
+
+        /// <summary>The direction along the wall in which <see cref="Face"/> counts, { x, y } of length 1.</summary>
+        public double[] Way { get; }
 
         /// <summary>Horizontal, of length 1: to the left of the base of the face when one walks along it in the order of the corners.</summary>
         public double[] Outside { get; }
@@ -52,6 +56,9 @@ namespace RevitAgent.Contracts.Bridge
 
         /// <summary>How far the farthest corner is beside the plane.</summary>
         public double Distance { get; }
+
+        /// <summary>A point { x, y, z } beside the corners in <see cref="Face"/>.</summary>
+        public double[] On(double[] p) => new[] { ((p[0] - Corners[0][0]) * Way[0]) + ((p[1] - Corners[0][1]) * Way[1]), p[2] };
 
         /// <summary>True when the points can only be the corners of a face: the walls of a route stand on one height.</summary>
         public static bool IsOne(IReadOnlyList<double[]> points) => points.Count > 2 && points.Any(p => Math.Abs(p[2] - points[0][2]) > SameHeight);

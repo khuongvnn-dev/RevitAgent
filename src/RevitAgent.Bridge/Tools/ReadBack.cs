@@ -147,6 +147,11 @@ namespace RevitAgent.Bridge.Tools
 
                 var check = c.Check(wall);
                 Ends(c, check, wall, axis, asked[i], asked[i + 1]);
+                foreach (var end in new[] { i == 0 ? asked[i] : null, i + 2 == points.Count ? asked[i + 1] : null }.OfType<XYZ>().Where(_ => c.Place.NoJoin))
+                {
+                    WallJoins.Compare(check, wall, end);
+                }
+
                 if (!c.SetMovesIt)
                 {
                     check.Length("base (z)", points[0].Z, Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET));
@@ -163,14 +168,15 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Where the wall starts and ends. What a join at a corner takes from its location line, or adds to it, is a note and no difference.</summary>
-        private static void Ends(Case c, Comparison check, Wall wall, LocationCurve axis, XYZ from, XYZ to)
+        /// <param name="isCorner">False when the join moved more than the end, so that nothing of it is right.</param>
+        private static void Ends(Case c, Comparison check, Wall wall, LocationCurve axis, XYZ from, XYZ to, bool isCorner = true)
         {
-            double Give(int end) => axis.get_ElementsAtJoin(end).Cast<Element>().OfType<Wall>().Where(w => w.Id != wall.Id && w.WallType.Kind != WallKind.Curtain).Select(w => w.Width).DefaultIfEmpty(0).Max();
+            double Give(int end) => isCorner ? WallJoins.Give(wall, axis, end) : 0;
             var moved = DesignLine.Ends(
                 check, ModelSource.Of(from), ModelSource.Of(to), ModelSource.Of(axis.Curve.GetEndPoint(0)), ModelSource.Of(axis.Curve.GetEndPoint(1)), Give(0), Give(1), end => c.JoinedAt(wall, axis, end));
             if (moved > check.Places)
             {
-                c.Item.Notes.Add("where Revit joined it to other walls the location line ends up to " + CreateModelKinds.Num(c.Item, moved) + " off along the wall: the corner, no difference.");
+                c.Item.Notes.Add("where Revit joined it to other walls the location line ends up to " + CreateModelKinds.Num(c.Item, moved) + " off along the wall: the corner, no difference (\"join\": false keeps the ends as asked).");
             }
         }
 
@@ -217,11 +223,16 @@ namespace RevitAgent.Bridge.Tools
                 check.Length("highest z", corners.Max(p => p.Z), box.Max.Z);
             }
 
+            var isThere = Outline(c, check, wall, corners);
             if (wall.Location is LocationCurve axis)
             {
                 var along = axis.Curve.GetEndPoint(1) - axis.Curve.GetEndPoint(0);
                 var sorted = corners.OrderBy(p => p.DotProduct(along)).ToList();
-                Ends(c, check, wall, axis, sorted[0], sorted[sorted.Count - 1]);
+                Ends(c, check, wall, axis, sorted[0], sorted[sorted.Count - 1], isThere);
+                foreach (var end in new[] { sorted[0], sorted[sorted.Count - 1] }.Where(_ => c.Place.NoJoin))
+                {
+                    WallJoins.Compare(check, wall, end);
+                }
             }
 
             if (wall.WallType.Kind != WallKind.Curtain || c.Item.Has("flip"))
@@ -230,6 +241,35 @@ namespace RevitAgent.Bridge.Tools
             }
 
             LevelOf(c, check, wall);
+        }
+
+        /// <summary>
+        /// Whether the outline of a wall made from the corners of its face is where they are, measured on its body: Revit can move the whole outline along
+        /// the wall when it joins an end, and no height tells that. False when it is not there.
+        /// </summary>
+        internal static bool Outline(Case c, Comparison check, Wall wall, List<XYZ> corners)
+        {
+            var outline = WallJoins.OutlineOf(corners);
+            if (!(WallJoins.Measure(wall, outline, c.SetMovesIt, check.Places) is { } match))
+            {
+                const string NoShape = "Revit gives this wall neither a body nor a sketch to measure";
+                if (c.Design == null)
+                {
+                    check.Value("outline", false, "points", null);
+                    check.Because(NoShape);
+                }
+
+                c.Gaps?.Add(NoShape, "points");
+                return c.Design != null;
+            }
+
+            var joined = wall.Location is LocationCurve axis ? new[] { 0, 1 }.SelectMany(end => WallJoins.JoinedAt(wall, axis, end)).Select(e => e.Id).Distinct().ToList() : new List<ElementId>();
+            var because = joined.Count == 0 ? null : "Revit joined its ends to " + c.Names(joined) + " and moved it with them. \"join\": false keeps the ends as asked";
+            var inserts = wall.FindInserts(true, true, true, true).ToList();
+            var cutBy = string.Join(", ", new[] { c.JoinedWith(wall), inserts.Count == 0 ? null : "it has the openings " + c.Names(inserts) }.Where(t => t != null));
+            var points = c.Place.Points!.Take(corners.Count).Select(p => new[] { p.X, p.Y, p.Z }).ToList();
+            Action<string> tell = c.Item.Notes.Add; // the check of a design has no notes for an item: what is cut off a wall that stands right is no difference there
+            return match.Tell(check, points, outline.Way, because, cutBy.Length == 0 ? null : cutBy, tell, feet => CreateModelKinds.Num(c.Item, Math.Round(feet, 5)));
         }
 
         // ---- slabs, roofs and stairs ----
@@ -788,8 +828,8 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>Which walls Revit joined to this end: a join makes a wall longer or shorter.</summary>
             public string? JoinedAt(Wall wall, LocationCurve axis, int end)
             {
-                var others = axis.get_ElementsAtJoin(end).Cast<Element>().Where(e => e != null && e.Id != wall.Id).Select(e => e.Id).Distinct().ToList();
-                return others.Count == 0 ? null : "Revit joined this end to " + Names(others);
+                var others = WallJoins.JoinedAt(wall, axis, end).Select(e => e.Id).Distinct().ToList();
+                return others.Count == 0 ? null : "Revit joined this end to " + Names(others) + ". \"join\": false keeps the asked ends";
             }
 
             public string? JoinedWith(Element e)
