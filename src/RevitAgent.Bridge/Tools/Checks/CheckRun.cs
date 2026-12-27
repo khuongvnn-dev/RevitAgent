@@ -307,6 +307,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         public static Level? LevelOf(Element e) =>
             e.Document.GetElement(e.LevelId ?? ElementId.InvalidElementId) as Level
             ?? (MepReader.IsRun(e) ? ((MEPCurve)e).ReferenceLevel : null)
-            ?? Names.Select(n => e.get_Parameter(n)).Where(p => p is { StorageType: StorageType.ElementId }).Select(p => e.Document.GetElement(p!.AsElementId()) as Level).FirstOrDefault(l => l != null);
+            ?? Names.Select(n => e.get_Parameter(n)).Where(p => p is { StorageType: StorageType.ElementId }).Select(p => e.Document.GetElement(p!.AsElementId()) as Level).FirstOrDefault(l => l != null)
+            ?? HangerStandIn.LevelOf(e);
     }
 }
