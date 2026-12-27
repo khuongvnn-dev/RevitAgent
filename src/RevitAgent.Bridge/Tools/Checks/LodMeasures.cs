@@ -373,10 +373,16 @@ namespace RevitAgent.Bridge.Tools.Checks
         private LodAnswer InRoom(Subject s)
         {
             var middle = s.Box.Middle;
-            var isSheltered = s.Under(middle).Any(n => Slabs.Contains(n.Category));
-            if (!isSheltered)
+            if (RoomAt(s) != null)
             {
-                return LodAnswer.NotForThis; // outdoors there is no room to be in
+                return LodAnswer.Yes;
+            }
+
+            var covers = s.Under(middle).Where(n => Slabs.Contains(n.Category) && (n.Mesh.Count == 0 || Contacts.FirstAbove(n.Mesh, middle) != null)).ToList();
+            var top = new P3(middle.X, middle.Y, Math.Max(middle.Z, s.Box.Max.Z - Into));
+            if (covers.Count == 0 || !LodPlaces.IsInside(top, _near.WallsUnder(covers.Select(n => n.Box).ToList()), covers.Select(n => n.Mesh).ToList()))
+            {
+                return LodAnswer.NotForThis; // outdoors, on the facade or in an opening of a wall there is no room to be in
             }
 
             _hasRooms ??= new FilteredElementCollector(_run.Doc).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>().Any(r => r.Area > 0);
@@ -385,8 +391,14 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return s.Unknown("the model has no placed room");
             }
 
-            var room = (s.Element as FamilyInstance)?.Room ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, s.Box.Min.Z + 0.5)) ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, middle.Z));
-            return room != null ? LodAnswer.Yes : LodAnswer.No;
+            s.Why = "walls or a roof are around it on every side, and no room is there";
+            return LodAnswer.No;
+        }
+
+        private Room? RoomAt(Subject s)
+        {
+            var middle = s.Box.Middle;
+            return (s.Element as FamilyInstance)?.Room ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, s.Box.Min.Z + 0.5)) ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, middle.Z));
         }
 
         private LodAnswer ClashFree(Subject s)

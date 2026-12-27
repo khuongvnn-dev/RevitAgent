@@ -45,6 +45,24 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>What comes near the element, without itself and its own parts.</summary>
         public List<Neighbour> Near(Element e, Box box, double reach = Contacts.Look) => Near(All, e, box, reach);
 
+        /// <summary>The location lines of the walls that come under one of the boxes in plan.</summary>
+        public List<PlanWall> WallsUnder(IReadOnlyCollection<Box> covers)
+        {
+            bool IsUnder(Box b) => covers.Any(c => new Box(new P3(c.Min.X, c.Min.Y, b.Min.Z), new P3(c.Max.X, c.Max.Y, b.Max.Z)).Grown(Astray).Overlaps(b));
+            var lines = new List<PlanWall>();
+            foreach (var n in All.Where(n => n.Category == "OST_Walls" && IsUnder(n.Box)))
+            {
+                var (source, wall) = _of[n];
+                var (min, max) = (n.Box.Min, n.Box.Max);
+                var points = wall.Location is LocationCurve { Curve: { IsBound: true } curve } ? curve.Tessellate().Select(source.Point).ToList()
+                    : new List<P3> { min, new P3(max.X, min.Y, 0), max, new P3(min.X, max.Y, 0), min }; // a wall drawn as a family has only its box
+                var half = wall is Wall { WallType: { Kind: not WallKind.Curtain } type } ? type.Width / 2 : 0;
+                lines.AddRange(points.Skip(1).Select((p, i) => new PlanWall(points[i], p, min.Z, max.Z, half)));
+            }
+
+            return lines;
+        }
+
         public List<Neighbour> RunsNear(Element e, Box box) => Near(Runs, e, box, Contacts.Look);
 
         public bool IsHanger(Neighbour n)

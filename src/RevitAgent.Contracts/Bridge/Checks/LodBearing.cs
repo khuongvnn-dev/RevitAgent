@@ -37,6 +37,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private static readonly HashSet<string> Ground = new HashSet<string> { "OST_Floors", "OST_StructuralFoundation", "OST_Toposolid", "OST_Topography", "OST_Stairs", "OST_Ramps", "OST_Roofs" };
 
+        /// <summary>What can be moved: it holds what stands on it, but nothing that only touches it from the side.</summary>
+        private static readonly HashSet<string> Loose = new HashSet<string> { "OST_Furniture", "OST_FurnitureSystems", "OST_Casework" };
+
         /// <summary>
         /// The contacts that hold the start and the end of a beam or rafter. An end is held by what it touches there, except by what only lies on
         /// top of it. An end that runs past its support (eaves, a balcony) is held by what is under the outer third of the member.
@@ -97,23 +100,32 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>
-        /// What a piece of furniture stands on, else what it is fixed to. One that ends just above the floor stands on nothing, also when it
-        /// touches the wall behind it.
+        /// What holds a piece of furniture or equipment. A wall, a post or a floor that touches it holds it, wherever that is. Else one that ends just
+        /// above a floor was meant to stand on it and floats, also when it touches another piece of furniture beside it.
         /// </summary>
         public static Contact StandsOrHangs(TriMesh body, IReadOnlyCollection<Neighbour> near)
         {
-            var (low, _) = Contacts.Extent(body, Up);
-            var foot = Contacts.Slice(body, Up, low, low + Foot);
-            var stands = Contacts.Nearest(foot, near.Where(n => n.Box.Min.Z < low - Contacts.Touch));
-            if (stands.Gap <= Contacts.Touch && Ground.Contains(stands.By!.Category))
+            var firm = Contacts.Nearest(body, near.Where(n => !Loose.Contains(n.Category)));
+            if (firm.Gap <= Contacts.Touch)
             {
-                return stands;
+                return firm;
             }
 
-            var ground = Contacts.Nearest(foot, near.Where(n => Ground.Contains(n.Category) && n.Box.Min.Z < low));
-            return ground.By != null && ground.Gap > Contacts.Touch && ground.Gap <= Floating ? ground
-                : stands.Gap <= Contacts.Touch ? stands
-                : Contacts.Nearest(body, near);
+            var (low, _) = Contacts.Extent(body, Up);
+            var foot = Contacts.Slice(body, Up, low, low + Foot);
+            var floats = new Contact { Unclear = firm.Unclear };
+            foreach (var floor in near.Where(n => Ground.Contains(n.Category) && n.Box.Min.Z < low))
+            {
+                foreach (var p in foot.Points.Concat(new[] { foot.Around?.Middle ?? default }).Select(p => new P3(p.X, p.Y, low)))
+                {
+                    if (Contacts.FirstBelow(floor.Mesh, p) is { } z && low - z <= Floating && low - z < floats.Gap)
+                    {
+                        (floats.By, floats.Gap, floats.At) = (floor, low - z, new P3(p.X, p.Y, z)); // straight below it: a floor beside a grate is no floor of the grate
+                    }
+                }
+            }
+
+            return floats.By != null ? floats : Contacts.Nearest(body, near);
         }
 
         /// <summary>Square to a member, in the upright plane through it; null for one that stands upright, which has no upper side.</summary>

@@ -161,10 +161,10 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 | `holds_run` | 350 | a hanger (known by its name) touches no pipe, duct, tray or conduit |
 | `hangs_on` | 350 | a hanger touches no slab, roof, beam, wall or column |
 | `sleeve_fits` | 350 | a sleeve (known by its name) stands around no run inside a host, is too small, or ends more than 10 mm inside the host |
-| `supported` | 350 | a fixture, equipment, railing, piece of furniture or hosted generic model touches nothing that holds it, or furniture stops up to 100 mm above the floor |
+| `supported` | 350 | a fixture, equipment, railing, piece of furniture or hosted generic model touches nothing that holds it. A wall, post or floor that touches it holds it wherever that is; else furniture and equipment that stops up to 100 mm straight above a floor floats, also beside a cupboard that it touches |
 | `service_connector` | 350 | a fixture or equipment has no connector at all |
 | `circuit` | 350 | a fixture or equipment with an electrical connector is on no circuit with a panel (a panel: feeds none and is on none; a switch: is in no switch system) |
-| `in_room` | 350 | furniture, casework or special equipment under a slab or roof is in no room |
+| `in_room` | 350 | furniture, casework or special equipment stands inside the building and in no room. Inside: under a slab or roof, and walls or a sloping roof are around it on every side. Not asked: what is on the facade, under the eaves, in the thickness of a wall or in a carport |
 | `clash_free` | 350 | furniture, casework or special equipment reaches more than 10 mm into a building element, door, window, other furniture or equipment |
 | `bar_in_host` | 350 | a rebar has no host or does not lie in it |
 | `requirements` | 350 | it does not meet a rule given in `rules` (meeting one proves nothing by itself) |
