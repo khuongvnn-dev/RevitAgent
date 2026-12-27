@@ -15,6 +15,9 @@ public sealed class SearchResult
 
     /// <summary>Why the search stopped early (time/element budget), or null when it completed.</summary>
     public string? Stopped { get; set; }
+
+    /// <summary>True when there is one match and nowhere left where a second one could be: a search that stopped early proves nothing.</summary>
+    public bool IsUnique => Matches.Count == 1 && Stopped is null;
 }
 
 /// <summary>
