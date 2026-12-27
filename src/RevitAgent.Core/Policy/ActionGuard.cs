@@ -43,7 +43,8 @@ public sealed class SystemWindowProcessResolver : IWindowProcessResolver
 /// Central action guard (called from <see cref="ToolRegistry"/>): a tool with permission &gt;= Interact that targets a
 /// Revit process the gateway did NOT launch needs an active <see cref="ActionGrant"/> set by the owner on the dashboard.
 /// Read tools, tools without a process target and gateway-launched Revits are unaffected here; ui_* input to other
-/// applications is limited by <see cref="InputTargetGuard"/>, which also repeats this rule on the resolved target.
+/// applications is limited by <see cref="InputTargetGuard"/>, which also repeats this rule on the resolved target. The calls of a
+/// Read tool that start a transaction in Revit ask <see cref="EnsureGrant"/> themselves (<c>SandboxWhen</c> of the Bridge tools).
 /// </summary>
 public sealed class ActionGuard
 {

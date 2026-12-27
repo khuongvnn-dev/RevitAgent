@@ -9,7 +9,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
     /// <summary>
     /// Plans made only to see how doors and windows open, when no plan of the project shows it. One plan tells every type on its level, and it is
-    /// undone before the check goes on (<see cref="TemporaryView"/>). In an original none is made.
+    /// undone before the check goes on (<see cref="TemporaryView"/>). In an original, or in a Revit that the owner has not released, none is made.
     /// </summary>
     internal sealed class SwingPlans
     {
@@ -38,8 +38,13 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return DoorSwing.DrawsNone;
             }
 
+            if (!TemporaryView.IsAllowed(_run.Context, doc))
+            {
+                return DoorSwing.NoPlanMayBeMade(level.Name);
+            }
+
             var none = DoorSwing.NoPlanShowsIt(level.Name);
-            if (_levels.Count >= MaxPlans || _run.Clock.IsOver || !TemporaryView.IsAllowed(_run.Context, doc))
+            if (_levels.Count >= MaxPlans || _run.Clock.IsOver)
             {
                 return none;
             }

@@ -52,6 +52,12 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>Values of <c>format</c> in doc_export.</summary>
         public static readonly string[] ExportFormats = { "pdf", "dwg", "ifc" };
 
+        /// <summary>The format that Revit writes only inside a transaction, so only for a sandbox copy: an original gets none, not even one that is rolled back.</summary>
+        public const string Ifc = "ifc";
+
+        public const string IfcNeeds = "needs a transaction in the model";
+        public const string IfcWayOut = "Copy the model with sandbox_copy_model, open the copy with doc_open and export that; pdf and dwg work from every model.";
+
         /// <summary>The API name of the visual style that <paramref name="word"/> means, in any spelling of case, spaces and dashes; null when there is none.</summary>
         public static string? VisualStyle(string? word)
         {

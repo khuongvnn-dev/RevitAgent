@@ -94,7 +94,7 @@ namespace RevitAgent.Contracts.Bridge
         /// Which of the two sides that an item can ask cannot be compared with a door that is in the model, and why; empty when both can. Where nothing
         /// is drawn, the side that the family faces is no answer: there are families that open to the other one.
         /// </summary>
-        /// <param name="noSwing">Why no swing was found, as <see cref="NoPlanShowsIt"/>.</param>
+        /// <param name="noSwing">Why no swing was found, as <see cref="NoPlanShowsIt"/> or <see cref="NoPlanMayBeMade"/>.</param>
         public IEnumerable<(string Why, string[] Properties)> NotSeen(string noSwing)
         {
             if (Leaves == 0)
@@ -120,6 +120,10 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>Many families draw their swing at detail level Fine alone, and the plans of a project are mostly coarser.</summary>
         public static string NoPlanShowsIt(string level) =>
             "no plan of level '" + level + "' shows a swing of this family. Look at it with view_export_image (ids, from plan), or make a floor plan with detail level Fine and check again";
+
+        /// <summary>The same where not even a temporary plan may be made: an original, or a Revit that the owner has not released.</summary>
+        public static string NoPlanMayBeMade(string level) =>
+            "no plan of level '" + level + "' shows a swing of this family, and no temporary one was made: that takes a sandbox copy that can be changed now, in a Revit that the gateway launched or that has \"Let AI act\" on. Check again there";
 
         public const string DrawsNone = "this family draws no swing, also not in a plan made for it at detail level Fine: a fixed or sliding one, or one that turns around a level axis";
 

@@ -60,9 +60,9 @@ public class ModelCheckOnCopyTests
         Assert.True(!r.IsError || r.ErrorCode == GatewayErrorCodes.ValidationFailed);
     }
 
-    /// <summary>The owner's switch in level Auto lifts the rule for the close look and for this plan alike.</summary>
+    /// <summary>The owner's switch "Edit copies only" is about the changing tools: a check makes no plan in an original without it either.</summary>
     [Fact]
-    public async Task TheOwnersSwitch_CountsAsForTheCloseLook()
+    public async Task TheOwnersSwitch_AllowsNoPlanInAnOriginal()
     {
         var (r, calls) = await Ask(Window, _ => Original, sp =>
         {
@@ -71,7 +71,7 @@ public class ModelCheckOnCopyTests
             policy.AllowAuto(TimeSpan.FromHours(1));
         });
         Assert.False(r.IsError, r.Structured?.GetRawText());
-        Assert.True(Assert.Single(calls).Args.GetProperty(CheckVocabulary.OnCopy).GetBoolean());
+        Assert.False(calls[^1].Args.TryGetProperty(CheckVocabulary.OnCopy, out _));
     }
 
     /// <summary>A copy of a type with all its layers: an agent that had to invent some wrote one of concrete.</summary>
