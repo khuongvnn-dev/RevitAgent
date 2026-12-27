@@ -338,7 +338,7 @@ Format details and checks: [scenarios.md](scenarios.md).
 
 ### Views and schedules for a sheet
 
-> New on 2026-12-27 and **not yet verified on a live Revit**.
+> Checked on Revit 2024 (2026-12-27): crop, hide, scale, grid ends, section box, schedule with filter and groups. A view with a scope box refuses `crop`; add `"scope_box": "none"` to `set`, as the error says.
 
 1. **Crop the plans to the building, take away what disturbs, end the grid lines at the crop.** All in one call; a view template that locks one of these settings is named in the error:
    ```json
