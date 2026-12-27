@@ -102,13 +102,73 @@ public class LodBearingTests
     {
         var column = Block(0, 0, 0, 300, 300, 3000);
         LodAnswer Stands(params Neighbour[] near) => LodBearing.StandsOn(column, near, Contacts.Touch).Answer(Contacts.Touch);
-        LodAnswer Carries(params Neighbour[] near) => LodBearing.Carries(column, near, Contacts.Touch).Answer(Contacts.Touch);
+        LodAnswer Carries(params Neighbour[] near) => LodBearing.Carries(column, near, () => [], Contacts.Touch).Contact.Answer(Contacts.Touch);
         Assert.Equal(LodAnswer.Yes, Stands(Of("OST_Floors", -1000, -1000, -200, 5000, 5000, 0)));
         Assert.Equal(LodAnswer.No, Stands(Of("OST_Floors", -1000, -1000, -220, 5000, 5000, -20)));
         Assert.Equal(LodAnswer.No, Stands(Of("OST_Walls", 300, 0, 0, 5000, 300, 3000))); // the wall beside it
         Assert.Equal(LodAnswer.Yes, Carries(Of("OST_StructuralFraming", 300, 0, 2700, 5000, 300, 3000)));
         Assert.Equal(LodAnswer.Yes, Carries(Of("OST_Floors", -1000, -1000, 3000, 5000, 5000, 3200)));
         Assert.Equal(LodAnswer.No, Carries(Of("OST_Floors", -1000, -1000, -200, 5000, 5000, 0), Of("OST_Walls", 300, 0, 0, 5000, 300, 3000), Of("OST_StructuralFraming", 330, 0, 2700, 5000, 300, 3000)));
+    }
+
+    /// <summary>The trestles of a house: timber posts of 80 x 80 on the ceiling joists, round ducts on their tops, one of them with 50 mm of insulation.</summary>
+    [Fact]
+    public void APost_CarriesTheDuctThatLiesOnItsTop_AndNoneBesideIt()
+    {
+        var post = Block(2845, 1860, 5900, 2925, 1940, 6350);
+        Neighbour[] joists = [Of("OST_StructuralFraming", 2845, 0, 5700, 2925, 6000, 5900), Of("OST_StructuralFraming", 2845, 0, 6900, 2925, 6000, 7100)];
+        (Contact By, LodAnswer Answer) On(TriMesh body, double touch, params Neighbour[] runs)
+        {
+            var (contact, limit) = LodBearing.Carries(body, joists, () => runs, touch);
+            return (contact, contact.Answer(limit));
+        }
+
+        LodAnswer Carries(params Neighbour[] runs) => On(post, Contacts.Touch, runs).Answer;
+        var duct = Duct(2505, 5169.8, 1900, 6400, 50);
+        Assert.Equal(LodAnswer.No, Carries());
+        Assert.Equal(LodAnswer.Yes, Carries(duct));
+        Assert.Same(duct, On(post, Contacts.Touch, duct).By.By);
+
+        var low = Block(6845, 4460, 5900, 6925, 4540, 5976);
+        Assert.Equal(LodAnswer.Yes, On(low, Contacts.Touch, Duct(6565, 9191, 4500, 6106, 130)).Answer); // 160 with its insulation
+        var (bare, answer) = On(low, Contacts.Touch, Duct(6565, 9191, 4500, 6106, 80));
+        Assert.Equal(LodAnswer.No, answer);
+        Assert.InRange(bare.Gap / Mm, 49, 52); // and it is named with its distance
+
+        Assert.Equal(LodAnswer.No, On(post, Contacts.SteelTouch, Duct(2505, 5169.8, 1900, 6410, 50)).Answer); // the gap at the end of a steel beam is none under a duct
+        Assert.Equal(LodAnswer.No, Carries(Duct(2505, 5169.8, 1900, 6300, 50))); // through the post
+        Assert.Equal(LodAnswer.No, Carries(Duct(2505, 5169.8, 1990, 6350, 50))); // along its side, at the height of its top
+        Assert.Equal(LodAnswer.No, Carries(Of("OST_PipeCurves", 2925, 1880, 5000, 2965, 1920, 8000))); // a riser clamped to it
+        Assert.Equal(LodAnswer.No, Carries(Of("OST_PipeCurves", 2865, 1880, 5000, 2905, 1920, 8000))); // and one inside it
+        Assert.Equal(LodAnswer.Unknown, Carries(new Neighbour("bare", "OST_DuctCurves", duct.Box, () => new TriMesh())));
+        Assert.Equal(LodAnswer.Yes, LodBearing.Carries(post, [Of("OST_StructuralFraming", 2000, 1860, 6350, 4000, 1940, 6500)], () => throw new InvalidOperationException("not needed"), Contacts.Touch).Contact.Answer(Contacts.Touch));
+    }
+
+    /// <summary>A beam at the top that cannot be measured leaves the answer open, unless a duct lies there.</summary>
+    [Fact]
+    public void APostUnderABeamWithoutASurface_HasNoAnswer()
+    {
+        var post = Block(2845, 1860, 5900, 2925, 1940, 6350);
+        Neighbour beam = new("bare", "OST_StructuralFraming", new Box(P(2000, 1860, 6350), P(4000, 1940, 6500)), () => new TriMesh());
+        LodAnswer Carries(params Neighbour[] runs)
+        {
+            var (contact, limit) = LodBearing.Carries(post, [beam], () => runs, Contacts.Touch);
+            return contact.Answer(limit);
+        }
+
+        Assert.Equal(LodAnswer.Unknown, Carries());
+        Assert.Equal(LodAnswer.Unknown, Carries(Duct(2505, 5169.8, 1900, 6430, 50)));
+        Assert.Equal(LodAnswer.Yes, Carries(Duct(2505, 5169.8, 1900, 6400, 50)));
+    }
+
+    /// <summary>A round duct along x, its surface in flat strips as Revit gives it.</summary>
+    private static Neighbour Duct(double x0, double x1, double y, double z, double radius)
+    {
+        const int Sides = 24;
+        var points = Enumerable.Range(0, Sides).Select(i => (i + 0.5) * 2 * Math.PI / Sides).SelectMany(a => new[] { P(x0, y + (radius * Math.Cos(a)), z + (radius * Math.Sin(a))), P(x1, y + (radius * Math.Cos(a)), z + (radius * Math.Sin(a))) });
+        var mesh = new TriMesh();
+        mesh.Add(points, Enumerable.Range(0, Sides).SelectMany(i => (int[])[2 * i, 2 * ((i + 1) % Sides)], (_, k) => k).Chunk(2).SelectMany(s => new[] { (s[0], s[0] + 1, s[1]), (s[0] + 1, s[1] + 1, s[1]) }));
+        return new Neighbour("duct", "OST_DuctCurves", mesh.Around!.Value, () => mesh);
     }
 
     [Fact]
@@ -247,6 +307,45 @@ public class LodBearingTests
         Assert.Equal(LodAnswer.Yes, Rail(wallLeft, rail));
         Assert.Equal(LodAnswer.No, Rail(rail)); // the other side is open
         Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, path, 0, 0, [], [], out _)); // a sketched run has no width
+    }
+
+    /// <summary>
+    /// The upper stair of a house: 17 risers in 3 m, 16 treads of 270, its own railings 0.4 mm inside both edges. The place that was called open is
+    /// the one that has to be named when that railing is away.
+    /// </summary>
+    [Fact]
+    public void AStairWithItsOwnRailings_IsClosed_AndOpenWhereOneIsAway()
+    {
+        const double Rise = 3000.0 / 17;
+        var stair = LodStairsMesh(16, 270, Rise, 1000).Moved(P(7600, 4635, 0));
+        P3[] path = [P(7600, 5135, 0), P(11920, 5135, 0)];
+        Neighbour Balusters(double y) => Together("OST_StairsRailing", Enumerable.Range(0, 32).Select(i => Block(7657 + (i * 135), y, ((i / 2) + 1) * Rise, 7677 + (i * 135), y + 20, (((i / 2) + 1) * Rise) + 850)));
+        Neighbour TopRail(double y) => Together("OST_RailingTopRail", Enumerable.Range(0, 16).Select(i => Block(7600 + (i * 270), y, ((i + 1) * Rise) + 850, 7870 + (i * 270), y + 50, ((i + 1) * Rise) + 900)));
+        (LodAnswer Answer, P3 At) Rail(params Neighbour[] rails) => (LodStairs.Railing(stair, path, 1000 * Mm, 0, [], rails, out var at), at);
+
+        Assert.Equal(["OST_RailingHandRail", "OST_RailingTopRail", "OST_StairsRailing"], LodStairs.Rails.Order()); // what the Bridge reads for it, though no other check counts them as bodies
+        var (right, left) = (Balusters(4663), Balusters(5587));
+        Assert.Equal(LodAnswer.Yes, Rail(right, left).Answer);
+        Assert.Equal(LodAnswer.Yes, Rail(TopRail(4648), TopRail(5572)).Answer); // one without balusters
+        foreach (var rails in new Neighbour[][] { [], [left], [left, Balusters(4300)] })
+        {
+            var (answer, at) = Rail(rails);
+            Assert.Equal(LodAnswer.No, answer);
+            Assert.Equal((8896, 4635, 982.4), (Math.Round(at.X / Mm), Math.Round(at.Y / Mm), Math.Round(at.Z / Mm, 1)));
+        }
+
+        Assert.Equal(LodAnswer.No, Rail(right).Answer); // the other side
+    }
+
+    private static Neighbour Together(string category, IEnumerable<TriMesh> parts)
+    {
+        var mesh = new TriMesh();
+        foreach (var part in parts)
+        {
+            mesh.Add(part.Points, Enumerable.Range(0, part.Count).Select(part.Corners).ToList());
+        }
+
+        return new Neighbour(category, category, mesh.Around!.Value, () => mesh);
     }
 
     /// <summary>A line that meets no tread, or a slab or wall without a surface, must not read as "nothing is in the way" or "nothing is there".</summary>
