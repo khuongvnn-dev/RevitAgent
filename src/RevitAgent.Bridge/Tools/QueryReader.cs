@@ -316,7 +316,7 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>
         /// By BuiltInParameter or display name, else by a name that differs in case only. Several parameters can share a name and Revit's
-        /// LookupParameter returns any of them: here it is one that has a value, a built-in one first, then the lowest id.
+        /// LookupParameter returns any of them: here it is one that is filled, a built-in one first, then the lowest id (<see cref="Namesakes"/>).
         /// </summary>
         private Parameter? Own(Element e, string name)
         {
@@ -336,13 +336,13 @@ namespace RevitAgent.Bridge.Tools
                 return found.FirstOrDefault();
             }
 
-            if (found.Select(ParameterReader.RawValue).Distinct().Count() > 1)
+            if (Namesakes.Differ(found.Select(ParameterReader.Known)))
             {
                 _namesakes.TryGetValue(name, out var count);
                 _namesakes[name] = count + 1;
             }
 
-            return found.OrderByDescending(p => p.HasValue).ThenBy(p => Ids.Of(p.Id) >= 0).ThenBy(p => Math.Abs(Ids.Of(p.Id))).First();
+            return ParameterReader.Best(found);
         }
 
         /// <summary>The name as Revit writes it; elements of one type have the same parameters, so each type is searched once.</summary>
