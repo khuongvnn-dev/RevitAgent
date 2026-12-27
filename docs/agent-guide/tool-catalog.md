@@ -300,7 +300,7 @@ One entry of `changes` does the same to all its `views` (names, sheet numbers, i
 
 | Argument | Values |
 |---|---|
-| `set` | `scale` (50 or "1:50"), `detail_level`, `visual_style`, `template` (name; `none` takes it off), `apply_template` (copies its settings once, nothing stays locked), `underlay` (a level; `none`), `scope_box`, `crop_visible`, `far_clip`, `name`, or any parameter of the view |
+| `set` | `scale` (50 or "1:50"), `detail_level`, `visual_style`, `template` (name; `none` takes it off), `apply_template` (copies its settings once, nothing stays locked; `none` is for `template`, `underlay` and `scope_box`), `underlay` (a level; `none`), `scope_box`, `crop_visible`, `far_clip`, `name`, or any parameter of the view |
 | `crop` | `on`, `off`, `fit` (the whole building), `{fit: [ids or categories], margin}`, or `{min, max}`: of a plan the model's `[x, y]`, of a section or elevation `[along, z]`, where along is the model's x or y; of a section that is turned give both corners as `[x, y, z]` |
 | `annotation_crop` | `true`, `false`, or its offset on paper |
 | `section_box` | as `crop`, with `[x, y, z]`; 3D views only |
