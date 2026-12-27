@@ -167,6 +167,8 @@ public class EditToolsTests
         { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[300]],"rule":{"clearance":50}}]}""", "rule goes with for" },
         { "model_create_elements", """{"items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[300]]}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","refs":[1,2]}]}""", "items[0] (dimension) needs view, points" },
+        { "model_create_elements", """{"items":[{"kind":"circuit","element":[7]},{"kind":"circuit","element":[8],"panel":"DB1","rating":-1}]}""", "items[0] (circuit): needs panel (id or Panel Name of the board that feeds it), or circuit: the id of one to add to; items[1] (circuit): rating must be the amperes" },
+        { "model_create_elements", """{"items":[{"kind":"distribution_system"},{"kind":"distribution_system","volts":[230,300],"panel":"DB1"}]}""", "items[1] (distribution_system): no net has 230 V to ground and 300 V between two lines" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","view":"L1","refs":["1:outside",2],"points":[[0,0],[9,9]]}]}""", "the face must be one of exterior, interior, core_exterior, core_interior, core_center, center, left, right, front, back, top, bottom; items[0] (dimension): takes 1 point" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"room"},{"kind":"space","all":true}]}""", "items[0] (room): needs 1 point inside closed walls, or all: true with level; items[1] (space): with all needs level" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"room","all":true,"level":"L1","number":"101"}]}""", "with all takes no points and no number" },

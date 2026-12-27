@@ -49,6 +49,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "text", Drawing },
             { "dimension", Drawing },
             { "schedule", Drawing },
+            { "distribution_system", "it is a setting of the document: read it with model_query_elements(class: \"DistributionSysType\", include_types: true)" },
+            { "circuit", "a circuit has no place: ask the check open_ends, or read it with model_query_elements(class: \"ElectricalSystem\")" },
         };
 
         private const string Drawing = "it belongs to a drawing, not to the building";

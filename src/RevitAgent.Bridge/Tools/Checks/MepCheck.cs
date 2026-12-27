@@ -101,7 +101,64 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             result.Summary["near_misses"] = near;
             result.Summary["at_side_of_a_run"] = atSide;
+            ReadCircuits(run, result);
             return result;
+        }
+
+        /// <summary>
+        /// Sockets, lights and other electrical elements that no circuit with a panel feeds. Their connectors have no body and no neighbour, so
+        /// they come after the open ends of the runs.
+        /// </summary>
+        private static void ReadCircuits(CheckRun run, CheckResult result)
+        {
+            int noCircuit = 0, noPanel = 0;
+            foreach (var e in run.Elements.Where(e => e is FamilyInstance))
+            {
+                result.Try<RevitException>("reading its electrical connectors, so they were not looked at", Ids.Of(e.Id), () =>
+                {
+                    var (ends, open) = ElectricReader.Ends(e);
+                    if (ends == 0)
+                    {
+                        return;
+                    }
+
+                    if (MepReader.Ends(e).Count == 0)
+                    {
+                        result.InScope++; // the others are counted with their ends for pipes, ducts and trays
+                        if (result.StopIfOver(run.Clock))
+                        {
+                            return;
+                        }
+
+                        result.Checked++;
+                    }
+
+                    if (open == 0)
+                    {
+                        return;
+                    }
+
+                    var circuits = ElectricReader.CircuitsOf(e);
+                    var hasNone = circuits.All(c => c.BaseEquipment != null);
+                    noCircuit += hasNone ? 1 : 0;
+                    noPanel += hasNone ? 0 : 1;
+                    result.Add(2e9 + (hasNone ? 0 : 1), Ids.Of(e.Id) + "/circuit", () =>
+                    {
+                        var o = run.Describe(e);
+                        o["problem"] = hasNone ? "no_circuit" : "no_panel";
+                        o["system"] = string.Join(", ", ElectricReader.Systems(ElectricReader.Connectors(e)).Distinct());
+                        if (circuits.Count > 0)
+                        {
+                            o["circuits"] = circuits.Select(c => Ids.Of(c.Id)).ToList();
+                        }
+
+                        return o;
+                    });
+                });
+            }
+
+            result.Summary["no_circuit"] = noCircuit;
+            result.Summary["circuit_without_panel"] = noPanel;
         }
 
         public static CheckResult RunJoints(CheckRun run)

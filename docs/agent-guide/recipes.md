@@ -312,6 +312,26 @@ Format details and checks: [scenarios.md](scenarios.md).
    - `points` is one level path; it is closed when the last point is the first one again. `elevation` lifts it above the level. With `element` (a stair, ramp, floor, wall or roof) the railing stands on that element.
    - `element` without `points`: railings on both sides of a stair or ramp that has none. A new stair brings its own: give those another `Type` with `model_set_values`.
    - The rows have `path_length`, `top_rail_height` (of the type) and `top_rail_measured` (from the path to the top of the rail).
+   **Electrical circuits.** One item is one circuit: the elements it feeds, and the board it hangs on.
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "items": [
+     { "kind": "distribution_system", "volts": [230, 400], "panel": "DB1" },
+     { "kind": "circuit", "element": [7001, 7002, 7003], "panel": "DB1", "name": "Sockets kitchen", "rating": 16 },
+     { "kind": "circuit", "element": [7101, 7102], "panel": "DB1", "name": "Lights kitchen", "rating": 10 },
+     { "kind": "circuit", "circuit": 9001, "element": [7004] }
+   ] } }
+   ```
+   - `panel` is the id or the Panel Name of a board. Name it first (`model_set_values`, `"Panel Name"`): circuits, tags and panel schedules are called after it. `units` are not needed.
+   - A board feeds nothing until it has a distribution system. The error names those of the document that fit the board and the elements; `distribution_system` in the circuit item gives it one, once for all its circuits.
+   - The kind `distribution_system` makes one that the document has not: many templates know only the voltages of one country. `volts` is [line to ground, line to line]: [230, 400] and [120, 208] are three phases with 4 wires, [120, 240] one phase with 3 wires, [230] one phase, [0, 400] three phases without a neutral. The name is "230/400 Wye" when `name` gives none. Voltages within 5 % count as the same net, so 220, 230 and 240 V lamps go on it. With `panel` it is given to that board at once. One with these voltages that is there already is used; a note says so.
+   - Three things must have the same voltage: the board, its distribution system and the elements. Families of another country come with another one: a 120 V socket, a 230 V lamp and a 208 V board do not go together. Each refusal names who wants what, and the parameter to set, such as `'Voltage' of the type 55` to 400 V. Set it with `model_set_values` (`"400 V"`) when the real product is made for that. Do the boards first, then `distribution_system`, then the sockets and lamps.
+   - One circuit has one voltage and one number of poles.
+   - `system` is power, data, communication, telephone, security, fire_alarm, nurse_call or controls; without it the connectors decide. `rating` (A) and `wire_type` are for power.
+   - `circuit` (an id) adds to a circuit that is there, or gives it another `panel`, `name`, `rating` or `wire_type`. `model_transform_elements` with `delete` and the id of the circuit takes it away; its elements stay.
+   - Elements that cannot go on it are left out when others can: `differs` counts them, `left_out` in the row has `ids` and `why` (no electrical connector, another circuit has it). When none can, the item is refused.
+   - The row has `number`, `panel_name`, `voltage`, `poles`, `elements`, `connected_load_va`, `current_a`, `rating_a`, `wire_size`. A note tells when the current is more than the breaker lets through; how many sockets go on one breaker is a rule of the country and yours to ask for.
+   - A switch is no load. Revit ties it to its lights with a switch system, which its API cannot make.
+   - Check: `model_check` `open_ends` lists what is on no circuit.
 4. **Move, copy, rotate, delete, attach walls:**
    ```json
    { "tool": "model_transform_elements", "args": { "pid": 12345, "action": "copy", "ids": [1001], "vector": [0, 0, 3000], "units": "mm" } }
