@@ -40,11 +40,15 @@ public static class ElementSearch
         CancellationToken cancellationToken,
         bool includeOffscreen = false,
         bool raw = false,
-        bool ribbonFirst = false)
+        bool ribbonFirst = false,
+        Func<InsideWindow?>? readInside = null)
     {
         if (ribbonFirst && !raw && !selector.FromEnd)
         {
-            return FindInRevit(core, root, selector, need, budget, includeOffscreen, cancellationToken);
+            var clock = Stopwatch.StartNew();
+            return readInside?.Invoke() is { } inside
+                ? FindInside(core, root, inside, clock, selector, need, budget, includeOffscreen, cancellationToken)
+                : FindInRevit(core, root, selector, need, budget, includeOffscreen, cancellationToken);
         }
 
         var result = new SearchResult();
@@ -137,6 +141,63 @@ public static class ElementSearch
         result.ElapsedMs = sw.ElapsedMilliseconds;
         result.Matches.AddRange(on);
         result.Matches.AddRange(off);
+        return result;
+    }
+
+    /// <summary>
+    /// The search in Revit's main window when the Bridge told what is in it: only the matches, and windows that are not WPF, are asked for
+    /// in UI Automation. The same walk as <see cref="FindInRevit"/>, so the same first match.
+    /// </summary>
+    private static SearchResult FindInside(
+        UiaCore core, IUIAutomationElement root, InsideWindow inside, Stopwatch sw, Selector selector, int need, TimeSpan budget, bool includeOffscreen, CancellationToken cancellationToken)
+    {
+        var window = core.ReadLive(root);
+        var source = new RevitWindowSource(core, window, inside, () => false);
+        var found = new List<WalkNode<UiNode>>();
+        var walk = new RevitWindowWalk<UiNode>(window, RevitWindowSource.Facts, source.Children, source.Whole, source.Title, () => sw.Elapsed)
+        {
+            Budget = budget,
+            Everything = true,
+            IncludeOffscreen = includeOffscreen,
+            MaxVisited = MaxVisited,
+        };
+        walk.Run(
+            n =>
+            {
+                if (selector.Matches(n.Facts.Id, n.Facts.Name, n.Facts.ClassName, n.Item.ControlTypeId))
+                {
+                    found.Add(n);
+                }
+
+                return found.Count(f => !f.Facts.Offscreen) >= need;
+            },
+            cancellationToken);
+
+        var result = new SearchResult { Visited = walk.Visited };
+        foreach (var match in found.OrderBy(n => n.Facts.Offscreen).ThenBy(n => n.Path, RevitWindowWalk<UiNode>.ByPath))
+        {
+            if (sw.Elapsed > budget)
+            {
+                result.Stopped = $"{budget.TotalSeconds:0.#}s time budget";
+                break;
+            }
+
+            try
+            {
+                result.Matches.Add(match.Item.Element);
+            }
+            catch (COMException)
+            {
+                // gone meanwhile
+            }
+        }
+
+        if (walk.TimedOut)
+        {
+            result.Stopped = walk.Visited >= MaxVisited ? $"{MaxVisited}-element budget" : $"{budget.TotalSeconds:0.#}s time budget";
+        }
+
+        result.ElapsedMs = sw.ElapsedMilliseconds;
         return result;
     }
 

@@ -10,6 +10,7 @@ public sealed class UiModule : IGatewayModule
     public void ConfigureServices(IServiceCollection services)
     {
         services.TryAddSingleton<Sandbox.EvidenceService>();
+        services.AddSingleton<InsideWindowReader>();
         services.AddSingleton<UiAutomationService>();
     }
 }

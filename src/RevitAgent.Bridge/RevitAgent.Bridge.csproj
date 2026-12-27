@@ -71,6 +71,9 @@
     <Reference Include="PresentationFramework" Private="false" />
     <Reference Include="WindowsBase" Private="false" />
     <Reference Include="System.Xaml" Private="false" />
+    <!-- The interfaces of automation peers (window_tree). -->
+    <Reference Include="UIAutomationProvider" Private="false" />
+    <Reference Include="UIAutomationTypes" Private="false" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' != 'net48'">
@@ -121,6 +124,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\StoredValue.cs" Link="Shared\StoredValue.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SwingSample.cs" Link="Shared\SwingSample.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WindowClasses.cs" Link="Shared\WindowClasses.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\WindowTreeWire.cs" Link="Shared\WindowTreeWire.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Mep\*.cs" Link="Shared\Mep\%(Filename)%(Extension)" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Checks\*.cs" LinkBase="Shared\Checks" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\AlongRuns\*.cs" LinkBase="Shared\AlongRuns" />

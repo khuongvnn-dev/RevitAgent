@@ -32,6 +32,9 @@ public sealed class SnapshotOptions
 
     /// <summary>The root is Revit's main window: ribbon first, docked panes only by name (<see cref="RevitWindowWalk{T}"/>). Not with <see cref="Raw"/>.</summary>
     public bool RibbonFirst { get; init; }
+
+    /// <summary>With <see cref="RibbonFirst"/>: asks the Bridge for the elements (<see cref="InsideWindowReader"/>); null when it cannot tell.</summary>
+    public Func<InsideWindow?>? ReadInside { get; init; }
 }
 
 /// <summary>Result of a snapshot walk: printable lines plus the nodes that received refs (in ref order).</summary>
@@ -69,6 +72,9 @@ public sealed class SnapshotResult
 
     /// <summary>With <see cref="SnapshotOptions.RibbonFirst"/>: how many tabs the ribbon has (0 = it was not found) and which one is active.</summary>
     public (int Tabs, string? Active, bool Complete)? Ribbon { get; set; }
+
+    /// <summary>The Bridge told the elements; UI Automation was asked only for windows in it that are not WPF.</summary>
+    public bool Inside { get; set; }
 
     /// <summary>What was named and not read, each with the ref that reads it.</summary>
     public List<string> LeftOut { get; } = new();
@@ -418,6 +424,7 @@ public static class TreeSnapshot
         private readonly bool _skipOffscreen;
         private readonly Stopwatch _sw;
         private readonly CancellationToken _ct;
+        private RevitWindowSource? _source;
 
         public Walker(UiaCore core, IUIAutomationTreeWalker walker, IUIAutomationCacheRequest cr, SnapshotOptions o, SnapshotResult r, Func<int, string> refName, bool skipOffscreen, Stopwatch sw, CancellationToken ct)
         {
@@ -454,7 +461,7 @@ public static class TreeSnapshot
                 return;
             }
 
-            var childIndent = !_o.InteractiveOnly || level == 0 || IsInteresting(node) ? Emit(el, node, indent) : indent;
+            var childIndent = !_o.InteractiveOnly || level == 0 || IsInteresting(node) ? Emit(node, indent) : indent;
 
             // The window itself always has something in it; an element further down may well have nothing.
             var kids = UntilAnswered(
@@ -506,9 +513,9 @@ public static class TreeSnapshot
         }
 
         /// <summary>Writes the line of an element and gives it a ref. Returns the indent of what is in it.</summary>
-        private int Emit(IUIAutomationElement el, UiNode node, int indent, bool leftOut = false)
+        private int Emit(UiNode node, int indent, bool leftOut = false)
         {
-            if (NeedsLabel(node) && node.Label is null && !leftOut)
+            if (NeedsLabel(node) && node.Label is null && !leftOut && !node.IsInside)
             {
                 // Labels are a nicety: they may use at most a third of the budget, the rest is for the tree itself.
                 if (_r.LabelMs < _o.Budget.TotalMilliseconds / (_o.RibbonFirst ? 6 : 3))
@@ -518,7 +525,7 @@ public static class TreeSnapshot
                     {
                         // The item of a view has the whole view in it, so only the first level is looked at there.
                         var trips = 1;
-                        var label = _o.RibbonFirst && node.Type == "TabItem" ? TabTitle(_core, el) ?? string.Empty : RawLabel(_core, el, node.Type, out trips);
+                        var label = _o.RibbonFirst && node.Type == "TabItem" ? TabTitle(_core, node.Element) ?? string.Empty : RawLabel(_core, node.Element, node.Type, out trips);
                         _r.RoundTrips += trips;
                         if (label.Length > 0)
                         {
@@ -549,17 +556,9 @@ public static class TreeSnapshot
         /// <summary>Revit's main window: reads it in the order of <see cref="RevitWindowWalk{T}"/>, then writes the ribbon before the rest.</summary>
         public void WalkRevit(UiNode window)
         {
-            var walk = new RevitWindowWalk<UiNode>(
-                window,
-                n => new WalkFacts(n.Type, n.AutomationId, n.Name, n.ClassName, n.Offscreen, n.Expand is 1 or 2),
-                n => (Read(UntilAnswered(
-                    () => (ElementSearch.Children(_walker, n.Element, _cr, out var complete), complete),
-                    mustHaveSome: ReferenceEquals(n, window),
-                    mayWait: () => _sw.Elapsed < _o.Budget && !_ct.WaitHandle.WaitOne(EmptyWindowPauseMs),
-                    out var answered)), answered),
-                n => ElementSearch.Whole(_walker, n.Element, _cr) is { } branch ? Read(branch) : null,
-                n => TabTitle(_core, n.Element),
-                () => _sw.Elapsed)
+            var inside = _o.ReadInside?.Invoke();
+            var source = new RevitWindowSource(_core, window, inside, () => _sw.Elapsed < _o.Budget && !_ct.WaitHandle.WaitOne(EmptyWindowPauseMs));
+            var walk = new RevitWindowWalk<UiNode>(window, RevitWindowSource.Facts, source.Children, source.Whole, source.Title, () => _sw.Elapsed)
             {
                 Budget = _o.Budget,
                 Everything = !_o.InteractiveOnly,
@@ -569,41 +568,23 @@ public static class TreeSnapshot
             };
             walk.Run(cancellationToken: _ct);
             _r.Visited = walk.Visited;
-            _r.RoundTrips += walk.Trips;
+            _r.Inside = inside is not null;
+            _source = source;
             _r.Ribbon = (walk.Tabs.Count, walk.ActivePanel is { } panel ? ActiveTab(panel.Facts) : null, walk.RibbonRead);
 
-            var inside = Emit(window.Element, window, 0);
+            var below = Emit(window, 0);
             var written = new HashSet<WalkNode<UiNode>>();
             foreach (var part in walk.ActivePanel is null ? walk.Tabs : walk.Tabs.Append(walk.ActivePanel))
             {
-                Write(part, inside, written);
+                Write(part, below, written);
             }
 
-            Below(walk.Window, inside, written);
+            Below(walk.Window, below, written);
+            _r.RoundTrips += source.RoundTrips;
             (_r.TimedOut, _r.Truncated) = (walk.TimedOut, _r.Truncated || walk.TimedOut);
         }
 
         private static string ActiveTab(WalkFacts panel) => panel.Name.Length > 0 ? panel.Name : panel.Id[..^RevitWindowWalk.ActivePanelSuffix.Length];
-
-        private static List<UiNode> Read(List<IUIAutomationElement> elements)
-        {
-            var nodes = new List<UiNode>(elements.Count);
-            foreach (var e in elements)
-            {
-                try
-                {
-                    nodes.Add(UiaCore.ReadCached(e));
-                }
-                catch (COMException)
-                {
-                    // gone meanwhile
-                }
-            }
-
-            return nodes;
-        }
-
-        private static WalkBranch<UiNode> Read(WalkBranch<IUIAutomationElement> branch) => new(UiaCore.ReadCached(branch.Item), branch.Children.ConvertAll(Read));
 
         private void Write(WalkNode<UiNode> node, int indent, HashSet<WalkNode<UiNode>> written)
         {
@@ -625,6 +606,7 @@ public static class TreeSnapshot
                 return;
             }
 
+            node.Item = _source!.Complete(node.Item);
             var leftOut = node.State == WalkState.LeftOut;
             if (leftOut && !string.IsNullOrEmpty(node.Title))
             {
@@ -633,7 +615,7 @@ public static class TreeSnapshot
 
             if (leftOut || !_o.InteractiveOnly || IsInteresting(node.Item))
             {
-                indent = Emit(node.Item.Element, node.Item, indent, leftOut);
+                indent = Emit(node.Item, indent, leftOut);
                 if (leftOut)
                 {
                     var name = node.Title is { Length: > 0 } title ? title : node.Item.Name.Length > 0 ? node.Item.Name : node.Item.AutomationId;

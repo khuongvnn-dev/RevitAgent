@@ -1,4 +1,5 @@
 using System.Numerics;
+using RevitAgent.Contracts.Bridge;
 
 namespace RevitAgent.Core.Ui;
 
@@ -36,7 +37,8 @@ public sealed class WalkNode<T>
         InPane = parent?.InPane == true || RevitWindowWalk.IsLeftOut(facts);
     }
 
-    public T Item { get; }
+    /// <summary>Can be replaced by the same element with more facts.</summary>
+    public T Item { get; set; }
 
     public WalkFacts Facts { get; }
 
@@ -87,11 +89,9 @@ public static class RevitWindowWalk
 
     public static bool IsLeaf(WalkFacts f) => !f.Open && LeafTypes.Contains(f.Type);
 
-    /// <summary>Properties, Project Browser and the panes of add-ins are items of a tab control, next to those of the views.</summary>
-    public static bool IsDockedPane(WalkFacts f) =>
-        f.Name.Contains("LayoutAnchorable", StringComparison.Ordinal) || f.ClassName.Contains("LayoutAnchorable", StringComparison.Ordinal);
+    public static bool IsDockedPane(WalkFacts f) => WindowTreeWire.IsDockedPane(f.Name, f.ClassName);
 
-    public static bool IsLeftOut(WalkFacts f) => IsDockedPane(f) || f.Type is "Tree" or "DataGrid" or "Table" or "List";
+    public static bool IsLeftOut(WalkFacts f) => WindowTreeWire.IsLeftOut(ControlTypes.Id(f.Type) ?? 0, f.Name, f.ClassName);
 
     /// <summary>Small enough, and known to be, to ask for all that is in it with one round trip.</summary>
     public static bool IsReadWhole(WalkFacts f) => IsActivePanel(f) || IsRibbon(f) || f.Type is "ToolBar" or "StatusBar" or "TitleBar" or "MenuBar";
@@ -136,7 +136,7 @@ public static class RevitWindowWalk
 }
 
 /// <summary>
-/// The order in which Revit's main window is read. A round trip into a busy Revit takes 200 to 400 ms and gives the children of one
+/// The order in which Revit's main window is read. From outside a round trip into Revit takes 0.1 to 1 s and gives the children of one
 /// element, so a walk from the first element to the last one spent its 30 s in the first docked pane and never came to the ribbon (live
 /// finding 2026-12-27). So: search level by level for the tab strip, giving each branch its turn, read the active panel with one round trip, then the rest. Buttons are
 /// not opened, and docked panes, trees and tables are named only. No UI Automation in here: it is tested with a tree in memory.

@@ -172,7 +172,7 @@ Checked against official documentation, not run on this machine:
 Keeping context small:
 
 - Tokens go to three places: the tool list, the instructions, and tool output. The size of the Bridge add-in code costs nothing.
-- A `ui_snapshot` of the Revit main window gives the ribbon first, but it is large and takes 10 to 20 s in a busy Revit. Snapshot an add-in window or dialog, or pass a `selector`/`ref` for the part you need; leave `interactive_only` at its default `true`.
+- A `ui_snapshot` of the Revit main window gives the ribbon first, but it is large, and without the Bridge it takes 7 to 15 s with a model open. Snapshot an add-in window or dialog, or pass a `selector`/`ref` for the part you need; leave `interactive_only` at its default `true`.
 - Always set `limit` on `model_query_elements` (default 100) and list only the needed `fields`; use a small `limit` on `schedule_read` when you only check a few rows.
 - Lower `max_width` for `ui_screenshot` (default 1600 px); capture one control (`ref`/`selector`) instead of the whole window.
 - If a macro exists for the task, `macro_run` instead of assembling UI steps.

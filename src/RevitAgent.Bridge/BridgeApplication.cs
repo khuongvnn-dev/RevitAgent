@@ -3,6 +3,7 @@ namespace RevitAgent.Bridge
     using System;
     using System.Diagnostics;
     using System.Threading.Tasks;
+    using System.Windows.Threading;
     using Autodesk.Revit.UI;
     using RevitAgent.Bridge.Runtime;
     using RevitAgent.Bridge.Tools;
@@ -36,7 +37,7 @@ namespace RevitAgent.Bridge
                 var ca = application.ControlledApplication;
                 var runtime = new BridgeRuntimeInfo(ca.VersionNumber, ca.VersionName, ca.VersionBuild, ca.SubVersionNumber, _log.FilePath) { Log = _log };
                 _dialogs = new DialogEventRecorder();
-                var registry = new BridgeToolRegistry(runtime, _dialogs);
+                var registry = new BridgeToolRegistry(runtime, _dialogs, Dispatcher.CurrentDispatcher);
                 _executor = new RevitExecutor(registry, _log);
                 _executor.CreateEvent();
                 application.DialogBoxShowing += _dialogs.OnDialogBoxShowing;

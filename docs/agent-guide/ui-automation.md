@@ -82,7 +82,9 @@ Actions in parentheses: `invoke`, `toggle`, `expand`, `select`, `type`, `range`,
 Default: interactive elements (and trees, grids, tables and lists that scroll or have an id or name), 400 nodes, depth 25; the JSON header lists `also_open` windows of the
 same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a window is large.
 
-**The main window of Revit** has its own order, because each question to a busy Revit takes 0.2 to 0.4 s: first the tabs of the ribbon,
+**The main window of Revit** is read by the Bridge, inside Revit (`perf.source` is `bridge`). Without a Bridge that knows this, or when Revit
+is busy for longer than two seconds, UI Automation reads it from outside (`ui_automation`), and with a model open that takes 7 to 15 s.
+It has its own order: first the tabs of the ribbon,
 then the panels of the active tab, then the rest for at most 12 s. The header says `ribbon {tabs, active}`. Pictures and texts inside
 buttons are left away. Docked panes (Properties, Project Browser, panes of add-ins), trees, tables and lists can be huge: each gets one
 line with `- not read`, and `left_out` lists them; `ui_snapshot ref=…` reads one. `interactive_only=false` reads them too, after the ribbon.
@@ -272,4 +274,4 @@ localized equivalents included). An unknown `action` is a validation error. Warn
 - Applications running elevated cannot be automated from a non-elevated gateway (UIPI).
 - Owner-drawn / DirectX surfaces (Revit canvas) have no tree: screenshot + coordinates only.
 - Virtualized lists/grids expose only realized items: scroll, then read again.
-- UIA calls are cross-process: 5 ms each in an idle Revit, 200 to 400 ms in a busy one. A snapshot of its main window then takes 10 to 20 s; an add-in window or a subtree takes less.
+- UI Automation asks Revit from outside, and Revit answers each property of each element with a message of its own: 2 to 6 ms with a model open, so 0.1 to 1 s for the children of one element. The main window is read through the Bridge instead (section 4); an add-in window or a subtree is not.

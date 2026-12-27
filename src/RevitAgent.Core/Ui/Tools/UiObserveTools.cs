@@ -113,6 +113,7 @@ public sealed class UiSnapshotTool : UiToolBase
                 IncludeOffscreen = offscreen,
                 Raw = raw,
                 RibbonFirst = t.IsWindow && op.Service.IsRevitMain(t.Window),
+                ReadInside = op.Service.ReadInside(op, t.Window, everything: !interactive, offscreen),
                 OriginX = t.Window.Left,
                 OriginY = t.Window.Top,
                 Budget = TimeSpan.FromSeconds(30),
@@ -179,6 +180,7 @@ public sealed class UiSnapshotTool : UiToolBase
                 ["elapsed_ms"] = snap.ElapsedMs,
                 ["perf"] = new
                 {
+                    source = snap.Inside ? "bridge" : "ui_automation",
                     round_trips = snap.RoundTrips,
                     ms_per_round_trip = snap.RoundTrips > 0 ? Math.Round((double)snap.ElapsedMs / snap.RoundTrips, 1) : 0,
                     label_lookups = snap.LabelLookups,
