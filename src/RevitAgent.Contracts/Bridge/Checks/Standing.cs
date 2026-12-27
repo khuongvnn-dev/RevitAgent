@@ -18,8 +18,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 return known;
             }
 
-            // Only a zero that neither the parameters nor the body agree with: a family can well stand at 0 below a body that hangs higher.
-            return Math.Abs(z) < 1e-6 && onLevel is { } level && Math.Abs(level) > Same && body is { } b && (z < b.Low - Same || z > b.High + Same) ? level : z;
+            // Only a zero that the parameters contradict and that lies farther from the body than what they say.
+            return Math.Abs(z) < 1e-6 && onLevel is { } level && body is { } b && Away(z, b) > Away(level, b) + Same ? level : z;
         }
+
+        private static double Away(double z, (double Low, double High) body) => Math.Max(0, Math.Max(body.Low - z, z - body.High));
     }
 }

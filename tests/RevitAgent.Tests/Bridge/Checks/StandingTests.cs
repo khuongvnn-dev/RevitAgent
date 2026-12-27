@@ -14,6 +14,7 @@ public class StandingTests
     [InlineData(0, 0.0, null, 0.0, 3000.0, 0)]
     [InlineData(0, null, 3000.0, 3000.0, 3800.0, 3000)] // any other family with the same zero
     [InlineData(0, null, 3000.0, -50.0, 100.0, 0)] // it stands on a face at 0 and only belongs to a higher level
+    [InlineData(0, null, 3000.0, 200.0, 400.0, 0)] // the same with a body that begins above its point
     [InlineData(0, null, 0.0, 2400.0, 2500.0, 0)] // on the ground floor, with a body that hangs
     [InlineData(2700, null, 3000.0, 2600.0, 2700.0, 2700)] // a lamp below the floor of its level
     [InlineData(0, null, null, 3000.0, 3800.0, 0)] // nothing to compare with
