@@ -35,6 +35,41 @@ public class OpeningSizesTests
         Assert.Equal(2, OpeningSizes.OfFamily(twice, 1, 800 * Mm, 2000 * Mm).Exact?.Id);
     }
 
+    /// <summary>A type called "800 x 2100" that is 700 x 2000: an agent that got it did not believe the size and changed the type.</summary>
+    [Fact]
+    public void OfSeveralWithTheSize_OneWhoseNameSaysAnotherIsTheLastChoice()
+    {
+        var lying = Type(1, "800 x 2100", 700, 2000);
+        Assert.Equal(2, OpeningSizes.OfFamily([lying, Type(2, "Hinged door 700 x 2000", 700, 2000)], null, 700 * Mm, 2000 * Mm).Exact?.Id);
+        Assert.Equal(3, OpeningSizes.OfFamily([lying, Type(3, "Hinged door", 700, 2000)], null, 700 * Mm, 2000 * Mm).Exact?.Id);
+        Assert.Equal(1, OpeningSizes.OfFamily([lying, Type(4, "700 x 2000", 800, 2100)], null, 700 * Mm, 2000 * Mm).Exact?.Id); // the parameters count, never the name
+        Assert.Equal(1, OpeningSizes.OfFamily([lying, Type(2, "700 x 2000", 700, 2000)], 1, 700 * Mm, 2000 * Mm).Exact?.Id); // named by the caller, and it has the size
+        Assert.Equal(5, OpeningSizes.OfCategory([lying, Type(5, "D1", 700, 2000, "Z")], "OST_Doors", 700 * Mm, 2000 * Mm, f => $"{f}").Exact?.Id);
+        Assert.Equal(1, OpeningSizes.OfFamily([Type(1, "900 x 2100", 640, 2000), Type(2, "700 x 2000", 700, 2000)], null, 650 * Mm, 2000 * Mm).CopyOf?.Id); // for a copy the nearest size counts first
+    }
+
+    [Theory]
+    [InlineData("800 x 2100", "800 x 2100")]
+    [InlineData("Door 0800x2100mm EI30", "0800x2100mm")]
+    [InlineData("36\" x 84\"", "36\" x 84\"")]
+    [InlineData("700 x 2100", "700 x 2100")] // one of both is enough to mislead
+    [InlineData("700 x 2000", null)]
+    [InlineData("2000x700 glazed", null)]
+    [InlineData("40 x 700 x 2000", null)]
+    [InlineData("70 x 200 cm", null)]
+    [InlineData("0,70 x 2,00 m", null)]
+    [InlineData("27.56\" x 78.74\"", null)]
+    [InlineData("Standard", null)]
+    [InlineData("D-01 EI30", null)]
+    [InlineData("Window 2 x 4", null)]
+    [InlineData("3'-0\" x 7'-0\"", null)] // feet and fractions are not read, so nothing is said about them
+    [InlineData("27 1/2\" x 78\"", null)]
+    public void TheSizeInANameIsToldOnlyWhenItIsAnotherOne(string name, string? said)
+    {
+        Assert.Equal(said, OpeningSizes.OtherSize(name, 700 * Mm, 2000 * Mm));
+        Assert.Equal(said == null ? "" : "; its name says " + said + ", its parameters 700 x 2000 mm", OpeningSizes.NameNote(name, 700 * Mm, 2000 * Mm, "mm", f => $"{Math.Round(f / Mm)}"));
+    }
+
     [Theory]
     [InlineData(3L, 650, 2000, 3L)] // the named one, though another is nearer
     [InlineData(null, 650, 2000, 1L)]

@@ -163,9 +163,10 @@ namespace RevitAgent.Bridge.Tools
             var choice = OpeningSizes.OfFamily(types.Select(Sized).ToList(), named == null ? (long?)null : Ids.Of(named.Id), _width, _height);
             if (choice.Exact is { } exact)
             {
-                if (named == null || exact.Id != Ids.Of(named.Id))
+                var lies = NameNote(exact);
+                if (named == null || exact.Id != Ids.Of(named.Id) || lies.Length > 0)
                 {
-                    _item.Notes.Add("'" + exact.Family + ": " + exact.Name + "' has the asked size and was used.");
+                    _item.Notes.Add("'" + exact.Family + ": " + exact.Name + "' has the asked size and was used" + lies + ".");
                 }
 
                 return ById(exact);
@@ -186,7 +187,7 @@ namespace RevitAgent.Bridge.Tools
             var choice = OpeningSizes.OfCategory(types, text, _width, _height, Number);
             var exact = choice.Exact ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, choice.Refusal + ".");
             var others = types.Where(t => t.Id != exact.Id && OpeningSizes.Same(t.Width, _width) && OpeningSizes.Same(t.Height, _height)).Select(t => t.Family).Where(f => f != exact.Family).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
-            _item.Notes.Add("type not given: '" + exact.Family + ": " + exact.Name + "' has the asked size and was used" + (others.Count == 0 ? "." : "; so have types of " + string.Join(", ", others.Take(5)) + (others.Count > 5 ? " and " + (others.Count - 5) + " more families." : ".")));
+            _item.Notes.Add("type not given: '" + exact.Family + ": " + exact.Name + "' has the asked size and was used" + NameNote(exact) + (others.Count == 0 ? "." : "; so have types of " + string.Join(", ", others.Take(5)) + (others.Count > 5 ? " and " + (others.Count - 5) + " more families." : ".")));
             return ById(exact);
         }
 
@@ -404,6 +405,8 @@ namespace RevitAgent.Bridge.Tools
         private double Asked(bool isWidth) => isWidth ? _width : _height;
 
         private static string Word(bool isWidth) => isWidth ? "width" : "height";
+
+        private string NameNote(SizedType type) => OpeningSizes.NameNote(type.Name, _width, _height, _unit.Name, Number);
 
         private string Number(double feet) => _unit.FromFeet(feet).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 

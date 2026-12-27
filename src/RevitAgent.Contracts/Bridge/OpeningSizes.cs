@@ -91,6 +91,9 @@ namespace RevitAgent.Contracts.Bridge
         private const int MaxFamilies = 10;
         private const int MaxSizes = 8;
 
+        private const string Digits = @"\d+(?:[.,]\d+)?";
+        private const string SizeInName = Digits + @"(?:\s*(?:mm|cm|m|in|[""″”])?\s*[x×*]\s*" + Digits + @")+(?:\s*(?:(?:mm|cm|m|in)\b|[""″”]))?";
+
         private static readonly (string Unit, double PerFoot)[] Units = { ("mm", 304.8), ("cm", 30.48), ("m", 0.3048), ("in", 12) };
 
         /// <summary>Null when the JSON is [[width, height]] or [width, height].</summary>
@@ -146,7 +149,7 @@ namespace RevitAgent.Contracts.Bridge
         {
             bool Has(SizedType t) => (t.Width == null || Same(t.Width, width)) && (t.Height == null || Same(t.Height, height));
             double Off(SizedType t) => Math.Abs((t.Width ?? width) - width) + Math.Abs((t.Height ?? height) - height);
-            var sorted = types.OrderBy(t => t.Id == named ? 0 : 1).ThenBy(t => Math.Round(Off(t), 6)).ThenBy(t => t.Name, StringComparer.Ordinal).ThenBy(t => t.Id).ToList();
+            var sorted = types.OrderBy(t => t.Id == named ? 0 : 1).ThenBy(t => Math.Round(Off(t), 6)).ThenBy(t => OtherSize(t.Name, width, height) == null ? 0 : 1).ThenBy(t => t.Name, StringComparer.Ordinal).ThenBy(t => t.Id).ToList();
             return sorted.Count == 0 ? new SizeChoice { Refusal = "the family has no type" }
                 : sorted.FirstOrDefault(Has) is { } exact ? new SizeChoice { Exact = exact }
                 : new SizeChoice { CopyOf = sorted[0] };
@@ -156,7 +159,7 @@ namespace RevitAgent.Contracts.Bridge
         /// <param name="category">As the caller wrote it.</param>
         public static SizeChoice OfCategory(IReadOnlyList<SizedType> types, string category, double width, double height, Func<double, string> number)
         {
-            var exact = types.Where(t => Same(t.Width, width) && Same(t.Height, height)).OrderBy(t => t.Family, StringComparer.Ordinal).ThenBy(t => t.Name, StringComparer.Ordinal).ThenBy(t => t.Id).FirstOrDefault();
+            var exact = types.Where(t => Same(t.Width, width) && Same(t.Height, height)).OrderBy(t => OtherSize(t.Name, width, height) == null ? 0 : 1).ThenBy(t => t.Family, StringComparer.Ordinal).ThenBy(t => t.Name, StringComparer.Ordinal).ThenBy(t => t.Id).FirstOrDefault();
             if (exact != null)
             {
                 return new SizeChoice { Exact = exact };
@@ -171,6 +174,27 @@ namespace RevitAgent.Contracts.Bridge
                         + string.Join("; ", families.Take(MaxFamilies).Select(f => f.Key + " (" + SizesOf(f, number) + ")")) + (families.Count > MaxFamilies ? "; and " + (families.Count - MaxFamilies) + " more" : string.Empty),
             };
         }
+
+        /// <summary>
+        /// The size that the name of a type says when its parameters have another one: "800 x 2100" on a type that is 700 x 2000. The parameters
+        /// count, but who reads the name does not believe it. Null when the name says this size, none, or one that is not read here (feet, fractions).
+        /// </summary>
+        public static string? OtherSize(string name, double width, double height)
+        {
+            var said = Regex.Match(name, SizeInName, RegexOptions.IgnoreCase);
+            if (!said.Success || Regex.IsMatch(name, @"\d\s*['’′]|\d/\d"))
+            {
+                return null;
+            }
+
+            var numbers = Regex.Matches(said.Value, Digits).Cast<Match>().ToList();
+            var isSize = numbers.Any(n => n.Length > 1); // "2 x 4" counts panes
+            return !isSize || Units.Any(u => numbers.Any(w => Shows(w, width, u.PerFoot) && numbers.Any(h => h != w && Shows(h, height, u.PerFoot)))) ? null : said.Value;
+        }
+
+        /// <summary>"; its name says 800 x 2100, its parameters 700 x 2000 mm", or nothing.</summary>
+        public static string NameNote(string name, double width, double height, string unit, Func<double, string> number) =>
+            OtherSize(name, width, height) is { } other ? "; its name says " + other + ", its parameters " + number(width) + " x " + number(height) + " " + unit : string.Empty;
 
         /// <summary>"700 x 2000, 800 x 2000 and 3 more"</summary>
         public static string SizesOf(IEnumerable<SizedType> types, Func<double, string> number)
@@ -212,7 +236,7 @@ namespace RevitAgent.Contracts.Bridge
 
         private static string? Renamed(SizedType source, double width, double height)
         {
-            var numbers = Regex.Matches(source.Name, @"\d+(?:[.,]\d+)?").Cast<Match>().ToList();
+            var numbers = Regex.Matches(source.Name, Digits).Cast<Match>().ToList();
             var single = source.Width == null || source.Height == null;
             if (single && numbers.Count != 1)
             {
@@ -221,9 +245,8 @@ namespace RevitAgent.Contracts.Bridge
 
             foreach (var (_, perFoot) in Units)
             {
-                bool Shows(Match m, double? size) => size != null && Math.Abs(double.Parse(m.Value.Replace(',', '.'), CultureInfo.InvariantCulture) - (size.Value * perFoot)) <= Math.Max(Decimals(m) == 0 ? 0.5 : 0.06, Tolerance * perFoot);
-                var first = numbers.FirstOrDefault(m => Shows(m, source.Width));
-                var second = numbers.FirstOrDefault(m => m != first && Shows(m, source.Height));
+                var first = numbers.FirstOrDefault(m => Shows(m, source.Width, perFoot));
+                var second = numbers.FirstOrDefault(m => m != first && Shows(m, source.Height, perFoot));
                 if (single ? (first ?? second) == null : first == null || second == null)
                 {
                     continue; // a name with the width alone would hide another height
@@ -235,6 +258,9 @@ namespace RevitAgent.Contracts.Bridge
 
             return null;
         }
+
+        private static bool Shows(Match number, double? size, double perFoot) =>
+            size != null && Math.Abs(double.Parse(number.Value.Replace(',', '.'), CultureInfo.InvariantCulture) - (size.Value * perFoot)) <= Math.Max(Decimals(number) == 0 ? 0.5 : 0.06, Tolerance * perFoot);
 
         /// <summary>The number with the leading zeros, decimals and decimal sign of the one it replaces, and more decimals only when it needs them.</summary>
         private static string Like(Match old, double number)
