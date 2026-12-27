@@ -41,7 +41,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <param name="parts">The elements to join. Their free ends are matched with each other and with the middle of the runs.</param>
         /// <param name="tolerance">How far the end of a run may be from the place where the axes meet.</param>
         /// <param name="junction">"tee" or "takeoff" for a branch in the middle of a run; null: what the type of that run prefers.</param>
-        public static MepPlan Plan(IReadOnlyList<MepPart> parts, double tolerance, string? junction, MepUnits units)
+        /// <param name="nominal">Whether a pipe goes directly on a connector of the same nominal size (1" on DN 25) instead of through a transition.</param>
+        public static MepPlan Plan(IReadOnlyList<MepPart> parts, double tolerance, string? junction, MepUnits units, bool nominal = true)
         {
             var plan = new MepPlan();
             var contacts = new List<Contact>();
@@ -63,7 +64,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
             foreach (var place in Places(contacts))
             {
-                var joints = Choose(place, junction, units, out var problem);
+                var pipes = nominal && parts.Any(p => p.Domain == "pipe" && p.Free.Contains(place.Ends[0]));
+                var joints = Choose(place, junction, units, pipes, out var problem);
                 plan.Joints.AddRange(joints);
                 if (problem != null)
                 {
@@ -303,7 +305,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
         }
 
         /// <summary>The fitting for the ends and runs of one place; none and a problem when no fitting has this form.</summary>
-        private static List<MepJoint> Choose(Place place, string? junction, MepUnits units, out string? problem)
+        private static List<MepJoint> Choose(Place place, string? junction, MepUnits units, bool nominal, out string? problem)
         {
             problem = null;
             var ends = place.Ends;
@@ -337,7 +339,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
                             return new List<MepJoint> { new MepJoint(MepFitting.Transition, (a.At + b.At) * 0.5, new[] { a, b }, through, 0, place.Apart) };
                         }
 
-                        var fitting = !a.Profile.Fits(b.Profile) ? MepFitting.Transition : a.IsRun && b.IsRun ? MepFitting.Union : MepFitting.Direct;
+                        var one = a.Profile.Fits(b.Profile) || (nominal && !b.IsRun && MepNominal.IsPair(a.Profile, b.Profile));
+                        var fitting = !one ? MepFitting.Transition : a.IsRun && b.IsRun ? MepFitting.Union : MepFitting.Direct;
                         return new List<MepJoint> { One(fitting, new[] { a, b }, 0) };
                     case 2:
                         return new List<MepJoint> { One(MepFitting.Elbow, ends, ends[0].Out.AngleTo(-ends[1].Out)) };

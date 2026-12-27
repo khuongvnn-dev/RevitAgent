@@ -30,6 +30,36 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>
+        /// Where new fittings and parts, and what was joined without one, meet their neighbours: sizes, shapes, places and directions agree by the
+        /// same comparison as model_check joints. A tee that stands the wrong way round is connected as well as a right one.
+        /// </summary>
+        public static void Joints(ReadBack.Case c)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var units = Units(c.Item);
+            void Look(Element? e, ElementId? only)
+            {
+                foreach (var joint in e == null ? new List<Checks.MepCheck.Joint>() : Checks.MepCheck.JointsOf(e, out _, out _))
+                {
+                    if ((only == null || joint.Other.Id == only) && seen.Add(joint.Key))
+                    {
+                        MepTurn.Compare(c.Check(e!), Ids.Of(joint.Other.Id), joint.A, joint.B, units);
+                    }
+                }
+            }
+
+            foreach (var part in c.Elements.Where(e => IsFitting(e) || (c.Kind == "inline_part" && e is FamilyInstance)))
+            {
+                Look(part, null);
+            }
+
+            foreach (var (a, b) in c.Item.Direct)
+            {
+                Look(c.Doc.GetElement(a), b);
+            }
+        }
+
         /// <summary>The segments of a route with the pieces that joints cut off them; the fittings behind them have nothing the caller asked for.</summary>
         public static void Route(ReadBack.Case c)
         {

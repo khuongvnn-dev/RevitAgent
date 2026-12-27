@@ -337,6 +337,7 @@ namespace RevitAgent.Bridge.Tools
             if (errors.Count == 0)
             {
                 pieces.Finish();
+                MepLeftoverSystems.Clear(doc, created);
                 errors.AddRange(DoorLeaf.Settle(doc, created.Where(m => m.Item >= from).ToList()).Take(MaxErrors));
             }
 
@@ -374,6 +375,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var told = WallSides.Notes(doc, created.Select(m => (m.Item, m.Asked, (IReadOnlyList<ElementId>)m.Ids))).Concat(ReadBackReport.Grouped(notes)).ToList();
+            told.AddRange(MepLeftoverSystems.Notes(doc, created));
             var connections = Connections(doc, created, unit, told);
             var result = NewElements.WithRows(created.Select(m => (m.Item, m.Asked.Rows)), NewElements.Created(
                 list,

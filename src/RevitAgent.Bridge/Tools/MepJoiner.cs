@@ -43,6 +43,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The tees whose branch had to bend to one side without anything that tells which, each with the run on that side and the notes of its item.</summary>
         public List<(long Tee, long Run, List<string> Notes)> NoReason { get; } = new List<(long Tee, long Run, List<string> Notes)>();
 
+        /// <summary>Whether a network of this call has a tap: then its systems are read once more after the commit (<see cref="MepLeftoverSystems"/>).</summary>
+        public bool Taps { get; set; }
+
         /// <summary>The end of the call: the types get their rules back, and the items with tees of an uncertain side get one note for all of them.</summary>
         public void Finish()
         {
@@ -113,6 +116,8 @@ namespace RevitAgent.Bridge.Tools
         private readonly MepUnits _units;
         private string _lengths = string.Empty; // of the runs of the joint in hand, for the message about a native error
         private bool _refused; // the last attempt failed on long copies of the runs already: not for want of room
+        private bool _misfit; // the last attempt made a fitting whose sizes are not those of what it is joined to
+        private bool _anySize; // this attempt takes such a fitting: nothing better can be made
 
         public MepJoiner(CreateItem item)
         {
@@ -159,6 +164,7 @@ namespace RevitAgent.Bridge.Tools
             var wanted = word != null && word.Word == WantedFor;
             var failed = new List<(string Name, string Reason)>();
             var bent = new List<(FamilySymbol? Part, int Failed)>(); // refused for the angle: a small one between the tee and a run is the last resort
+            var odd = new List<FamilySymbol?>(); // of another size than the runs in every order of the ends: only when nothing else can be made
             var routed = wanted && Wanted.Count > 1 ? types.SelectMany(t => Choices(joint, t, word!)).ToList() : new List<FamilySymbol>();
             void Took(FamilySymbol? part)
             {
@@ -174,8 +180,13 @@ namespace RevitAgent.Bridge.Tools
 
             foreach (var part in wanted ? NamedParts.InTurn(_item, Wanted, routed, Sizes(joint).Max()) : Candidates(joint, type, word))
             {
-                _refused = false;
-                var reason = Prefer(joint, types, word, part) ?? Try(joint, () => Apply(joint, part));
+                (_refused, _misfit) = (false, false);
+                var reason = Prefer(joint, types, word, part) ?? MakeInOrder(joint, part);
+                if (reason != null && _misfit)
+                {
+                    odd.Add(part);
+                }
+
                 if (reason != null && _refused && MepSkew.Applies(joint))
                 {
                     var skewed = Try(joint, () => ApplySkew(joint, part, kinks: false));
@@ -206,6 +217,22 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
+            foreach (var part in odd)
+            {
+                if (Prefer(joint, types, word, part) == null && Try(joint, () => Apply(joint, part, null, anySize: true)) == null)
+                {
+                    Took(part);
+                    _item.Notes.Add("the " + joint.Text(_units) + " does not fit: " + MepRouting.Tried(failed) + ". It was made all the same, 'differs' tells where: put a fitting of the right sizes there.");
+                    return null;
+                }
+            }
+
+            if (joint.Fitting == MepFitting.Direct && !joint.Ends[0].Profile.Fits(joint.Ends[1].Profile))
+            {
+                var with = Make(new MepJoint(MepFitting.Transition, joint.At, joint.Ends, joint.Through, joint.Angle));
+                return with == null ? null : "not directly (" + MepRouting.Tried(failed) + "), and with a transition: " + with;
+            }
+
             if (bent.Count > 0)
             {
                 _item.Context.Runtime.Log?.Info("not made: " + joint.Text(_units) + ": " + string.Join(" | ", failed.Select(f => "'" + f.Name + "': " + f.Reason)));
@@ -215,6 +242,51 @@ namespace RevitAgent.Bridge.Tools
             var why = MepRouting.Tried(failed);
             return (wanted ? why + ". 'type' is '" + failed[0].Name + "': take another one, or leave it out." : MepCatalog.Advice(type, joint.Fitting, joint.Angle, why))
                 + (joint.Apart > 0 ? " Or draw" + MepJoints.Bridge(joint.Ends[0], joint.Ends[1], _units) : string.Empty);
+        }
+
+        /// <summary>
+        /// Makes the fitting, and when its connectors have other sizes than what they are joined to, once more with the ends in each other order
+        /// (<see cref="MepTurn"/>): a reducing tee that Revit put the wrong way round. Returns the first reason when none fits.
+        /// </summary>
+        private string? MakeInOrder(MepJoint joint, FamilySymbol? part)
+        {
+            _misfit = false;
+            if (!(Try(joint, () => Apply(joint, part, null, anySize: false)) is { } first))
+            {
+                return null;
+            }
+
+            if (!_misfit)
+            {
+                return first;
+            }
+
+            var sizes = joint.Through.Select(id => _doc.GetElement(Ids.Make(id))).Where(IsRun).Select(e => Profile(Ends(e)[0])).SelectMany(p => new[] { p, p }).Concat(joint.Ends.Select(e => e.Profile)).ToList();
+            foreach (var order in MepTurn.Orders(joint.Fitting, sizes, joint.Ends.All(e => e.IsRun)).Skip(1))
+            {
+                if (Try(joint, () => Apply(joint, part, order, anySize: false)) == null)
+                {
+                    _item.Notes.Add("Revit put the " + joint.Text(_units) + " in the wrong way round (" + first + "); it was made again with its ends exchanged, and now its sizes fit.");
+                    return null;
+                }
+            }
+
+            (_refused, _misfit) = (false, true);
+            return first;
+        }
+
+        /// <summary>Where the sizes of new fittings are not those of what they are joined to, by the comparison of model_check joints; null when all agree.</summary>
+        private string? Misfit(IEnumerable<ElementId> fittings)
+        {
+            try
+            {
+                var own = new HashSet<ElementId>(fittings);
+                return MepTurn.Misfit(own.SelectMany(id => Checks.MepCheck.JointsOf(_doc.GetElement(id), out _, out _)).GroupBy(j => j.Key).Select(g => g.First()).Select(j => (Ids.Of(j.Other.Id), j.A, j.B)), _units);
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                return null; // read again after the commit, for the answer
+            }
         }
 
         /// <summary>What to try in turn; null leaves the choice to Revit. Read only as far as something fails.</summary>
@@ -385,12 +457,15 @@ namespace RevitAgent.Bridge.Tools
             return made;
         }
 
-        private Made Apply(MepJoint joint, FamilySymbol? part)
+        /// <param name="order">The order in which the ends go to Revit; null as they are.</param>
+        /// <param name="anySize">Whether a fitting will do whose sizes are not those of the runs.</param>
+        private Made Apply(MepJoint joint, FamilySymbol? part, int[]? order, bool anySize)
         {
+            _anySize = anySize;
             var made = new Made();
             var members = Members(joint, bring: true, made, out var main);
             var side = default(int?);
-            var takes = Takes(joint, part, members, main);
+            var takes = Takes(joint, part, members, main, order);
             if (takes != null)
             {
                 side = Fitted(joint, members, takes);
@@ -400,7 +475,7 @@ namespace RevitAgent.Bridge.Tools
             var before = ids.ToDictionary(id => id, id => JoinedTo(_doc.GetElement(id)));
             var axes = ids.Select(id => _doc.GetElement(id)).Where(IsRun).ToDictionary(e => e.Id, e => Axis((MEPCurve)e));
             var sizes = axes.Keys.ToDictionary(id => id, id => Nominal((MEPCurve)_doc.GetElement(id)));
-            Fit(joint, members, main, made);
+            Fit(joint, members, main, made, order);
             _doc.Regenerate();
             CheckRuns(joint, axes, sizes, strict: part != null || joint.Apart > 0, made.Notes); // before anything is moved: a run that is turned round can end in a native error
             Slide(joint, ids, made.Notes);
@@ -417,9 +492,19 @@ namespace RevitAgent.Bridge.Tools
                 throw new NotJoined("Revit did not take it");
             }
 
+            if (!_anySize && Misfit(made.Fittings) is { } misfit)
+            {
+                _misfit = true;
+                throw new NotJoined(misfit);
+            }
+
             if (made.Fittings.Count == 0 && ids.Count == 2)
             {
                 made.Direct.Add((ids[0], ids[1]));
+                if (joint.Fitting == MepFitting.Direct && MepNominal.Name(joint.Ends[0].Profile.Width, joint.Ends[1].Profile.Width) is { } nominal)
+                {
+                    made.Notes.Add("joined " + Ids.Of(ids[0]) + " (" + joint.Ends[0].Profile.Text(_units) + ") and " + Ids.Of(ids[1]) + " (" + joint.Ends[1].Profile.Text(_units) + ") directly: one nominal size, " + nominal + ".");
+                }
             }
 
             foreach (var end in joint.Ends.Where(e => e.IsRun))
@@ -468,7 +553,7 @@ namespace RevitAgent.Bridge.Tools
         /// What the fitting takes of each member, in feet: made once on long copies of the runs and undone. Null when that cannot be measured:
         /// a connector of equipment takes part, an elbow has two sizes (it comes with a transition), or Revit makes none on the copies.
         /// </summary>
-        private double[]? Takes(MepJoint joint, FamilySymbol? part, List<(ElementId Id, XYZ At)> members, MEPCurve? main)
+        private double[]? Takes(MepJoint joint, FamilySymbol? part, List<(ElementId Id, XYZ At)> members, MEPCurve? main, int[]? order)
         {
             var runs = members.Select(m => _doc.GetElement(m.Id)).Where(IsRun).Cast<MEPCurve>().ToList();
             if (runs.Count < members.Count || joint.Fitting == MepFitting.Direct || (joint.Fitting == MepFitting.Elbow && !Nominal(runs[0]).Fits(Nominal(runs[1]))))
@@ -476,7 +561,7 @@ namespace RevitAgent.Bridge.Tools
                 return null;
             }
 
-            var key = Key(joint, part, members, main);
+            var key = Key(joint, part, members, main) + (order == null ? string.Empty : "|" + string.Join(string.Empty, order));
             if (_item.Pieces.Takes.TryGetValue(key, out var known))
             {
                 return known;
@@ -498,7 +583,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var copies = members.Select((m, i) => (Id: LongCopy(runs[i], m.At, m.At, Axis(runs[i]).Evaluate(0.5, true) - m.At, length), m.At)).ToList();
                     _doc.Regenerate();
-                    Fit(joint, copies, main, new Made());
+                    Fit(joint, copies, main, new Made(), order);
                     _doc.Regenerate();
                     takes = copies.Select(c => length - Axis((MEPCurve)_doc.GetElement(c.Id)).Length).ToArray();
                     reason = string.Empty;
@@ -667,10 +752,10 @@ namespace RevitAgent.Bridge.Tools
             : null) ?? _item.Pieces.Network?.Side(_doc, members);
 
         /// <summary>Lets Revit make the fitting, the first one that fits in the types of these runs.</summary>
-        private void Fit(MepJoint joint, List<(ElementId Id, XYZ At)> members, MEPCurve? main, Made made)
+        private void Fit(MepJoint joint, List<(ElementId Id, XYZ At)> members, MEPCurve? main, Made made, int[]? order)
         {
             var create = _doc.Create;
-            Connector End(int i) => EndAt(_doc.GetElement(members[i].Id), members[i].At);
+            Connector End(int i) => EndAt(_doc.GetElement(members[order?[i] ?? i].Id), members[order?[i] ?? i].At);
             switch (joint.Fitting)
             {
                 case MepFitting.Elbow:
@@ -828,8 +913,13 @@ namespace RevitAgent.Bridge.Tools
                     _doc.Regenerate();
                     if (EndAt(large, at).IsConnected && EndAt(small, at).IsConnected && Nominal(large).Fits(size) && Nominal(small).Fits(smaller))
                     {
-                        attempt.Commit();
-                        return;
+                        if (_anySize || Misfit(JoinedTo(large).Intersect(JoinedTo(small))) == null)
+                        {
+                            attempt.Commit();
+                            return;
+                        }
+
+                        _misfit = true; // should the two steps below fail, it is still better than an open corner
                     }
                 }
                 catch (Autodesk.Revit.Exceptions.ApplicationException)
@@ -868,8 +958,38 @@ namespace RevitAgent.Bridge.Tools
                 place = close;
             }
 
-            _doc.Create.NewTransitionFitting(EndAt(near, place), EndAt(far, place));
+            Reduce(near.Id, far.Id, place);
             notes.Add("the elbow at " + _units.Point(V(at)) + " has " + size.Text(_units) + "; a transition to " + smaller.Text(_units) + " follows it. New piece: " + Ids.Of(rest) + ".");
+        }
+
+        /// <summary>A transition between two runs, with its ends exchanged when Revit gave each the size of the other run.</summary>
+        private void Reduce(ElementId near, ElementId far, XYZ at)
+        {
+            void Transition(ElementId first, ElementId second) => _doc.Create.NewTransitionFitting(EndAt(_doc.GetElement(first), at), EndAt(_doc.GetElement(second), at));
+            foreach (var (first, second) in new[] { (near, far), (far, near) })
+            {
+                using (var attempt = ModelEdit.Attempt(_doc))
+                {
+                    try
+                    {
+                        Transition(first, second);
+                        _doc.Regenerate();
+                        if (Misfit(JoinedTo(_doc.GetElement(near)).Intersect(JoinedTo(_doc.GetElement(far)))) == null)
+                        {
+                            attempt.Commit();
+                            return;
+                        }
+                    }
+                    catch (Autodesk.Revit.Exceptions.ApplicationException)
+                    {
+                        // the last try below tells why
+                    }
+
+                    attempt.RollBack();
+                }
+            }
+
+            Transition(near, far); // the caller compares it once more
         }
 
         /// <summary>A union, or the two ends connected directly when the type has none: they are one line without a gap.</summary>

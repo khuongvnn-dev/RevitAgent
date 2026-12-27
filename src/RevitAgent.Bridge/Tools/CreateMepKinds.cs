@@ -50,7 +50,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var (sort, wanted) = Wanted(item, ids);
-            var plan = MepJoints.Plan(parts, MepJoiner.Tolerance(item), MepJoiner.Junction(item) ?? (sort is MepFitting.Tee or MepFitting.Takeoff ? sort : null), units);
+            var plan = MepJoints.Plan(parts, MepJoiner.Tolerance(item), MepJoiner.Junction(item) ?? (sort is MepFitting.Tee or MepFitting.Takeoff ? sort : null), units, nominal: sort != MepFitting.Transition);
             if (plan.Joints.Count == 0)
             {
                 throw ToolArgs.Invalid(plan.Problems.Count > 0 ? string.Join(" ", plan.Problems.Take(5)) : "no ends of these elements meet. " + OpenEnds(parts, units));
@@ -200,9 +200,10 @@ namespace RevitAgent.Bridge.Tools
             var (front, back) = Halves(doc, run, joiner, at, way);
             joiner.MoveEnd(front, at, P(line.First.At));
             joiner.MoveEnd(back, at, P(line.Second.At));
+            var transitions = new List<Element>();
             foreach (var (half, end) in new[] { (front, line.First), (back, line.Second) })
             {
-                EndAt(half, P(end.At)).ConnectTo(EndAt(part, P(end.At)));
+                transitions.AddRange(Join(item, half, part, P(end.At)));
             }
 
             doc.Regenerate();
@@ -217,7 +218,62 @@ namespace RevitAgent.Bridge.Tools
             item.Around.AddRange(new[] { front.Id, back.Id });
             item.ApplySet(new[] { part });
             StayConnected(item, new[] { part.Id });
-            return new Element[] { part, rest };
+            return new Element[] { part, rest }.Concat(transitions).ToList();
+        }
+
+        /// <summary>
+        /// Connects a run with a part of the same size, or of the same nominal size: a 1" valve on DN 25 goes directly on the pipe, and where Revit
+        /// refuses that, with a transition. Returns the transitions; the notes tell what was done.
+        /// </summary>
+        private static List<Element> Join(CreateItem item, MEPCurve run, FamilyInstance part, XYZ at)
+        {
+            var (doc, units) = (item.Doc, Units(item));
+            var (size, own) = (Profile(EndAt(run, at)), Profile(EndAt(part, at)));
+            if (own.Fits(size))
+            {
+                EndAt(run, at).ConnectTo(EndAt(part, at));
+                return new List<Element>();
+            }
+
+            var before = JoinedTo(run);
+            List<Element> New() => JoinedTo(run).Except(before).Where(id => id != part.Id).Select(id => doc.GetElement(id)).Where(IsFitting).ToList();
+            var refused = "Revit left them unconnected or changed a size";
+            using (var attempt = ModelEdit.Attempt(doc))
+            {
+                try
+                {
+                    EndAt(run, at).ConnectTo(EndAt(part, at));
+                    doc.Regenerate();
+                    if (EndAt(part, at).IsConnected && Profile(EndAt(run, at)).Fits(size))
+                    {
+                        attempt.Commit();
+                        item.Notes.Add("the part has " + own.Text(units) + ", the run " + size.Text(units) + ": one nominal size, " + MepNominal.Name(own.Width, size.Width) + ", connected directly.");
+                        return New();
+                    }
+                }
+                catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+                {
+                    refused = ModelEdit.Reason(ex);
+                }
+
+                attempt.RollBack();
+            }
+
+            try
+            {
+                doc.Create.NewTransitionFitting(EndAt(run, at), EndAt(part, at));
+                doc.Regenerate();
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Conflict, "'" + Find.TypeName(part.Symbol) + "' has " + own.Text(units) + " and the run " + size.Text(units) + ", one nominal size, but Revit connected them neither directly ("
+                    + refused + ") nor with a transition (" + ModelEdit.Reason(ex) + "). Use a type of " + size.Text(units) + ".");
+            }
+
+            var made = New();
+            item.Notes.Add("the part has " + own.Text(units) + ", the run " + size.Text(units) + ": one nominal size, " + MepNominal.Name(own.Width, size.Width) + ". Revit did not connect them directly (" + refused + "), so transition "
+                + string.Join(", ", made.Select(e => Ids.Of(e.Id))) + " is between them.");
+            return made;
         }
 
         /// <summary>Breaks a run; the piece on the side of its start comes first.</summary>
@@ -237,19 +293,22 @@ namespace RevitAgent.Bridge.Tools
             if (types.Count == 1)
             {
                 Activate(types[0]);
-                return Placed(item, types[0], at, level, size, domain);
+                return Placed(item, types[0], at, level, size, domain, nominal: true);
             }
 
             BridgeToolException? first = null;
             var routed = NamedParts.Routed(item, run == null ? null : item.Doc.GetElement(run.GetTypeId()) as MEPCurveType, types[0], size);
-            foreach (var type in NamedParts.InTurn(item, types, routed, size.Width))
+            var turns = NamedParts.InTurn(item, types, routed, size.Width).ToList();
+
+            // A type of exactly the size of the run goes before one that only has the same nominal size.
+            foreach (var (type, nominal) in new[] { false, true }.Take(domain == Domain.DomainPiping ? 2 : 1).SelectMany(n => turns.Select(t => (t, n))))
             {
                 using (var attempt = ModelEdit.Attempt(item.Doc))
                 {
                     try
                     {
                         Activate(type);
-                        var part = Placed(item, type, at, level, size, domain);
+                        var part = Placed(item, type, at, level, size, domain, nominal);
                         attempt.Commit();
                         NamedParts.Tell(item, types, type, routed);
                         return part;
@@ -276,7 +335,8 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>A new instance whose connectors have the size of the run. A family without a size that can change must have it already.</summary>
-        private static FamilyInstance Placed(CreateItem item, FamilySymbol symbol, XYZ at, Level level, MepProfile size, Domain domain)
+        /// <param name="nominal">Whether the same nominal size of a pipe will do: 1" for DN 25.</param>
+        private static FamilyInstance Placed(CreateItem item, FamilySymbol symbol, XYZ at, Level level, MepProfile size, Domain domain, bool nominal)
         {
             var doc = item.Doc;
             var units = Units(item);
@@ -295,8 +355,10 @@ namespace RevitAgent.Bridge.Tools
                 doc.Regenerate();
             }
 
-            var other = Ends(part).Where(c => c.Domain == domain).Select(Profile).FirstOrDefault(p => !p.Fits(size));
-            return other == null || (Ends(part).Count(c => c.Domain == domain) > 2 && Ends(part).Count(c => c.Domain == domain && Profile(c).Fits(size)) >= 2)
+            bool Fits(MepProfile p) => p.Fits(size) || (nominal && domain == Domain.DomainPiping && MepNominal.IsPair(p, size));
+            var profiles = Ends(part).Where(c => c.Domain == domain).Select(Profile).ToList();
+            var other = profiles.FirstOrDefault(p => !Fits(p));
+            return other == null || (profiles.Count > 2 && profiles.Count(Fits) >= 2)
                 ? part
                 : throw ToolArgs.Invalid("'" + Find.TypeName(symbol) + "' has a connector of " + other.Text(units) + ", the run " + size.Text(units)
                     + ", and Revit did not let the size of the part be changed. Use a type of that size, or make one with kind family_type.");
@@ -517,6 +579,11 @@ namespace RevitAgent.Bridge.Tools
             doc.Regenerate();
             EndAt(owner, at).ConnectTo(EndAt(cap, at));
             doc.Regenerate();
+            if (MepNominal.IsPair(mouth.Profile, end.Profile))
+            {
+                item.Notes.Add("the cap has " + mouth.Profile.Text(Units(item)) + ", the end " + end.Profile.Text(Units(item)) + ": one nominal size, " + MepNominal.Name(mouth.Profile.Width, end.Profile.Width) + ".");
+            }
+
             return EndAt(cap, at).IsConnected
                 ? cap
                 : throw new BridgeToolException(GatewayErrorCodes.Conflict, "'" + Find.TypeName(cap.Symbol) + "' did not connect to the open end of " + end.Element + " at " + Units(item).Point(end.At) + ".");

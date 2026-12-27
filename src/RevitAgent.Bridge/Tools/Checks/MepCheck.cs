@@ -293,7 +293,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 var round = c.Shape == ConnectorProfileType.Round;
                 var axes = c.CoordinateSystem;
-                return new JointEnd(c.Shape.ToString().ToLowerInvariant(), round ? 2 * c.Radius : c.Width, round ? 0 : c.Height, ModelSource.Of(c.Origin), ModelSource.Of(axes.BasisZ), ModelSource.Of(axes.BasisX));
+                var trade = c.Owner is Autodesk.Revit.DB.Electrical.Conduit ? MepReader.Number(c.Owner, BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM) : 0;
+                return new JointEnd(
+                    c.Shape.ToString().ToLowerInvariant(), round ? 2 * c.Radius : c.Width, round ? 0 : c.Height, ModelSource.Of(c.Origin), ModelSource.Of(axes.BasisZ), ModelSource.Of(axes.BasisX), c.Domain == Domain.DomainPiping, trade);
             }
         }
     }
