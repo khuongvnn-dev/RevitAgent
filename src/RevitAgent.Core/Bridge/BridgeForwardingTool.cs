@@ -71,13 +71,14 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
         var handled = new List<HandledDialog>();
         WindowInfo? inTheWay = null;
+        var sent = false; // the call itself, not the question before it which document it is
         using var callCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var watcher = _readiness is not null ? WatchDialogsAsync(pid, handled, GiveBack, watchCts.Token) : Task.CompletedTask;
         JsonElement result;
         try
         {
-            result = await CallBridgeAsync(pid, args, stillAllowed, callCts.Token).ConfigureAwait(false);
+            result = await CallBridgeAsync(pid, args, () => { stillAllowed(); sent = true; }, callCts.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
         {
@@ -85,6 +86,16 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             await watcher.ConfigureAwait(false);
             if (inTheWay is not null && !cancellationToken.IsCancellationRequested)
             {
+                if (!sent || (ex is GatewayException back && DidNotStart(back)))
+                {
+                    // The window need not be what Revit waits for: the Bridge leaves one alone that does not lock Revit, and Revit can be calculating.
+                    throw new GatewayException(
+                        GatewayErrorCodes.ModalBlocked,
+                        $"'{Name}' waited in Revit pid {pid} while the window '{inTheWay.Label}' was open, and was taken back: it did NOT run. Call it again. If the same happens, " +
+                        "the window has to be closed first: by the user in Revit, or by you with revit_handle_dialog where that is allowed (revit_list_dialogs shows text and buttons).",
+                        new { started = false, hwnd = inTheWay.HwndHex, dialog = inTheWay.Label, handled_dialogs = handled.ToArray() });
+                }
+
                 throw new GatewayException(
                     GatewayErrorCodes.ModalBlocked,
                     $"Revit pid {pid} shows the dialog '{inTheWay.Label}' and waits for an answer, so '{Name}' has not finished. It goes on by itself once somebody answers: " +
@@ -163,7 +174,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             }
             catch (GatewayException ex) when (_readiness is not null && WasGivenBackForADialog(ex))
             {
-                if (!await Task.Run(() => _readiness.ClearsByItself(pid), cancellationToken).ConfigureAwait(false))
+                if (!await Task.Run(() => _readiness.ClearsByItself(pid), CancellationToken.None).ConfigureAwait(false))
                 {
                     throw;
                 }
@@ -182,6 +193,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// <summary>
     /// The checks of the start of the call once more, for the moment it is sent: it may have waited for another call or a progress
     /// window, and the owner may have lowered the limits, ended level Auto or taken "Let AI act" back meanwhile.
+    /// Whether the call ran is not known here: <see cref="BridgeClient"/> adds that.
     /// </summary>
     /// <param name="needsCopy">The call starts a transaction, whatever permission its tool has.</param>
     /// <param name="mayUseCopy">The Bridge was told that it may start one (<see cref="BridgeToolDefinition.TellCopy"/>).</param>
@@ -210,7 +222,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
             if ((policy.CopiesOnly && !copiesOnly) || (policy.Level == SafetyLevel.Safe && level != SafetyLevel.Safe) || (told && !MayAct(pid)))
             {
-                throw GatewayException.Denied($"The owner took rights back while '{Name}' waited for Revit pid {pid}; it did NOT run. Look at gateway_get_info, then decide whether to call it again.", new { started = false });
+                throw GatewayException.Denied($"The owner took rights back while '{Name}' waited for Revit pid {pid}. Look at gateway_get_info, then decide whether to call it again.");
             }
         };
     }
@@ -219,7 +231,10 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     private static readonly TimeSpan TimeToRepeat = TimeSpan.FromSeconds(8);
 
     private static bool WasGivenBackForADialog(GatewayException ex) =>
-        ex.Code == GatewayErrorCodes.ModalBlocked && ex.Details is JsonElement { ValueKind: JsonValueKind.Object } details &&
+        ex.Code == GatewayErrorCodes.ModalBlocked && DidNotStart(ex);
+
+    private static bool DidNotStart(GatewayException ex) =>
+        ex.Details is not null && JsonSerializer.SerializeToElement(ex.Details) is { ValueKind: JsonValueKind.Object } details &&
         details.TryGetProperty("started", out var started) && started.ValueKind == JsonValueKind.False;
 
     private bool NeedsCopy(JsonObject args) => _definition.SandboxDocument || _definition.SandboxWhen?.Invoke(args) == true;

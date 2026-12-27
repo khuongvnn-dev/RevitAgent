@@ -144,7 +144,7 @@ public sealed class BridgeClient
         }
         catch (OperationCanceledException)
         {
-            throw new GatewayException(GatewayErrorCodes.Timeout, $"Call to '{tool}' was cancelled while waiting for the previous call to Revit pid {pid}.", new { pid, tool });
+            throw LeftInTheQueue(pid, tool);
         }
 
         if (!entered)
@@ -168,7 +168,11 @@ public sealed class BridgeClient
                 catch (GatewayException ex) when (IsStillRunningAnother(ex) && sw.Elapsed < wait)
                 {
                     // Not started: Revit still works on a call whose caller has left (cancelled, out of time). Wait as for a queued call.
-                    await Task.Delay(BusyRetryDelay, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(BusyRetryDelay, CancellationToken.None).ConfigureAwait(false);
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        throw LeftInTheQueue(pid, tool);
+                    }
                 }
             }
         }
@@ -221,7 +225,15 @@ public sealed class BridgeClient
             bridgeTimeout = TimeSpan.FromSeconds(1);
         }
 
-        stillAllowed?.Invoke();
+        try
+        {
+            stillAllowed?.Invoke();
+        }
+        catch (GatewayException refused)
+        {
+            throw new GatewayException(refused.Code, $"{refused.Message} '{tool}' did NOT run.", refused.Details ?? new { started = false }, refused);
+        }
+
         var request = new BridgeRequest
         {
             Id = Guid.NewGuid().ToString("N")[..12],
@@ -243,16 +255,17 @@ public sealed class BridgeClient
                 }
                 catch (GatewayException refused)
                 {
-                    var begun = await HasBegunAsync(pid, request.Id).ConfigureAwait(false);
-                    if (begun == true)
+                    var takenBack = await TakeBackAsync(pid, request.Id).ConfigureAwait(false);
+                    if (takenBack is TakenBack.No or TakenBack.OldBridge)
                     {
                         stillAllowed = null; // it cannot be called back, so its caller gets the result
                     }
-                    else if (begun == false || await Task.WhenAny(answer, Task.Delay(_options.RightsCheck, CancellationToken.None)).ConfigureAwait(false) != answer)
+                    else if (takenBack == TakenBack.Yes
+                        || (takenBack == TakenBack.Unknown && await Task.WhenAny(answer, Task.Delay(_options.RightsCheck, CancellationToken.None)).ConfigureAwait(false) != answer))
                     {
                         _ = answer.ContinueWith(a => a.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default); // nobody reads it any more
-                        var outcome = begun == false ? $"'{tool}' waited in Revit and did NOT run." : $"'{tool}' waited in Revit; look at the model whether it ran.";
-                        throw new GatewayException(refused.Code, refused.Message + " " + outcome, new { started = begun, reason = refused.Details }, refused);
+                        var (started, outcome) = takenBack == TakenBack.Yes ? ((bool?)false, "waited in Revit and did NOT run.") : (null, "waited in Revit; look at the model whether it ran.");
+                        throw new GatewayException(refused.Code, $"{refused.Message} '{tool}' {outcome}", new { started, reason = refused.Details }, refused);
                     }
                 }
             }
@@ -262,7 +275,7 @@ public sealed class BridgeClient
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             var waited = $"The Bridge in Revit pid {pid} did not answer '{tool}' within {sw.Elapsed.TotalSeconds:0}s.";
-            throw !BypassesQueue(tool) && await HasBegunAsync(pid, request.Id).ConfigureAwait(false) == false
+            throw !BypassesQueue(tool) && await TakeBackAsync(pid, request.Id).ConfigureAwait(false) == TakenBack.Yes
                 ? new GatewayException(GatewayErrorCodes.Timeout, waited + " Revit had not begun with it, so it did NOT run.", new { pid, tool, started = false })
                 : new GatewayException(GatewayErrorCodes.Timeout, waited + " The call may still be running in Revit; check bridge_status and dialog_list_events before retrying.", new { pid, tool });
         }
@@ -300,22 +313,47 @@ public sealed class BridgeClient
         throw new GatewayException(code, string.IsNullOrWhiteSpace(error.Message) ? $"Bridge tool '{tool}' failed ({error.Code})." : error.Message, error.Details);
     }
 
-    /// <summary>
-    /// Takes a request back that Revit has not begun with. False: it did not run and never will. True: Revit has begun with it, and nobody can call
-    /// that back. Null: it is over, or this Bridge (hung, or of an older version) does not say; it drops a request itself when its caller has left.
-    /// </summary>
-    private async Task<bool?> HasBegunAsync(int pid, string id)
+    private static GatewayException LeftInTheQueue(int pid, string tool) => new(
+        GatewayErrorCodes.Timeout, $"Call to '{tool}' was cancelled while waiting for the previous call to Revit pid {pid}, so it did NOT run.", new { pid, tool, started = false });
+
+    private enum TakenBack
+    {
+        /// <summary>It did not run and never will.</summary>
+        Yes,
+
+        /// <summary>Revit has begun with it, and nobody can call that back.</summary>
+        No,
+
+        /// <summary>It is over and its answer is on the way, or the Bridge has not read it yet: ask again.</summary>
+        NotNow,
+
+        /// <summary>
+        /// The Bridge is older than the request "cancel" (RevitAgent was updated while Revit runs). It does not say whether Revit has begun, and
+        /// the released ones run a call also when its caller has left. Only the answer to the call tells what happened.
+        /// </summary>
+        OldBridge,
+
+        /// <summary>The Bridge did not answer the question.</summary>
+        Unknown,
+    }
+
+    /// <summary>Takes a request back that Revit has not begun with.</summary>
+    private async Task<TakenBack> TakeBackAsync(int pid, string id)
     {
         using var soon = new CancellationTokenSource(TakeBackTime);
         try
         {
             var state = await CallAsync(pid, BridgeToolNames.Cancel, JsonSerializer.SerializeToElement(new { id }), TakeBackTime, soon.Token).ConfigureAwait(false);
             bool Says(string field) => state.ValueKind == JsonValueKind.Object && state.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.True;
-            return Says("cancelled") ? false : Says("started") ? true : null;
+            return Says("cancelled") ? TakenBack.Yes : Says("started") ? TakenBack.No : TakenBack.NotNow;
+        }
+        catch (GatewayException ex) when (ex.Code == GatewayErrorCodes.NotFound)
+        {
+            return TakenBack.OldBridge;
         }
         catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
         {
-            return null;
+            return TakenBack.Unknown;
         }
     }
 
