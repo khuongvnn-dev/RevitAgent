@@ -129,6 +129,21 @@ public class HangerTests
         }
     }
 
+    [Theory] // a drain that goes down into the ground: walls leave little room, and the rule put two hangers 187 apart
+    [InlineData(1186, 2500, new[] { 573.85 }, new[] { 0.0, 480.3, 667.4, 1186 })]
+    [InlineData(645, 2000, new[] { 322.5 }, new double[0])] // 45 apart, one does
+    [InlineData(710, 2000, new[] { 300.0, 410 }, new double[0])]
+    [InlineData(1186, 900, new[] { 480.3, 667.4 }, new[] { 0.0, 480.3, 667.4, 1186 })] // one in the middle would leave more than half the spacing at an end
+    public void TwoHangersPushedTogether_BecomeOne_WhenThatIsEnough(double length, double spacing, double[] places, double[] blocked) =>
+        Assert.Equal(places, Places(Row(length, spacing, blocked: blocked.Chunk(2).Select(b => (b[0], b[1])).ToArray())));
+
+    [Fact] // between other hangers one goes only when the spacing is kept without it
+    public void HangersInTheMiddle_StayWhenTheSpacingNeedsBoth()
+    {
+        Assert.Equal([300, 2100, 2300, 4100], Places(Row(4400, 1850, blocked: [(400, 2100), (2300, 4000)])));
+        Assert.Equal([300, 2200, 4100], Places(Row(4400, 1900, blocked: [(400, 2100), (2300, 4000)])));
+    }
+
     // ---- lines ----
 
     [Fact]

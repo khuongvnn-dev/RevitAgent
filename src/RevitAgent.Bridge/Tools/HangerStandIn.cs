@@ -63,9 +63,10 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Ties it to its level and run. Where Revit has no level for such an element, the level is in its comments and in a mark of its own.</summary>
-        public static void Tie(DirectShape hanger, Level level, Element run)
+        /// <param name="type">The unique id of the family type it stands for; null when a stand-in was asked for.</param>
+        public static void Tie(DirectShape hanger, Level level, Element run, string? type)
         {
-            (hanger.ApplicationId, hanger.ApplicationDataId) = (HangerNames.Application, HangerNames.Mark(level.UniqueId, run.UniqueId));
+            (hanger.ApplicationId, hanger.ApplicationDataId) = (HangerNames.Application, HangerNames.Mark(level.UniqueId, run.UniqueId, type));
             if (!LevelParameters.Any(p => CreateModelKinds.TrySet(hanger, p, level.Id)) && hanger.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS) is { IsReadOnly: false } comments)
             {
                 comments.Set(HangerNames.StandIn + " for " + Ids.Of(run.Id) + ", level " + level.Name);
@@ -75,6 +76,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The level in the mark of a stand-in; null for everything else.</summary>
         public static Level? LevelOf(Element e) =>
             e is DirectShape shape && HangerNames.LevelIn(shape.ApplicationId, shape.ApplicationDataId) is { } level ? e.Document.GetElement(level) as Level : null;
+
+        /// <summary>The unique id of the family type that a stand-in stands for; null for everything else.</summary>
+        public static string? TypeFor(Element e) => e is DirectShape shape ? HangerNames.TypeIn(shape.ApplicationId, shape.ApplicationDataId) : null;
 
         /// <summary>The faces of a solid have a material; Revit does not list it for every category.</summary>
         public static bool HasMaterial(Element e) =>

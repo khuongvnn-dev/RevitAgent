@@ -17,6 +17,8 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double Inset = 0.5 / 304.8;
         private const double Step = 50 / 304.8;
         private const double Parallel = 1e-6;
+        private const double RodRoom = 10 / 304.8; // between a rod and the run
+        private const double Hidden = 25 / 304.8; // from the end of a bar to the inside of its rod, where the family does not show it
 
         private static readonly P3 Up = new P3(0, 0, 1);
 
@@ -53,7 +55,8 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>A bar under the run on two rods, as the stand-in is drawn.</summary>
         /// <param name="up">From the axis of the run up to the structure.</param>
-        public static HangerBody Bar(RunBody run, double deep, double thick, double rod, double up)
+        /// <param name="more">What else stands on the bar, measured from the middle of its upper face: along, across and up.</param>
+        public static HangerBody Bar(RunBody run, double deep, double thick, double rod, double up, IEnumerable<(P3 Min, P3 Max)>? more = null)
         {
             var (bottom, wide, side) = (-HangerShape.Below(run), HangerShape.BarFor(run) / 2, HangerShape.RodsFor(run));
             return new HangerBody(
@@ -62,8 +65,41 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                     (new P3(-deep / 2, -wide, bottom - thick), new P3(deep / 2, wide, bottom)),
                     (new P3(-rod, side - rod, bottom - thick), new P3(rod, side + rod, up)),
                     (new P3(-rod, -side - rod, bottom - thick), new P3(rod, rod - side, up)),
-                },
+                }.Concat((more ?? new (P3 Min, P3 Max)[0]).Select(m => (m.Min + new P3(0, 0, bottom), m.Max + new P3(0, 0, bottom)))),
                 run.Along);
+        }
+
+        /// <summary>The same hanger with its middle beside the axis of the run.</summary>
+        public HangerBody Sideways(double by) => new HangerBody(_parts.Select(p => (p.Min + new P3(0, by, 0), p.Max + new P3(0, by, 0))), _axes[0]);
+
+        /// <summary>The direction in which <see cref="Sideways"/> moves it.</summary>
+        public P3 Across => _axes[1];
+
+        /// <summary>
+        /// How far the hanger may go sideways, as a hanger on two rods, until one of them is too near to the run; null when it has no room, or no rod
+        /// on each side. A family of one solid does not show its rods: they stand near the ends of its bar.
+        /// </summary>
+        public (double From, double To)? Slack(RunBody run)
+        {
+            var (low, high) = (_parts.Min(p => p.Min.Y), _parts.Max(p => p.Max.Y));
+            var rods = Rods(low, high);
+            var (left, right) = rods.Count == 0 ? (low + Hidden, high - Hidden)
+                : (rods.Where(r => r.Max.Y < 0).Select(r => r.Max.Y).DefaultIfEmpty(0).Max(), rods.Where(r => r.Min.Y > 0).Select(r => r.Min.Y).DefaultIfEmpty(0).Min());
+            var half = (HangerShape.Level(run) / 2) + RodRoom;
+            return left < 0 && right > 0 && half - right <= -half - left ? (half - right, -half - left) : ((double From, double To)?)null;
+        }
+
+        /// <summary>How far a rod of it goes into a run that it carries; null when all rods stand beside the run.</summary>
+        public double? RodInto(P3 at, RunBody run)
+        {
+            var rods = Rods(_parts.Min(p => p.Min.Y), _parts.Max(p => p.Max.Y));
+            return rods.Count == 0 ? null : new HangerBody(rods, _axes[0]).IntoRun(at, run);
+        }
+
+        private List<(P3 Min, P3 Max)> Rods(double low, double high)
+        {
+            var top = _parts.Max(p => p.Max.Z);
+            return _parts.Where(p => p.Max.Z > top - Contact && p.Max.Y - p.Min.Y < (high - low) / 4).ToList();
         }
 
         /// <summary>The same hanger with rods that go up by <paramref name="by"/> more.</summary>
@@ -245,6 +281,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double Step = 50 / 304.8;
         private const double Same = 0.5 / 304.8;
         private const double Apart = 100 / 304.8; // two hangers closer than this are one too many
+        private const double Side = 5 / 304.8;
 
         /// <summary>
         /// The free place nearest to <paramref name="at"/> that keeps the spacing to the hangers before and behind it; null when there is none. A
@@ -261,6 +298,33 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 foreach (var x in new[] { at - by, at + by })
                 {
                     if (Keeps(line, at, x, before, behind, spacing) && line.CanStand(x, fromFitting) && free(x))
+                    {
+                        return x;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// The smallest step sideways at which a hanger on two rods is clear of everything, with the run still between its rods; null when there is
+        /// none. Beside a wall this helps, where another place along the run does not.
+        /// </summary>
+        /// <param name="slack"><see cref="HangerBody.Slack"/>.</param>
+        public static double? Aside((double From, double To)? slack, Func<double, bool> free)
+        {
+            if (!(slack is var (from, to)))
+            {
+                return null;
+            }
+
+            bool In(double x) => x >= from - 1e-9 && x <= to + 1e-9;
+            for (var by = Side; In(by) || In(-by); by += Side)
+            {
+                foreach (var x in new[] { by, -by }.Where(In))
+                {
+                    if (free(x))
                     {
                         return x;
                     }

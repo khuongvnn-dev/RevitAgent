@@ -33,10 +33,13 @@ namespace RevitAgent.Bridge.Tools
         private readonly Dictionary<string, FamilySymbol> _types = new Dictionary<string, FamilySymbol>(StringComparer.Ordinal);
 
         public FamilyPlacer(CreateItem item, string what)
+            : this(item, (FamilySymbol)Find.Type(item.Doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol)), what)
         {
-            _item = item;
-            _doc = item.Doc;
-            _symbol = (FamilySymbol)Find.Type(_doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+        }
+
+        public FamilyPlacer(CreateItem item, FamilySymbol symbol, string what = "hanger")
+        {
+            (_item, _doc, _symbol) = (item, item.Doc, symbol);
             var placement = _symbol.Family.FamilyPlacementType;
             if (placement != FamilyPlacementType.OneLevelBased && placement != FamilyPlacementType.WorkPlaneBased)
             {
@@ -57,8 +60,14 @@ namespace RevitAgent.Bridge.Tools
 
         public string TypeName => Find.TypeName(_symbol);
 
+        public string TypeId => _symbol.UniqueId;
+
         /// <summary>An instance of the same family; each size may have a type of its own.</summary>
         public bool IsSame(Element e) => (e as FamilyInstance)?.Symbol.Family.Id == _symbol.Family.Id;
+
+        public bool IsType(FamilySymbol type) => type.Id == _symbol.Id;
+
+        public bool IsOfFamily(FamilySymbol type) => type.Family.Id == _symbol.Family.Id;
 
         /// <summary>An instance of exactly this type.</summary>
         public bool IsSameType(Element e) => (e as FamilyInstance)?.Symbol.Id == _symbol.Id;

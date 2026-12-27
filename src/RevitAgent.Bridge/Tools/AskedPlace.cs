@@ -55,6 +55,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What new hangers reach into, and how far, in words.</summary>
         public List<(ElementId Hanger, string With, string Into, string? Because)> Hits { get; } = new List<(ElementId Hanger, string With, string Into, string? Because)>();
 
+        /// <summary>New hangers that several runs share: the ids of the runs, and of those that were measured to lie on it.</summary>
+        public List<(ElementId Hanger, List<long> Runs, List<long> Held)> Carried { get; } = new List<(ElementId Hanger, List<long> Runs, List<long> Held)>();
+
         /// <summary>New hangers without a solid, so nobody knows what they reach into.</summary>
         public HashSet<ElementId> NotCompared { get; } = new HashSet<ElementId>();
 
