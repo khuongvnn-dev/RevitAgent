@@ -292,7 +292,7 @@ public static class DialogInspector
 
     /// <summary>A box somebody types into, by the same rule as for the ui tools.</summary>
     private static bool IsInput(ChildControl c) =>
-        !IsLabelClass(c.ClassName) && !DialogTextBox.IsReadOnly(document: false, valuePattern: null, c.Style, textPattern: null, focusable: c.Enabled);
+        !IsLabelClass(c.ClassName) && !DialogTextBox.IsReadOnly(valuePattern: null, c.Style, textPattern: null, focusable: c.Enabled);
 
     private static bool IsLabelClass(string cls) =>
         string.Equals(cls, "Static", StringComparison.OrdinalIgnoreCase) || cls.Contains(".STATIC.", StringComparison.OrdinalIgnoreCase);
