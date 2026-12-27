@@ -63,6 +63,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private const double Dot = 1e-6;
 
+        /// <summary>A set of which no bar is in the air or in masonry. One bar at least has to lie in the host itself, else the set may belong to the footing below or the slab beside it.</summary>
+        /// <param name="own">Bars that lie in the host.</param>
+        /// <param name="corner">Bars that lie only in the concrete that touches it.</param>
+        public static LodAnswer OfSet(int own, int corner) => own > 0 ? LodAnswer.Yes : corner == 1 ? LodAnswer.Unknown : LodAnswer.No;
+
         /// <param name="bar">Its centre line as straight pieces.</param>
         /// <param name="body">The closed surface of a member or host.</param>
         /// <param name="near">What a bar can be anchored in: concrete, and masonry too.</param>

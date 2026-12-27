@@ -21,7 +21,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private readonly Dictionary<string, List<long>> _unknown = new Dictionary<string, List<long>>();
 
         /// <summary>Sets with a bar that lies only in the concrete beside its host.</summary>
-        public int CornerBars { get; set; }
+        public ICollection<long> CornerBars { get; } = new List<long>();
 
         public int Sets => _in.Count + _out.Count + _unknown.Sum(u => u.Value.Count);
 
@@ -55,7 +55,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "sets", Sets },
             { "in_host", _in.Count },
             { "not_in_host", _out.Count },
-            { "corner_bars", CornerBars },
+            { "corner_bars", CornerBars.Count },
+            { "corner_ids", CornerBars.Count > 0 ? CornerBars.Take(ShownIds).ToList() : null },
             { "not_measured", _unknown.Sum(u => u.Value.Count) },
             { "ids", _out.Count > 0 ? _out.Take(ShownIds).ToList() : null },
             { "where", _where.Count > 0 ? _where.Take(ShownPlaces).ToList() : null },

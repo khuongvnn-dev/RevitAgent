@@ -122,6 +122,9 @@ public class LodSupportsTests
         Assert.True(LodSupports.IsInGround(from, to, ground, []));
         Assert.True(LodSupports.IsInGround(from, to, ground, [Of("OST_Floors", 0, 0, -200, 9000, 4000, 0)])); // under the slab of the ground floor
         Assert.False(LodSupports.IsInGround(from, to, ground, [Of("OST_Floors", 0, 0, -2800, 9000, 4000, -2500)])); // above the floor of a cellar
+        Neighbour deep = Of("OST_Floors", 0, 0, -5700, 9000, 4000, -5400);
+        Assert.True(LodSupports.IsInGround(from, to, ground, [deep])); // 4.5 m above a slab that nothing covers: a deep footing beside the house
+        Assert.False(LodSupports.IsInGround(from, to, ground, [deep, Of("OST_Floors", 0, 0, -200, 9000, 4000, 0)])); // a plant room of 5 m
         Assert.False(LodSupports.IsInGround(P(1000, 1000, 500), P(7000, 1000, 500), ground, []));
         Assert.False(LodSupports.IsInGround(from, to, [], []));
     }
@@ -200,8 +203,14 @@ public class LodSupportsTests
         bars.Add(2001, LodAnswer.No, ["2001 bar_in_host: a bar is in the air for 300 mm"], null);
         bars.Add(2002, LodAnswer.Unknown, [], "Revit gives no line for it");
         bars.Add(2003, LodAnswer.Unknown, [], "Revit gives no line for it");
-        bars.CornerBars = 12;
+        Assert.Null(bars.ToWire()["corner_ids"]);
+        foreach (var id in Enumerable.Range(1, 12))
+        {
+            bars.CornerBars.Add(id);
+        }
+
         var wire = bars.ToWire();
+        Assert.Equal(Enumerable.Range(1, 12).Select(i => (long)i), Assert.IsType<List<long>>(wire["corner_ids"]));
         Assert.Equal(12, wire["corner_bars"]);
         Assert.Equal((1016, 1013, 1, 2), (wire["sets"], wire["in_host"], wire["not_in_host"], wire["not_measured"]));
         Assert.Equal([2001L], Assert.IsType<List<long>>(wire["ids"]));

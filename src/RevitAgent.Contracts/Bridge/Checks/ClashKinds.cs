@@ -44,7 +44,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralFraming", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFoundation",
         };
 
-        private static readonly HashSet<string> All = new HashSet<string>(Solid) { "OST_StairsRuns", "OST_StairsLandings" };
+        private static readonly HashSet<string> All = new HashSet<string>(Solid) { "OST_StairsRuns", "OST_StairsLandings", "OST_StairsSupports", "OST_StairsStringerCarriage" };
 
         public static bool IsGround(string? category) => category != null && Ground.Contains(category);
 
@@ -66,10 +66,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// Whether the shared space is a finding: it is deeper than <see cref="Into"/>, or half of the smaller body lies in the other one (a mirror
         /// that is wholly inside a wall is not even 10 mm thick).
         /// </summary>
-        /// <param name="common">Length, depth and height of the shared body.</param>
-        /// <param name="volume">Of the shared body.</param>
+        /// <param name="depth">Of the deepest shared body (<see cref="Depth"/>).</param>
+        /// <param name="volume">Of all that is shared.</param>
         /// <param name="smaller">Volume of the smaller of the two bodies.</param>
-        public static bool IsClash(P3 common, double volume, double smaller) => Math.Min(common.X, Math.Min(common.Y, common.Z)) > Into || volume > smaller / 2;
+        public static bool IsClash(double depth, double volume, double smaller) => depth > Into || volume > smaller / 2;
+
+        /// <summary>How thick a body is where it is thinnest: along the axes of the model and square to its own flat faces.</summary>
+        /// <param name="points">They hold all of it.</param>
+        public static double Depth(IReadOnlyCollection<P3> points, IEnumerable<P3> normals)
+        {
+            double Across(P3 way) => points.Max(p => p.Dot(way)) - points.Min(p => p.Dot(way));
+            return points.Count == 0 ? 0 : new[] { new P3(1, 0, 0), new P3(0, 1, 0), new P3(0, 0, 1) }.Concat(normals.Select(n => n.Unit()).Where(n => n.Length > 0.5)).Min(Across);
+        }
+
+        /// <summary>Whether two things in these boxes can be a clash at all; for one that has no solid to compare. Boxes that only touch cannot.</summary>
+        public static bool MayClash(Box a, Box b)
+        {
+            bool Deep(double a0, double a1, double b0, double b1) => Math.Min(a1, b1) - Math.Max(a0, b0) is var shared && shared > 0 && shared >= Math.Min(Into, Math.Min(a1 - a0, b1 - b0) / 2);
+            return Deep(a.Min.X, a.Max.X, b.Min.X, b.Max.X) && Deep(a.Min.Y, a.Max.Y, b.Min.Y, b.Max.Y) && Deep(a.Min.Z, a.Max.Z, b.Min.Z, b.Max.Z);
+        }
 
         /// <summary>A run in the material of a wall or slab, but inside its own sleeve all the way: the host is only not cut there.</summary>
         /// <param name="common">Around everything the run shares with the host.</param>
@@ -110,14 +125,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <param name="hasSolid">Without a body nothing was compared, and that is no pass.</param>
         /// <param name="why">For no and for unknown.</param>
-        public static LodAnswer Judge(bool hasSolid, IReadOnlyCollection<LodMeeting> met, out string why)
+        /// <param name="isLate">The time was over before everything near it was compared.</param>
+        public static LodAnswer Judge(bool hasSolid, IReadOnlyCollection<LodMeeting> met, out string why, bool isLate = false)
         {
             string Names(IEnumerable<LodMeeting> those) => string.Join("; ", those.Take(Named).Select(m => m.Id + " (" + m.Category + ")" + m.Text)) + (those.Count() > Named ? "; and " + (those.Count() - Named) + " more" : string.Empty);
             var (clashes, unclear) = (met.Where(m => m.IsClash).ToList(), met.Where(m => m.IsUnclear).ToList());
             why = !hasSolid ? "it has no solid, so it was compared with nothing"
                 : clashes.Count > 0 ? "it fills the same space as " + Names(clashes)
+                : isLate ? "no time was left to compare it with everything near it"
                 : unclear.Count > 0 ? "Revit could not compare its solids with those of " + Names(unclear) : string.Empty;
-            return !hasSolid ? LodAnswer.Unknown : clashes.Count > 0 ? LodAnswer.No : unclear.Count > 0 ? LodAnswer.Unknown : LodAnswer.Yes;
+            return !hasSolid ? LodAnswer.Unknown : clashes.Count > 0 ? LodAnswer.No : isLate || unclear.Count > 0 ? LodAnswer.Unknown : LodAnswer.Yes;
         }
     }
 }
