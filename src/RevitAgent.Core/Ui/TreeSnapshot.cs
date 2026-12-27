@@ -46,6 +46,9 @@ public sealed class SnapshotResult
 
     public bool TimedOut { get; set; }
 
+    /// <summary>Elements whose children the application did not give; what is in them is missing from <see cref="Lines"/>.</summary>
+    public int NotAnswered { get; set; }
+
     public long ElapsedMs { get; set; }
 
     /// <summary>Cross-process UIA calls made (one per visited element for its children, plus label lookups).</summary>
@@ -78,6 +81,27 @@ public static class TreeSnapshot
     };
 
     private static readonly Regex TypeLikeName = new("^[A-Za-z_][\\w`]*(\\.[A-Za-z_][\\w`+]*){2,}$", RegexOptions.Compiled);
+
+    private const int EmptyWindowTries = 4;
+    private const int EmptyWindowPauseMs = 700;
+
+    /// <summary>
+    /// The children of an element. A busy Revit hands out its window without anything in it, after two seconds and without an
+    /// error (live 2026-12-27); an agent took that for the whole window. So an empty window is asked again a few times.
+    /// </summary>
+    /// <param name="answered">False when the children are missing or may be more.</param>
+    public static List<T> UntilAnswered<T>(Func<(List<T> Children, bool Complete)> ask, bool mustHaveSome, Func<bool> mayWait, out bool answered)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            var (children, complete) = ask();
+            answered = complete && (children.Count > 0 || !mustHaveSome);
+            if (answered || children.Count > 0 || !mustHaveSome || tries >= EmptyWindowTries || !mayWait())
+            {
+                return children;
+            }
+        }
+    }
 
     public static SnapshotResult Take(UiaCore core, IUIAutomationElement start, SnapshotOptions options, Func<int, string> refName, CancellationToken cancellationToken)
     {
@@ -433,8 +457,25 @@ public static class TreeSnapshot
                 childIndent = indent + 1;
             }
 
-            _r.RoundTrips++;
-            var kids = ElementSearch.Children(_walker, el, _cr);
+            // The window itself always has something in it; an element further down may well have nothing.
+            var kids = UntilAnswered(
+                () =>
+                {
+                    _r.RoundTrips++;
+                    return (ElementSearch.Children(_walker, el, _cr, out var complete), complete);
+                },
+                mustHaveSome: level == 0 && node.Type == "Window",
+                mayWait: () => _sw.Elapsed < _o.Budget && !_ct.WaitHandle.WaitOne(EmptyWindowPauseMs),
+                out var answered);
+            _ct.ThrowIfCancellationRequested();
+            if (!answered)
+            {
+                _r.NotAnswered++;
+                _r.Lines.Add(new string(' ', childIndent * 2) + (kids.Count == 0
+                    ? "- ... (gave nothing of what is in it: busy, or it draws itself; repeat, or ui_screenshot)"
+                    : "- ... (stopped answering: more may follow; repeat)"));
+            }
+
             if (kids.Count == 0)
             {
                 return;

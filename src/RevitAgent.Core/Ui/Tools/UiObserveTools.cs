@@ -149,6 +149,11 @@ public sealed class UiSnapshotTool : UiToolBase
                     : $"# TRUNCATED at {snap.RefNodes.Count} nodes — use interactive_only, snapshot a subtree ref, or raise max_nodes");
             }
 
+            if (snap.NotAnswered > 0)
+            {
+                sb.AppendLine($"# NOT THE WHOLE WINDOW: {snap.NotAnswered} element(s) did not say what is in them");
+            }
+
             if (snap.LabelsSkipped > 0)
             {
                 sb.AppendLine($"# {snap.LabelsSkipped} unnamed buttons/items left without label= (label lookups used their share of the time budget)");
@@ -162,6 +167,7 @@ public sealed class UiSnapshotTool : UiToolBase
                 ["visited"] = snap.Visited,
                 ["truncated"] = snap.Truncated,
                 ["depth_limited"] = snap.DepthLimited ? true : null,
+                ["not_answered"] = snap.NotAnswered > 0 ? snap.NotAnswered : null,
                 ["elapsed_ms"] = snap.ElapsedMs,
                 ["perf"] = new
                 {
