@@ -43,7 +43,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly Dictionary<ElementId, StairFacts?> _stairs = new Dictionary<ElementId, StairFacts?>();
         private Passes? _passes;
         private Dictionary<long, double>? _stairsThrough;
-        private List<(ElementId Host, Box Box)>? _bars;
+        private readonly Dictionary<ElementId, TriMesh> _hosts = new Dictionary<ElementId, TriMesh>();
+        private List<BarSet>? _bars;
+        private List<long>? _firstBoards;
         private HashSet<ElementId>? _connected;
         private bool? _hasRooms;
 
@@ -119,7 +121,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     return Openings(s);
                 case LodQuestions.Dowels:
                     return s.Material == null ? s.Unknown(NoMaterial) : s.Material != LodMaterials.Concrete ? LodAnswer.NotForThis
-                        : LodMaterials.IsTied(s.Box, s.Mesh, Bars.Select(b => (b.Host == s.Element.Id, b.Box))) ? LodAnswer.Yes : LodAnswer.No;
+                        : Dowels(s);
                 case LodQuestions.SteelConnections:
                     return s.Material == null ? s.Unknown(NoMaterial) : s.Material != LodMaterials.Steel ? LodAnswer.NotForThis
                         : Connected.Contains(s.Element.Id) ? LodAnswer.Yes : s.Tell("connection", Contacts.Nearest(s.Mesh, s.Near.Where(n => n.Category == "OST_StructConnections")), Contacts.Touch);
@@ -144,7 +146,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case LodQuestions.ClashFree:
                     return ClashFree(s);
                 case LodQuestions.BarInHost:
-                    return _run.Belonging.WholeOf(s.Element) is { } host && _own.BoxOf(host) is { } around && around.Overlaps(s.Box) ? LodAnswer.Yes : LodAnswer.No;
+                    return BarInHost(s);
                 default:
                     return LodAnswer.Unknown;
             }
@@ -186,7 +188,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return LodAnswer.No;
             }
 
-            return passes.IsLate ? s.Unknown(Late) : passes.Told.WhyNotChecked(id) is { } reason ? s.Unknown("a way through it is not clear: " + reason) : passes.Open.Contains(id) ? LodAnswer.Yes : LodAnswer.NotForThis;
+            return passes.IsLate ? s.Unknown(Late) : passes.Told.WhyNotChecked(id) is { } reason ? s.Unknown("a way through it is not clear: " + reason)
+                : passes.Unclear.TryGetValue(id, out var unclear) ? s.Unknown(unclear)
+                : passes.NotFollowed.Count > 0 && LodOpenings.NotFollowed(s.Mesh, passes.NotFollowed) is { } run2 ? s.Unknown(run2) : passes.Open.Contains(id) ? LodAnswer.Yes : LodAnswer.NotForThis;
         }
 
         private LodAnswer SleeveFits(Subject s)
@@ -209,7 +213,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             var hosts = PenetrationCheck.UsualHosts();
             hosts.Add(new ElementId(BuiltInCategory.OST_Ceilings));
             var clock = new CheckClock(Clock.Left(LodQuestions.Openings));
-            foreach (var place in PenetrationCheck.Places(_run, told, hosts, _run.MepElements, clock).Where(p => p.Lying == null))
+            var gaps = new PenetrationGaps();
+            var places = PenetrationCheck.Places(_run, told, hosts, _run.MepElements, clock, gaps);
+            passes.Unclear = gaps.Hosts;
+            passes.NotFollowed.AddRange(gaps.Runs.Select(r => _near.OfOwn(r)).OfType<Neighbour>());
+            foreach (var place in places.Where(p => p.Lying == null))
             {
                 var problem = place.Opening == "none" ? place.Passing.Through ? "run " + place.Passing.Runs[0] + " goes through the material" : null
                     : place.Clearance is { } free && free < -Penetrations.Grazes ? "run " + place.Passing.Runs[0] + " is " + _run.Unit.Text(-free) + " too big for its opening" : string.Empty;
@@ -343,7 +351,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             var host = (s.Element as FamilyInstance)?.Host?.Id;
             if (s.Element is FamilyInstance && Standing.Contains(s.Category))
             {
-                return s.Tell("support", LodBearing.StandsOrHangs(s.Mesh, s.Near.Where(n => Holding.Contains(n.Category) || Standing.Contains(n.Category)).ToList()), Contacts.Touch);
+                bool Holds(Neighbour n) => (Holding.Contains(n.Category) || Standing.Contains(n.Category)) && _near.Of(n).Element.Id != s.Element.Id;
+                return s.Tell("support", LodBearing.StandsOrHangs(s.Mesh, s.Near.Where(Holds).ToList(), n => _near.Near(_near.Of(n).Element, n.Box).Where(Holds).ToList()), Contacts.Touch);
             }
 
             return s.Tell("support", Contacts.Nearest(s.Mesh, s.Near.Where(n => Holding.Contains(n.Category) || Standing.Contains(n.Category) || _near.Of(n).Element.Id == host || _near.IsHanger(n))), Contacts.Touch);
@@ -353,7 +362,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             (e as FamilyInstance)?.MEPModel?.ConnectorManager?.Connectors.Cast<Connector>().Where(c => c.Domain == Domain.DomainElectrical).ToList() ?? new List<Connector>();
 
         /// <summary>On a circuit that a panel feeds. A panel itself may be the first one: then it has to feed circuits. A switch counts as connected by its switch system.</summary>
-        private static LodAnswer Circuit(Subject s)
+        private LodAnswer Circuit(Subject s)
         {
             var connectors = Electrical(s.Element);
             if (connectors.Count == 0)
@@ -361,14 +370,17 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return LodAnswer.NotForThis;
             }
 
-            var model = ((FamilyInstance)s.Element).MEPModel;
-            var systems = model.GetElectricalSystems()?.ToList() ?? new List<ElectricalSystem>();
-            var isFed = systems.Any(c => c.BaseEquipment != null);
-            var feeds = model.GetAssignedElectricalSystems()?.Count > 0;
+            var circuits = ElectricReader.CircuitsOf(s.Element);
             var isSwitched = s.Category == "OST_LightingDevices" && connectors.Any(c => c.MEPSystem != null);
-            s.Why = systems.Count > 0 ? "its circuit has no panel" : string.Empty;
-            return isFed || feeds || isSwitched ? LodAnswer.Yes : LodAnswer.No;
+            _firstBoards ??= new FilteredElementCollector(_run.Doc).OfClass(typeof(FamilyInstance)).OfCategory(BuiltInCategory.OST_ElectricalEquipment).Where(ModelSource.IsBuilt)
+                .Where(b => ElectricReader.FedBy(b).Count > 0 && !IsFed(b)).Select(b => Ids.Of(b.Id)).ToList();
+            var answer = LodSupply.Circuit(IsFed(s.Element), ElectricReader.FedBy(s.Element).Count > 0, isSwitched, circuits.Count > 0, _firstBoards.Where(b => b != Ids.Of(s.Element.Id)).ToList(), out var why);
+            s.Why = why;
+            return answer == LodAnswer.Unknown ? s.Unknown(why) : answer;
         }
+
+        /// <summary>By another board: the circuits that it feeds itself do not count.</summary>
+        private static bool IsFed(Element e) => ElectricReader.CircuitsOf(e).Any(c => c.BaseEquipment != null);
 
         private LodAnswer InRoom(Subject s)
         {
@@ -425,9 +437,80 @@ namespace RevitAgent.Bridge.Tools.Checks
             return unclear.Count > 0 ? s.Unknown("Revit could not compare its solids with those of " + string.Join(", ", unclear.Take(3))) : LodAnswer.Yes;
         }
 
-        private List<(ElementId Host, Box Box)> Bars => _bars ??= new FilteredElementCollector(_run.Doc)
-            .WherePasses(new LogicalOrFilter(new List<ElementFilter> { new ElementClassFilter(typeof(Rebar)), new ElementClassFilter(typeof(RebarInSystem)), new ElementClassFilter(typeof(RebarContainer)) }))
-            .Where(ModelSource.IsBuilt).Select(b => (Host: _run.Belonging.WholeOf(b)?.Id ?? ElementId.InvalidElementId, Box: _own.BoxOf(b))).Where(b => b.Box != null).Select(b => (b.Host, b.Box!.Value)).ToList();
+        private List<BarSet> Bars => _bars ??= BarSet.Of(_own);
+
+        /// <summary>One bar, of the member or of a neighbour, has to go from the member into another part of the structure.</summary>
+        private LodAnswer Dowels(Subject s)
+        {
+            if (s.Mesh.Count == 0 || s.Mesh.IsPartial)
+            {
+                return s.Unknown(NoSolid);
+            }
+
+            var anchors = s.Near.Where(n => Structure.Contains(n.Category)).ToList();
+            var (unclear, air) = (string.Empty, string.Empty);
+            foreach (var set in Bars.Where(b => b.Box.Overlaps(s.Box)))
+            {
+                foreach (var course in set.Bars.Select(b => LodBars.Follow(b, s.Mesh, anchors)))
+                {
+                    if (course.Ties)
+                    {
+                        return LodAnswer.Yes;
+                    }
+
+                    unclear = unclear.Length == 0 && course.Inside >= LodBars.Least && course.Unclear is { } id ? "bar " + Ids.Of(set.Element.Id) + " may go into " + id + ", which has no surface that can be measured" : unclear;
+                    air = air.Length == 0 && course.Inside >= LodBars.Least && course.InAir >= LodBars.Least ? "bar " + Ids.Of(set.Element.Id) + " leaves it at " + s.Text(course.AirAt) + " into the air" : air;
+                }
+
+                unclear = unclear.Length == 0 && set.Unread is { } reason ? "Revit gives no line for bar " + Ids.Of(set.Element.Id) + ": " + reason : unclear;
+            }
+
+            s.Why = air.Length > 0 ? air : "no bar goes from it into another part of the structure";
+            return unclear.Length > 0 ? s.Unknown(unclear) : LodAnswer.No;
+        }
+
+        private LodAnswer BarInHost(Subject s)
+        {
+            if (!(_run.Belonging.WholeOf(s.Element) is { } host))
+            {
+                s.Why = "it has no host";
+                return LodAnswer.No;
+            }
+
+            var set = Bars.FirstOrDefault(b => b.Element.Id == s.Element.Id);
+            var body = HostBody(host);
+            if (set == null || set.Bars.Count == 0 || body.Count == 0 || body.IsPartial)
+            {
+                return s.Unknown(set?.Unread is { } reason ? "Revit gives no line for it: " + reason : set == null || set.Bars.Count == 0 ? "Revit gives no line for it" : "its host " + Ids.Of(host.Id) + " has no whole surface");
+            }
+
+            var beside = s.Near.Where(n => Structure.Contains(n.Category)).ToList();
+            foreach (var course in set.Bars.Select(b => LodBars.Follow(b, body, beside)).Where(c => !c.Lies))
+            {
+                if (course.InAir < LodBars.Least && course.Unclear is { } id)
+                {
+                    return s.Unknown("it may lie in " + id + ", which has no surface that can be measured");
+                }
+
+                s.Why = course.InAir >= LodBars.Least ? "a bar is in the air for " + _run.Unit.Text(course.InAir) + ", first at " + s.Text(course.AirAt) : "a bar does not lie in its host " + Ids.Of(host.Id);
+                return LodAnswer.No;
+            }
+
+            return LodAnswer.Yes;
+        }
+
+        /// <summary>A stair is the sum of its runs and landings.</summary>
+        private TriMesh HostBody(Element host)
+        {
+            if (!_hosts.TryGetValue(host.Id, out var body))
+            {
+                _hosts[host.Id] = body = host is Stairs stairs
+                    ? LodNeighbours.Together(stairs.GetStairsRuns().Concat(stairs.GetStairsLandings()).Select(_run.Doc.GetElement).Where(p => p != null).Select(p => LodNeighbours.MeshOf(_own, p)))
+                    : LodNeighbours.MeshOf(_own, host);
+            }
+
+            return body;
+        }
 
         /// <summary>The members that a structural connection names; one that is only a family has to touch its member.</summary>
         private HashSet<ElementId> Connected => _connected ??= new HashSet<ElementId>(new FilteredElementCollector(_run.Doc)
@@ -445,6 +528,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             public Dictionary<long, string> Blocked { get; } = new Dictionary<long, string>();
 
             public HashSet<long> Open { get; } = new HashSet<long>();
+
+            /// <summary>Hosts with a way through that could not be followed.</summary>
+            public Dictionary<long, string> Unclear { get; set; } = new Dictionary<long, string>();
+
+            public List<Neighbour> NotFollowed { get; } = new List<Neighbour>();
 
             public Dictionary<long, string> Sleeves { get; } = new Dictionary<long, string>();
         }
@@ -536,7 +624,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 if (answer == LodAnswer.No)
                 {
-                    Why += (Why.Length > 0 ? "; " : string.Empty) + where + (contact.By == null
+                    Why += (Why.Length > 0 ? "; " : string.Empty) + (contact.OnlyTouches is { } other ? "it touches only " + other.Id + " (" + other.Category + "), which nothing holds; " : string.Empty) + where + (contact.By == null
                         ? ": nothing within " + _all._run.Unit.Text(Contacts.Look)
                         : ": " + contact.By.Id + " (" + contact.By.Category + ") is " + _all._run.Unit.Text(contact.Gap) + " away at " + Text(contact.At));
                 }

@@ -38,6 +38,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Something near has no surface that could be measured, so "touches nothing" is not known.</summary>
         public object? Unclear { get; set; }
 
+        /// <summary>It does touch this one, but nothing holds that one either.</summary>
+        public Neighbour? OnlyTouches { get; set; }
+
         /// <summary>In words, for an answer that is not known.</summary>
         public string WhyUnclear => Equals(Unclear, OwnBody) ? OwnBody + " could not be turned into a whole surface" : Unclear + " beside it has no surface that can be measured, and nothing else touches it there";
 

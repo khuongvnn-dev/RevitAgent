@@ -140,26 +140,28 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 : Is(behaves, "Steel") ? Steel
                 : Is(behaves, "Wood", "Aluminum") ? Other : null;
         }
+    }
 
-        /// <summary>
-        /// Whether a bar ties a concrete member to its neighbour: one of its own that leaves it, or one of a neighbour that comes in. Bars that only lie
-        /// inside are reinforcement, which is LOD 400.
-        /// </summary>
-        /// <param name="body">Its surface: the box of a member that slopes or runs askew holds bars that never come near it.</param>
-        /// <param name="bars">The boxes of the bars, and whether this member is their host.</param>
-        public static bool IsTied(Box member, TriMesh body, IEnumerable<(bool IsOwn, Box Box)> bars)
+    /// <summary>The rule circuit of model_check lod.</summary>
+    internal static class LodSupply
+    {
+        /// <param name="isFed">It is on a circuit of a panel that is not itself.</param>
+        /// <param name="feeds">It is a board that circuits hang on.</param>
+        /// <param name="isSwitched">It is a switch in a switch system.</param>
+        /// <param name="hasCircuit">It is on a circuit, with a panel or without.</param>
+        /// <param name="others">The other boards that feed circuits and are fed by none. The first board of a building has its supply from outside the model, but only one of them can be it.</param>
+        /// <param name="why">For no and for unknown.</param>
+        public static LodAnswer Circuit(bool isFed, bool feeds, bool isSwitched, bool hasCircuit, IReadOnlyCollection<long> others, out string why)
         {
-            const double Past = 50 / 304.8;
-            var outer = member.Grown(Past);
-            bool Leaves(Box b) => b.Min.X < outer.Min.X || b.Min.Y < outer.Min.Y || b.Min.Z < outer.Min.Z || b.Max.X > outer.Max.X || b.Max.Y > outer.Max.Y || b.Max.Z > outer.Max.Z;
-            bool ComesIn(Box b)
+            why = string.Empty;
+            if (isFed || isSwitched || (feeds && others.Count == 0))
             {
-                // A bar near a face, with only its cover around it, counts by its length inside. One that only touches the face has no depth.
-                var (x, y, z) = (Math.Min(b.Max.X, member.Max.X) - Math.Max(b.Min.X, member.Min.X), Math.Min(b.Max.Y, member.Max.Y) - Math.Max(b.Min.Y, member.Min.Y), Math.Min(b.Max.Z, member.Max.Z) - Math.Max(b.Min.Z, member.Min.Z));
-                return Math.Min(x, Math.Min(y, z)) > 0 && Math.Max(x, Math.Max(y, z)) >= Past;
+                return LodAnswer.Yes;
             }
 
-            return bars.Any(b => Leaves(b.Box) && (b.IsOwn || (ComesIn(b.Box) && MeshGap.Between(body, TriMesh.Of(b.Box), 0) != null)));
+            why = feeds ? "no circuit feeds this board, and none feeds board " + string.Join(", ", others.Take(5)) + ": only one of them can be the first board of the building"
+                : hasCircuit ? "its circuit has no panel" : string.Empty;
+            return feeds ? LodAnswer.Unknown : LodAnswer.No;
         }
     }
 

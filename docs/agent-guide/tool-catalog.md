@@ -246,7 +246,7 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 The rules of 350 follow the fundamental definition of LOD 350 (300 plus the interfaces with adjacent or dependent elements) and the inclusions of the BIMForum LOD Specification 2024, part I, for each kind. They measure the solids: "touches" means a gap of at most 3 mm (a steel member 28.4 mm, the usual cutback that its connection fills), in the model and its loaded links. What to know about them:
 
 - **Each kind is asked only its own rules**, and a rule that is asked must be answered: one without an answer (`not_measured`: no solid, no room in the model, a material nobody can tell, no time left) keeps the element at 300. No rule may use more than 40 % of the time of the check; the elements after that are in `not_checked`.
-- **Concrete**: the specification puts dowels and embeds at 350 and all other reinforcement at 400. `dowels` asks for one bar that crosses into a neighbour; a cage that stays inside the member is no proof. What a member is made of is told by its material (class, physical asset, then its name) before its family: a timber rafter drawn with a family for concrete is asked for its ends only. Slabs, walls and foundations under floors are not asked for reinforcement, so a 350 says nothing about it.
+- **Concrete**: the specification puts dowels and embeds at 350 and all other reinforcement at 400. `dowels` follows the line of every bar: one has to lie at least 50 mm in the member and at least 50 mm in another wall (masonry too), slab, beam, column, foundation or stair. A cage that stays inside is no proof, and a bar that ends in the air ties nothing. What a member is made of is told by its material (class, physical asset, then its name) before its family: a timber rafter drawn with a family for concrete is asked for its ends only. Slabs, walls and foundations under floors are not asked for reinforcement, so a 350 says nothing about it.
 - **Not looked at**: anchor bolts, embeds, joints, chamfers, stiffeners, seismic bracing, clear zones for access, and the hangers that a pipe or duct needs. `suspension` of a ceiling is no until its framing or hangers are modelled.
 - **`without_own_solid`** `{elements, ids}`: beams and columns whose whole volume a join gave to the wall or beam around them, such as a lintel inside its wall. They are measured as they were placed.
 - **Furniture and casework**: the specification stops at 300 for them; the rules here are the fundamental definition only.
@@ -271,8 +271,8 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 | `carries` | 350 | the upper half of a column or foundation touches nothing that it carries |
 | `carried` | 350 | a floor or roof touches no wall, beam, column, foundation, slab or ground that begins lower |
 | `suspension` | 350 | a ceiling touches no framing, hanger, slab or roof above it (the walls around it do not count) |
-| `openings` | 350 | a run goes through the wall, floor, roof, ceiling or beam without an opening or sleeve, or does not fit it; or a stair goes up into the slab |
-| `dowels` | 350 | a concrete beam, column or foundation has no bar that ties it to a neighbour |
+| `openings` | 350 | a run goes through the wall, floor, roof, ceiling or beam without an opening or sleeve, or does not fit it; or a stair goes up into the slab. No answer: a run that could not be followed (flexible, bent) touches it, or it has a face that is neither flat nor round where a run goes in |
+| `dowels` | 350 | a concrete beam, column or foundation has no bar that goes from it into a neighbour, 50 mm or more in both |
 | `steel_connections` | 350 | a steel beam or column has no structural connection |
 | `stair_ends` | 350 | a stair does not touch a floor at its foot, or none at its head that is at most a riser higher |
 | `stair_opening` | 350 | a slab, roof or ceiling is less than 1800 mm above a tread |
@@ -280,12 +280,12 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 | `holds_run` | 350 | a hanger (known by its name) touches no pipe, duct, tray or conduit |
 | `hangs_on` | 350 | a hanger touches no slab, roof, beam, wall or column |
 | `sleeve_fits` | 350 | a sleeve (known by its name) stands around no run inside a host, is too small, or ends more than 10 mm inside the host |
-| `supported` | 350 | a fixture, equipment, railing, piece of furniture or hosted generic model touches nothing that holds it. A wall, post or floor that touches it holds it wherever that is; else furniture and equipment that stops up to 100 mm straight above a floor floats, also beside a cupboard that it touches |
+| `supported` | 350 | a fixture, equipment, railing, piece of furniture or hosted generic model touches nothing that holds it. A wall, post or floor that touches it holds it wherever that is; else furniture and equipment that stops up to 100 mm straight above a floor floats, and another piece of furniture or equipment holds it only when that one is held |
 | `service_connector` | 350 | a fixture or equipment has no connector at all |
-| `circuit` | 350 | a fixture or equipment with an electrical connector is on no circuit with a panel (a panel: feeds none and is on none; a switch: is in no switch system) |
+| `circuit` | 350 | a fixture or equipment with an electrical connector is on no circuit with a panel (a panel: feeds none and is on none; a switch: is in no switch system). Two or more panels that feed circuits and are fed by none have no answer: only one can be the first of the building |
 | `in_room` | 350 | furniture, casework or special equipment stands inside the building and in no room. Inside: under a slab or roof, and walls or a sloping roof are around it on every side. Not asked: what is on the facade, under the eaves, in the thickness of a wall or in a carport |
 | `clash_free` | 350 | furniture, casework or special equipment reaches more than 10 mm into a building element, door, window, other furniture or equipment |
-| `bar_in_host` | 350 | a rebar has no host or does not lie in it |
+| `bar_in_host` | 350 | a rebar has no host, a bar of the set lies less than 50 mm in it, or 50 mm or more of a bar are in the air (a starter bar may go on into the next member) |
 | `requirements` | 350 | it does not meet a rule given in `rules` (meeting one proves nothing by itself) |
 
 ### Member paths (`@`)
