@@ -193,6 +193,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             Asked(LodQuestions.StairRailing, "has an open side without a railing (LOD 350: railing support locations)"),
             Asked(LodQuestions.HoldsRun, "touches no pipe, duct, tray or conduit (LOD 350: actual size and place of all hangers and supports)"),
             Asked(LodQuestions.HangsOn, "does not reach a slab, roof, beam, wall or column (LOD 350: what holds the support)"),
+            Asked(LodQuestions.RunSupport, "is a horizontal run that nothing carries (LOD 350: all hangers and supports that are used in the layout)"),
             Asked(LodQuestions.SleeveFits, "stands around no run inside a wall, slab or beam, does not fit it, or ends inside it (LOD 350: actual floor and wall penetration elements)"),
             Asked(LodQuestions.Supported, "touches nothing that holds it, or stops just above the floor (LOD 350: its support and its interface with it)"),
             Asked(LodQuestions.ServiceConnector, "has no connector, so nothing shows what it is connected to (LOD 350: location of service connections)"),

@@ -547,6 +547,7 @@ Format details and checks: [scenarios.md](scenarios.md).
 | `ends_bear`, `stands_on`, `carries`, `carried` (350) | Read `where`: it names the end, the nearest element and the gap. Move or lengthen the member until the solids touch. |
 | `suspension` (350) | Model the framing (`beam`) or hangers of the ceiling up to the slab. |
 | `openings`, `sleeve_fits` (350) | `sleeve` or `opening` along the runs; a hole in the slab above a stair. |
+| `run_support` (350) | `hanger` along the run (`model_create_elements`), or a post or bracket whose top touches its underside. |
 | `holds_run`, `hangs_on` (350) | `hanger` again with the right run and reach; its rods must touch the slab or beam. |
 | `supported`, `in_room` (350) | Put it on its floor, wall or ceiling; place the room. |
 | `clash_free` (350) | Read `where`. Move one of the two; cut the hole (`model_create_elements`, kind `opening`) for a run, light or diffuser; join a beam or lintel with its wall or roof (`model_transform_elements`, action `join`). |

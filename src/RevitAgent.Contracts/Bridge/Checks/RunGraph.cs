@@ -13,6 +13,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private readonly Dictionary<long, Node> _nodes = new Dictionary<long, Node>();
         private Dictionary<long, long>? _runs;
+        private ILookup<long, long>? _members;
 
         /// <param name="ends">Equipment, terminals and fixtures end a run.</param>
         public void Add(long id, bool ends = false)
@@ -23,7 +24,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             node.Ends |= ends;
-            _runs = null;
+            (_runs, _members) = (null, null);
         }
 
         /// <summary>The two elements are connected; the directions point out of each one at the joint. Naming a joint twice does no harm.</summary>
@@ -45,6 +46,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The number of the run: the lowest id in it. An element that is not in the graph is its own run.</summary>
         public long RunOf(long id) => (_runs ??= Build()).TryGetValue(id, out var run) ? run : id;
+
+        /// <summary>The other elements of the same run.</summary>
+        public IEnumerable<long> Others(long id)
+        {
+            var run = RunOf(id);
+            return (_members ??= _runs!.ToLookup(r => r.Value, r => r.Key))[run].Where(other => other != id);
+        }
 
         /// <summary>Connected directly, or both to the same third element (the two pipes at an elbow).</summary>
         public bool AreNeighbours(long a, long b) =>

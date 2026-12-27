@@ -391,7 +391,9 @@ public class LodBearingTests
     [InlineData("OST_PipeAccessory", "Giá treo ống", "holds_run,hangs_on,clash_free")]
     [InlineData("OST_SpecialityEquipment", "スリーブ", "sleeve_fits,clash_free")]
     [InlineData("OST_SpecialityEquipment", "Shelving", "supported,clash_free,in_room")]
-    [InlineData("OST_PipeCurves", "Pipe", "clash_free")]
+    [InlineData("OST_PipeCurves", "Pipe", "run_support,clash_free")]
+    [InlineData("OST_FlexDuctCurves", "Flex", "run_support,clash_free")]
+    [InlineData("OST_DuctFitting", "Elbow", "clash_free")]
     [InlineData("OST_Doors", "Door", "clash_free")]
     [InlineData("OST_Planting", "Shrub", "")]
     public void EachKind_IsAskedItsRules(string category, string family, string rules) =>
@@ -412,7 +414,7 @@ public class LodBearingTests
     public void EveryRuleThatIsAsked_IsInTheTable()
     {
         var ids = typeof(LodQuestions).GetFields().Where(f => f.IsLiteral && f.Name != nameof(LodQuestions.Undefined)).Select(f => (string)f.GetRawConstantValue()!).ToList();
-        Assert.Equal(20, ids.Count);
+        Assert.Equal(21, ids.Count);
         Assert.All(ids, id => Assert.Contains("LOD 350", Assert.Single(LodRules.Table, r => r.Id == id && r.Level == 350).Missing, StringComparison.Ordinal));
     }
 

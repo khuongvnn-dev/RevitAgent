@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using System.Linq;
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Architecture;
+    using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
@@ -223,7 +224,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (!run.ScopeGiven)
             {
                 var left = new WireObject();
-                foreach (var kind in run.Elements.Where(e => e.Category is { } c && !solid.Contains(c.Id) && !(e is StairsRun || e is StairsLanding) && (CheckRun.IsBody(e) || e is Railing || e is ContinuousRail)).GroupBy(e => e.Category.Name).OrderBy(g => g.Key, StringComparer.Ordinal))
+                foreach (var kind in run.Elements.Where(e => e.Category is { } c && !solid.Contains(c.Id) && !(e is StairsRun || e is StairsLanding) && (CheckRun.IsBody(e) || e is Railing or ContinuousRail or Rebar or RebarInSystem or RebarContainer)).GroupBy(e => e.Category.Name).OrderBy(g => g.Key, StringComparer.Ordinal))
                 {
                     left[kind.Key] = kind.Count();
                 }
