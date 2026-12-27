@@ -1,14 +1,17 @@
 namespace RevitAgent.Bridge.Tools
 {
+    using System;
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Mechanical;
+    using Autodesk.Revit.DB.Plumbing;
     using RevitAgent.Contracts.Bridge.Mep;
     using static RevitAgent.Bridge.Tools.MepElements;
 
     /// <summary>
     /// Finds the systems that joining two networks leaves behind (<see cref="MepLeftover"/>), and deletes them before the commit when that gives
-    /// the taps the system of their network. What stays is told in the notes. Reads connections and systems, nothing that Revit calculates.
+    /// the taps the system of their network and nothing else in the document belongs to them. What stays is told in the notes. Reads connections and systems, nothing that Revit calculates.
     /// </summary>
     internal static class MepLeftoverSystems
     {
@@ -19,19 +22,15 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Inside the transaction, when all items are made. A try that does not help is undone.</summary>
         public static void Clear(Document doc, IReadOnlyList<CreateTools.Made> created)
         {
+            var carriers = new Lazy<Carriers>(() => new Carriers(doc));
             foreach (var (item, network) in Networks(doc, created).ToList())
             {
                 item.Pieces.Taps |= network.Any(c => c.IsTap);
                 foreach (var left in MepLeftover.Find(network))
                 {
-                    if (!(doc.GetElement(Ids.Make(left.System)) is MEPSystem { BaseEquipment: null } system) || !system.Elements.IsEmpty)
+                    if (!(doc.GetElement(Ids.Make(left.System)) is MEPSystem system) || Kept(doc, system, left.Elements, network, carriers) != null)
                     {
-                        continue; // a terminal or a machine still belongs to it
-                    }
-
-                    if (system.GetDependentElements(null).Select(id => doc.GetElement(id)).Any(e => e?.Category != null && !(e is MEPSystem)))
-                    {
-                        continue; // something that a user can see would go with it
+                        continue; // the note after the commit tells why
                     }
 
                     var name = system.Name;
@@ -69,12 +68,45 @@ namespace RevitAgent.Bridge.Tools
 
             try
             {
-                return Networks(doc, created).SelectMany(n => MepLeftover.Find(n.Connectors)).GroupBy(l => l.System).Select(g => g.First())
-                    .Select(l => MepLeftover.Note(NameOf(doc, l.System), l.System, NameOf(doc, l.Now), l.Elements)).ToList();
+                var carriers = new Lazy<Carriers>(() => new Carriers(doc));
+                return Networks(doc, created).SelectMany(n => MepLeftover.Find(n.Connectors).Select(l => (Left: l, n.Connectors))).GroupBy(l => l.Left.System).Select(g => g.First())
+                    .Select(l => MepLeftover.Note(NameOf(doc, l.Left.System), l.Left.System, NameOf(doc, l.Left.Now), l.Left.Elements,
+                        doc.GetElement(Ids.Make(l.Left.System)) is MEPSystem system ? Kept(doc, system, l.Left.Elements, l.Connectors, carriers) : null)).ToList();
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
                 return new[] { "The elements are made, but their systems could not be read: " + ModelEdit.Reason(ex) };
+            }
+        }
+
+        /// <summary>
+        /// Why a system must stay, or null: anything but the two sides of the taps belongs to it, also in a network that is not connected with
+        /// this one, or a person wrote on it. What cannot be read is a reason too.
+        /// </summary>
+        private static string? Kept(Document doc, MEPSystem system, IReadOnlyList<long> taps, IReadOnlyList<(long Element, long? System, bool IsTap)> network, Lazy<Carriers> carriers)
+        {
+            try
+            {
+                var runs = system switch
+                {
+                    PipingSystem piping => piping.PipingNetwork,
+                    MechanicalSystem mechanical => mechanical.DuctNetwork,
+                    _ => null,
+                };
+                if (runs == null)
+                {
+                    return "it is no piping or duct system";
+                }
+
+                // MEPSystem.Elements has the terminals only: neither the equipment nor the runs.
+                var own = system.Elements.Cast<Element>().Concat(runs.Cast<Element>()).Concat(new Element?[] { system.BaseEquipment }).Where(e => e != null).Select(e => Ids.Of(e!.Id));
+                var visible = system.GetDependentElements(null).Select(id => doc.GetElement(id)).Where(e => e?.Category != null && !(e is MEPSystem)).Select(e => Ids.Of(e.Id));
+                return MepLeftover.Kept(taps, network.Select(c => c.Element), own.Concat(visible).Concat(carriers.Value.Of(system)), carriers.Value.Named(system.Name))
+                    ?? (string.IsNullOrWhiteSpace(system.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString()) ? null : "it has a comment");
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                return "what belongs to it could not be read (" + ModelEdit.Reason(ex).TrimEnd('.') + ")";
             }
         }
 
@@ -126,5 +158,52 @@ namespace RevitAgent.Bridge.Tools
         private static bool Passes(Element? e) => (e is MEPCurve && !(e is InsulationLiningBase)) || IsFitting(e);
 
         private static string NameOf(Document doc, long id) => doc.GetElement(Ids.Make(id))?.Name ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>Which elements of the whole document belong to which system. Read only when a system could be deleted.</summary>
+        private sealed class Carriers
+        {
+            private readonly Dictionary<ElementId, HashSet<long>> _systems = new Dictionary<ElementId, HashSet<long>>();
+            private readonly List<(long Run, string Name)> _names = new List<(long Run, string Name)>();
+
+            public Carriers(Document doc)
+            {
+                var kinds = new ElementMulticlassFilter(new List<Type> { typeof(MEPCurve), typeof(FamilyInstance), typeof(FabricationPart) });
+                foreach (var e in new FilteredElementCollector(doc).WherePasses(kinds).WhereElementIsNotElementType())
+                {
+                    if (e is MEPCurve run)
+                    {
+                        Add(run.MEPSystem, e); // insulation and lining too, which have no connectors
+                        if (e.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString() is { Length: > 0 } name)
+                        {
+                            _names.Add((Ids.Of(e.Id), name));
+                        }
+                    }
+
+                    foreach (var c in ManagerOf(e)?.Connectors.Cast<Connector>().Where(c => c.Domain is Domain.DomainHvac or Domain.DomainPiping) ?? new Connector[0])
+                    {
+                        Add(c.MEPSystem, e);
+                    }
+                }
+            }
+
+            public IEnumerable<long> Of(MEPSystem system) => _systems.TryGetValue(system.Id, out var found) ? found : Enumerable.Empty<long>();
+
+            public IEnumerable<long> Named(string system) => _names.Where(n => MepLeftover.HasName(n.Name, system)).Select(n => n.Run);
+
+            private void Add(MEPSystem? system, Element e)
+            {
+                if (system == null)
+                {
+                    return;
+                }
+
+                if (!_systems.TryGetValue(system.Id, out var found))
+                {
+                    _systems[system.Id] = found = new HashSet<long>();
+                }
+
+                found.Add(Ids.Of(e.Id));
+            }
+        }
     }
 }
