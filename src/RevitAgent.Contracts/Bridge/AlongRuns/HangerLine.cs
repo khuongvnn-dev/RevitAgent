@@ -390,7 +390,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             {
                 var from = places[places.Count - 1];
                 var next = from + spacing >= last ? last : free.LastUpTo(from + spacing) is { } near && near > from + Same ? near : free.FirstFrom(from + spacing);
-                places.Add(Math.Min(next, last));
+                places.Add(next > from + Same ? Math.Min(next, last) : last); // nothing is free up to the last one, which another row may have placed
             }
 
             return places;
@@ -409,7 +409,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             {
                 (_from, _to) = (from, to);
                 var at = from;
-                foreach (var b in blocked.OrderBy(b => b.From))
+                foreach (var b in blocked.Where(b => b.To > from && b.From < to).OrderBy(b => b.From)) // one beyond the end takes nothing from the last free part
                 {
                     if (b.From >= at && b.From <= to)
                     {

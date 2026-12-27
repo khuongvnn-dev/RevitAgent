@@ -212,6 +212,48 @@ public class SharedRunsTests
         Assert.True(row.IsWithin);
     }
 
+    [Fact] // a tee just behind the end of the stretch took away its last 1.5 m, so old hangers there had no new one near them
+    public void AFittingBehindTheStretch_BlocksNothingInIt()
+    {
+        var (a, b) = Ducts();
+        var shared = Assert.Single(Shared(lines: [(a, 2000), (b, 2000)]));
+        shared.Geometry.Block(5700 * Mm, 6000 * Mm);
+        shared.Geometry.Block(-400 * Mm, -100 * Mm);
+        Assert.Equal([300, 1968.3, 3636.7, 5305], shared.Geometry.Row(2000 * Mm, 300 * Mm, 150 * Mm).Places.Select(Round));
+    }
+
+    [Fact] // the search for a place between a hanger of the run and a shared one went round and round
+    public void WithoutAFreePlaceBetweenThem_TheGapIsTold()
+    {
+        var line = Line(1, Pipe(P(0, 0, 0), P(9000, 0, 0)));
+        line.Block(700 * Mm, 9000 * Mm);
+        var row = line.RowBeside([5300 * Mm, 7000 * Mm, 8700 * Mm], 2000 * Mm, 300 * Mm, 100 * Mm);
+        Assert.False(row.IsWithin);
+        Assert.NotNull(row.Why);
+        Assert.Equal([300, 700], row.Places.Select(Round));
+    }
+
+    [Fact]
+    public void WithFittingsAnywhere_EachPlaceIsFree_AndTheSearchEnds()
+    {
+        var random = new Random(12);
+        for (var i = 0; i < 2000; i++)
+        {
+            var (length, spacing) = (random.Next(1500, 15000), random.Next(100, 3000));
+            var from = random.Next(0, length - 1000);
+            var to = random.Next(from + 700, length + 1);
+            var line = Line(1, Pipe(P(0, 0, 0), P(length, 0, 0)));
+            var fittings = Enumerable.Range(0, random.Next(0, 6)).Select(_ => random.Next(-500, length + 500)).Select(f => (From: f * Mm, To: (f + random.Next(50, 2500)) * Mm)).ToList();
+            var shared = HangerRow.Along((to - from) * Mm, fittings.Select(f => (f.From - (from * Mm), f.To - (from * Mm))), spacing * Mm, 300 * Mm, 100 * Mm).Places.Select(p => p + (from * Mm)).ToList();
+            fittings.ForEach(f => line.Block(f.From, f.To));
+            line.Block((from - 50) * Mm, (to + 50) * Mm);
+            var row = line.RowBeside(shared, spacing * Mm, 300 * Mm, 100 * Mm);
+            Assert.All(row.Places, p => Assert.True(line.CanStand(p, 100 * Mm), $"case {i}: {p / Mm}"));
+            Assert.All(shared, p => Assert.DoesNotContain(fittings, f => p > f.From + 1e-6 && p < f.To - 1e-6));
+            Assert.True(row.Why != null || line.LargestGap(row.Places.Concat(shared)) <= (spacing + 0.51) * Mm, $"case {i}");
+        }
+    }
+
     [Fact]
     public void WithItsOwnAndTheSharedOnes_ARunKeepsTheSpacing_WhateverTheNumbers()
     {
