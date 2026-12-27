@@ -273,7 +273,10 @@ public static class UiActions
             throw GatewayException.NotReady($"{d} is disabled.");
         }
 
-        if (!keyboard && FileDialogGuard.TakesOnlyKeys(FileDialogGuard.Read(t.Window), UiInput.Of(t.Node).On, text))
+        // A file name is typed only while its very dialog is in front: another window of Revit that comes up meanwhile gets none of it.
+        var isFileName = FileDialogGuard.TakesOnlyKeys(FileDialogGuard.Read(t.Window), UiInput.Of(t.Node).On, text);
+        var front = isFileName ? t.Window.Handle : IntPtr.Zero;
+        if (isFileName && !keyboard)
         {
             (keyboard, verify) = (true, true);
             r["note"] = "Typed with keys: a file dialog ignores a file name that is only set.";
@@ -322,14 +325,14 @@ public static class UiActions
             InputSender.EnsureForeground(t.Window.Handle, t.Window.ProcessId, "typing", op.Token);
             FocusElement(op, el);
             EnsureFocusWithin(op, t);
-            InputSender.SendStrokes(InputSender.ParseSendKeys(append ? "^{END}" : "^a"), t.Window.ProcessId, op.Token);
+            InputSender.SendStrokes(InputSender.ParseSendKeys(append ? "^{END}" : "^a"), t.Window.ProcessId, op.Token, requireRoot: front);
             if (text.Length == 0 && !append)
             {
-                InputSender.SendStrokes(InputSender.ParseSendKeys("{DELETE}"), t.Window.ProcessId, op.Token);
+                InputSender.SendStrokes(InputSender.ParseSendKeys("{DELETE}"), t.Window.ProcessId, op.Token, requireRoot: front);
             }
             else
             {
-                InputSender.TypeText(text, t.Window.ProcessId, op.Token);
+                InputSender.TypeText(text, t.Window.ProcessId, op.Token, requireRoot: front);
             }
 
             op.Sleep(120);

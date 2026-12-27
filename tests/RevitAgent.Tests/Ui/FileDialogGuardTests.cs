@@ -70,6 +70,26 @@ public sealed class FileDialogGuardTests
         Assert.Equal(GatewayErrorCodes.ValidationFailed, ex.Code);
     }
 
+    /// <summary>
+    /// Review finding 2026-12-27: with keyboard=true and in ui_run_script the text went through as one path below the runs, and the line break in it
+    /// saved the file under the first half.
+    /// </summary>
+    [Fact]
+    public void ALineBreakInAPath_IsRefused_HoweverItIsTyped()
+    {
+        var root = Path.GetPathRoot(InRun("x.csv"))!;
+        var twoLines = root + "Work\\a.csv\n\\..\\..\\" + InRun("x.csv")[root.Length..];
+        foreach (var main in new[] { "Save", "Open", string.Empty })
+        {
+            foreach (var bad in new[] { twoLines, InRun("x.csv") + "\r", InRun("x\t.csv"), InRun("x" + (char)3 + ".csv"), "C:\n" })
+            {
+                Assert.Equal(GatewayErrorCodes.ValidationFailed, Try(main, null, new UiInput { On = NameBox, Text = bad }));
+                Assert.Equal(GatewayErrorCodes.ValidationFailed, Try(main, bad, Press(ControlTypes.Button, "1")));
+                Assert.Equal(GatewayErrorCodes.ValidationFailed, Try(main, bad, Keys("{ENTER}", NameBox)));
+            }
+        }
+    }
+
     [Fact]
     public void OnlyTheRunFolder_IsWrittenTo()
     {

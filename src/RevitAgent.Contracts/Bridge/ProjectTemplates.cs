@@ -16,6 +16,9 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>So many are named in the text of a refusal; the details hold more.</summary>
         private const int Named = 12;
 
+        /// <summary>So many are named in the details of a refusal.</summary>
+        public const int MostTold = 40;
+
         /// <summary>The folders that hold templates: the tree of the default template first, then the one where Revit installs its own.</summary>
         /// <param name="defaultTemplate">May be empty, or name a file that is gone.</param>
         /// <param name="programData">C:\ProgramData</param>
@@ -48,13 +51,40 @@ namespace RevitAgent.Contracts.Bridge
             return folders;
         }
 
+        /// <summary>
+        /// True when the folders below <paramref name="folder"/> are searched too. Only a folder of templates is: an office that keeps its default
+        /// template beside its projects would have all its projects searched.
+        /// </summary>
+        public static bool SearchesBelow(string folder) =>
+            folder.Split('\\', '/').Any(part => string.Equals(part, "Templates", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>True when <paramref name="wanted"/> is the path of one file, so that no folder has to be searched to choose it.</summary>
+        public static bool IsOneFile(string? wanted, string? defaultTemplate, Func<string, bool> exists)
+        {
+            var name = Clean(wanted);
+            var path = name.Length == 0 ? defaultTemplate : name;
+            return IsFullPath(path) && string.Equals(Path.GetExtension(path), Extension, StringComparison.OrdinalIgnoreCase) && exists(path!);
+        }
+
+        /// <summary>
+        /// What a refusal tells of the templates: file names, which 'template' takes. The folder is told only where two have one name.
+        /// </summary>
+        public static IReadOnlyList<string> Told(IReadOnlyList<string> found, string? like = null, int most = MostTold)
+        {
+            bool Alike(string file) => !string.IsNullOrEmpty(like) && Path.GetFileNameWithoutExtension(file).IndexOf(like!, StringComparison.OrdinalIgnoreCase) >= 0;
+            var twice = new HashSet<string>(
+                found.GroupBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key),
+                StringComparer.OrdinalIgnoreCase);
+            return found.OrderBy(f => Alike(f) ? 0 : 1).Take(most).Select(f => twice.Contains(Path.GetFileName(f)) ? f : Path.GetFileName(f)).ToList();
+        }
+
         /// <summary>The template file to use, or null with the reason in <paramref name="refusal"/>.</summary>
         /// <param name="wanted">A full path or the name of a file, with or without .rte; null or empty = the default.</param>
         /// <param name="found">The template files in <see cref="Folders"/>.</param>
         public static string? Choose(string? wanted, string? defaultTemplate, IReadOnlyList<string> found, Func<string, bool> exists, out string? refusal)
         {
             refusal = null;
-            var name = wanted?.Trim().Trim('"') ?? string.Empty;
+            var name = Clean(wanted);
             if (name.Length == 0)
             {
                 if (IsFullPath(defaultTemplate) && exists(defaultTemplate!))
@@ -143,10 +173,11 @@ namespace RevitAgent.Contracts.Bridge
                 return " No template was found in the folders of this Revit; pass the full path of an .rte file.";
             }
 
-            bool Alike(string file) => !string.IsNullOrEmpty(like) && Path.GetFileNameWithoutExtension(file).IndexOf(like!, StringComparison.OrdinalIgnoreCase) >= 0;
-            var first = found.OrderBy(f => Alike(f) ? 0 : 1).Take(Named).ToList();
+            var first = Told(found, like, Named);
             return " Templates of this Revit: " + string.Join(", ", first) + (found.Count > first.Count ? ", and " + (found.Count - first.Count) + " more (details)." : ".");
         }
+
+        private static string Clean(string? wanted) => wanted?.Trim().Trim('"') ?? string.Empty;
 
         private static bool IsFullPath(string? path)
         {

@@ -34,7 +34,7 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). With `activate_other` the last model closes too: a Revit that the gateway launched gets an empty helper project instead. |
+| `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). With `activate_other` the last model closes too: a Revit that the gateway launched gets an empty helper project instead (with unsaved changes only when `save: false` is passed). |
 | `doc_export` | yes | Read | `pid`*, `document`, `format`*, `views`, `name`, `combine`, `setup`, `folder` | Export views and sheets to PDF or DWG, or a sandbox copy to IFC, as new files in the run folder. IFC needs a transaction (rolled back), so an original gives `SANDBOX_VIOLATION`, and a Revit the user started needs "Let AI act"; pdf and dwg work everywhere. `files[].view` says which sheet or view a file shows. |
 | `doc_info` |  | Read | `pid`*, `document` | Describe a document open in Revit pid: title, path, is_workshared, is_modifiable/modified, active view (name, id, type), project info, display units (length/area/volume/angle) and the Revit version/build. |
 | `doc_list_open` |  | Read | `pid`* | List the documents open in Revit pid (title, path, active, linked, family, workshared, modified). |

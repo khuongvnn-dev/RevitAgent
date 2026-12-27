@@ -155,18 +155,24 @@ public static partial class FileDialogGuard
             return false;
         }
 
-        if (text.Any(char.IsControl))
-        {
-            throw GatewayException.Validation("A file name is one line without tabs. Type only the path, then press the main button of the dialog (selector id=1 type=Button). Nothing was typed.");
-        }
-
+        EnsureOneLine(text);
         return true;
+    }
+
+    /// <summary>A line break is Enter: it would press the main button in the middle of the text, with a name that nobody has checked.</summary>
+    private static void EnsureOneLine(string? file)
+    {
+        if (file is not null && file.Any(char.IsControl))
+        {
+            throw GatewayException.Validation("A file name is one line without line breaks, tabs or other control characters. Type only the path, then press the main button of the dialog (selector id=1 type=Button). Nothing was typed or pressed.");
+        }
     }
 
     private static bool IsFileNameBox(UiElementId? e) => e is { ControlType: ControlTypes.Edit or ControlTypes.ComboBox } box && FileNameBoxes.Contains(box.AutomationId);
 
     private static void EnsureFile(GatewayPolicy policy, AgentPaths paths, FileDialogState dialog, string? file)
     {
+        EnsureOneLine(file); // before the path: "C:\a.csv<line break>\..\runs\b.csv" is one path for Windows, and two lines for the dialog
         if (string.IsNullOrWhiteSpace(file) || file.IndexOfAny(['"', '%', '*', '?', '<', '>', '|']) >= 0 || file.LastIndexOf(':') != 1 || !Path.IsPathFullyQualified(file))
         {
             throw GatewayException.Denied($"Refused in the file dialog \"{dialog.Title}\": the file name box must hold one full path (it holds \"{UiText.Clip(file ?? "nothing readable", 120)}\"). {Way(dialog)}");

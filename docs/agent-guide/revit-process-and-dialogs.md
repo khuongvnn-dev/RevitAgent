@@ -47,7 +47,7 @@ doc_open {pid, path: copy_path}              → (Bridge tools, package B)
    or, for an empty project: doc_new {pid, template?, name?}  → makes the run, saves the file in it and opens it
 ... observe → act → verify (revit_wait_ready between long steps) ...
 doc_save  {pid}                                        → optional: saves the copy in place (save_as: a new file in the sandbox)
-doc_close {pid, path: copy_path, activate_other: true} → closes the copy, never saves; also the last model (an empty helper project takes its place)
+doc_close {pid, path: copy_path, activate_other: true} → closes the copy, never saves; also the last model (an empty helper project takes its place; with unsaved changes pass save: false)
 revit_close {pid, discard_changes: true}              → only for a Revit the gateway launched
 ```
 

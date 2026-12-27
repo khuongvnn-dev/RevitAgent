@@ -264,7 +264,10 @@ namespace RevitAgent.Bridge.Tools
             var helperFolder = ctx.Args.Str(ClosePlan.HelperFolder); // the gateway passes it for a Revit that it launched
             var isEmpty = EmptyProject.Is(doc);
             var other = ctx.IsActive(doc) ? PickOtherToActivate(ctx, doc, ctx.Args.Str("activate_document")) : null;
-            var step = ClosePlan.First(ctx.IsActive(doc), activateOther, other != null, helperFolder != null, isEmpty);
+            // The helper is no other model: the last one closes by the same rule whether or not the helper is still open.
+            var hasOther = other != null && !(helperFolder != null && EmptyProject.Is(other));
+            var losesChanges = doc.IsModified && !ctx.Args.Bool(ClosePlan.MayDiscard, false);
+            var step = ClosePlan.First(ctx.IsActive(doc), activateOther, hasOther, helperFolder != null, isEmpty, losesChanges);
             if (step == CloseStep.SwitchToOther)
             {
                 // other is ALREADY open (picked from app.Documents just now, on Revit's API thread): this only switches the active
@@ -289,8 +292,8 @@ namespace RevitAgent.Bridge.Tools
             {
                 throw new BridgeToolException(
                     GatewayErrorCodes.Conflict,
-                    ClosePlan.Refusal(doc.Title, activateOther, other != null, helperFolder != null, isEmpty),
-                    new WireObject { { "title", doc.Title }, { "open_documents", openCount } });
+                    ClosePlan.Refusal(doc.Title, activateOther, other != null, helperFolder != null, isEmpty, losesChanges),
+                    new WireObject { { "title", doc.Title }, { "open_documents", openCount }, { "is_modified", doc.IsModified } });
             }
 
             var title = doc.Title;

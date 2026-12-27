@@ -28,6 +28,11 @@ namespace RevitAgent.Bridge.Tools
                 };
             }
 
+            if (saveAs == null && EmptyProject.Is(doc))
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Conflict, ClosePlan.SaveRefusal(doc.Title));
+            }
+
             var extension = doc.IsFamilyDocument ? ".rfa" : ".rvt";
             var inPlace = saveAs == null && file != null;
             var path = saveAs != null ? NewPath(saveAs, extension) : file ?? PathNextToOrigin(doc, extension);

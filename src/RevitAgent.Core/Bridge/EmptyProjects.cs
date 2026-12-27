@@ -10,7 +10,7 @@ internal static class EmptyProjects
 {
     private static readonly TimeSpan Kept = TimeSpan.FromDays(1);
 
-    /// <summary>The folder, with the files of earlier Revits deleted.</summary>
+    /// <summary>The folder, with the files of earlier Revits deleted, unless somebody has saved something in one.</summary>
     public static string Folder(AgentPaths paths)
     {
         var folder = Path.Combine(paths.RunsDir, "helper");
@@ -18,7 +18,7 @@ internal static class EmptyProjects
         {
             if (Directory.Exists(folder))
             {
-                foreach (var old in new DirectoryInfo(folder).EnumerateFiles(ClosePlan.HelperPrefix + "*").Where(f => DateTime.UtcNow - f.LastWriteTimeUtc > Kept))
+                foreach (var old in new DirectoryInfo(folder).EnumerateFiles(ClosePlan.HelperPrefix + "*").Where(f => ClosePlan.IsUntouched(f.LastWriteTimeUtc) && DateTime.UtcNow - f.CreationTimeUtc > Kept))
                 {
                     try
                     {
