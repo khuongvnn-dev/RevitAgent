@@ -231,6 +231,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     {
         BridgeToolNames.ViewExportImage => (Name + " with ids or points", "makes a temporary view", Contracts.Bridge.Look.LookWords.WayOut),
         BridgeToolNames.DocExport => (Name + " to ifc", EditVocabulary.IfcNeeds, EditVocabulary.IfcWayOut),
+        BridgeToolNames.FamilyRead => ("family_search with read_models, or kind family out of an .rvt file", "opens a file", string.Empty),
         _ => (Name, "changes the model", "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document."),
     };
 

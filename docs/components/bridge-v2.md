@@ -64,7 +64,9 @@ powershell -File scripts\build-bridge.ps1 -Years 2024 -Configuration Debug
   while one is in flight gets `BUSY` immediately (with `running_tool`, `running_sec`). The gateway waits and
   asks again for up to 15 s, because the caller of the running one may have left.
 * A caller that cancels or disconnects is noticed within half a second (`PeekNamedPipe`): a call that Revit has not started yet is cancelled and
-  never runs. One that has started runs to its end.
+  never runs. One that has started runs to its end. The gateway does not leave it to that: before it gives a call up, it sends the internal
+  request `cancel` with the `id` on a second connection. The answer `{cancelled, started}` says for sure whether the call can still run. It does
+  the same when the owner takes a right back while the call waits (ADR-007, decision 6).
 * A modal dialog keeps Revit from starting any call. When one and the same dialog stands in the way of a waiting call for
   10 s without a break, the call is cancelled and never runs: `MODAL_BLOCKED` with `details.started=false` and the title of
   the dialog (`ModalDialogs`: Revit's main window is disabled; a window with a progress bar does not count). The Bridge does

@@ -99,6 +99,21 @@ public class ReadToolTransactionTests
         Assert.Equal([BridgeToolNames.DocInfo], rig.Requests.Select(q => q.Tool));
     }
 
+    /// <summary>A family out of a model file: the file is copied first, for minutes when it is big, and then opened in the Revit of the user.</summary>
+    [Fact]
+    public async Task AGrantTakenBackBeforeAModelFileIsOpened_KeepsItClosed()
+    {
+        await using var rig = new Rig();
+        rig.Grant();
+        rig.WhileAsked = rig.Grants.RevokeAll;
+        var model = Path.Combine(TestGateway.NewTempDir("revitagent_model_"), "sample.rvt");
+        await File.WriteAllTextAsync(model, "a model");
+        var r = await rig.Call(BridgeToolNames.ModelCreateElements, JsonSerializer.Serialize(new { items = new[] { new { kind = "family", path = model, name = "Chair" } } }));
+        Assert.Equal(GatewayErrorCodes.PermissionDenied, r.ErrorCode);
+        Assert.Contains("Let AI act", r.Structured!.Value.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal([BridgeToolNames.DocInfo], rig.Requests.Select(q => q.Tool));
+    }
+
     /// <summary>The check itself only reads, so it is not refused; it does without the temporary plan.</summary>
     [Fact]
     public async Task TheCheck_InARevitThatTheOwnerDidNotRelease_RunsWithoutATemporaryPlan()
