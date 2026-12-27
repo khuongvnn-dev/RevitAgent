@@ -169,6 +169,19 @@ public class SharedRunsTests
         Assert.Equal(alone, shared.At(3000 * Mm).Any(r => body.RodInto(at, r.Run.Body) != null));
     }
 
+    [Fact] // two pipes 160 over all: under the axis of the first one the same bar holds the second one too, its rod only touches the insulation
+    public void ABarUnderOneRun_ThatHoldsTheNextOneToo_IsShared()
+    {
+        var shared = Assert.Single(Shared(tiers: false, wide: 300, lines: [(Line(1, Pipe(P(0, 0, 0), P(6000, 0, 0), 59)), 1500), (Line(2, Pipe(P(0, 105, 90), P(6000, 105, 90), 51.4)), 1500)]));
+        Assert.Equal(160.2, Round(shared.Width));
+        var body = new HangerBody([(P(-20, -150, -50.5), P(20, 150, -29.5)), (P(-5, -140, -50.5), P(5, -130, 200)), (P(-5, 130, -50.5), P(5, 140, 200))], new P3(1, 0, 0));
+        var at = P(3000, 0, 0);
+        var shape = Shape(body, at);
+        Assert.NotNull(shared.PlaceOn(shape));
+        Assert.False(shared.IsAlone(shape));
+        Assert.All(shared.At(3000 * Mm), r => Assert.True(SharedRuns.Holds(shape, r.Run) && body.RodInto(at, r.Run.Body) == null));
+    }
+
     // ---- beside a wall ----
 
     private static readonly List<HostFace> Wall =
