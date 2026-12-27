@@ -375,6 +375,33 @@ public class HangerPlacesTests
         Assert.Equal(hanger, HangerNames.IsHanger(family?.Normalize(System.Text.NormalizationForm.FormD), type)); // accents as marks of their own
     }
 
+    [Theory]
+    [InlineData("スリーブ", "スリーブ")]
+    [InlineData("Pipe Sleeve", "150")]
+    [InlineData("M_Pipe Hanger Sleeve", "150")]
+    [InlineData("Rohrhülse", null)]
+    [InlineData("Ống lót thép", "DN100")]
+    [InlineData("Family", "sleeve 200")]
+    public void ASleeve_IsNoHanger(string family, string? type)
+    {
+        Assert.True(HangerNames.IsSleeve(family, type));
+        Assert.False(HangerNames.IsHanger(family, type));
+        Assert.False(HangerNames.IsSleeve("Clevis Hanger", "DN 50", "Pipe Accessories", null));
+    }
+
+    [Fact] // both hold the run in a ring; only one of them has a rod
+    public void ATubeAroundTheRun_IsNoHanger_WhateverItsName()
+    {
+        HangerShape Ring(double top) => HangerShape.Of(FamilyShape.Of(
+            new[] { 75.0, 80.0 }.Select(r => new RoundFace(P(-150, 0, 0), new P3(1, 0, 0), r * Mm,
+                Enumerable.Range(0, 16).Select(i => i * Math.PI / 8).SelectMany(a => new[] { P(-150, r * Math.Cos(a), r * Math.Sin(a)), P(150, r * Math.Cos(a), r * Math.Sin(a)) }).ToList())).ToList(),
+            new Box(P(-150, -80, -80), P(150, 80, top)).Corners().ToList(), [], true))!;
+        Assert.True(Ring(80).HasRing);
+        Assert.True(Ring(80).IsTube);
+        Assert.False(Ring(400).IsTube);
+        Assert.False(Bar(0, -150, 150, 0, 400).IsTube);
+    }
+
     [Fact]
     public void PlacesOfAnotherType_AreNamedInOneNote()
     {

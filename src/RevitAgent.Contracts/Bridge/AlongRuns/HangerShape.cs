@@ -43,6 +43,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>It has a ring that goes around the axis of the run; otherwise the run lies on it.</summary>
         public bool HasRing => _body.IsRound;
 
+        /// <summary>A ring with nothing that goes up from it: a sleeve or a collar around the run, whatever its name is.</summary>
+        public bool IsTube => HasRing && Height <= (Wide / 2) + Tolerance;
+
         /// <summary>The inside of the ring.</summary>
         public double Ring => _body.Diameter;
 
