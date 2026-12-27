@@ -52,6 +52,10 @@ public static partial class FileDialogGuard
     [GeneratedRegex(@"\.(rvt|rfa|rte|rft)$", RegexOptions.IgnoreCase)]
     private static partial Regex RevitFile();
 
+    /// <summary>Revit writes files of its own beside an IFC file that it opens or links (a log, and the model it made of it).</summary>
+    [GeneratedRegex(@"\.(ifc|ifczip|ifcxml)$", RegexOptions.IgnoreCase)]
+    private static partial Regex IfcFile();
+
     [GeneratedRegex(@"\.(dll|exe|com|scr|msi|bat|cmd|ps1|vbs|js|lnk|url|addin|py|pyw|rb|cs|csx|vb|dyn|dyf|gh|ghx|lsp|xaml)$", RegexOptions.IgnoreCase)]
     private static partial Regex ProgramOrScript();
 
@@ -196,6 +200,11 @@ public static partial class FileDialogGuard
         if (RevitFile().IsMatch(file.TrimEnd(' ', '.')))
         {
             throw new GatewayException(Contracts.Protocol.GatewayErrorCodes.SandboxViolation, $"Refused in the file dialog \"{dialog.Title}\": '{file}' is an original. Copy it with sandbox_copy_model and use the copy (doc_open; families: model_create_elements kind family).", new { path = file });
+        }
+
+        if (IfcFile().IsMatch(file.TrimEnd(' ', '.')))
+        {
+            throw new GatewayException(Contracts.Protocol.GatewayErrorCodes.SandboxViolation, $"Refused in the file dialog \"{dialog.Title}\": Revit writes files beside an IFC file that it opens or links, and '{file}' is outside the run folder. Copy it there with sandbox_copy_model (extra_files) and choose the copy.", new { path = file });
         }
 
         if (!File.Exists(file))

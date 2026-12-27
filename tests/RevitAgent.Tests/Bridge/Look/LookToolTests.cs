@@ -209,6 +209,25 @@ public class LookToolTests
         }
     }
 
+    /// <summary>A copy detached from its central model has no file until it is saved; the file it was opened from says what it is.</summary>
+    [Theory]
+    [InlineData("", @"C:\Data\runs\r1\copy.rvt", true)]
+    [InlineData(null, @"C:\Projects\Tower\central.rvt", false)]
+    [InlineData(@"C:\Projects\Tower\central.rvt", @"C:\Data\runs\r1\copy.rvt", false)] // its own file counts
+    [InlineData("", null, false)]
+    public void ForADetachedCopy_TheFileItWasOpenedFromCounts(string? file, string? openedFrom, bool mayChange)
+    {
+        var refusal = new SandboxSaveGuard([@"C:\Data\runs"]).ChangeRefusal(file, openedFrom);
+        Assert.Equal(mayChange, refusal is null);
+        if (refusal is not null)
+        {
+            var error = SandboxSaveGuard.ChangeError("model_set_values", "Tower", refusal);
+            Assert.Contains("nothing was changed", error, StringComparison.Ordinal);
+            Assert.Contains(refusal, error, StringComparison.Ordinal);
+            Assert.Contains("sandbox_copy_model", error, StringComparison.Ordinal); // the way out
+        }
+    }
+
     /// <summary>Calls the tool with a Bridge that has the document <paramref name="docInfo"/> open, and returns every request it got.</summary>
     private static async Task<(ToolResult Result, List<(string Tool, JsonElement Args)> Calls)> Ask(string arguments, Func<AgentPaths, string> docInfo, Action<IServiceProvider>? setUp = null, Func<JsonElement, string>? export = null)
     {

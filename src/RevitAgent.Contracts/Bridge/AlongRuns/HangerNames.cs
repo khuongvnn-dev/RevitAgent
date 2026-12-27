@@ -50,6 +50,20 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             "it also holds " + string.Join(", ", runs.Take(5)) + (runs.Count > 5 ? " (+" + (runs.Count - 5) + " more)" : string.Empty)
             + ", or that only passes between its rods; this item gives it no hanger (add it to 'element' if it is in this model)";
 
+        /// <summary>
+        /// Why a hanger is not replaced, whatever hangs in it: what a person made of it would be lost with it, and the new one would not have it.
+        /// Null when nothing of this kind holds it.
+        /// </summary>
+        /// <param name="certain">Its name says that it is a hanger.</param>
+        /// <param name="inOption">Also in the primary option of a set: the new one would stand outside the options.</param>
+        public static string? Keeps(bool certain, bool pinned, bool inGroup, bool inAssembly, bool inOption) =>
+            !certain ? "its name does not say that it is a hanger"
+            : pinned ? "it is pinned"
+            : inGroup ? "it is part of a group"
+            : inAssembly ? "it is part of an assembly"
+            : inOption ? "it belongs to a design option"
+            : null;
+
         /// <summary>What a stand-in keeps of its level and run: Revit has no level for such an element. Unique ids, which stay when ids are given anew.</summary>
         public static string Mark(string level, string run) => Data + "|level=" + level + "|run=" + run;
 

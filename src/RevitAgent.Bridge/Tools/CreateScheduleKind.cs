@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Views;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
@@ -39,6 +40,11 @@ namespace RevitAgent.Bridge.Tools
             foreach (var filter in spec.Filters)
             {
                 AddFilter(doc, definition, fields[filter.Name], filter, categoryId);
+            }
+
+            foreach (var filter in spec.Filters.Where(f => f.Op == "not_equals")) // after the others: Revit takes only so many
+            {
+                LeaveOutNamesakes(definition, fields[filter.Name], TypesNamed(doc, WireValues.AsString(filter.Value)!.Trim(), categoryId));
             }
 
             Sort(definition, spec, fields);
@@ -81,7 +87,7 @@ namespace RevitAgent.Bridge.Tools
             var (spec, definition, check) = (Spec(c.Item), schedule.Definition, c.Check(schedule));
             var fields = Enumerable.Range(0, definition.GetFieldCount()).Select(definition.GetField).ToList();
             check.Quantity("columns", spec.Fields.Count, fields.Count(f => !f.IsHidden), 0, null);
-            check.Quantity("filters", spec.Filters.Count, definition.GetFilterCount(), 0, null);
+            check.Quantity("filters", spec.Filters.Count, definition.GetFilterCount() - Namesakes(c, schedule, spec, check), 0, null);
             check.Quantity("group_by and sort_by", spec.GroupBy.Count + spec.SortBy.Count, definition.GetSortGroupFieldCount(), 0, null);
             check.Quantity("totals", spec.Totals.Count, fields.Count(f => f.DisplayType == ScheduleFieldDisplayType.Totals), 0, null);
             check.Value("itemized", definition.IsItemized == spec.Itemized, spec.Itemized, definition.IsItemized);
@@ -126,6 +132,42 @@ namespace RevitAgent.Bridge.Tools
             }
 
             c.Item.Rows.Add(row);
+        }
+
+        /// <summary>
+        /// Looks whether the filters by the name of a type reach every type that has it (<see cref="SameNameFilter"/>), and returns how many filters
+        /// were added for that.
+        /// </summary>
+        private static int Namesakes(ReadBack.Case c, ViewSchedule schedule, ScheduleSpec spec, Comparison check)
+        {
+            var (added, inTable) = (0, (Dictionary<ElementId, int>?)null);
+            var filters = schedule.Definition.GetFilters().Where(f => f.IsElementIdValue).ToList();
+            foreach (var asked in spec.Filters.Where(f => filters.Count > 0 && f.Op is "equals" or "not_equals").GroupBy(f => (f.Op, Value: WireValues.AsString(f.Value)!.Trim().ToUpperInvariant())).Select(g => g.First()))
+            {
+                var value = WireValues.AsString(asked.Value)!.Trim();
+                var types = TypesNamed(c.Doc, value, schedule.Definition.CategoryId);
+                if (types.Count < 2)
+                {
+                    continue;
+                }
+
+                var held = new HashSet<ElementId>(filters.Where(f => f.FilterType == (asked.Op == "equals" ? ScheduleFilterType.Equal : ScheduleFilterType.NotEqual)).Select(f => f.GetElementIdValue()));
+                added += asked.Op == "equals" ? 0 : Math.Max(0, types.Count(t => held.Contains(t.Type.Id)) - 1);
+                inTable ??= ByType(new FilteredElementCollector(c.Doc, schedule.Id));
+                var (note, instead) = SameNameFilter.Judge(
+                    asked.Name, asked.Op, value, types.Select(t => (Find.TypeName(t.Type), held.Contains(t.Type.Id), t.Elements, inTable.TryGetValue(t.Type.Id, out var n) ? n : 0)).ToList(), spec.Filters.Count == 1);
+                if (note != null)
+                {
+                    c.Item.Notes.Add(note);
+                }
+
+                if (instead != null)
+                {
+                    check.Value("filter " + asked.Name + " " + asked.Op, false, "every type named '" + value + "'", instead);
+                }
+            }
+
+            return added;
         }
 
         private static ScheduleSpec Spec(CreateItem item)
@@ -207,6 +249,31 @@ namespace RevitAgent.Bridge.Tools
                 (refusal.Length == 0 ? "." : ": " + refusal) + (condition.Op is "equals" or "not_equals" ? string.Empty : " Fields that name an element (Level, Type, Family) take only equals and not_equals."));
         }
 
+        /// <summary>
+        /// Leaves out the other types of the same name too: a filter holds one of them. What does not fit in any more is told by <see cref="Namesakes"/>.
+        /// To let all of them through is not possible, since an element must pass every filter.
+        /// </summary>
+        private static void LeaveOutNamesakes(ScheduleDefinition definition, ScheduleField field, List<(ElementType Type, int Elements)> types)
+        {
+            var held = new HashSet<ElementId>(definition.GetFilters().Where(f => f.FieldId == field.FieldId && f.FilterType == ScheduleFilterType.NotEqual && f.IsElementIdValue).Select(f => f.GetElementIdValue()));
+            if (!types.Any(t => held.Contains(t.Type.Id)))
+            {
+                return;
+            }
+
+            foreach (var (type, _) in types.Where(t => !held.Contains(t.Type.Id)))
+            {
+                try
+                {
+                    definition.AddFilter(new ScheduleFilter(field.FieldId, ScheduleFilterType.NotEqual, type.Id));
+                }
+                catch (RevitException)
+                {
+                    return; // it has as many filters as Revit takes
+                }
+            }
+        }
+
         private static IEnumerable<ScheduleFilter> Readings(Document doc, ScheduleField field, ScheduleCondition condition, ElementId category)
         {
             var id = field.FieldId;
@@ -271,11 +338,29 @@ namespace RevitAgent.Bridge.Tools
         {
             bool Is(string? name) => string.Equals(name, text, StringComparison.OrdinalIgnoreCase);
             IEnumerable<Element> All(Type t) => new FilteredElementCollector(doc).OfClass(t);
-            return All(typeof(Level)).Concat(All(typeof(Phase)))
-                .Concat(new FilteredElementCollector(doc).OfCategoryId(category).WhereElementIsElementType())
-                .Concat(All(typeof(Family))).Concat(All(typeof(Material)))
-                .Where(e => Is(Describe.SafeName(e)) || (e is ElementType type && Is(Find.TypeName(type)))).Select(e => e.Id).ToList();
+            return All(typeof(Level)).Concat(All(typeof(Phase))).Where(e => Is(Describe.SafeName(e))).Select(e => e.Id)
+                .Concat(TypesNamed(doc, text, category).Select(t => t.Type.Id))
+                .Concat(All(typeof(Family)).Concat(All(typeof(Material))).Where(e => Is(Describe.SafeName(e))).Select(e => e.Id)).ToList();
         }
+
+        /// <summary>
+        /// The types of the category with this name, also as "Family: Type". When several families have one, the type with the most elements is first,
+        /// because a filter holds only one of them; the elements are counted only then.
+        /// </summary>
+        private static List<(ElementType Type, int Elements)> TypesNamed(Document doc, string text, ElementId category)
+        {
+            bool Is(string? name) => string.Equals(name, text, StringComparison.OrdinalIgnoreCase);
+            var types = new FilteredElementCollector(doc).OfCategoryId(category).WhereElementIsElementType().OfType<ElementType>().Where(t => Is(Describe.SafeName(t)) || Is(Find.TypeName(t))).ToList();
+            if (types.Count < 2)
+            {
+                return types.Select(t => (t, 0)).ToList();
+            }
+
+            var elements = ByType(new FilteredElementCollector(doc).OfCategoryId(category).WhereElementIsNotElementType().Where(e => e.DesignOption?.IsPrimary != false)); // a schedule shows the primary options
+            return types.Select(t => (Type: t, Elements: elements.TryGetValue(t.Id, out var n) ? n : 0)).OrderByDescending(t => t.Elements).ThenBy(t => Ids.Of(t.Type.Id)).ToList();
+        }
+
+        private static Dictionary<ElementId, int> ByType(IEnumerable<Element> elements) => elements.GroupBy(e => e.GetTypeId()).ToDictionary(g => g.Key, g => g.Count());
 
         private static void Rename(ViewSchedule schedule, string name)
         {

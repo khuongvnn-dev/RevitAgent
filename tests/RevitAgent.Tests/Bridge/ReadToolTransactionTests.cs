@@ -181,11 +181,6 @@ public class ReadToolTransactionTests
     [Fact]
     public void EveryPlaceThatStartsATransaction_IsKnown()
     {
-        var root = Path.Combine(CoreHintTests.FindRepoRoot(), "src", "RevitAgent.Bridge");
-        var found = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains(@"\obj\", StringComparison.OrdinalIgnoreCase) && !f.Contains(@"\bin\", StringComparison.OrdinalIgnoreCase))
-            .Select(f => (Name: Path.GetFileName(f), Count: Regex.Matches(File.ReadAllText(f), @"new (Transaction|TransactionGroup|\w*EditScope)\(").Count))
-            .Where(f => f.Count > 0).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.Name + " " + f.Count);
         Assert.Equal(
             [
                 "CreateRoofStairKinds.cs 1", // model_create_elements: stair
@@ -196,8 +191,54 @@ public class ReadToolTransactionTests
                 "ScheduleTools.cs 1", // schedule_create
                 "TemporaryView.cs 1", // view_export_image: ids, points; model_check: opens_to, hinge_at
             ],
-            found);
+            PlacesOf(@"new (Transaction|TransactionGroup|\w*EditScope)\("));
     }
+
+    /// <summary>
+    /// Every place of the Bridge that has such a transaction made for it. The test above does not see a new one, since the transaction itself is in
+    /// ModelEdit or TemporaryView; what is said there about Read tools holds here too.
+    /// </summary>
+    [Fact]
+    public void EveryPlaceThatHasATransactionMade_IsKnown() => Assert.Equal(
+        [
+            "CreateRoofStairKinds.cs 2", // model_create_elements: stair
+            "CreateTools.cs 3", // model_create_elements
+            "EditTools.cs 1", // model_set_values
+            "HoleCutter.cs 2", // model_create_elements: opening
+            "LookTool.cs 2", // view_export_image: ids, points (SandboxWhen)
+            "ProjectPositionTools.cs 1", // project_set_position
+            "SwingPlans.cs 1", // model_check: opens_to, hinge_at (TellCopy)
+            "TransformTools.cs 5", // model_transform_elements
+            "ViewChangeTool.cs 1", // view_change
+        ],
+        PlacesOf(@"ModelEdit\.(Run|RunGroup|InTransaction)\(|TemporaryView\.Undone(<\w+>)?\("));
+
+    /// <summary>
+    /// In a Revit that the gateway launched the Bridge knows the sandbox too, and asks before anything starts. So a tool whose flag was forgotten in
+    /// the catalog changes no original there.
+    /// </summary>
+    [Theory]
+    [InlineData("ModelEdit.cs", "void InTransaction(", "Transact(", "NeedsCopy(doc, tool);")]
+    [InlineData("ModelEdit.cs", "WireObject RunGroup(", "new TransactionGroup(", "NeedsCopy(doc, tool);")]
+    [InlineData("TemporaryView.cs", "T Undone<T>(", "new Transaction(", "ModelEdit.NeedsCopy(doc, tool);")]
+    [InlineData("ScheduleTools.cs", "object? Create(", "new Transaction(", "ModelEdit.NeedsCopy(doc, ")]
+    [InlineData("LookTool.cs", "WireObject Run(", "Take(doc", "TemporaryView.Refusal(doc)")]
+    [InlineData("DocumentExportTools.cs", "Writer Ifc(", "new Transaction(", "TemporaryView.Refusal(doc)")]
+    public void TheBridgeAsksForACopyToo_BeforeItStartsATransaction(string file, string method, string start, string question)
+    {
+        var code = File.ReadAllText(Path.Combine(CoreHintTests.FindRepoRoot(), "src", "RevitAgent.Bridge", "Tools", file));
+        var from = code.IndexOf(method, StringComparison.Ordinal);
+        Assert.True(from >= 0, method + " is not in " + file);
+        var to = code.IndexOf(start, from, StringComparison.Ordinal);
+        Assert.True(to >= 0, start + " is not in " + method);
+        Assert.Contains(question, code[from..to], StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<string> PlacesOf(string pattern) =>
+        Directory.EnumerateFiles(Path.Combine(CoreHintTests.FindRepoRoot(), "src", "RevitAgent.Bridge"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(@"\obj\", StringComparison.OrdinalIgnoreCase) && !f.Contains(@"\bin\", StringComparison.OrdinalIgnoreCase))
+            .Select(f => (Name: Path.GetFileName(f), Count: Regex.Matches(File.ReadAllText(f), pattern).Count))
+            .Where(f => f.Count > 0).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.Name + " " + f.Count);
 
     private static void GrantThatRanOut(Rig rig)
     {

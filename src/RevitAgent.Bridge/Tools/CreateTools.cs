@@ -250,7 +250,11 @@ namespace RevitAgent.Bridge.Tools
                 CreateLater(created, failures);
             }
 
-            WireObject ReadBack() => Result(doc, created, neighbours, unit);
+            WireObject ReadBack() => AfterCommit.Read(
+                () => Result(doc, created, neighbours, unit),
+                () => NewElements.Created(
+                    created.SelectMany(m => m.Ids.Select(id => (m.Item, Id: Ids.Of(id)))).ToList(), x => new WireObject { { "item", x.Item }, { "id", x.Id } }, (_, __) => { }, new string[0]),
+                ex => ctx.Runtime.Log?.Error(Tool + ", reading back", ex));
             var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => starts.Count > 1 || items.Any(NeedsGroup)
                 ? ModelEdit.RunGroup(doc, Tool, () => Step(0), Then, ReadBack)
                 : ModelEdit.Run(doc, Tool, () => Step(0), ReadBack));

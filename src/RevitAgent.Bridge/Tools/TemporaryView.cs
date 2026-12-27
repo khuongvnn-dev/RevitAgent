@@ -15,13 +15,12 @@ namespace RevitAgent.Bridge.Tools
     internal static class TemporaryView
     {
         /// <summary>
-        /// Why this document must not get a temporary view, or another transaction that is rolled back; null when nothing here forbids it. The sandbox is known only in a Revit that the
+        /// Why this document must not get a temporary view, or any other transaction; null when nothing here forbids it. The sandbox is known only in a Revit that the
         /// gateway launched; for any other the gateway has to check the document before the call.
         /// </summary>
         public static string? Refusal(Document doc)
         {
-            var file = string.IsNullOrEmpty(doc.PathName) ? DocumentOrigins.Of(doc) : doc.PathName;
-            return SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.ChangeRefusal(file);
+            return SandboxSaveGuard.FromEnvironment(Environment.GetEnvironmentVariable)?.ChangeRefusal(doc.PathName, DocumentOrigins.Of(doc));
         }
 
         /// <summary>
@@ -37,6 +36,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Runs <paramref name="look"/> inside a transaction and undoes whatever it made.</summary>
         public static T Undone<T>(Document doc, string tool, Func<T> look)
         {
+            ModelEdit.NeedsCopy(doc, tool);
             NetworkCalculation.NeedsQuiet(doc);
             using (new OwnDialogs())
             using (var t = new Transaction(doc, "RevitAgent: " + tool))

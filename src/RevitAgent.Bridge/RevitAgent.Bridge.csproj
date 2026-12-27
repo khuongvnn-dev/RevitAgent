@@ -107,6 +107,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScriptCommands.cs" Link="Shared\ScriptCommands.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ToolInput.cs" Link="Shared\ToolInput.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WallOutline.cs" Link="Shared\WallOutline.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\AfterCommit.cs" Link="Shared\AfterCommit.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\BareNumbers.cs" Link="Shared\BareNumbers.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Comparison.cs" Link="Shared\Comparison.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\DoorSwing.cs" Link="Shared\DoorSwing.cs" />

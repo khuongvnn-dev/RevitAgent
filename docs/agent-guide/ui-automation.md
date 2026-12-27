@@ -262,7 +262,7 @@ localized equivalents included). An unknown `action` is a validation error. Warn
 
   *Cancel* (`id=2`), file types, options and check boxes work as well. The file list, folders, address bar, *Delete*, *Tools*, clicks at
   coordinates and keys other than Esc are refused. A file is saved only in the run folder. A Revit file outside it is not opened: copy it
-  with `sandbox_copy_model`. Recent files are refused for the same reason.
+  with `sandbox_copy_model`. The same for an IFC file (`extra_files`), because Revit writes files beside it. Recent files are refused for the same reason.
 - Clicks and keys are refused (`SANDBOX_VIOLATION`) while the active model is a file outside the run folder. `doc_open` your copy again to make it the active one.
 - Tests (`tests/RevitAgent.Tests/Ui`) only target the test app they start, kill it at the end, and skip
   (not fail) when the desktop is locked, non-interactive, or `REVITAGENT_SKIP_UI_TESTS=1`.
