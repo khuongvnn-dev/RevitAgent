@@ -70,7 +70,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    ```
 
    Setup for Claude Code, Claude Desktop, Cursor (Grok Build), Antigravity (agy), Codex CLI, other MCP clients and open models, and how to choose a profile per model: section 1 of [docs/agent-guide/README.md](docs/agent-guide/README.md).
-3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 29 tools, `full` lists all 76. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
+3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 30 tools, `full` lists all 77. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
 4. **Acceptance on a real Revit:** open Revit 2024, then `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
 ## Tool groups
