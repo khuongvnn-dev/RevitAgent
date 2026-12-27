@@ -31,6 +31,13 @@ public class OuterFacesTests
         Assert.False(found?.IsFar ?? false);
     }
 
+    [Fact]
+    public void AnEndPastTheFace_IsNotFlush()
+    {
+        Assert.True(RingBeam(0)!.IsFlush);
+        Assert.False(RingBeam(-150)!.IsFlush); // on a bare wall this one is told, the other is right
+    }
+
     [Theory]
     [InlineData("S200", true)] // a bare concrete wall
     [InlineData("S200 F15", true)] // plaster on the inside only

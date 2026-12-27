@@ -27,6 +27,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>So far out that it may be meant: a purlin under the verge, a beam under a balcony.</summary>
         public bool IsFar => By > OuterFaces.Projection;
+
+        /// <summary>It ends in the face itself, not past it: on a wall that is bare structure that is right.</summary>
+        public bool IsFlush => By <= OuterFaces.Bit;
     }
 
     /// <summary>
@@ -52,7 +55,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private const double Along = 0.26; // sine of 15 degrees
         private const double Level = 0.17; // sine of 10 degrees
         private const double Parallel = 0.02; // sine of about one degree
-        private const double Bit = 10 / 304.8;
+        internal const double Bit = 10 / 304.8;
         private const double Bearing = 50 / 304.8;
         private const double Cladding = 300 / 304.8;
         private const double Above = 300 / 304.8; // rafters or battens between a purlin and the roof

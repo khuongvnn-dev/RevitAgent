@@ -125,7 +125,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var (beam, wall) = (beams[end.Beam].Beam, walls[end.Wall]);
                 string? why = null;
                 if (!result.Try<RevitException>("looking what is outside the wall", Ids.Of(beam.Id), () => why =
-                    IsBare(source, wall.Wall, end.End, end.Outside) ? OuterFaces.Bare
+                    end.End.IsFlush && IsBare(source, wall.Wall, end.End, end.Outside) ? OuterFaces.Bare
                     : OuterFaces.IsHidden(end.End, end.Outside, walls.Where(w => w != wall).Select(w => (w.Edges[0], w.Low, w.High))) ? OuterFaces.Hidden
                     : Why(source, beam, wall.Wall, end.End, end.Outside, slabs)))
                 {
