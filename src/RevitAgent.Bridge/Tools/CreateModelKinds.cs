@@ -124,7 +124,7 @@ namespace RevitAgent.Bridge.Tools
 
             var outside = new XYZ(outline.Outside[0], outline.Outside[1], 0).Multiply(placement.Flip ? -1 : 1);
             var corners = outline.Corners.Select(p => placement.CenterOf(new XYZ(p[0], p[1], p[2]), outside)).ToList();
-            item.Place.Loops = new List<List<XYZ>> { corners };
+            (item.Place.Loops, item.Place.Outside) = (new List<List<XYZ>> { corners }, outside);
             return outside;
         }
 

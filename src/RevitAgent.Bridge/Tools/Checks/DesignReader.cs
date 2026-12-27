@@ -82,6 +82,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly CheckRun _run;
         private readonly LengthUnit? _unit;
         private readonly List<object?> _raw;
+        private readonly WallSides _amongItems;
+        private readonly WallSides _amongAll;
         private readonly Dictionary<string, ElementType?> _types = new Dictionary<string, ElementType?>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (Level? Level, double Elevation)> _planned = new Dictionary<string, (Level? Level, double Elevation)>(StringComparer.OrdinalIgnoreCase);
 
@@ -90,6 +92,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             _run = run;
             _unit = LengthUnit.Parse(run.Context.Args);
             _raw = run.Context.Args.List("items");
+            _amongItems = new WallSides(run.Doc, _raw, Fresh, WallSides.Others.None);
+            _amongAll = new WallSides(run.Doc, _raw, Fresh, WallSides.Others.BuiltModel);
         }
 
         private Document Doc => _run.Doc;
@@ -165,6 +169,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var fresh = New(item.Prepared);
             try
             {
+                fresh.Outside = item.Asked.Outside;
                 Parse(fresh, item, type ?? item.Type);
                 return fresh;
             }
@@ -172,6 +177,17 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 return item.Asked; // the item does not go with that type: compared as it was read first
             }
+        }
+
+        /// <summary>Where the outside is for this wall of an item without "flip" when the items alone close an outline; else null.</summary>
+        public string? Outside(DesignPart part) => _amongItems.Of(part.Item).Side == null ? null : _amongItems.Each(part.Item)[part.Segment].Side;
+
+        /// <summary>The item with this index as it can be read by itself, for the plan of all walls.</summary>
+        private CreateItem? Fresh(int index)
+        {
+            var item = new DesignItem(index, "wall", (WireObject)_raw[index]!);
+            Prepare(item);
+            return item.Lacks == null ? New(item.Prepared) : null;
         }
 
         private CreateItem New(WireObject raw) => new CreateItem(_run.Context, Doc, raw, _unit)
@@ -195,6 +211,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             Prepare(item);
             item.Asked = New(item.Prepared);
+            item.Asked.Outside = () => _amongItems.Of(item.Index) is { Side: not null } side ? side : _amongAll.Of(item.Index); // as when it was made
             if (item.Lacks != null || !DesignKinds.Categories.ContainsKey(item.Kind) && !(item.Kind is "family_instance" or "solid" or "inline_part"))
             {
                 return; // a type, a material, insulation: looked for by its name or its run
