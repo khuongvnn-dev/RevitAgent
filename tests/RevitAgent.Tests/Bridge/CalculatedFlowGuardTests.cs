@@ -36,8 +36,35 @@ public class CalculatedFlowGuardTests
     {
         Assert.Contains("NetworkCalculation.Short(p) ??", Source("ParameterReader.cs"), StringComparison.Ordinal);
         Assert.Contains("NetworkCalculation.WhyNot(_doc)", Source("MemberReader.cs"), StringComparison.Ordinal);
-        Assert.Contains("NetworkCalculation.WhyNot(doc)", Source("ScheduleTools.cs"), StringComparison.Ordinal);
+        Assert.Contains("NetworkCalculation.WhyNot(schedule.Document)", Source("ScheduleTools.cs"), StringComparison.Ordinal);
+        Assert.Contains("NetworkCalculation.BeginCall()", Source("RevitExecutor.cs"), StringComparison.Ordinal);
         Assert.Contains("DocumentChanged += NetworkCalculation.OnDocumentChanged", Source("BridgeApplication.cs"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Fetching a parameter already waits for the calculation, so a name goes through ParameterReader, which decides before it fetches.</summary>
+    [Fact]
+    public void ParametersAreFetchedByNameOrAllTogether_OnlyInParameterReader()
+    {
+        // These look at the family instance that they have just made, in a transaction whose calculation is paused.
+        string[] writers = ["FamilyPlacer.cs", "MepSkewTee.cs", "OpeningSizer.cs"];
+        var found = Sources().Where(f => Path.GetFileName(f) != "ParameterReader.cs").SelectMany(f => File.ReadAllLines(f).Select(l => (File: Path.GetFileName(f), Line: l.Trim())))
+            .Where(l => !l.Line.StartsWith("//", StringComparison.Ordinal) && Regex.IsMatch(l.Line, @"\.(LookupParameter|GetParameters|GetOrderedParameters)\(|\.ParametersMap\b|\.Parameters(\.Cast|\)$)"))
+            .Where(l => !writers.Contains(l.File)).Select(l => l.File + ": " + l.Line).ToList();
+        Assert.True(found.Count == 0, "Use ParameterReader.Lookup, Named or All instead:\n" + string.Join('\n', found));
+    }
+
+    [Fact]
+    public void EveryToolThatChangesNetworks_PausesTheirCalculation()
+    {
+        foreach (var file in new[] { "EditTools.cs", "TransformTools.cs", "CreateTools.cs" })
+        {
+            Assert.Contains("NetworkPause.For(doc, ", Source(file), StringComparison.Ordinal);
+        }
+
+        var runs = Regex.Matches(Source("TransformTools.cs"), @"ModelEdit\.Run\(").Count;
+        var pauses = Regex.Matches(Source("TransformTools.cs"), @"\},?\s+Pause\(doc, ids\)\);").Count;
+        Assert.Equal(runs - 1, pauses); // all but the one that attaches walls
+        Assert.Contains("NetworkPause.Copied(source, type);", Source("CreateResourceKinds.cs"), StringComparison.Ordinal);
     }
 
     [Theory]

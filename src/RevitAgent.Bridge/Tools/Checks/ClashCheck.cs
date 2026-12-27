@@ -129,6 +129,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Notes.Add("A free zone is a solid that a family draws for space to keep free, not the thing itself ('free_zone' says how it was known). Something in it is a finding apart from the clashes; two free zones that share space are listed last and are no problem by themselves.");
             }
 
+            if (groups.Count > 0 && first.Concat(second).Any(t => t.Element is FamilyInstance && NetworkCalculation.Avoids(t.Element)))
+            {
+                result.Notes.Add("Clearances that a family has as parameters of the instance could not be read, so a free zone may be listed as a clash: " + NetworkCalculation.Short(run.Doc) + ".");
+            }
+
             result.Notes.Add("One finding is one pair of runs with all its places. Connected, joined and hosted elements are not compared"
                 + (run.AgainstGiven ? "." : "; walls and floors are for the check penetrations unless 'against' names them."));
             return result;
@@ -664,7 +669,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     return;
                 }
 
-                var clearances = new Element[] { instance, instance.Symbol }.Where(e => e != null).SelectMany(e => e.Parameters.Cast<Parameter>())
+                var clearances = new Element[] { instance, instance.Symbol }.Where(e => e != null).SelectMany(e => ParameterReader.All(e))
                     .Where(p => p.StorageType == StorageType.Double && FreeZones.IsName(p.Definition?.Name) && IsLength(p.Definition!.GetDataType()))
                     .Select(p => (p.Definition.Name, p.AsDouble())).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
                 if (clearances.Count == 0 && left.All(p => p.Part == null))

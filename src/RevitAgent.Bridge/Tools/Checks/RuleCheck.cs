@@ -139,7 +139,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (p == null)
             {
-                return null;
+                return ParameterReader.Late(e, name) is { } unknown ? new Value(null, null, null, false) { Late = unknown } : null;
             }
 
             if (ParameterReader.NoValue(p) is { } late)
@@ -194,7 +194,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         private static IEnumerable<string> Names(Element e) =>
-            new[] { e, e.Document.GetElement(e.GetTypeId()) }.Where(x => x != null).SelectMany(x => x.Parameters.Cast<Parameter>()).Select(p => p.Definition?.Name ?? string.Empty).Where(n => n.Length > 0);
+            new[] { e, e.Document.GetElement(e.GetTypeId()) }.Where(x => x != null).SelectMany(x => ParameterReader.All(x)).Select(p => p.Definition?.Name ?? string.Empty).Where(n => n.Length > 0);
 
         private sealed class Value
         {

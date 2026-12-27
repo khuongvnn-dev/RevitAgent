@@ -1,6 +1,8 @@
 namespace RevitAgent.Bridge.Tools
 {
     using System;
+    using System.Collections.Generic;
+    using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
@@ -246,13 +248,36 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        /// <summary>Looks a parameter up by display name, or by BuiltInParameter name (e.g. LEVEL_ELEV).</summary>
-        public static Parameter? Lookup(Element e, string name) => BuiltIn(e, name) ?? e.LookupParameter(name);
+        /// <summary>Looks a parameter up by display name, or by BuiltInParameter name (e.g. LEVEL_ELEV). Null also for one that must not be fetched now: <see cref="Late"/>.</summary>
+        public static Parameter? Lookup(Element e, string name) =>
+            BuiltIn(e, name) ?? (NetworkCalculation.Avoids(e) ? Named(e, name).FirstOrDefault() : e.LookupParameter(name));
 
-        /// <summary>The parameter with the BuiltInParameter name <paramref name="name"/>; null when it is no such name or the element has none.</summary>
+        /// <summary>The parameter with the BuiltInParameter name <paramref name="name"/>; null when it is no such name, the element has none, or it must not be fetched now.</summary>
         public static Parameter? BuiltIn(Element e, string name) =>
-            name.IndexOf('_') > 0 && name.ToUpperInvariant() == name && Enum.TryParse(name, false, out BuiltInParameter bip) && Enum.IsDefined(typeof(BuiltInParameter), bip)
-                ? e.get_Parameter(bip)
-                : null;
+            BuiltInName(name) is { } builtIn && !(NetworkCalculation.IsResult(builtIn) && NetworkCalculation.Avoids(e)) ? e.get_Parameter(builtIn) : null;
+
+        /// <summary>All parameters with a display name; none that must not be fetched now.</summary>
+        public static IReadOnlyList<Parameter> Named(Element e, string name) => NetworkCalculation.Avoids(e) ? QuietParameters.Of(e).Named(e, name) : e.GetParameters(name).ToList();
+
+        /// <summary>All parameters. While Revit may be calculating the network of the element: only those that Revit lists for its category, and no result of the calculation.</summary>
+        public static IEnumerable<Parameter> All(Element e) => NetworkCalculation.Avoids(e) ? QuietParameters.Of(e).On(e) : e.Parameters.Cast<Parameter>();
+
+        /// <summary>
+        /// Why a name that <see cref="Lookup"/> did not find is not known to be missing, in a few words: it means a value that Revit is
+        /// calculating, or a parameter that only the family has, which cannot be looked for now. Null: neither the element nor its type has it.
+        /// </summary>
+        public static string? Late(Element e, string name)
+        {
+            if (!NetworkCalculation.Avoids(e))
+            {
+                return null;
+            }
+
+            var isResult = BuiltInName(name) is { } builtIn ? NetworkCalculation.IsResult(builtIn) : QuietParameters.Of(e).Results.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+            return isResult || (BuiltInName(name) == null && !(e.Document.GetElement(e.GetTypeId()) is { } type && Lookup(type, name) != null)) ? NetworkCalculation.Short(e.Document) : null;
+        }
+
+        private static BuiltInParameter? BuiltInName(string name) =>
+            name.IndexOf('_') > 0 && name.ToUpperInvariant() == name && Enum.TryParse(name, false, out BuiltInParameter known) && Enum.IsDefined(typeof(BuiltInParameter), known) ? known : (BuiltInParameter?)null;
     }
 }

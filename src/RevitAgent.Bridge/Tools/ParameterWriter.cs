@@ -219,6 +219,7 @@ namespace RevitAgent.Bridge.Tools
                         SetVisualStyle((View)e, value);
                         return e;
                     case Kind.Parameter:
+                        QuietParameters.Remember(e, key, p!);
                         SetParameter(e, p!, value);
                         return e;
                     default:
@@ -285,9 +286,12 @@ namespace RevitAgent.Bridge.Tools
                 return found;
             }
 
-            var namesakes = e.Parameters.Cast<Parameter>().Where(p => Same(p.Definition?.Name, key)).ToList();
+            var namesakes = ParameterReader.All(e).Where(p => Same(p.Definition?.Name, key)).ToList();
             return namesakes.Find(p => !p.IsReadOnly) ?? found ?? namesakes.FirstOrDefault();
         }
+
+        /// <summary>Why the key could not be read now, for a key without a value; see <see cref="ParameterReader.Late"/>.</summary>
+        internal static string? Late(Element e, string key) => Resolve(e, key) is (Kind.Unknown, _) ? ParameterReader.Late(e, key.Trim()) : null;
 
         private void SetParameter(Element e, Parameter p, object? value)
         {
@@ -813,7 +817,7 @@ namespace RevitAgent.Bridge.Tools
                     : " (" + users + " elements use it). Call model_set_values with ids:[" + Ids.Of(type.Id) + "] to change it for all of them, or set 'Type' to use another type."));
             }
 
-            return Find.NoMatch("parameter", key, e.Parameters.Cast<Parameter>().Where(x => !x.IsReadOnly).Select(x => x.Definition?.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+            return Find.NoMatch("parameter", key, ParameterReader.All(e).Where(x => !x.IsReadOnly).Select(x => x.Definition?.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
         }
 
         /// <summary>Runs an experiment on the model and undoes it.</summary>

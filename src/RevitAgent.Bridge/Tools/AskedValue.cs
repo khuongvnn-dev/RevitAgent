@@ -44,7 +44,9 @@ namespace RevitAgent.Bridge.Tools
 
         public void Compare(Comparison check, Element e)
         {
-            if (ParameterWriter.Lookup(e, _key.Trim()) is { } calculated && ParameterReader.NoValue(calculated) is { } why)
+            // The name is asked first: fetching a parameter that Revit is calculating already waits for it.
+            var why = ParameterWriter.Late(e, _key) ?? (ParameterWriter.Lookup(e, _key.Trim()) is { } calculated ? ParameterReader.NoValue(calculated) : null);
+            if (why != null)
             {
                 check.Skip(_key, why);
                 return;

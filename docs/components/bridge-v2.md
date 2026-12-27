@@ -141,12 +141,25 @@ joining an end within the tolerance changed it), an end that was connected when 
 
 **What Revit calculates for a pipe or duct network.** `Connector.Direction`, `Flow` and `PressureDrop`, the flow of a system and parameters such as
 `RBS_DUCT_FLOW_PARAM` or `RBS_VELOCITY` are results (`Contracts/Bridge/Mep/MepCalculated.cs` has the list). Asked for one while it calculates, Revit 2024
-waited for itself for ever: no CPU, no answer, everything unsaved lost; inside a transaction, and also by a read just after 600 fittings were deleted.
-So no code of the Bridge names one (`CalculatedFlowGuardTests` scans the source), and when a caller does, `Tools/NetworkCalculation.cs` decides: not inside
-a transaction, and not within 60 seconds of a change of that document by anybody (`DocumentChanged`, except changes of notes, tags, dimensions and views only;
-also after a call that was rolled back). Then the value is null and a note says when to ask again; the other fields of the call are there. A filter or `group_by`
-on such a value, and `schedule_read` of a schedule with such a column, end with BUSY. The side of a tee comes from what is connected
-(`Contracts/Bridge/Mep/MepFlow.cs`: roles of equipment and terminals, read once by `Tools/MepFlowReader.cs` before the first change, and the system classification).
+waited for itself for ever: no CPU, no answer, everything unsaved lost. Two things keep that away:
+
+- **The calculation stands still during a change.** After some batches of new fittings the calculation in the background never ended, so that the first click on
+  a duct hung Revit. `Tools/NetworkPause.cs` puts `CalculationLevel` of all duct and pipe system types to None as the first action of a transaction and back
+  as the last one, so one undo or a rollback covers both (`InOwnTransactions` = true: three transactions in one group instead). Used by `model_create_elements`,
+  `model_set_values` and `model_transform_elements` when a pipe, duct, fitting, terminal, piece of equipment, insulation or system is changed, or something they
+  hang on. Decisions and notes are in `Contracts/Bridge/Mep/CalculationPause.cs`: a type that is read-only or, in a workshared model, not checked out to the
+  user is left out with a note, the central model is never asked; the level of each type is read again after the commit. A new tool that changes networks passes
+  `NetworkPause.For(...)` to `ModelEdit.Run`.
+- **Nobody asks too early.** No code of the Bridge names a result (`CalculatedFlowGuardTests` scans the source), and when a caller does,
+  `Tools/NetworkCalculation.cs` decides: not inside a transaction, and not within 60 seconds of a change of that document by anybody (`DocumentChanged`, except
+  changes of notes, tags, dimensions and views only; also after a call that was rolled back). It is decided once per call, and by the name: `get_Parameter` already
+  waits, before anybody asks for the value. So in that minute `ParameterReader` neither looks up a display name nor goes through all parameters on an element of a
+  network, but takes the list that Revit has for the category (`Tools/QuietParameters.cs`), without the results and without what only the family has. Such a field
+  is null and a note says when to ask again; the other fields of the call are there. A filter, `group_by` or total on it, `schedule_read`, `schedule_create` and
+  `view_activate` of a schedule with such a column end with BUSY.
+
+The side of a tee comes from what is connected (`Contracts/Bridge/Mep/MepFlow.cs`: roles of equipment and terminals, read once by `Tools/MepFlowReader.cs` before
+the first change, and the system classification).
 
 **Source of sizes.** `source` of an item or a change is kept on the element in Extensible Storage (`Tools/SourceStore.cs`, schema id in
 `Contracts/Bridge/ElementSource.cs`; everybody reads, vendor RVAG writes). `model_get_element` returns it (null: none);

@@ -80,7 +80,7 @@ namespace RevitAgent.Bridge.Tools
                 return new WireObject { { "value", n }, { "display", n }, { "storage", "string" } };
             }
 
-            return null;
+            return IsLate(e, name) ? new WireObject { { "value", null }, { "display", null }, { "note", NetworkCalculation.Short(_doc) } } : null;
         }
 
         /// <summary>The value of a parameter or a member path; null when neither the element nor its type has it.</summary>
@@ -99,16 +99,29 @@ namespace RevitAgent.Bridge.Tools
 
             var p = Locate(e, name, out _);
             return FamilyOf(e, name, p) is { } family ? QueryValue.OfText(family)
-                : p != null ? (HasNoValue(e, p, name) ? QueryValue.Nothing : Value(p)) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e)) : null;
+                : p != null ? (HasNoValue(e, p, name) ? QueryValue.Nothing : Value(p)) : IsName(name) ? QueryValue.OfText(Describe.SafeName(e))
+                : IsLate(e, name) ? QueryValue.Nothing : null;
         }
 
-        /// <summary>The value for a filter or a group. Without it other elements would be listed or counted, so a value that Revit is calculating ends the call.</summary>
+        /// <summary>The value for a filter, a group or a total. Without it the answer would be another one, not an incomplete one, so a value that Revit is calculating ends the call.</summary>
         public QueryValue? Needed(Element e, string name)
         {
             var value = Value(e, name);
             return _late.TryGetValue(name, out var why)
-                ? throw new BridgeToolException(GatewayErrorCodes.Busy, "'" + name + "' decides which elements are listed or how they are grouped, so there is no answer without it. " + why)
+                ? throw new BridgeToolException(GatewayErrorCodes.Busy, "'" + name + "' is needed for a filter, a group or a total, so there is no answer without it. " + why)
                 : value;
+        }
+
+        /// <summary>Whether a name that was not found may be there all the same; it is told by name, without fetching the parameter.</summary>
+        private bool IsLate(Element e, string name)
+        {
+            if (!(ParameterReader.Late(e, name) is { } why))
+            {
+                return false;
+            }
+
+            _late[name] = NetworkCalculation.WhyNot(_doc) ?? why;
+            return true;
         }
 
         /// <summary>Whether the parameter gives no value now; the reason is remembered for the notes.</summary>
@@ -312,10 +325,10 @@ namespace RevitAgent.Bridge.Tools
                 return builtIn;
             }
 
-            var found = e.GetParameters(name);
+            var found = ParameterReader.Named(e, name);
             if (found.Count == 0 && !IsName(name) && Spelled(e, name) is { } spelled)
             {
-                found = e.GetParameters(spelled);
+                found = ParameterReader.Named(e, spelled);
             }
 
             if (found.Count < 2)
@@ -339,7 +352,7 @@ namespace RevitAgent.Bridge.Tools
             var key = e.GetType().Name + "|" + (kind >= 0 ? kind : Ids.Of(e is ElementType ? e.Id : e.Category?.Id ?? ElementId.InvalidElementId)).ToString(CultureInfo.InvariantCulture) + "|" + name;
             if (!_spelling.TryGetValue(key, out var spelled))
             {
-                _spelling[key] = spelled = e.Parameters.Cast<Parameter>().Select(p => p.Definition?.Name).FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+                _spelling[key] = spelled = ParameterReader.All(e).Select(p => p.Definition?.Name).FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
             }
 
             return spelled;

@@ -34,6 +34,7 @@ namespace RevitAgent.Bridge.Tools
             var bodies = BodyWatch.Of(doc, targets.Select(t => (t.Element, t.Values.Keys.AsEnumerable())));
             var others = Neighbours.Of(doc, targets.Select(t => t.Element).ToList());
             var bare = new BareNumbers(takesUnits: false);
+            var pause = NetworkPause.For(doc, targets.Select(t => t.Element));
             return ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => ModelEdit.Run(doc, Tool, () => WriteAll(doc, targets, unknown, bare), () =>
             {
                 var result = Result(doc, targets);
@@ -44,7 +45,7 @@ namespace RevitAgent.Bridge.Tools
                 });
                 ModelEdit.AddNotes(result, bodies.Notes());
                 return result;
-            }));
+            }, pause));
         }
 
         /// <summary>The elements of all changes, each once, with every value it gets; ids that do not exist go to <paramref name="unknown"/>.</summary>
