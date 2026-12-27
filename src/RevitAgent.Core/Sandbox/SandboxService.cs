@@ -120,7 +120,7 @@ public sealed class SandboxService
     public static readonly IReadOnlyList<string> ExtraFileExtensions = new[]
     {
         ".rvt", ".rfa", ".rte", ".rft", ".txt", ".csv", ".tsv", ".xlsx", ".xls", ".json", ".xml", ".yaml", ".yml",
-        ".ifc", ".dwg", ".dxf", ".dgn", ".sat", ".skp", ".nwc", ".nwd", ".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
+        ".ifc", ".ifczip", ".ifcxml", ".dwg", ".dxf", ".dgn", ".sat", ".skp", ".nwc", ".nwd", ".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
     };
 
     private static readonly Regex RunIdPattern = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);

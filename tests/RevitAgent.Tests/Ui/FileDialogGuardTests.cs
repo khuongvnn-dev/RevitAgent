@@ -137,6 +137,12 @@ public sealed class FileDialogGuardTests
             Assert.Equal(GatewayErrorCodes.SandboxViolation, Try("Open", Path.Combine(@"D:\Projects", original), Press(ControlTypes.Button, "1")));
         }
 
+        foreach (var ifc in new[] { "House.ifc", "House.IFCZIP", "House.ifcxml", "House.ifc." }) // Revit writes files beside it
+        {
+            Assert.Equal(GatewayErrorCodes.SandboxViolation, Try("Open", Outside(ifc), Press(ControlTypes.Button, "1")));
+            Assert.Null(Try("Open", InRun(ifc), Press(ControlTypes.Button, "1")));
+        }
+
         foreach (var script in new[] { "run.py", "graph.dyn", "addin.dll", "a.lnk", "x.cmd" })
         {
             Assert.Equal(GatewayErrorCodes.PermissionDenied, Try("Open", Outside(script), Press(ControlTypes.Button, "1")));
