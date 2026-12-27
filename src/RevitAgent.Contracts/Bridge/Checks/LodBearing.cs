@@ -198,7 +198,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         }
 
         /// <summary>Square to a member, in the upright plane through it; null for one that stands upright, which has no upper side.</summary>
-        private static P3? Upward(P3 way) => Math.Abs(way.Z) > 0.95 ? (P3?)null : (Up - (way * way.Z)).Unit();
+        internal static P3? Upward(P3 way) => Math.Abs(way.Z) > 0.95 ? (P3?)null : (Up - (way * way.Z)).Unit();
     }
 
     /// <summary>The rules of 350 for a stair, measured on one run and its neighbours.</summary>

@@ -35,6 +35,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string InRoom = "in_room";
         public const string ClashFree = "clash_free";
         public const string BarInHost = "bar_in_host";
+        public const string RunSupport = "run_support";
 
         public const string Undefined = "This check defines no 350 for these kinds: what LOD 350 asks of them (clear zones, stakes, points of the ground) no rule here measures, or nothing says what the thing is. They stay at 300 and are not passed.";
 
@@ -46,6 +47,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Their other rules of 350 (connected, joints, in_wall) are measured for all kinds alike.</summary>
         private static readonly string[] Coordinated = { ClashFree };
+        private static readonly string[] Run = { RunSupport, ClashFree };
 
         private static readonly Dictionary<string, string[]> Asked = new Dictionary<string, string[]>
         {
@@ -58,10 +60,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "OST_Roofs", new[] { Carried, Openings, ClashFree } },
             { "OST_Ceilings", new[] { Suspension, Openings, ClashFree } },
             { "OST_Doors", Coordinated }, { "OST_Windows", Coordinated },
-            { "OST_PipeCurves", Coordinated }, { "OST_FlexPipeCurves", Coordinated }, { "OST_PipeFitting", Coordinated }, { "OST_PipeAccessory", Coordinated },
-            { "OST_DuctCurves", Coordinated }, { "OST_FlexDuctCurves", Coordinated }, { "OST_DuctFitting", Coordinated }, { "OST_DuctAccessory", Coordinated },
-            { "OST_CableTray", Coordinated }, { "OST_CableTrayFitting", Coordinated }, { "OST_Conduit", Coordinated }, { "OST_ConduitFitting", Coordinated },
-            { "OST_FabricationPipework", Coordinated }, { "OST_FabricationDuctwork", Coordinated }, { "OST_FabricationContainment", Coordinated },
+            { "OST_PipeCurves", Run }, { "OST_FlexPipeCurves", Run }, { "OST_PipeFitting", Coordinated }, { "OST_PipeAccessory", Coordinated },
+            { "OST_DuctCurves", Run }, { "OST_FlexDuctCurves", Run }, { "OST_DuctFitting", Coordinated }, { "OST_DuctAccessory", Coordinated },
+            { "OST_CableTray", Run }, { "OST_CableTrayFitting", Coordinated }, { "OST_Conduit", Run }, { "OST_ConduitFitting", Coordinated },
+            { "OST_FabricationPipework", Run }, { "OST_FabricationDuctwork", Run }, { "OST_FabricationContainment", Run },
             { "OST_Stairs", Stair }, { "OST_StairsRuns", Stair }, { "OST_StairsLandings", Stair }, { "OST_StairsSupports", Stair }, { "OST_StairsStringerCarriage", Stair },
             { "OST_StairsRailing", new[] { Supported } }, { "OST_RailingTopRail", new[] { Supported } }, { "OST_RailingHandRail", new[] { Supported } }, { "OST_RailingSupport", new[] { Supported } },
             { "OST_Rebar", new[] { BarInHost } },

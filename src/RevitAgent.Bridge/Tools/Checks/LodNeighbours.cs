@@ -19,7 +19,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFraming", "OST_StructuralTruss", "OST_StructuralFoundation", "OST_StructConnections",
             "OST_StairsRuns", "OST_StairsLandings", "OST_Ramps", "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads",
             "OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_SpecialityEquipment", "OST_FoodServiceEquipment", "OST_MedicalEquipment", "OST_MechanicalEquipment", "OST_ElectricalEquipment",
-            "OST_PipeAccessory", "OST_DuctAccessory", "OST_GenericModel", "OST_Site", "OST_Doors", "OST_Windows",
+            "OST_PipeAccessory", "OST_DuctAccessory", "OST_FabricationHangers", "OST_GenericModel", "OST_Site", "OST_Doors", "OST_Windows",
         };
 
         /// <summary>A beam may lie this far beside the line it was placed on.</summary>
@@ -127,6 +127,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 : new List<Element> { e };
             return Together(parts.Select(p => HostSolids.Mesh(source, p)));
         }
+
+        /// <summary>A run and each insulation or lining of it.</summary>
+        public static List<TriMesh> SurfacesOf(ModelSource source, Element run) => Covers(source, run).Concat(new[] { run }).Select(e => HostSolids.Mesh(source, e)).ToList();
 
         public static TriMesh Together(IEnumerable<TriMesh> parts)
         {

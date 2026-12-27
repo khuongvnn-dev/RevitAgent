@@ -6,6 +6,8 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Architecture;
     using Autodesk.Revit.DB.Electrical;
+    using Autodesk.Revit.DB.Mechanical;
+    using Autodesk.Revit.DB.Plumbing;
     using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Mep;
@@ -33,6 +35,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFraming", "OST_StructuralTruss", "OST_StructuralFoundation", "OST_Stairs", "OST_StructConnections",
         };
 
+        private static readonly HashSet<string> Embedding = new HashSet<string> { "OST_Walls", "OST_Floors", "OST_Roofs", "OST_StructuralFoundation" };
+        private static readonly HashSet<string> Grounds = new HashSet<string> { "OST_Topography", "OST_Toposolid" };
         private static readonly HashSet<string> Slabs = new HashSet<string> { "OST_Floors", "OST_Roofs", "OST_Ceilings" };
         private static readonly HashSet<string> Standing = new HashSet<string> { "OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_SpecialityEquipment", "OST_FoodServiceEquipment", "OST_MedicalEquipment", "OST_Site" };
 
@@ -61,6 +65,11 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>Pairs of bodies that clash_free compared, and what near them has no body.</summary>
         public (int Tested, SortedSet<long> WithoutSolid, SortedSet<long> HostNotCut) Compared => (_pairs.Tested, _pairs.WithoutSolid, _pairs.HostNotCut);
+
+        /// <summary>Runs that run_support was not asked of, by reason, and how many it was.</summary>
+        public SortedDictionary<string, int> RunsNotAsked { get; } = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        public int RunsAsked { get; private set; }
 
         /// <summary>Fills the answers of the element, and says where one is no.</summary>
         /// <param name="why">Rule and place, only for what fails.</param>
@@ -139,6 +148,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                     return s.Tell("run", Contacts.Nearest(s.Mesh, _near.RunsNear(s.Element, s.Box)), Contacts.Touch);
                 case LodQuestions.HangsOn:
                     return s.Tell("structure", Contacts.Nearest(s.Mesh, s.Near.Where(n => Structure.Contains(n.Category))), Contacts.Touch);
+                case LodQuestions.RunSupport:
+                    return RunSupport(s);
                 case LodQuestions.SleeveFits:
                     return SleeveFits(s);
                 case LodQuestions.Supported:
@@ -197,6 +208,110 @@ namespace RevitAgent.Bridge.Tools.Checks
             return passes.IsLate ? s.Unknown(Late) : passes.Told.WhyNotChecked(id) is { } reason ? s.Unknown("a way through it is not clear: " + reason)
                 : passes.Unclear.TryGetValue(id, out var unclear) ? s.Unknown(unclear)
                 : passes.NotFollowed.Count > 0 && LodOpenings.NotFollowed(s.Mesh, passes.NotFollowed) is { } run2 ? s.Unknown(run2) : passes.Open.Contains(id) ? LodAnswer.Yes : LodAnswer.NotForThis;
+        }
+
+        /// <summary>What carries a horizontal run, on it or on the next part near its ends.</summary>
+        private LodAnswer RunSupport(Subject s)
+        {
+            LodAnswer Not(string reason)
+            {
+                RunsNotAsked[reason] = RunsNotAsked.TryGetValue(reason, out var count) ? count + 1 : 1;
+                return LodAnswer.NotForThis;
+            }
+
+            if (s.Element is FabricationPart part && !part.IsAStraight())
+            {
+                return LodAnswer.NotForThis; // a fitting
+            }
+
+            var axis = AxisOf(s.Element);
+            if (axis == null && s.Element is not (FlexPipe or FlexDuct))
+            {
+                return s.Unknown("it has no straight axis with two ends");
+            }
+
+            var (from, to) = axis ?? default;
+            if (LodSupports.NotAsked(axis != null, from, to) is { } reason)
+            {
+                return Not(reason);
+            }
+
+            if (s.Mesh.Count == 0)
+            {
+                return s.Unknown(NoSolid);
+            }
+
+            if (LodSupports.Free(from, to, s.Near.Where(n => Embedding.Contains(n.Category))) < LodSupports.Long - Contacts.Touch || IsInGround(s, from, to))
+            {
+                return Not(LodSupports.Embedded);
+            }
+
+            RunsAsked++;
+            var surfaces = LodNeighbours.SurfacesOf(_own, s.Element);
+            var held = LodSupports.Held(surfaces, from, to, Carriers(s.Element, _near.Near(s.Element, s.Mesh.Around ?? s.Box))); // around its insulation
+            if (held.Gap > Contacts.Touch)
+            {
+                foreach (var (end, on) in new[] { (from, (from - to).Unit()), (to, (to - from).Unit()) })
+                {
+                    if (NextTo(s.Element, end, on, surfaces) is { } next)
+                    {
+                        held = next;
+                        break;
+                    }
+                }
+            }
+
+            return s.Tell("underside", held, Contacts.Touch);
+        }
+
+        /// <summary>What carries the next part of the same run within 500 mm of an end; null when nothing does.</summary>
+        private Contact? NextTo(Element run, P3 end, P3 on, List<TriMesh> surfaces)
+        {
+            var reach = new Box(end, end).Grown(LodSupports.NextTo);
+            foreach (var next in _run.Graph.Others(Ids.Of(run.Id)).Select(id => _run.Doc.GetElement(Ids.Make(id))).Where(e => e != null && _own.BoxOf(e) is { } box && box.Overlaps(reach)))
+            {
+                var axis = AxisOf(next);
+                if (axis == null && next is FlexPipe or FlexDuct)
+                {
+                    continue;
+                }
+
+                var side = on.Cross(new P3(0, 0, 1)).Unit();
+                var (left, right) = Contacts.Extent(surfaces[surfaces.Count - 1], side);
+                var stretch = axis is { } line ? LodSupports.Within(line.From, line.To, end) : (end, end + (on * LodSupports.NextTo));
+                if (stretch is { } near && LodSupports.Held(LodNeighbours.SurfacesOf(_own, next), near.Item1, near.Item2, Carriers(next, _near.Near(next, reach)), axis == null ? right - left : null) is var held && held.Gap <= Contacts.Touch)
+                {
+                    return held;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Without what the run is connected to: a pump at its end is no support.</summary>
+        private List<Neighbour> Carriers(Element run, IEnumerable<Neighbour> near) => near.Where(n =>
+        {
+            var (source, e) = _near.Of(n);
+            var symbol = (e as FamilyInstance)?.Symbol;
+            return LodSupports.MayCarry(n.Category, symbol?.FamilyName, symbol?.Name, _near.IsHanger(n)) && (source.Link != null || !_run.Graph.AreJoined(Ids.Of(run.Id), Ids.Of(e.Id)));
+        }).ToList();
+
+        private bool IsInGround(Subject s, P3 from, P3 to)
+        {
+            var wide = new Box(s.Box.Min - new P3(0, 0, LodSupports.Storey), s.Box.Max + new P3(0, 0, 1000));
+            var near = _near.Near(s.Element, wide, 0);
+            return LodSupports.IsInGround(from, to, near.Where(n => Grounds.Contains(n.Category)).ToList(), near.Where(n => n.Category is "OST_Floors" or "OST_StructuralFoundation").ToList());
+        }
+
+        private (P3 From, P3 To)? AxisOf(Element e)
+        {
+            if (e is FabricationPart part)
+            {
+                var ends = part.IsAStraight() ? MepReader.Ends(part) : new List<Connector>();
+                return ends.Count == 2 ? (_own.Point(ends[0].Origin), _own.Point(ends[1].Origin)) : null;
+            }
+
+            return e is MEPCurve and not (FlexPipe or FlexDuct) && e.Location is LocationCurve { Curve: Line { IsBound: true } line } ? (_own.Point(line.GetEndPoint(0)), _own.Point(line.GetEndPoint(1))) : null;
         }
 
         private LodAnswer SleeveFits(Subject s)

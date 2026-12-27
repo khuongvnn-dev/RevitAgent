@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Mechanical;
     using Autodesk.Revit.DB.Plumbing;
+    using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
@@ -144,6 +145,20 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Notes.Add("no_350_defined: " + LodQuestions.Undefined);
             }
 
+            var bars = new LodBarTally();
+            foreach (var bar in run.Elements.Where(e => e is Rebar or RebarInSystem or RebarContainer).Where(e => !CheckRun.IsBody(e)))
+            {
+                var (facts, why, unmeasured) = (new LodFacts(), new List<string>(), new Dictionary<string, string>());
+                measures.Fill(bar, "OST_Rebar", facts, why, unmeasured);
+                bars.Add(Ids.Of(bar.Id), facts.Measured[LodQuestions.BarInHost], why, unmeasured.TryGetValue(LodQuestions.BarInHost, out var reason) ? reason : null);
+            }
+
+            if (bars.Sets > 0)
+            {
+                result.Summary["bars"] = bars.ToWire();
+                result.Notes.Add(LodBarTally.Note);
+            }
+
             if (measures.Clock.Used.Count > 0)
             {
                 var seconds = new WireObject();
@@ -153,6 +168,18 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 result.Summary["seconds_by_rule"] = seconds;
+            }
+
+            if (measures.RunsAsked + measures.RunsNotAsked.Count > 0)
+            {
+                var not = new WireObject();
+                foreach (var reason in measures.RunsNotAsked)
+                {
+                    not[reason.Key] = reason.Value;
+                }
+
+                result.Summary["run_support"] = new WireObject { { "asked", measures.RunsAsked }, { "not_asked", not.Count > 0 ? not : null } };
+                result.Notes.Add(LodSupports.Note);
             }
 
             if (measures.Clock.Used.ContainsKey(LodQuestions.ClashFree))
