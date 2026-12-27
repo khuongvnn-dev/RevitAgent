@@ -85,7 +85,7 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 **The main window of Revit** has its own order, because each question to a busy Revit takes 0.2 to 0.4 s: first the tabs of the ribbon,
 then the panels of the active tab, then the rest for at most 12 s. The header says `ribbon {tabs, active}`. Pictures and texts inside
 buttons are left away. Docked panes (Properties, Project Browser, panes of add-ins), trees, tables and lists can be huge: each gets one
-line with `- not read`, and `left_out` lists them; `ui_snapshot ref=…` reads one. `interactive_only=false` reads them too, at the end.
+line with `- not read`, and `left_out` lists them; `ui_snapshot ref=…` reads one. `interactive_only=false` reads them too, after the ribbon.
 `id=…` without `index`, and `ui_find`, search the window in the same order.
 
 ## 5. Tools

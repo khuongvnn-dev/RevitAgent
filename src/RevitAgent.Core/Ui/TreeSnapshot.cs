@@ -68,7 +68,7 @@ public sealed class SnapshotResult
     public int LabelsSkipped { get; set; }
 
     /// <summary>With <see cref="SnapshotOptions.RibbonFirst"/>: how many tabs the ribbon has (0 = it was not found) and which one is active.</summary>
-    public (int Tabs, string? Active)? Ribbon { get; set; }
+    public (int Tabs, string? Active, bool Complete)? Ribbon { get; set; }
 
     /// <summary>What was named and not read, each with the ref that reads it.</summary>
     public List<string> LeftOut { get; } = new();
@@ -570,7 +570,7 @@ public static class TreeSnapshot
             walk.Run(cancellationToken: _ct);
             _r.Visited = walk.Visited;
             _r.RoundTrips += walk.Trips;
-            _r.Ribbon = (walk.Tabs.Count, walk.ActivePanel is { } panel ? ActiveTab(panel.Facts) : null);
+            _r.Ribbon = (walk.Tabs.Count, walk.ActivePanel is { } panel ? ActiveTab(panel.Facts) : null, walk.RibbonRead);
 
             var inside = Emit(window.Element, window, 0);
             var written = new HashSet<WalkNode<UiNode>>();

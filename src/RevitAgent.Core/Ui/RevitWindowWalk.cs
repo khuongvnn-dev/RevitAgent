@@ -33,6 +33,7 @@ public sealed class WalkNode<T>
         (Item, Facts, Parent) = (item, facts, parent);
         Path = parent is null ? [] : [.. parent.Path, index];
         InPanel = parent?.InPanel == true || RevitWindowWalk.IsActivePanel(facts);
+        InPane = parent?.InPane == true || RevitWindowWalk.IsLeftOut(facts);
     }
 
     public T Item { get; }
@@ -45,6 +46,9 @@ public sealed class WalkNode<T>
     public int[] Path { get; }
 
     public bool InPanel { get; }
+
+    /// <summary>In a docked pane, a tree, a list or a table.</summary>
+    public bool InPane { get; }
 
     public List<WalkNode<T>> Children { get; } = [];
 
@@ -148,7 +152,6 @@ public sealed class RevitWindowWalk<T>
     private readonly Func<T, string?> _title;
     private readonly Func<TimeSpan> _clock;
     private readonly List<WalkNode<T>> _pending = [];
-    private readonly List<WalkNode<T>> _panes = [];
     private readonly List<WalkNode<T>> _leaves = [];
     private Func<WalkNode<T>, bool>? _stopAt;
     private TimeSpan? _restSince;
@@ -171,7 +174,10 @@ public sealed class RevitWindowWalk<T>
     /// <summary>For what is left once the ribbon is read.</summary>
     public TimeSpan RestBudget { get; init; } = TimeSpan.FromSeconds(12);
 
-    /// <summary>Then the panes and what is in the buttons too, at the end (a search, or a snapshot of everything).</summary>
+    /// <summary>
+    /// The panes too, after the ribbon and in their place in the window, and at the end what is in the buttons (a search, or a snapshot of
+    /// everything).
+    /// </summary>
     public bool Everything { get; init; }
 
     public bool IncludeOffscreen { get; init; }
@@ -190,6 +196,9 @@ public sealed class RevitWindowWalk<T>
     public int Trips { get; private set; }
 
     public int Visited { get; private set; } = 1;
+
+    /// <summary>The tabs and the whole active panel are there.</summary>
+    public bool RibbonRead => Tabs.Count > 0 && _restSince is not null;
 
     /// <summary>The time was up before everything was read.</summary>
     public bool TimedOut { get; private set; }
@@ -223,19 +232,19 @@ public sealed class RevitWindowWalk<T>
     {
         if (_pending.Count == 0 && Everything)
         {
-            var later = _panes.Count > 0 ? _panes : _leaves;
-            _pending.AddRange(later);
-            later.Clear();
+            _pending.AddRange(_leaves);
+            _leaves.Clear();
         }
 
         if (_pending.Count == 0)
         {
+            _restSince ??= _clock();
             return null;
         }
 
         if (Tabs.Count == 0 && Trips < TripsToFindRibbon)
         {
-            return _pending.MinBy(n => (RevitWindowWalk.RibbonRank(n.Facts), n.Turn, n.Path), ByRank);
+            return _pending.MinBy(n => (n.InPane ? 3 : RevitWindowWalk.RibbonRank(n.Facts), n.Turn, n.Path), ByRank);
         }
 
         if (_pending.Where(n => n.InPanel).MinBy(n => n.Path, ByPath) is { } inPanel)
@@ -294,10 +303,13 @@ public sealed class RevitWindowWalk<T>
             {
                 child.State = WalkState.TooDeep;
             }
-            else if (RevitWindowWalk.IsLeftOut(facts) && !IsBelowPane(node))
+            else if (RevitWindowWalk.IsLeftOut(facts) && !Everything)
             {
                 child.State = WalkState.LeftOut;
-                (Everything ? _panes : NeedsTitle(facts) ? _pending : null)?.Add(child);
+                if (NeedsTitle(facts))
+                {
+                    _pending.Add(child);
+                }
             }
             else
             {
@@ -364,19 +376,6 @@ public sealed class RevitWindowWalk<T>
     }
 
     private static bool NeedsTitle(WalkFacts f) => RevitWindowWalk.IsDockedPane(f) && (f.Name.Length == 0 || f.Name.Contains("LayoutAnchorable", StringComparison.Ordinal));
-
-    private static bool IsBelowPane(WalkNode<T>? node)
-    {
-        for (; node is not null; node = node.Parent)
-        {
-            if (RevitWindowWalk.IsLeftOut(node.Facts))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>Sorts by place in the window; a parent comes before what is in it.</summary>
     public static readonly IComparer<int[]> ByPath = Comparer<int[]>.Create((a, b) =>

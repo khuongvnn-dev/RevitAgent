@@ -590,7 +590,7 @@ public sealed class UiAutomationService : IDisposable
             }
 
             var sel = Selector.Parse(string.Join(";", parts));
-            var found = ElementSearch.Find(op.Core, op.Core.FromHandle(window.Hwnd), sel, 2, TimeSpan.FromSeconds(3), op.Token);
+            var found = ElementSearch.Find(op.Core, op.Core.FromHandle(window.Hwnd), sel, 2, TimeSpan.FromSeconds(3), op.Token, ribbonFirst: sel.Id is not null && RibbonFirst(window, sel));
             if (found.Matches.Count == 1)
             {
                 op.Notes.Add($"ref {reference} was re-created by the app; matched it uniquely by type+id+name");
@@ -639,7 +639,7 @@ public sealed class UiAutomationService : IDisposable
         }
 
         var csel = Selector.Parse(container);
-        var hits = ElementSearch.Find(op.Core, root, csel, csel.Index + 1, TimeSpan.FromSeconds(10), op.Token);
+        var hits = ElementSearch.Find(op.Core, root, csel, csel.Index + 1, TimeSpan.FromSeconds(10), op.Token, ribbonFirst: csel is { Id: not null, HasIndex: false } && RibbonFirst(window, csel));
         if (hits.Matches.Count <= csel.Index)
         {
             throw GatewayException.NotFound($"Container '{container}' (in=) not found in window \"{UiText.Clip(window.Title, 60)}\".");

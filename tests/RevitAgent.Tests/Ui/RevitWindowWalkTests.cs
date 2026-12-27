@@ -176,6 +176,17 @@ public class RevitWindowWalkTests
     }
 
     [Fact]
+    public void ASearchInADockedPane_WaitsOnlyForTheRibbon()
+    {
+        var app = new Application();
+        WalkNode<Element>? hit = null;
+        app.Walk(Window(), everything: true).Run(n => (hit = n.Item.Name == "row 3" ? n : hit) is not null);
+
+        Assert.NotNull(hit);
+        Assert.InRange(app.Trips, 1, 12);
+    }
+
+    [Fact]
     public void ASearch_ReachesThePanes_AndWhatIsInAButton_AtTheEnd()
     {
         var found = new List<WalkNode<Element>>();

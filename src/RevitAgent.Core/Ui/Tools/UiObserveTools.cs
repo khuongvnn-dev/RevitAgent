@@ -151,7 +151,7 @@ public sealed class UiSnapshotTool : UiToolBase
             if (snap.Truncated)
             {
                 sb.AppendLine(snap.TimedOut
-                    ? $"# TRUNCATED after {snap.ElapsedMs / 1000}s — {(snap.Ribbon is { Tabs: > 0 } ? "the ribbon is complete, the rest is not; " : string.Empty)}snapshot a subtree (ref/selector) or a smaller window"
+                    ? $"# TRUNCATED after {snap.ElapsedMs / 1000}s — {(snap.Ribbon is { Complete: true } ? "the ribbon is complete, the rest is not; " : string.Empty)}snapshot a subtree (ref/selector) or a smaller window"
                     : $"# TRUNCATED at {snap.RefNodes.Count} nodes — use interactive_only, snapshot a subtree ref, or raise max_nodes");
             }
 
