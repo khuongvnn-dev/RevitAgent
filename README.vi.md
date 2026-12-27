@@ -40,7 +40,7 @@ Các việc này cần có Bridge. Mọi thay đổi nằm trên bản sao sandb
 
 **Chưa làm được:** không tool nào tạo được hệ công tắc (switch system, vì Revit API không cho), dây điện, cốt thép hay liên kết thép. Cốt thép chỉ làm được ở mức Tự động, bằng script do AI tự viết. Ở mức An toàn, AI dừng lại và nói rõ thiếu gì (xem [Nguyên tắc an toàn](#nguyên-tắc-an-toàn), mục 5).
 
-Mới chạy thử trực tiếp trên Revit 2024. Mạch điện, giá treo dùng chung và các quy tắc đo của LOD 350 còn mới, gần như chưa được thử.
+Mới chạy thử trực tiếp trên Revit 2024. Mạch điện, giá treo dùng chung, thứ tự nối khối và các quy tắc đo của LOD 350 còn mới: đến nay chỉ mới thử trên các dự án thử và một ngôi nhà mẫu.
 
 ## Cách hoạt động
 

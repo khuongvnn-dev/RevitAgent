@@ -38,7 +38,7 @@ This needs the Bridge. Changes go to sandbox copies. A check only reads, so it a
 
 **What it cannot do:** no tool makes switch systems (the Revit API cannot), wires, reinforcement or steel connections. Reinforcement is possible only in level Auto, with a script that the AI writes itself. In level Safe the AI stops and says what is missing (see [Safety principles](#safety-principles), 5).
 
-Live trials were on Revit 2024 only. Circuits, shared hangers and the measured rules of LOD 350 are new and hardly tried yet.
+Live trials were on Revit 2024 only. Circuits, shared hangers, join order and the measured rules of LOD 350 are new: tried in test projects and on one sample house so far.
 
 ## How it works
 
