@@ -454,6 +454,11 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var asked = Full(points[i]);
                     var near = at.Select(Full).OrderBy(p => Comparison.Distance(asked, p, ways)).FirstOrDefault();
+                    if (c.Design != null && c.Place.Given is { } given && at.Any(p => FaceNear.StandsThere(ModelSource.Of(given[i]), ModelSource.Of(p), c.HasHeight)))
+                    {
+                        continue;
+                    }
+
                     check.Point(points.Count == 1 ? "point" : i == 0 ? "start" : "end", asked, near, ways);
                 }
             }

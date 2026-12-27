@@ -79,6 +79,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The point that was asked and the one on the face of its host, when the face does not explain how far they are from each other.</summary>
         public (XYZ Asked, XYZ Got, string Why)? Moved { get; set; }
 
+        /// <summary>In the check of a design: the points as they were given, before they were put on a face.</summary>
+        public List<XYZ>? Given { get; set; }
+
         /// <summary>The normal of the face a family was put on.</summary>
         public XYZ? Normal { get; set; }
 

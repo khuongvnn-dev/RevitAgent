@@ -152,15 +152,13 @@ namespace RevitAgent.Bridge.Tools
             for (var i = 0; i < points.Count; i++)
             {
                 var normal = face.ComputeNormal(hits[i].UVPoint);
-                var axis = (host.Location as LocationCurve)?.Curve;
-                var along = host is Wall && axis?.Project(CreateModelKinds.At(points[i], axis.GetEndPoint(0).Z)) is { } foot ? axis.ComputeDerivatives(foot.Parameter, false).BasisX.Normalize() : null;
-                var isBroad = host is Wall ? along == null || Math.Abs(normal.DotProduct(along)) < 0.5 : Math.Abs(normal.Z) > 0.1;
+                var isBroad = IsBroad(host, points[i], normal);
                 if (!(host is Wall) && isBroad && !hasHeight)
                 {
                     continue; // the ceiling gives the height, nobody asked for another
                 }
 
-                var near = new FaceNear(host is Wall, (points[i] - hits[i].XYZPoint).DotProduct(normal), host is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0);
+                var near = new FaceNear(host is Wall, (points[i] - hits[i].XYZPoint).DotProduct(normal), Thickness(host));
                 if (!near.Explains(isBroad))
                 {
                     var by = CreateModelKinds.Num(item, hits[i].Distance);
@@ -172,6 +170,59 @@ namespace RevitAgent.Bridge.Tools
 
             return null;
         }
+
+        /// <summary>
+        /// Where a family of a design stands on this host in a finished model. The family itself, or another one, can have cut the face away at its
+        /// point: then the plane of the face counts and not the side of the hole.
+        /// </summary>
+        public static List<XYZ> OnFace(CreateItem item, Element host, List<XYZ> points)
+        {
+            var nearest = CreateModelKinds.NearestFace(item.Faces, host, points, item.Place.Flat);
+            if (nearest is { } found && Moved(item, host, points, found.Face, found.Hits) == null)
+            {
+                return found.Hits.Select(h => h.XYZPoint).ToList();
+            }
+
+            var planes = points.Select(p => OnPlane(item, host, p)).ToList();
+            if (nearest == null && planes.Contains(null))
+            {
+                CreateModelKinds.FaceAt(item, host, points); // says why there is no face
+            }
+
+            return points.Select((p, i) => planes[i] ?? p).ToList();
+        }
+
+        /// <summary>The point on the plane of the nearest broad side of the host, whether the face is there or cut away; null when none is near.</summary>
+        private static XYZ? OnPlane(CreateItem item, Element host, XYZ point)
+        {
+            var found = new List<(FaceNear Face, P3 Foot)>();
+            foreach (var face in item.Faces.Of(host).OfType<PlanarFace>().Where(f => IsBroad(host, point, f.FaceNormal)))
+            {
+                var outline = face.GetBoundingBox();
+                if (FaceNear.OnPlane(
+                    ModelSource.Of(point), ModelSource.Of(face.Origin), ModelSource.Of(face.FaceNormal), ModelSource.Of(face.XVector), ModelSource.Of(face.YVector), (outline.Min.U, outline.Min.V), (outline.Max.U, outline.Max.V)) is { } at)
+                {
+                    found.Add((new FaceNear(host is Wall, at.Off, Thickness(host)), at.Foot));
+                }
+            }
+
+            var index = FaceNear.Choose(found.Select(f => f.Face).ToList(), noFloor: false);
+            return index < 0 ? null : new XYZ(found[index].Foot.X, found[index].Foot.Y, found[index].Foot.Z);
+        }
+
+        /// <summary>The broad side of a wall and not its end or the side of a hole; the upper or lower side of a floor, ceiling or roof and not its edge.</summary>
+        private static bool IsBroad(Element host, XYZ point, XYZ normal)
+        {
+            if (!(host is Wall))
+            {
+                return Math.Abs(normal.Z) > 0.1;
+            }
+
+            var axis = (host.Location as LocationCurve)?.Curve;
+            return Math.Abs(normal.Z) < 0.5 && (!(axis?.Project(CreateModelKinds.At(point, axis.GetEndPoint(0).Z)) is { } foot) || Math.Abs(normal.DotProduct(axis.ComputeDerivatives(foot.Parameter, false).BasisX.Normalize())) < 0.5);
+        }
+
+        private static double Thickness(Element host) => host is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0;
 
         /// <summary>
         /// The host as a caller knows it: Revit puts a family into a member of a stacked wall, which is told as the stacked wall itself unless the
