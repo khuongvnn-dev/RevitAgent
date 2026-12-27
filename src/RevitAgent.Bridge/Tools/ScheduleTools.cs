@@ -124,7 +124,7 @@ namespace RevitAgent.Bridge.Tools
         {
             if (NetworkCalculation.IsLate(schedule.Document) && Calculated(schedule.Document, schedule.Definition) is { Count: > 0 } late)
             {
-                throw NetworkCalculation.NotNow("The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole.");
+                throw NetworkCalculation.NotNow(schedule.Document, "The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole.");
             }
         }
 

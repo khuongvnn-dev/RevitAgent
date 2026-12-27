@@ -150,8 +150,10 @@ answers at once, on the main thread only. So:
 - **Calls wait for the end.** `Contracts/Bridge/Mep/QuietRules.cs` has the rule of each tool, `QuietWork.cs` the wait: the call asks on Revit's thread, gives
   the thread back and asks again every 400 ms, 90 s at most and never more than two thirds of its `timeout_sec`; the gateway gives these tools 90 s more. It
   counts as not started meanwhile and can be cancelled. An edit (`Must`) that sees no end is answered with BUSY and does not start. `doc_save`, `doc_close`,
-  `doc_export`, `view_activate`, `view_export_image` and `selection_set` (`Before`) go on then. A read (`OnDemand`) is not delayed unless it comes to a calculated
+  `doc_export`, `view_activate`, `view_export_image` and `selection_set` (`Before`) go on then; only IFC, which needs a transaction, is BUSY. A read (`OnDemand`) is not delayed unless it comes to a calculated
   value; then it ends, waits and runs again from its start. The log has every wait, the answer those over 3 s: `waited`.
+  A call stays with the document that it found first (`CallTarget.cs`): when another one is active or in its place later, it ends with CONFLICT and did not run.
+  A value of any other document, a link or a file that `family_read` opened, is never waited for.
 - **Nobody asks too early.** No code of the Bridge names a result (`CalculatedFlowGuardTests` scans the source), and when a caller does,
   `Tools/NetworkCalculation.cs` decides: not inside a transaction, not after a change of the same call, not while Revit calculates. That matters when the wait
   saw no end. It is decided by the name: `get_Parameter` already waits, before anybody asks for the value. So `ParameterReader` then neither looks up a display

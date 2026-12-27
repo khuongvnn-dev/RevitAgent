@@ -65,6 +65,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return true;
             });
 
+            // Asked before the pairs are compared, because a call that waits for the calculation does everything again.
+            bool Unread(Thing t) => t.Element is FamilyInstance && NetworkCalculation.Avoids(t.Element);
+            var late = Enumerable.Range(0, first.Count).Any(i => pairs[i].Count > 0 && (Unread(first[i]) || pairs[i].Any(j => Unread(second[j])))) ? NetworkCalculation.Short(run.Doc) : null;
+
             var sleeves = Sleeves(run, first.Concat(second), result);
             var standing = new List<(string Sleeve, string Host, bool? Uncut)>();
             var found = new List<((string A, string B) Keys, ClashPlace Place)>();
@@ -129,9 +133,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Notes.Add("A free zone is a solid that a family draws for space to keep free, not the thing itself ('free_zone' says how it was known). Something in it is a finding apart from the clashes; two free zones that share space are listed last and are no problem by themselves.");
             }
 
-            if (groups.Count > 0 && first.Concat(second).Any(t => t.Element is FamilyInstance && NetworkCalculation.Avoids(t.Element)))
+            if (groups.Count > 0 && late != null)
             {
-                result.Notes.Add("Clearances that a family has as parameters of the instance could not be read, so a free zone may be listed as a clash: " + NetworkCalculation.Short(run.Doc) + ".");
+                result.Notes.Add("Clearances that a family has as parameters of the instance could not be read, so a free zone may be listed as a clash: " + late + ".");
             }
 
             result.Notes.Add("One finding is one pair of runs with all its places. Connected, joined and hosted elements are not compared"

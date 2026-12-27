@@ -39,6 +39,7 @@ public class CalculatedFlowGuardTests
         Assert.Contains("NetworkCalculation.IsLate(schedule.Document)", Source("ScheduleTools.cs"), StringComparison.Ordinal);
         Assert.Contains("NetworkCalculation.BeginCall(", Source("RevitExecutor.cs"), StringComparison.Ordinal);
         Assert.Contains("app => NetworkCalculation.Calculates(", Source("RevitExecutor.cs"), StringComparison.Ordinal);
+        Assert.Contains("target.Look(ctx.DocumentOrNull())", Source("RevitExecutor.cs"), StringComparison.Ordinal); // a call that comes again stays with its document
     }
 
     /// <summary>What has to happen when a change ends, also one that is rolled back, is in one place.</summary>
@@ -50,6 +51,33 @@ public class CalculatedFlowGuardTests
         var others = found.Where(l => Regex.IsMatch(l.Line, @"\b(t|group|transaction)\.(Commit|RollBack|Assimilate)\b") && !Regex.IsMatch(l.Line, @"\bEnd\(")).Select(l => l.File + ": " + l.Line).ToList();
         Assert.True(others.Count == 0, "End it with ModelEdit.End:\n" + string.Join('\n', others));
         Assert.All(found.Where(l => Regex.IsMatch(l.Line, @"= new Transaction(Group)?\(")), l => Assert.Matches(@"var (t|group|transaction) = ", l.Line)); // or the rule above does not see them
+    }
+
+    /// <summary>These go on when the calculation does not end (<see cref="QuietNeed.Before"/>) or never wait, so they ask again before their transaction.</summary>
+    [Fact]
+    public void ATransactionOfAToolThatIsNoEdit_AsksForQuietFirst()
+    {
+        string[] edits = ["ModelEdit.cs", "HoleCutter.cs", "ScheduleTools.cs"]; // QuietNeed.Must: they do not start otherwise
+        var found = Sources().Where(f => !edits.Contains(Path.GetFileName(f))).SelectMany(f =>
+        {
+            var lines = File.ReadAllLines(f);
+            return Enumerable.Range(0, lines.Length).Where(i => Regex.IsMatch(lines[i], @"new Transaction(Group)?\("))
+                .Select(i => (Line: Path.GetFileName(f) + ":" + (i + 1), Asks: lines[Math.Max(0, i - 3)..i].Any(l => l.Contains("NetworkCalculation.NeedsQuiet(", StringComparison.Ordinal))));
+        }).ToList();
+        Assert.Equal(3, found.Count);
+        Assert.All(found, t => Assert.True(t.Asks, t.Line + " opens a transaction without NetworkCalculation.NeedsQuiet right before it."));
+    }
+
+    /// <summary>A read that comes to a calculated value runs again from its start, so it must come there before the long work, and leave nothing behind.</summary>
+    [Fact]
+    public void ACheck_AsksBeforeItsLongWork_AndRemembersOnlyWhatTheCallerGets()
+    {
+        static void Before(string source, string first, string then) =>
+            Assert.InRange(source.IndexOf(first, StringComparison.Ordinal), 0, source.IndexOf(then, StringComparison.Ordinal) - 1);
+        Before(Source("ClashCheck.cs"), "NetworkCalculation.Short(run.Doc)", "result.StopIfOver(run.Clock)");
+        Assert.Single(Regex.Matches(Source("ClashCheck.cs"), @"NetworkCalculation\.Short\("));
+        Before(Source("ModelCheckTool.cs"), "results.Add(RunOne(", "if (!NetworkCalculation.WasNotQuiet)");
+        Before(Source("ModelCheckTool.cs"), "if (!NetworkCalculation.WasNotQuiet)", "Memory.Compare(");
     }
 
     /// <summary>Fetching a parameter already waits for the calculation, so a name goes through ParameterReader, which decides before it fetches.</summary>

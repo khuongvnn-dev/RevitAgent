@@ -271,6 +271,7 @@ namespace RevitAgent.Bridge.Tools
             return (folder, name, _) =>
             {
                 // Revit exports IFC only inside a transaction. It is always rolled back: an export must not change the model.
+                NetworkCalculation.NeedsQuiet(doc, "the transaction that an IFC export needs");
                 using (var t = new Transaction(doc, "RevitAgent: doc_export"))
                 {
                     t.Start();
