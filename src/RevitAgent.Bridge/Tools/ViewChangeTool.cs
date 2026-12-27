@@ -121,6 +121,12 @@ namespace RevitAgent.Bridge.Tools
         {
             var (rows, checks) = (new Dictionary<long, WireObject>(), new Dictionary<long, Comparison>());
             var notes = new List<(string View, string Note)>();
+            var asked = jobs.Select(j => (Ids.Of(j.View.Id), j.Asked)).ToList();
+            for (var i = 0; i < jobs.Count; i++)
+            {
+                jobs[i].Forget(LastAsked.Overruled(asked, i));
+            }
+
             foreach (var job in jobs)
             {
                 var id = Ids.Of(job.View.Id);
