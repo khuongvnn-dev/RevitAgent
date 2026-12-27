@@ -152,8 +152,9 @@ public static class ElementSearch
         UiaCore core, IUIAutomationElement root, InsideWindow inside, Stopwatch sw, Selector selector, int need, TimeSpan budget, bool includeOffscreen, CancellationToken cancellationToken)
     {
         var window = core.ReadLive(root);
-        var source = new WindowSource(core, window, inside, () => false);
+        var source = new WindowSource(core, window, inside, () => false, skipOffscreen: !includeOffscreen);
         var found = new List<WalkNode<UiNode>>();
+        var enough = false;
         var walk = new RevitWindowWalk<UiNode>(window, WindowSource.Facts, source.Children, source.Whole, source.Title, () => sw.Elapsed)
         {
             Budget = budget,
@@ -169,11 +170,11 @@ public static class ElementSearch
                     found.Add(n);
                 }
 
-                return found.Count(f => !f.Facts.Offscreen) >= need;
+                return enough = found.Count(f => !f.Facts.Offscreen) >= need;
             },
             cancellationToken);
 
-        var result = new SearchResult { Visited = walk.Visited };
+        var result = new SearchResult { Visited = walk.Visited, Stopped = WhyStopped(walk, budget) };
         foreach (var match in found.OrderBy(n => n.Facts.Offscreen).ThenBy(n => n.Path, RevitWindowWalk<UiNode>.ByPath))
         {
             if (sw.Elapsed > budget)
@@ -186,20 +187,29 @@ public static class ElementSearch
             {
                 result.Matches.Add(match.Item.Element);
             }
-            catch (COMException)
+            catch (COMException ex) when (ex.HResult == UiaCore.UiaElementNotAvailable)
             {
                 // gone meanwhile
             }
+            catch (COMException)
+            {
+                result.Stopped ??= "a match did not answer"; // so the others are not the only ones
+            }
         }
 
-        if (walk.TimedOut)
+        if (enough && result.Matches.Count < need)
         {
-            result.Stopped = walk.Visited >= MaxVisited ? $"{MaxVisited}-element budget" : $"{budget.TotalSeconds:0.#}s time budget";
+            result.Stopped ??= "a match is gone, and nothing was looked for behind it";
         }
 
         result.ElapsedMs = sw.ElapsedMilliseconds;
         return result;
     }
+
+    private static string? WhyStopped<T>(RevitWindowWalk<T> walk, TimeSpan budget) =>
+        walk.TimedOut ? walk.Visited >= MaxVisited ? $"{MaxVisited}-element budget" : $"{budget.TotalSeconds:0.#}s time budget"
+        : walk.NotAnswered > 0 ? $"{walk.NotAnswered} element(s) did not say what is in them"
+        : null;
 
     /// <summary>
     /// The search in Revit's main window (<see cref="RevitWindowWalk{T}"/>). The first match it returns when it stops early is the first
@@ -233,12 +243,7 @@ public static class ElementSearch
             },
             cancellationToken);
 
-        var result = new SearchResult { Visited = walk.Visited, ElapsedMs = sw.ElapsedMilliseconds };
-        if (walk.TimedOut)
-        {
-            result.Stopped = walk.Visited >= MaxVisited ? $"{MaxVisited}-element budget" : $"{budget.TotalSeconds:0.#}s time budget";
-        }
-
+        var result = new SearchResult { Visited = walk.Visited, ElapsedMs = sw.ElapsedMilliseconds, Stopped = WhyStopped(walk, budget) };
         result.Matches.AddRange(on.Concat(off).OrderBy(n => n.Facts.Offscreen).ThenBy(n => n.Path, RevitWindowWalk<IUIAutomationElement>.ByPath).Select(n => n.Item));
         return result;
 

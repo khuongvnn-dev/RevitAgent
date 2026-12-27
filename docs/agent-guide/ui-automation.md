@@ -88,9 +88,10 @@ The same goes for a snapshot of one element in it (`ref`, `selector`), with `raw
 that uses its ref finds it in UI Automation first and reads it again.
 It has its own order: first the tabs of the ribbon,
 then the panels of the active tab, then the rest for at most 12 s. The header says `ribbon {tabs, active}`. Pictures and texts inside
-buttons are left away. Docked panes (Properties, Project Browser, panes of add-ins), trees, tables and lists can be huge: each gets one
+buttons are left away. Docked panes (Properties, Project Browser, panes of add-ins), trees, tables and lists outside the ribbon can be huge: each gets one
 line with `- not read`, and `left_out` lists them; `ui_snapshot ref=…` reads one. `interactive_only=false` reads them too, after the ribbon.
-`id=…` without `index`, and `ui_find`, search the window in the same order.
+`id=…` without `index`, and `ui_find`, search the window in the same order. With `stopped` in its answer `ui_find` did not see everything
+(no time left, or a part did not answer): there may be more matches than `count`.
 
 ## 5. Tools
 

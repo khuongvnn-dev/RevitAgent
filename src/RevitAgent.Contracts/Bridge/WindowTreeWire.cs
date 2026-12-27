@@ -93,14 +93,37 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>Control type ids of UI Automation begin here, in the order of WPF's AutomationControlType.</summary>
         public const int FirstControlType = 50000;
 
+        /// <summary>The panels of the tab that is active; the id starts with that of the tab.</summary>
+        public const string ActivePanelSuffix = "_PanelBarScrollViewer";
+
         private const int List = 50008;
+        private const int MenuBar = 50010;
+        private const int StatusBar = 50017;
+        private const int ToolBar = 50021;
         private const int Tree = 50023;
+        private const int Custom = 50025;
+        private const int Group = 50026;
         private const int DataGrid = 50028;
+        private const int Pane = 50033;
         private const int Table = 50036;
+        private const int TitleBar = 50037;
 
         /// <summary>Properties, Project Browser and the panes of add-ins are items of a tab control, next to those of the views.</summary>
         public static bool IsDockedPane(string name, string className) =>
             name.IndexOf("LayoutAnchorable", StringComparison.Ordinal) >= 0 || className.IndexOf("LayoutAnchorable", StringComparison.Ordinal) >= 0;
+
+        public static bool IsActivePanel(string id) => id.EndsWith(ActivePanelSuffix, StringComparison.Ordinal);
+
+        public static bool IsRibbon(int controlType, string id, string name, string className)
+        {
+            return Says(id) || Says(className) || (Says(name) && controlType is Pane or Custom or Group);
+
+            static bool Says(string s) => s.IndexOf("Ribbon", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>Small enough, and known to be, to ask for all that is in it at once. A list in it is read too.</summary>
+        public static bool IsReadWhole(int controlType, string id, string name, string className) =>
+            IsActivePanel(id) || IsRibbon(controlType, id, name, className) || controlType is ToolBar or StatusBar or TitleBar or MenuBar;
 
         /// <summary>Can hold thousands of elements, so it is named and not read.</summary>
         public static bool IsLeftOut(int controlType, string name, string className) =>
