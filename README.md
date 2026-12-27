@@ -10,13 +10,35 @@ Antigravity, can then observe Revit, act on it like a user, read the model to ve
 
 - **Agent-agnostic:** plain MCP over stdio; the safety rules live in the gateway, not in the client.
 - **Works with any Revit and any add-in:** a UI Automation layer needs nothing installed in Revit; an optional Bridge add-in adds API-level reads and edits and the ribbon of every add-in.
-- **Tools first, UI last:** six general tools change a model through the Revit API (set values, create, move/copy/rotate/delete, True North, save, export), all or nothing and on a sandbox copy only. The UI is for what no tool covers.
+- **Tools first, UI last:** a few general tools change a model through the Revit API (set values, create, move/copy/rotate/delete, change views, True North, new project, save, export), all or nothing and on a sandbox copy only. The UI is for what no tool covers.
+- **Connected systems:** pipes, ducts, trays and conduits with their fittings, sleeves and hangers placed by a rule, electrical circuits. See [What it can build and check](#what-it-can-build-and-check).
+- **Checks by measuring:** open ends, joints, clashes, missing openings, levels, a comparison with what was asked, and a LOD grade by its own rules.
 - **Observe, act, verify:** UI snapshots and screenshots, dialog detection, model/schedule reads to check what the UI did.
 - **Safe by default:** the tools open and edit sandbox copies only, never the original; dialogs that need a human are never answered by the AI.
 - **Scenarios and macros:** a scenario is a folder with a `scenario.yaml` run by the gateway; macros are verified recipes exposed through two tools.
 - **Record and replay:** record one AI-solved run, replay it without an AI.
-- **Small tool surface for small models:** 77 tools; the default `core` profile lists 30.
+- **Small tool surface for small models:** 78 tools; the default `core` profile lists 31.
 - **Audited:** every tool call is logged; evidence of a run goes to the run store.
+
+## What it can build and check
+
+This needs the Bridge. Changes go to sandbox copies. A check only reads, so it also works on the model you have open.
+
+| Job | What the tools do |
+|---|---|
+| New project | From a Revit template, saved in the sandbox (`doc_new`). |
+| Building | Levels, grids, walls, floors, roofs, ceilings, stairs, railings, doors, windows, rooms, openings, dimensions, tags, sheets (`model_create_elements`). `family_search` looks for a fitting family in the model, your folders and Revit's libraries. |
+| Connected MEP | Routes of pipe, duct, cable tray and conduit with elbows, tees, crosses, reducers, valves, caps and insulation. The answer names every end that stays open. |
+| Sleeves and hangers | Placed along the runs by a rule: clearance, sizes, spacing. Runs side by side can share one hanger. Without a hanger family the AI can draw a stand-in of simple shapes, named as one. |
+| Electrical circuits | Sockets, lights and equipment on a circuit of a board; a distribution system made from its voltages. Board, distribution system and elements must have the same voltage. |
+| Views | Crop, section box, scale, view template, visible categories, ends of grid lines, place on the sheet, for many views in one call (`view_change`). |
+| Schedules | Columns, filters, groups and totals, also placed on a sheet. |
+| Checks | `model_check` finds open ends, wrong joints, duplicates, clashes, runs through walls, floors and beams without an opening, and elements without a host or far from their level. It also checks your own rules and compares the model with the list it was built from. |
+| LOD | `model_check` grades elements 200, 300 or 350 by [its own rules](docs/agent-guide/tool-catalog.md#model_check). This is no certificate and does not replace the LOD specification of a contract. |
+
+**What it cannot do:** no tool makes switch systems (the Revit API cannot), wires, reinforcement or steel connections. Reinforcement is possible only in level Auto, with a script that the AI writes itself. In level Safe the AI stops and says what is missing (see [Safety principles](#safety-principles), 5).
+
+Live trials were on Revit 2024 only. Circuits, shared hangers and the measured rules of LOD 350 are new and hardly tried yet.
 
 ## How it works
 
@@ -80,8 +102,8 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `gateway_*`, `bridge_*` | gateway_get_info; bridge_status, list_installs, install, uninstall | Self-description, install the Bridge per Revit year. |
 | `revit_*` | list_installed, list_instances, launch, close, get_state, wait_ready, list_dialogs, handle_dialog | Find, start, close Revit; readiness gate; dialogs. |
 | `ui_*` | list_windows, snapshot, find, inspect, click, type, select, toggle, expand, keys, scroll, wait, expect, read_table, screenshot, run_script | Drive Revit and add-in windows. |
-| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, ... | Read the model through the Bridge. |
-| `model_*`, `project_*`, `doc_*`, `schedule_*` (changes) | model_set_values, model_create_elements, model_transform_elements, project_set_position, doc_save, doc_export, schedule_create | Change, save and export a model through the Revit API; changes only on a sandbox copy, rolled back on any error. |
+| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | doc_info, doc_open, doc_close, model_query_elements, model_get_element, model_check, schedule_read, view_export_image, ... | Read and check the model through the Bridge. |
+| `model_*`, `view_*`, `project_*`, `doc_*`, `schedule_*` (changes) | model_set_values, model_create_elements, model_transform_elements, view_change, project_set_position, doc_new, doc_save, doc_export, schedule_create | Change, save and export a model through the Revit API; changes only on a sandbox copy, rolled back on any error. |
 | `family_*` | search, load_online | Find a fitting family: open model, `.rfa` folders, model files; Autodesk's online library only if the owner switches it on. |
 | `ribbon_list_items`, `command_post` | | See and run the ribbon button of any add-in. |
 | `sandbox_*` | create_run, copy_model, list_runs | Model copy plus SHA-256 proof the original is unchanged. |
@@ -89,7 +111,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `macro_list`, `macro_run` | built-in `create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule` | Verified multi-step recipes ([macros](docs/agent-guide/macros.md)). |
 | `human_ask` | | Ask the owner on Telegram with buttons and wait. Scripts and agents without MCP use `RevitAgent.Shim.exe ask` ([guide](docs/agent-guide/README.md#ask-the-owner)). |
 
-The table lists the main groups only. All 77 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
+The table lists the main groups only. All 78 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
 
 ## Safety principles
 

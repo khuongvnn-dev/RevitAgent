@@ -87,6 +87,7 @@
       <li><a href="#bridge">2. Install the Bridge</a></li>
       <li><a href="#connect">3. Connect your AI</a></li>
       <li><a href="#first">4. Try a first job</a></li>
+      <li><a href="#abilities">What the AI can build and check</a></li>
       <li><a href="#limits">What the AI may do</a></li>
       <li><a href="#permission">When the AI needs you</a></li>
       <li><a href="#stop">Stop the AI at once</a></li>
@@ -207,6 +208,57 @@
   <p>The AI can misunderstand you or make mistakes. Check the result before you use it.</p>
 </section>
 
+<section id="abilities">
+  <h2>What the AI can build and check</h2>
+  <p>The AI needs <a href="#bridge">the Bridge</a> for this. It builds in a copy. A check only reads, so it also works in the model you have open.</p>
+  <dl class="rows">
+    <div>
+      <dt>New project</dt>
+      <dd>From a Revit template, saved in the run folder.</dd>
+    </div>
+    <div>
+      <dt>Building</dt>
+      <dd>Levels, grids, walls, floors, roofs, ceilings, stairs, railings, doors, windows, rooms, openings, dimensions and sheets. The AI can look for a fitting family in the model, in your folders and in Revit’s libraries.</dd>
+    </div>
+    <div>
+      <dt>Pipes, ducts, trays, conduits</dt>
+      <dd>As connected systems, with elbows, tees, crosses, reducers, valves and insulation. The AI is told every end that stays open.</dd>
+    </div>
+    <div>
+      <dt>Sleeves and hangers</dt>
+      <dd>Along the pipes and ducts, by a rule you give: clearance, sizes, spacing. Runs side by side can share one hanger. Without a hanger family the AI can draw a stand-in of simple shapes, which you replace later.</dd>
+    </div>
+    <div>
+      <dt>Electrical circuits</dt>
+      <dd>Sockets, lights and equipment on a circuit of a panel. The panel, its distribution system and the elements must have the same voltage.</dd>
+    </div>
+    <div>
+      <dt>Views</dt>
+      <dd>Crop, section box, scale, view template, visible categories, ends of the grid lines and the place on the sheet, for many views at once.</dd>
+    </div>
+    <div>
+      <dt>Schedules</dt>
+      <dd>With columns, filters, groups and totals, also placed on a sheet.</dd>
+    </div>
+  </dl>
+
+  <h3>Have a model checked</h3>
+  <p>The AI measures instead of judging by eye. It finds open ends, wrong joints, duplicates, clashes, pipes and ducts that go through walls, floors or beams without an opening, and elements far from their level. Send one of these sentences:</p>
+  <ul class="say">
+    <li><q>Check the open model for open pipe ends and for clashes between ducts and beams. Give me the ids of the worst ones.</q></li>
+    <li><q>Grade the elements on Level 1 of the open model by LOD and tell me what keeps them below 300.</q></li>
+  </ul>
+  <p>Revit does not react while a check runs. In a large model that can take some minutes.</p>
+  <p>LOD says how far an element is worked out. RevitAgent grades 200, 300 or 350 by <a href="https://github.com/khuongvnn-dev/RevitAgent/blob/uat/docs/agent-guide/tool-catalog.md#model_check">its own rules</a>. 300 means: the right type, material and size, at its place. 350 means: also joined to its neighbours, for example a pipe that is connected at both ends. The grade is no certificate and does not replace the LOD requirements of your contract.</p>
+
+  <h3>What it cannot do</h3>
+  <ul>
+    <li>RevitAgent has no tool for switch systems, wires, reinforcement or steel connections.</li>
+    <li>Reinforcement is possible only in <a href="#levels">level Auto</a>, with a script that the AI writes itself.</li>
+    <li>So far RevitAgent has been tried on Revit 2024 only. Circuits, shared hangers and the rules for LOD 350 are new and hardly tried yet, so check them with special care.</li>
+  </ul>
+</section>
+
 <section id="limits">
   <h2>What the AI may and may not do</h2>
   <p>RevitAgent tells two kinds of Revit apart. A <b>Revit opened for the AI</b> was opened by the AI, or by you with the button <b class="btn">Open Revit</b> in RevitAgent. A <b>Revit you opened</b> is one you started from Windows, as you always do.</p>
@@ -234,7 +286,7 @@
     <p><b>Once you allow it, the AI can click and type like a person at the keyboard.</b> It can change the open model, save over your original file, synchronize with your team’s central file or close Revit. Allow it only while you watch, or while a copy is open in that Revit.</p>
   </div>
 
-  <h3>Level Safe and level Auto</h3>
+  <h3 id="levels">Level Safe and level Auto</h3>
   <p>RevitAgent always starts in <b class="ui">Level Safe</b>: the AI uses the tools of RevitAgent only, and edits copies only. Dynamo, macros and the other script tools that RevitAgent recognises are blocked. When a function is missing, the AI has to stop and tell you.</p>
   <p>To let the AI find a way itself, also by writing and running Dynamo graphs, press <b class="btn">Switch on level Auto</b> on the page <b class="ui">Now</b> and choose 1, 4 or 12 hours. Only you can switch it on. When the time is over, or when RevitAgent restarts, level Safe comes back by itself. Press <b class="btn">Back to level Safe</b> to end it earlier.</p>
   <div class="note">
