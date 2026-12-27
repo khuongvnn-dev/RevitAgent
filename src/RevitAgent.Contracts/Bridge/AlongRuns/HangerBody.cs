@@ -118,8 +118,21 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>
         /// How far it reaches into a wall, floor or beam: how far it would have to go in the best direction to come out. Null when it is clear.
         /// </summary>
-        public double? IntoHost(P3 at, IReadOnlyList<HostFace> faces) => Deepest(p =>
+        /// <param name="structure">
+        /// Height over <paramref name="at"/> of the underside it hangs from. What a part enters only from below, at that height or less than
+        /// <see cref="Overhead.Step"/> lower, is structure too: the next slab, or the same slab in another link.
+        /// </param>
+        public double? IntoHost(P3 at, IReadOnlyList<HostFace> faces, double? structure = null) => Deepest(p =>
         {
+            if (structure is { } height)
+            {
+                var starts = Rays(p, 2).SelectMany(r => Inside(at + World(r.From), Up, faces).Where(i => Math.Min(r.End, i.OutOf) > Math.Max(r.Start, i.Into)).Select(i => i.Into)).ToList();
+                if (starts.Count > 0 && starts.All(s => s >= height - Overhead.Step - 1e-6))
+                {
+                    return null;
+                }
+            }
+
             double? least = null;
             for (var way = 0; way < 3; way++)
             {

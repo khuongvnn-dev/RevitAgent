@@ -14,7 +14,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>Half the depth of a hanger along the run: it stands beside a host, not at its very edge.</summary>
         public const double Beside = 25 / 304.8;
 
-        private const double Step = 10 / 304.8; // a host that is less than this lower than the one that carries is no obstacle: two slabs side by side
+        public const double Step = 10 / 304.8; // a host that is less than this lower than the one that carries is no obstacle: two slabs side by side
         private const double Same = 1e-6;
         private const double Level = 0.05; // faces steeper than this are met by no rod
         private const double Upright = 0.9;

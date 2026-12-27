@@ -43,6 +43,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 foreach (var e in source.Near(FloorCategories, below).Where(e => e is CeilingAndFloor)) // a footing is no floor
                 {
+                    scope.StopWhenLate();
                     if (source.BoxOf(e) is { } box)
                     {
                         _floors.Add((source, e, box));
@@ -51,6 +52,7 @@ namespace RevitAgent.Bridge.Tools
 
                 foreach (var e in source.Near(GroundCategories, around))
                 {
+                    scope.StopWhenLate();
                     if (Surface(source, e) is { Count: > 0 } mesh)
                     {
                         _grounds.Add(new GroundSurface(source.IdOf(e).ToString() ?? string.Empty, mesh));
