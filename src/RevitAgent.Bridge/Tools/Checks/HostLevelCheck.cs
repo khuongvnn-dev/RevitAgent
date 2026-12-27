@@ -63,9 +63,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 });
             }
 
-            foreach (var (wall, rank, facts) in OuterSideCheck.Run(run, levels.Select(l => l.ProjectElevation), result))
+            foreach (var (wall, facts) in OuterSideCheck.Run(run, levels.Select(l => l.ProjectElevation), result))
             {
-                Found(wall, new Finding(OuterSideText.Inside, rank) { More = facts });
+                Found(wall, new Finding(OuterSideText.Inside, 1) { More = facts });
             }
 
             foreach (var level in Fold.By(farRuns, largest: true))
