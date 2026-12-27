@@ -46,7 +46,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 result.Checked++;
                 // One finding per family, not one for each of its types: what is missing is a matter of the family.
-                var key = string.Join("|", Ids.OrNull(e.Category?.Id), (e as FamilyInstance)?.Symbol?.Family?.Id is { } family ? Ids.Of(family) : Ids.Of(e.GetTypeId()), grade.Level, string.Join(",", grade.Missing.Concat(grade.Unknown).Select(r => r.Id)), string.Join(",", requirements));
+                var key = string.Join("|", Ids.OrNull(e.Category?.Id), (e as FamilyInstance)?.Symbol?.Family?.Id is { } family ? Ids.Of(family) : Ids.Of(e.GetTypeId()), grade.Key, string.Join(",", requirements));
                 if (!groups.TryGetValue(key, out var group))
                 {
                     groups[key] = group = new Group(e, grade, requirements);

@@ -436,15 +436,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 var (depth, deep) = (0.0, (Size: common, hit.At));
-                foreach (var lump in hit.Lumps ?? new List<Solid>())
+                var goesIn = false;
+                foreach (var (lump, one, other) in hit.Lumps ?? new List<(Solid, Piece, Piece)>())
                 {
                     if (Common.BoxOf(lump) is { } box && ClashKinds.Depth(box.Corners().ToList(), Enumerable.Empty<P3>()) > Math.Max(depth, ClashKinds.Into) && DepthOf(lump, box) is var own && own > depth)
                     {
                         (depth, deep) = (own, (box.Max - box.Min, Common.MiddleOf(lump) ?? box.Middle));
                     }
+
+                    if (depth <= ClashKinds.Into && !goesIn && GoesIn(lump, one, other))
+                    {
+                        (goesIn, deep) = (true, (Common.BoxOf(lump) is { } thin ? thin.Max - thin.Min : common, Common.MiddleOf(lump) ?? hit.At));
+                    }
                 }
 
-                if (!ClashKinds.IsClash(depth, hit.Volume ?? 0, Math.Min(a.Volume, b.Volume)))
+                if (!goesIn && !ClashKinds.IsClash(depth, hit.Volume ?? 0, Math.Min(a.Volume, b.Volume)))
                 {
                     return null;
                 }
@@ -463,6 +469,21 @@ namespace RevitAgent.Bridge.Tools.Checks
                 catch (RevitException)
                 {
                     return ClashKinds.Depth(box.Corners().ToList(), Enumerable.Empty<P3>());
+                }
+            }
+
+            /// <summary>A rod or sheet of one of them goes into the other one.</summary>
+            private static bool GoesIn(Solid lump, Piece one, Piece other)
+            {
+                try
+                {
+                    var points = HostSolids.Corners(lump).Select(ModelSource.Of).ToList();
+                    var normals = lump.Faces.OfType<PlanarFace>().Select(f => ModelSource.Of(f.FaceNormal)).ToList();
+                    return ClashKinds.GoesIn(points, one.Points, normals) || ClashKinds.GoesIn(points, other.Points, normals);
+                }
+                catch (RevitException)
+                {
+                    return false; // judged by its box alone
                 }
             }
 
@@ -760,12 +781,17 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>One solid of an element, or of its insulation.</summary>
         private sealed class Piece
         {
+            private List<P3>? _points;
+
             public Piece(Solid own, Solid placed, string? part, bool isCover) => (Own, Placed, Part, IsCover) = (own, placed, part, isCover);
 
             /// <summary>In the coordinates of its own document.</summary>
             public Solid Own { get; }
 
             public Solid Placed { get; }
+
+            /// <summary>In the model; they hold all of it.</summary>
+            public List<P3> Points => _points ??= HostSolids.Corners(Placed).Select(ModelSource.Of).ToList();
 
             /// <summary>The name of its sub-category.</summary>
             public string? Part { get; }
@@ -783,10 +809,10 @@ namespace RevitAgent.Bridge.Tools.Checks
         {
             private double _biggest;
 
-            public Common(bool keepsLumps) => Lumps = keepsLumps ? new List<Solid>() : null;
+            public Common(bool keepsLumps) => Lumps = keepsLumps ? new List<(Solid, Piece, Piece)>() : null;
 
-            /// <summary>Each connected body of it.</summary>
-            public List<Solid>? Lumps { get; }
+            /// <summary>Each connected body of it, with the two solids that share it.</summary>
+            public List<(Solid Body, Piece A, Piece B)>? Lumps { get; }
 
             public double Volume { get; private set; }
 
@@ -813,7 +839,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     (_biggest, At, Around, Pieces) = (volume, MiddleOf(common) ?? around?.Middle ?? At, around, (a, b));
                 }
 
-                Lumps?.AddRange(Split(common));
+                Lumps?.AddRange(Split(common).Select(s => (s, a, b)));
                 Volume += volume; // last: when Revit fails above, nothing of this body counts
             }
 
@@ -864,7 +890,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             public Box? Whole { get; set; }
 
             /// <summary>Kept only for clash_free.</summary>
-            public List<Solid>? Lumps { get; set; }
+            public List<(Solid Body, Piece A, Piece B)>? Lumps { get; set; }
 
             /// <summary>Revit could not cut some of their solids, so there may be more.</summary>
             public bool IsPartial { get; set; }

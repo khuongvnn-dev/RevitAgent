@@ -132,6 +132,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Rules that could not be measured.</summary>
         public List<LodRule> Unknown { get; }
 
+        /// <summary>Elements with the same answers are told together. What fails and what could not be measured stay apart, else a clash is told as "not measured".</summary>
+        public string Key => string.Join("|", Level, string.Join(",", Missing.Select(r => r.Id)), string.Join(",", Unknown.Select(r => r.Id)));
+
         /// <summary>The element passes everything, but no rule for 350 exists for its kind, so 350 is not claimed.</summary>
         public bool NoHigherRule { get; }
 
