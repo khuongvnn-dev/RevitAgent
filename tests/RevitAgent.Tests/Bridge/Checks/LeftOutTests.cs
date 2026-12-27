@@ -43,6 +43,9 @@ public class LeftOutTests
     [InlineData("flip", false, false)]
     [InlineData("tolerance", 50L, false)] // a limit that was not needed
     [InlineData("any_size", true, false)] // a permission that was not needed
+    [InlineData("source", "door schedule row 4", false)] // says nothing about the element
+    [InlineData("units", "mm", false)]
+    [InlineData("kind", "wall", false)]
     [InlineData("name", null, false)]
     public void OnlyAWish_IsMissed(string name, object? value, bool asks) => Assert.Equal(asks, LeftOut.Asks(name, value));
 
