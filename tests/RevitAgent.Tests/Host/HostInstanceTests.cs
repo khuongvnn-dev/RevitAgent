@@ -58,4 +58,20 @@ public class HostInstanceTests
         Assert.Equal(Pipe(@"D:\trial"), Pipe(@"d:\Trial\sub\..\"));
         Assert.DoesNotContain('\\', Pipe(@"D:\trial"));
     }
+
+    /// <summary>
+    /// Else the Shim of a client that writes the usual folder out sees no dashboard, and runs a second gateway that the dashboard does not show.
+    /// </summary>
+    [Fact]
+    public void TheUsualDataFolder_WrittenOut_IsTheSameDashboard()
+    {
+        var usual = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RevitAgent");
+        foreach (var written in new[] { usual, usual + @"\", usual.Replace('\\', '/'), usual.ToUpperInvariant(), usual + @"\config\.." })
+        {
+            Assert.Equal("revitagent-mcp", HostInstance.NameFor("revitagent-mcp", written));
+            Assert.Equal("--minimized", HostInstance.ArgumentsFor(written));
+        }
+
+        Assert.StartsWith("revitagent-mcp.", HostInstance.NameFor("revitagent-mcp", usual + "2"));
+    }
 }

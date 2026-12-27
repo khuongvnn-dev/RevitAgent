@@ -11,8 +11,11 @@ public sealed class AgentPaths
     {
         Root = root
             ?? Environment.GetEnvironmentVariable("REVITAGENT_HOME")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RevitAgent");
+            ?? UsualRoot;
     }
+
+    /// <summary>The data folder when nobody names one.</summary>
+    public static string UsualRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RevitAgent");
 
     public string Root { get; }
 
