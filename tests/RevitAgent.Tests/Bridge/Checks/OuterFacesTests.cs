@@ -38,19 +38,38 @@ public class OuterFacesTests
         Assert.False(RingBeam(-150)!.IsFlush); // on a bare wall this one is told, the other is right
     }
 
-    [Theory]
-    [InlineData("S200", true)] // a bare concrete wall
-    [InlineData("S200 F15", true)] // plaster on the inside only
-    [InlineData("M0 S200", true)] // a membrane has no thickness
-    [InlineData("S100 S150 F15", true)]
-    [InlineData("", true)] // nobody can tell
-    [InlineData("F15 I160 S175 F15", false)] // render and insulation before the structure
-    [InlineData("F15 S200", false)]
-    [InlineData("S80 I160 S175", false)] // an outer leaf
-    [InlineData("F115", false)] // cladding only
-    public void AWallWithoutALayerOutsideItsStructure_IsBare(string fromOutside, bool expected) =>
+    [Theory] // S structure, F finish, I insulation, M membrane; C concrete, B brick, ? unknown
+    [InlineData("SC200", true, true)] // a bare concrete wall
+    [InlineData("SC200 F?15", true, true)] // plaster on the inside only
+    [InlineData("M?0 SC200", true, true)] // a membrane has no thickness
+    [InlineData("SC100 SC150 F?15", true, true)]
+    [InlineData("SC200", false, false)] // a steel or timber beam shows in it
+    [InlineData("SB200", true, false)]
+    [InlineData("SB200", false, false)]
+    [InlineData("S?200", true, false)] // Generic - 200mm
+    [InlineData("S?200", null, false)]
+    [InlineData("SC200", null, true)] // nobody knows the beam: one layer of concrete is enough
+    [InlineData("SC200 F?15", null, false)]
+    [InlineData("", true, false)]
+    [InlineData("F?15 I?160 SC175 F?15", true, false)] // render and insulation before the structure
+    [InlineData("SC80 I?160 SC175", true, false)] // an outer leaf
+    [InlineData("FC115", true, false)] // cladding only
+    public void OnlyConcreteInBareConcrete_IsRight(string fromOutside, bool? beamIsConcrete, bool expected) =>
         Assert.Equal(expected, OuterFaces.IsBare(fromOutside.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Select(l => (double.Parse(l[1..], System.Globalization.CultureInfo.InvariantCulture) * Mm, l[0] == 'S'))));
+            .Select(l => (double.Parse(l[2..], System.Globalization.CultureInfo.InvariantCulture) * Mm, l[0] == 'S', l[1] == '?' ? (bool?)null : l[1] == 'C')), beamIsConcrete));
+
+    [Theory]
+    [InlineData("Concrete", null, true)]
+    [InlineData(" concrete ", "Generic", true)]
+    [InlineData("Beton", "Concrete", true)] // the class is free text in any language, the asset is not
+    [InlineData("Generic", "Concrete", true)]
+    [InlineData("Masonry", "Concrete", false)] // concrete blocks
+    [InlineData("Wood", null, false)]
+    [InlineData("Unassigned", "Metal", false)]
+    [InlineData("Generic", "Generic", null)]
+    [InlineData(null, null, null)]
+    public void AMaterialIsConcrete_ByItsClassOrItsAsset(string? materialClass, string? assetClass, bool? expected) =>
+        Assert.Equal(expected, OuterFaces.IsConcrete(materialClass, assetClass));
 
     [Fact]
     public void ThePlaceIsInTheFace_AtTheMiddleOfTheBeam()
