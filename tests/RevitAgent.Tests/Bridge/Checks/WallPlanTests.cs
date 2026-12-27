@@ -204,6 +204,16 @@ public class WallPlanTests
     }
 
     [Fact]
+    public void Cuts_OnePerStorey()
+    {
+        double[] Cut(params double[] levels) => [.. WallPlan.Cuts(levels.Select(l => l * Mm)).Select(z => Math.Round(z / Mm))];
+        Assert.Equal([1200, 4200, 7200], Cut(3000, 0, 6000));
+        Assert.Equal([1050, 4200], Cut(0, -150, 1500, 3000)); // bare floor, finished floor, a landing
+        Assert.Equal([1200, 3200], Cut(0, 2000));
+        Assert.Empty(Cut());
+    }
+
+    [Fact]
     public void ManyWalls_AreFast()
     {
         var walls = new List<RoomEdge>();

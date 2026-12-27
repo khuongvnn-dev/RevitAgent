@@ -60,6 +60,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// </summary>
     public sealed class WallPlan
     {
+        /// <summary>Where a storey is cut above its level.</summary>
+        public const double CutAbove = 1200 / 304.8;
+
         private const double Snap = 1 / 304.8;
         private const double SmallArea = 0.25 / 0.09290304; // what is left between the lines at a corner
         private const double Cavity = 600 / 304.8; // no room is as narrow as this from wall to wall
@@ -98,6 +101,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
             Closed,
             NoRoom,
             Small,
+        }
+
+        /// <summary>
+        /// The heights at which a model is cut to see its storeys: one above each level, where doors and windows are cut and parapets are not.
+        /// Levels that belong to one storey, such as the bare and the finished floor, give one cut.
+        /// </summary>
+        /// <param name="levels">Elevations in feet.</param>
+        public static List<double> Cuts(IEnumerable<double> levels)
+        {
+            var cuts = new List<double>();
+            foreach (var level in levels.OrderBy(l => l))
+            {
+                if (cuts.Count == 0 || level + CutAbove - cuts[cuts.Count - 1] >= Placing.SameStorey - Snap)
+                {
+                    cuts.Add(level + CutAbove);
+                }
+            }
+
+            return cuts;
         }
 
         /// <summary>The wall in whose body this one lies, as a window wall in its host; -1 when there is none.</summary>

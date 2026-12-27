@@ -17,44 +17,55 @@ namespace RevitAgent.Bridge.Tools
     /// </summary>
     internal sealed class WallSides
     {
-        private const double SliceAbove = 1200 / 304.8; // where a plan is cut
         private const double OnTop = 50 / 304.8;
 
         private readonly Document _doc;
         private readonly Func<int, CreateItem?> _read;
-        private readonly bool _withModel;
+        private readonly Others _others;
         private readonly SortedDictionary<int, Asked?> _asked = new SortedDictionary<int, Asked?>(); // null: could not be read yet
-        private readonly Dictionary<int, OuterSide> _sides = new Dictionary<int, OuterSide>();
+        private readonly Dictionary<int, List<OuterSide>> _sides = new Dictionary<int, List<OuterSide>>(); // one per wall of the route
         private List<StandingWall>? _standing;
 
-        /// <param name="walls">The indices of the items of kind wall.</param>
+        /// <param name="items">The items of the call; only those of kind wall count.</param>
         /// <param name="read">The item with this index, new and only for reading; null when it cannot be read.</param>
-        /// <param name="withModel">False to look at the items alone.</param>
-        public WallSides(Document doc, IEnumerable<int> walls, Func<int, CreateItem?> read, bool withModel)
+        public WallSides(Document doc, List<object?> items, Func<int, CreateItem?> read, Others others)
         {
-            (_doc, _read, _withModel) = (doc, read, withModel);
-            foreach (var index in walls)
+            (_doc, _read, _others) = (doc, read, others);
+            for (var i = 0; i < items.Count; i++)
             {
-                _asked[index] = null;
+                if (items[i] is WireObject raw && string.Equals(WireValues.AsString(raw["kind"])?.Trim(), "wall", StringComparison.OrdinalIgnoreCase))
+                {
+                    _asked[i] = null;
+                }
             }
         }
 
+        /// <summary>Which walls count beside those of the items.</summary>
+        internal enum Others
+        {
+            None,
+            Model,
+
+            /// <summary>The walls of the model, among which those of the items may stand already.</summary>
+            BuiltModel,
+        }
+
         /// <summary>The walls of model_create_elements.</summary>
-        public static WallSides OfCall(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items) => new WallSides(
-            doc,
-            Enumerable.Range(0, items.Count).Where(i => items[i] is WireObject raw && string.Equals(WireValues.AsString(raw["kind"])?.Trim(), "wall", StringComparison.OrdinalIgnoreCase)),
-            i => new CreateItem(ctx, doc, (WireObject)items[i]!, unit),
-            withModel: true);
+        public static WallSides OfCall(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items) =>
+            new WallSides(doc, items, i => new CreateItem(ctx, doc, (WireObject)items[i]!, unit), Others.Model);
 
         /// <summary>Where the outside is for the wall or the route of the item, seen along its points.</summary>
-        public OuterSide Of(int index)
+        public OuterSide Of(int index) => OuterSide.OfRoute(Each(index));
+
+        /// <summary>The same for every wall of the route.</summary>
+        public IReadOnlyList<OuterSide> Each(int index)
         {
             if (!_sides.ContainsKey(index))
             {
                 Look(); // an item whose level or type is made in the same call can be read only now
             }
 
-            return _sides.TryGetValue(index, out var side) ? side : OuterSide.Unknown(OuterSide.BothOpen);
+            return _sides.TryGetValue(index, out var sides) ? sides : new List<OuterSide>();
         }
 
         // ---- what is said about it ----
@@ -84,7 +95,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Adds to the row of a wall where its outer side is now, when one can see which side that is.</summary>
         public static void Describe(Element e, WireObject row)
         {
-            if (e is Wall wall && !IsSame(wall.WallType))
+            if (e is Wall wall && IsLayered(wall))
             {
                 row["outer_side"] = OuterSideText.Pair(wall.Orientation.X, wall.Orientation.Y);
             }
@@ -92,6 +103,13 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>Whether one can see, or the type says, which side of the wall is the outer one.</summary>
         public static bool Matters(WallType type) => type.Kind != WallKind.Curtain && (type.Function == WallFunction.Exterior || !IsSame(type));
+
+        /// <summary>The same for a wall that is there: a stacked one is asked for the types of its parts.</summary>
+        public static bool Matters(Wall wall) => wall.IsStackedWall ? wall.WallType.Function == WallFunction.Exterior || IsLayered(wall) : Matters(wall.WallType);
+
+        /// <summary>Whether one can see from which side one looks at the wall.</summary>
+        public static bool IsLayered(Wall wall) =>
+            wall.IsStackedWall ? wall.GetStackedWallMemberIds().Select(id => wall.Document.GetElement(id)).OfType<Wall>().Any(w => !IsSame(w.WallType)) : !IsSame(wall.WallType);
 
         /// <summary>Whether the layers are the same from both sides. A stacked wall has several types, which only its elements tell: taken as different.</summary>
         public static bool IsSame(WallType type) =>
@@ -112,10 +130,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            if (_withModel && _standing == null)
-            {
-                _standing = ModelSource.All(_doc, new List<RevitLinkInstance>()).SelectMany(StandingWall.Of).ToList();
-            }
+            _standing ??= _others == Others.None ? new List<StandingWall>() : ModelSource.All(_doc, new List<RevitLinkInstance>()).SelectMany(StandingWall.Of).ToList();
 
             foreach (var slice in fresh.GroupBy(f => (Height: Math.Round(f.Wall.Slice, 2), f.Wall.OnTop)))
             {
@@ -131,7 +146,8 @@ namespace RevitAgent.Bridge.Tools
                     tops.AddRange(wall.Edges.Select(_ => wall.High));
                 }
 
-                foreach (var wall in (_standing ?? new List<StandingWall>()).Where(w => w.Low - spare <= z && w.High + spare >= z))
+                var asked = edges.Count;
+                foreach (var wall in _standing.Where(w => w.Low - spare <= z && w.High + spare >= z))
                 {
                     edges.AddRange(wall.Edges);
                     tops.AddRange(wall.Edges.Select(_ => wall.High));
@@ -141,8 +157,8 @@ namespace RevitAgent.Bridge.Tools
                 foreach (var (index, wall) in slice)
                 {
                     var (first, count) = places[index];
-                    _sides[index] = OuterSide.OfRoute(Enumerable.Range(first, count).Select(i =>
-                        plan.WholeOf(i) is >= 0 and var whole && tops[whole] <= wall.Low + OnTop ? plan.OfWhole(i) : plan.Of(i)));
+                    _sides[index] = Enumerable.Range(first, count).Select(i =>
+                        plan.WholeOf(i) is >= 0 and var whole && (tops[whole] <= wall.Low + OnTop || (_others == Others.BuiltModel && whole >= asked)) ? plan.OfWhole(i) : plan.Of(i)).ToList();
                 }
             }
         }
@@ -175,9 +191,9 @@ namespace RevitAgent.Bridge.Tools
                 var known = item.Has("flip");
                 var line = known ? placement.Centers(points) : points;
                 var width = known ? placement.Width : 2 * Math.Max(placement.Depth, placement.Width - placement.Depth);
-                return new Asked(Enumerable.Range(1, line.Count - 1).Select(i => Edge(line[i - 1], line[i], width)).ToList(), low, low + height, low + Math.Min(SliceAbove, height / 2), onTop: false);
+                return new Asked(Enumerable.Range(1, line.Count - 1).Select(i => Edge(line[i - 1], line[i], width)).ToList(), low, low + height, low + Math.Min(WallPlan.CutAbove, height / 2), onTop: false);
             }
-            catch (Exception ex) when (ex is BridgeToolException || ex is RevitException)
+            catch (Exception ex) when (ex is BridgeToolException || ex is RevitException || ex is FormatException)
             {
                 return null; // told when the item itself is made
             }
