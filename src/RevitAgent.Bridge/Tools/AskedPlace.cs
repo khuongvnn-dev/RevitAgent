@@ -35,8 +35,11 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Degrees: the slope of a roof or the turn of a solid.</summary>
         public double Degrees { get; set; }
 
-        /// <summary>Null for a wall made from the corners of its face.</summary>
+        /// <summary>How a wall lies to its points.</summary>
         public WallPlacement? Wall { get; set; }
+
+        /// <summary>The outer side of a wall made from the corners of its face; null for a route.</summary>
+        public XYZ? Outside { get; set; }
 
         public List<SolidPart>? Parts { get; set; }
 

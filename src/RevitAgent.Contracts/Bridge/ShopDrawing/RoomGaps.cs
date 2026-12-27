@@ -96,7 +96,7 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
     {
         private const int Rays = 720;
         private const int MaxTold = 3;
-        private const double Hairline = 1 / 304.8; // nobody can close a smaller one, and it keeps no room open
+        internal const double Hairline = 1 / 304.8; // nobody can close a smaller one, and it keeps no room open
         private const double Step = 2 * Math.PI / Rays;
         private const double Small = 1000 / 304.8;
 

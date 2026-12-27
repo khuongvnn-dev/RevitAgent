@@ -63,6 +63,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 });
             }
 
+            foreach (var (wall, rank, facts) in OuterSideCheck.Run(run, levels.Select(l => l.ProjectElevation), result))
+            {
+                Found(wall, new Finding(OuterSideText.Inside, rank) { More = facts });
+            }
+
             foreach (var level in Fold.By(farRuns, largest: true))
             {
                 result.Add(10, "runs_far_from_level " + level.Key + ":" + level.Count, () => new WireObject
@@ -225,7 +230,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public string? Of { get; set; }
 
-            public List<(string Name, object? Value)> More { get; } = new List<(string Name, object? Value)>();
+            public List<(string Name, object? Value)> More { get; set; } = new List<(string Name, object? Value)>();
         }
     }
 }

@@ -147,7 +147,7 @@ public static class EditToolSupport
             ["top_level"] = Text("Stair, wall, room, shaft."),
             ["top_offset"] = Number("From top_level; not stair."),
             ["location_line"] = Enum(EditVocabulary.LocationLines),
-            ["flip"] = Flag("Wall: outer face right of its route."),
+            ["flip"] = Flag("Wall: outer face right of its route; default: outside of a closed outline."),
             ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
             ["hinge_at"] = NumbersSchema("[x,y] at its hinge."),
             ["width"] = Number("Stair."),

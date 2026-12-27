@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
 
     /// <summary>
     /// How a wall lies to the points of the caller: which line of it they are (<c>location_line</c>), on which side its outer face is
@@ -18,7 +19,8 @@ namespace RevitAgent.Bridge.Tools
         public WallPlacement(CreateItem item, WallType type)
         {
             _item = item;
-            Flip = YesNo(item, "flip");
+            Outside = item.Has("flip") || type.Kind == WallKind.Curtain ? null : item.Outside?.Invoke();
+            Flip = Outside == null ? YesNo(item, "flip") : Outside.Value.Side == OuterSide.Right;
             Line = LineOf(item);
             var (outer, core, inner) = Line == WallLine.Center ? (0, type.Kind == WallKind.Basic ? type.Width : 0, 0) : Layers(type);
             Depth = WallLine.Depth(Line, outer, core, inner);
@@ -30,6 +32,9 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>One of <see cref="WallLine.Names"/>.</summary>
         public string Line { get; }
+
+        /// <summary>Where the walls around it say that the outside is; null when the caller chose the side with "flip", and for a curtain wall.</summary>
+        public OuterSide? Outside { get; }
 
         /// <summary>The outer face is on the right of the direction of the points instead of on the left.</summary>
         public bool Flip { get; }
@@ -106,7 +111,7 @@ namespace RevitAgent.Bridge.Tools
                 : throw ToolArgs.Invalid("Unknown location_line '" + name + "'. Use one of: " + string.Join(", ", WallLine.Names) + ".");
         }
 
-        private static (double Outer, double Core, double Inner) Layers(WallType type)
+        internal static (double Outer, double Core, double Inner) Layers(WallType type)
         {
             var layers = type.GetCompoundStructure();
             if (layers == null || !layers.IsVerticallyHomogeneous())

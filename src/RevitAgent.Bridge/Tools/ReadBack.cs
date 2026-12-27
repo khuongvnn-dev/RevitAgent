@@ -219,6 +219,11 @@ namespace RevitAgent.Bridge.Tools
                 check.Point("end", Flat(sorted[sorted.Count - 1]), Flat(axis.Curve.GetEndPoint(1)));
             }
 
+            if (wall.WallType.Kind != WallKind.Curtain || c.Item.Has("flip"))
+            {
+                check.Side("outer side", Flat(c.Place.Outside!), Flat(wall.Orientation));
+            }
+
             LevelOf(c, check, wall);
         }
 
@@ -658,7 +663,7 @@ namespace RevitAgent.Bridge.Tools
 
         internal static double? Number(Element e, BuiltInParameter name) => e.get_Parameter(name)?.AsDouble();
 
-        private static double[] Flat(XYZ p) => new[] { p.X, p.Y };
+        internal static double[] Flat(XYZ p) => new[] { p.X, p.Y };
 
         private static double[] Full(XYZ p) => new[] { p.X, p.Y, p.Z == CreateModelKinds.NoZ ? Unknown : p.Z };
 

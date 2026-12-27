@@ -257,9 +257,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (face != null)
             {
                 Gable(c, walls[0], face, pieces.Max(p => Math.Max(p.GiveFrom, p.GiveTo)));
-                if (c.Item.Has("flip"))
+                if (c.Item.Has("flip") || (_reader.Outside(part) != null && !WallSides.IsSame(walls[0].WallType)))
                 {
-                    item.Gaps.Add("for a wall that is given by the corners of its face the outer side is not read", "flip");
+                    check.Side("outer side", ReadBack.Flat(place.Outside!), ReadBack.Flat(walls[0].Orientation));
                 }
             }
 
@@ -288,7 +288,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     check.Length("top (z)", top.ProjectElevation + line.TopOffset, end != null ? end.ProjectElevation + (ReadBack.Number(wall, BuiltInParameter.WALL_TOP_OFFSET) ?? 0) : foot + ReadBack.Number(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM));
                 }
 
-                if (face == null && (c.Item.Has("location_line") || c.Item.Has("flip")))
+                if (face == null && (c.Item.Has("location_line") || c.Item.Has("flip") || (_reader.Outside(part) != null && !WallSides.IsSame(wall.WallType))))
                 {
                     ReadBack.OuterFace(c, check, wall, place.Points![part.Segment], place.Points[part.Segment + 1]);
                 }
