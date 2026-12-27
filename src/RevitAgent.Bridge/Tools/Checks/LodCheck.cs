@@ -155,6 +155,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (bars.Sets > 0)
             {
+                bars.CornerBars = measures.CornerBars;
                 result.Summary["bars"] = bars.ToWire();
                 result.Notes.Add(LodBarTally.Note);
             }

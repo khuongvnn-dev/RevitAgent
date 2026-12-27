@@ -170,6 +170,25 @@ public class LodSupportsTests
     }
 
     [Fact]
+    public void ABuriedRun_LiesOnItsBed()
+    {
+        // A drain of 110 on a bed of sand 200 wide and 100 thick that falls with it, and one that hangs 30 mm above it.
+        var (from, to) = (P(5950, -50, -676.9), P(5950, -2300, -699.4));
+        var bed = CheckGeometryTests.Cube(P(5850, -2300, -854.4), P(6050, -50, -754.4));
+        var fallen = new TriMesh();
+        fallen.Add(bed.Points.Select(p => p + (new P3(0, 0, 1) * ((p.Y - (-2300 * Mm)) * 0.01))), Enumerable.Range(0, bed.Count).Select(bed.Corners));
+        LodAnswer On(string category, double up)
+        {
+            Assert.True(LodSupports.MayCarry(category, null, null, isHanger: false));
+            var lift = new P3(0, 0, up * Mm);
+            return LodSupports.Held([Round(from + lift, to + lift, 55)], from + lift, to + lift, [Of(category, fallen)]).Answer(Contacts.Touch);
+        }
+
+        Assert.Equal(LodAnswer.Yes, On("OST_Toposolid", 0));
+        Assert.Equal(LodAnswer.No, On("OST_Toposolid", 30));
+    }
+
+    [Fact]
     public void Bars_AreCountedBesideTheGrades()
     {
         var bars = new LodBarTally();
@@ -181,7 +200,9 @@ public class LodSupportsTests
         bars.Add(2001, LodAnswer.No, ["2001 bar_in_host: a bar is in the air for 300 mm"], null);
         bars.Add(2002, LodAnswer.Unknown, [], "Revit gives no line for it");
         bars.Add(2003, LodAnswer.Unknown, [], "Revit gives no line for it");
+        bars.CornerBars = 12;
         var wire = bars.ToWire();
+        Assert.Equal(12, wire["corner_bars"]);
         Assert.Equal((1016, 1013, 1, 2), (wire["sets"], wire["in_host"], wire["not_in_host"], wire["not_measured"]));
         Assert.Equal([2001L], Assert.IsType<List<long>>(wire["ids"]));
         Assert.StartsWith("2001", Assert.Single(Assert.IsType<List<string>>(wire["where"])), StringComparison.Ordinal);
