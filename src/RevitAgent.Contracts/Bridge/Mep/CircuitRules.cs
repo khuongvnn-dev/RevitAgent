@@ -253,7 +253,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
             + "put each other one on a circuit of the board before it (model_create_elements kind circuit, element = the sub-board, panel = that board). A building with several supplies has several first boards";
 
         /// <summary>
-        /// Why a board does not get another distribution system, or null: its circuits were made for the voltages of the one it has.
+        /// Why a board does not get another distribution system, or null: its circuits were made for the voltages of the one it has. Revit itself
+        /// allows it and says nothing: circuits of 230 V stay on a board that has no 230 V any more (tried in Revit 2024).
         /// </summary>
         public static string? KeepsSupply(string panel, string? has, string wanted, IReadOnlyCollection<long> circuits) => has == null || has == wanted || circuits.Count == 0 ? null
             : panel + " feeds " + circuits.Count + " circuit(s) with distribution system '" + has + "' (" + Ids(circuits) + "), and they were made for its voltages, so it does not get '" + wanted + "'. "
