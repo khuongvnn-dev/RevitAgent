@@ -16,11 +16,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <param name="what">The type or element that was changed.</param>
         /// <param name="element">The one that was looked at.</param>
+        /// <param name="types">Its type before and now: a body of another type has its own parts and has lost nothing.</param>
         /// <param name="before">Its solids: the name of their part, null for the family itself, and their volume in cubic feet.</param>
         /// <returns>Null when it has as many solids as before.</returns>
-        public static string? Note(string what, long element, IReadOnlyCollection<(string? Part, double Volume)> before, IReadOnlyCollection<(string? Part, double Volume)> after)
+        public static string? Note(string what, long element, (long Before, long Now) types, IReadOnlyCollection<(string? Part, double Volume)> before, IReadOnlyCollection<(string? Part, double Volume)> after)
         {
-            if (after.Count >= before.Count)
+            if (types.Before != types.Now || after.Count >= before.Count)
             {
                 return null;
             }

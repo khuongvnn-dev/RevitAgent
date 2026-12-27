@@ -17,7 +17,7 @@ namespace RevitAgent.Bridge.Tools
         private const int PerType = 2; // one can be cut or have values of its own
 
         private readonly Document _doc;
-        private readonly List<(string What, ElementId Changed, ElementId Id, List<(string? Part, double Volume)> Body)> _before = new List<(string What, ElementId Changed, ElementId Id, List<(string? Part, double Volume)> Body)>();
+        private readonly List<(string What, ElementId Changed, ElementId Id, ElementId Type, List<(string? Part, double Volume)> Body)> _before = new List<(string What, ElementId Changed, ElementId Id, ElementId Type, List<(string? Part, double Volume)> Body)>();
 
         private BodyWatch(Document doc) => _doc = doc;
 
@@ -25,14 +25,15 @@ namespace RevitAgent.Bridge.Tools
         public static BodyWatch Of(Document doc, IEnumerable<(Element Element, IEnumerable<string> Names)> changes)
         {
             var watch = new BodyWatch(doc);
-            foreach (var (element, names) in changes)
+            foreach (var (element, given) in changes)
             {
+                var names = given.ToList();
                 if (watch._before.Count >= MaxInstances)
                 {
                     break;
                 }
 
-                if (element is FamilySymbol or FamilyInstance && names.Any(n => ParameterWriter.Lookup(element, n) is { StorageType: StorageType.Double } p && ParameterWriter.IsLength(p)))
+                if (element is FamilySymbol or FamilyInstance && !names.Any(n => ParameterWriter.IsType(element, n)) && names.Any(n => ParameterWriter.Lookup(element, n) is { StorageType: StorageType.Double } p && ParameterWriter.IsLength(p)))
                 {
                     watch.Add(element);
                 }
@@ -42,7 +43,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>One note for each changed type or instance that lost something.</summary>
-        public List<string> Notes() => _before.Select(b => (b.Changed, Note: _doc.GetElement(b.Id) is FamilyInstance now && BodyOf(now) is { } body ? BodyLoss.Note(b.What, Ids.Of(b.Id), b.Body, body) : null))
+        public List<string> Notes() => _before.Select(b => (b.Changed, Note: _doc.GetElement(b.Id) is FamilyInstance now && BodyOf(now) is { } body ? BodyLoss.Note(b.What, Ids.Of(b.Id), (Ids.Of(b.Type), Ids.Of(now.Symbol.Id)), b.Body, body) : null))
             .Where(n => n.Note != null).GroupBy(n => n.Changed).Select(g => g.First().Note!).ToList();
 
         private void Add(Element changed)
@@ -53,7 +54,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 if (BodyOf(f) is { Count: > 0 } body)
                 {
-                    _before.Add((Find.TypeName(f.Symbol), changed.Id, f.Id, body));
+                    _before.Add((Find.TypeName(f.Symbol), changed.Id, f.Id, f.Symbol.Id, body));
                 }
             }
         }

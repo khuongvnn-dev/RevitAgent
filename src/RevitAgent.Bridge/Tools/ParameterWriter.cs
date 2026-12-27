@@ -231,6 +231,9 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>Whether the key gives this element another type.</summary>
+        public static bool IsType(Element e, string key) => Resolve(e, key).Kind == Kind.Type;
+
         /// <summary>What the key means on this element.</summary>
         private static (Kind Kind, Parameter? Parameter) Resolve(Element e, string key)
         {
