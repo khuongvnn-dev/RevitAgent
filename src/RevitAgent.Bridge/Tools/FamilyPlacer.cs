@@ -127,9 +127,12 @@ namespace RevitAgent.Bridge.Tools
             return instance;
         }
 
+        /// <summary>The parameter whose effect was measured, on an instance or a type.</summary>
+        public static Parameter? Target(Element owner, FoundParameter parameter) => ParameterWriter.Target(owner, parameter.Name, parameter.Id);
+
         public static void Set(Element owner, FoundParameter parameter, double value)
         {
-            var p = ParameterWriter.Lookup(owner, parameter.Name);
+            var p = Target(owner, parameter);
             if (p == null || p.IsReadOnly || !p.Set(value))
             {
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit did not accept the value for '" + parameter.Name + "'");
@@ -225,7 +228,7 @@ namespace RevitAgent.Bridge.Tools
                 attempt.RollBack();
             }
 
-            return new ParameterTry(name, onType, value, changed, before, after);
+            return new ParameterTry(name, onType, value, changed, before, after, Ids.Of(parameter.Id));
         }
 
         private FamilyInstance Create(FamilySymbol type, XYZ at, XYZ normal, XYZ x, Level level)
@@ -266,13 +269,13 @@ namespace RevitAgent.Bridge.Tools
                 return _symbol;
             }
 
-            var key = string.Join("|", values.Select(v => v.Parameter.Name + "=" + Math.Round(v.Value / Millimeter, 1)));
+            var key = string.Join("|", values.Select(v => v.Parameter.Name + "#" + v.Parameter.Id + "=" + Math.Round(v.Value / Millimeter, 1)));
             if (_types.TryGetValue(key, out var known))
             {
                 return known;
             }
 
-            bool Has(FamilySymbol t) => values.All(v => ParameterWriter.Lookup(t, v.Parameter.Name) is { StorageType: StorageType.Double } p && Math.Abs(p.AsDouble() - v.Value) < Millimeter / 20);
+            bool Has(FamilySymbol t) => values.All(v => Target(t, v.Parameter) is { StorageType: StorageType.Double } p && Math.Abs(p.AsDouble() - v.Value) < Millimeter / 20);
             var type = Has(_symbol) ? _symbol : _symbol.Family.GetFamilySymbolIds().Select(id => (FamilySymbol)_doc.GetElement(id)).FirstOrDefault(Has);
             if (type == null)
             {

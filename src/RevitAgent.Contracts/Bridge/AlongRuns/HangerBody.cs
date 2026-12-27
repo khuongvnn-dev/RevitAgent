@@ -76,6 +76,16 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>The box around it when it stands at <paramref name="at"/>.</summary>
         public Box BoxAt(P3 at) => Box.Around(_parts.SelectMany(p => new Box(p.Min, p.Max).Corners()).Select(c => at + World(c)))!.Value;
 
+        /// <summary>
+        /// The run passes through the space between the outermost parts, so it may lie on any tier or saddle of the hanger. That is less than
+        /// "it holds the run", and enough not to take the hanger away.
+        /// </summary>
+        public bool Spans(P3 at, RunBody run)
+        {
+            var whole = Box.Around(_parts.SelectMany(p => new[] { p.Min, p.Max }))!.Value;
+            return new HangerBody(new[] { (whole.Min, whole.Max) }, _axes[0]).IntoRun(at, run) != null;
+        }
+
         /// <summary>How far it reaches into another run; null when it is clear of it or only touches it.</summary>
         public double? IntoRun(P3 at, RunBody run) => Deepest(p =>
         {

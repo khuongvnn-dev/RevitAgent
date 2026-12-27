@@ -177,10 +177,13 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     public sealed class ParameterTry
     {
         /// <param name="onType">A parameter of the type: every size needs a type of its own.</param>
-        public ParameterTry(string name, bool onType, double value, double changed, FamilyShape before, FamilyShape? after)
+        /// <param name="id">Of the parameter that was changed: a family may have a second one with this name.</param>
+        public ParameterTry(string name, bool onType, double value, double changed, FamilyShape before, FamilyShape? after, long? id = null)
         {
-            (Name, OnType, Value, Changed, Before, After) = (name, onType, value, changed, before, after);
+            (Name, OnType, Value, Changed, Before, After, Id) = (name, onType, value, changed, before, after, id);
         }
+
+        public long? Id { get; }
 
         public string Name { get; }
 
@@ -205,6 +208,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         internal FoundParameter(ParameterTry from, double factor, double measured)
         {
             Name = from.Name;
+            Id = from.Id;
             OnType = from.OnType;
             Factor = factor;
             Offset = measured - (factor * from.Value);
@@ -215,6 +219,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         }
 
         public string Name { get; }
+
+        /// <summary>The one that has the effect; its name alone may lead to another one.</summary>
+        public long? Id { get; }
 
         public bool OnType { get; }
 
