@@ -32,11 +32,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private static readonly P3 Up = new P3(0, 0, 1);
 
-        /// <summary>Structure, equipment, and the kinds that brackets and posts are drawn in. A ceiling, a cupboard or a door carries no run.</summary>
+        /// <summary>Structure, equipment, the kinds that brackets and posts are drawn in, and the ground or a bed of sand under a buried run. A ceiling, a cupboard or a door carries no run.</summary>
         private static readonly HashSet<string> Carriers = new HashSet<string>
         {
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFraming", "OST_StructuralTruss", "OST_StructuralFoundation", "OST_StructConnections", "OST_Stairs", "OST_Ramps",
             "OST_MechanicalEquipment", "OST_ElectricalEquipment", "OST_SpecialityEquipment", "OST_GenericModel", "OST_FabricationHangers",
+            "OST_Toposolid", "OST_Topography", "OST_BuildingPad", "OST_Hardscape", "OST_Roads",
         };
 
         public static bool MayCarry(string category, string? family, string? type, bool isHanger) => isHanger || (Carriers.Contains(category) && !HangerNames.IsSleeve(family, type));

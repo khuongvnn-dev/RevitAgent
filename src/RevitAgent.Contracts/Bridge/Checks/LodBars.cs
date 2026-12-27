@@ -27,6 +27,30 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>It lies in the body, or in that and what is joined to it, as a starter bar does. An end in the air is no more than a rounded number.</summary>
         public bool Lies => Inside >= LodBars.Least && InAir < LodBars.Least;
+
+        /// <summary>
+        /// Like <see cref="Lies"/>, but the concrete that goes on from the host counts as the host: in the corner of two walls only one of them has the
+        /// concrete, and the corner bar of the other one lies there. Masonry beside it does not count.
+        /// </summary>
+        /// <param name="goesOn">Whether a neighbour is concrete and touches the host; null when nobody can tell.</param>
+        public LodAnswer LiesIn(Func<Neighbour, bool?> goesOn)
+        {
+            if (InAir >= LodBars.Least)
+            {
+                return LodAnswer.No;
+            }
+
+            if (Lies)
+            {
+                return LodAnswer.Yes;
+            }
+
+            var parts = Into.Select(i => (GoesOn: goesOn(i.Key), Length: i.Value)).ToList();
+            double Sum(bool? of) => parts.Where(p => p.GoesOn == of).Sum(p => p.Length);
+            return Sum(false) >= LodBars.Least ? LodAnswer.No
+                : Unclear != null || Sum(null) >= LodBars.Least ? LodAnswer.Unknown
+                : Inside + Sum(true) >= LodBars.Least ? LodAnswer.Yes : LodAnswer.No;
+        }
     }
 
     /// <summary>

@@ -10,7 +10,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// </summary>
     internal sealed class LodBarTally
     {
-        public const string Note = "bars: sets of reinforcement are not among the graded elements. in_host counts those of which every bar lies in its host; ids and where name the others.";
+        public const string Note = "bars: sets of reinforcement are not among the graded elements. in_host counts those of which every bar lies in its host or in the concrete that touches it, such as the crossing wall of a corner (corner_bars: how many sets need that); ids and where name the others.";
 
         private const int ShownIds = 20;
         private const int ShownPlaces = 10;
@@ -19,6 +19,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private readonly List<long> _out = new List<long>();
         private readonly List<string> _where = new List<string>();
         private readonly Dictionary<string, List<long>> _unknown = new Dictionary<string, List<long>>();
+
+        /// <summary>Sets with a bar that lies only in the concrete beside its host.</summary>
+        public int CornerBars { get; set; }
 
         public int Sets => _in.Count + _out.Count + _unknown.Sum(u => u.Value.Count);
 
@@ -52,6 +55,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "sets", Sets },
             { "in_host", _in.Count },
             { "not_in_host", _out.Count },
+            { "corner_bars", CornerBars },
             { "not_measured", _unknown.Sum(u => u.Value.Count) },
             { "ids", _out.Count > 0 ? _out.Take(ShownIds).ToList() : null },
             { "where", _where.Count > 0 ? _where.Take(ShownPlaces).ToList() : null },

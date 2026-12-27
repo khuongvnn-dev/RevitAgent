@@ -49,6 +49,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private Passes? _passes;
         private Dictionary<long, double>? _stairsThrough;
         private readonly Dictionary<ElementId, TriMesh> _hosts = new Dictionary<ElementId, TriMesh>();
+        private readonly Dictionary<(ElementId Host, Neighbour By), bool?> _goesOn = new Dictionary<(ElementId Host, Neighbour By), bool?>();
         private List<BarSet>? _bars;
         private List<long>? _firstBoards;
         private List<long> _unreadBoards = new List<long>();
@@ -70,6 +71,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         public SortedDictionary<string, int> RunsNotAsked { get; } = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
         public int RunsAsked { get; private set; }
+
+        /// <summary>Sets that lie in their host only with the concrete that touches it.</summary>
+        public int CornerBars { get; private set; }
 
         /// <summary>Fills the answers of the element, and says where one is no.</summary>
         /// <param name="why">Rule and place, only for what fails.</param>
@@ -624,18 +628,43 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var beside = s.Near.Where(n => Structure.Contains(n.Category)).ToList();
+            var (isCorner, unclear) = (false, (string?)null);
             foreach (var course in set.Bars.Select(b => LodBars.Follow(b, body, beside)).Where(c => !c.Lies))
             {
-                if (course.InAir < LodBars.Least && course.Unclear is { } id)
+                switch (course.LiesIn(n => GoesOn(host, body, n)))
                 {
-                    return s.Unknown("it may lie in " + id + ", which has no surface that can be measured");
+                    case LodAnswer.Yes:
+                        isCorner = true;
+                        break;
+                    case LodAnswer.No:
+                        s.Why = course.InAir >= LodBars.Least ? "a bar is in the air for " + _run.Unit.Text(course.InAir) + ", first at " + s.Text(course.AirAt)
+                            : "a bar lies neither in its host " + Ids.Of(host.Id) + " nor in concrete that touches it" + (course.Into.Count > 0 ? ", but in " + string.Join(", ", course.Into.Keys.Select(n => n.Id + " (" + n.Category + ")")) : string.Empty);
+                        return LodAnswer.No;
+                    default:
+                        unclear ??= course.Unclear is { } id ? "it may lie in " + id + ", which has no surface that can be measured" : "a bar lies in " + string.Join(", ", course.Into.Keys.Select(n => n.Id)) + ", and nothing says whether that is concrete";
+                        break;
                 }
-
-                s.Why = course.InAir >= LodBars.Least ? "a bar is in the air for " + _run.Unit.Text(course.InAir) + ", first at " + s.Text(course.AirAt) : "a bar does not lie in its host " + Ids.Of(host.Id);
-                return LodAnswer.No;
             }
 
+            if (unclear != null)
+            {
+                return s.Unknown(unclear);
+            }
+
+            CornerBars += isCorner ? 1 : 0;
             return LodAnswer.Yes;
+        }
+
+        /// <summary>Whether a neighbour of the host of a bar is concrete that touches it; null when nobody can tell its material.</summary>
+        private bool? GoesOn(Element host, TriMesh body, Neighbour n)
+        {
+            if (!_goesOn.TryGetValue((host.Id, n), out var goesOn))
+            {
+                var material = Subject.MaterialOf(_near.Of(n).Element);
+                _goesOn[(host.Id, n)] = goesOn = !(material is null or LodMaterials.Concrete) || MeshGap.Between(body, n.Mesh, Contacts.Touch) == null ? false : material == null ? (bool?)null : true;
+            }
+
+            return goesOn;
         }
 
         /// <summary>A stair is the sum of its runs and landings.</summary>
@@ -782,7 +811,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return mesh;
             }
 
-            private static string? MaterialOf(Element e)
+            public static string? MaterialOf(Element e)
             {
                 var member = e as FamilyInstance;
                 var type = e.Document.GetElement(e.GetTypeId());
