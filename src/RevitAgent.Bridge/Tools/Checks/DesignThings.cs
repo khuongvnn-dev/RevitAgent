@@ -98,12 +98,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case MEPCurve run when MepElements.IsRun(run):
                     var middle = MepElements.Axis(run);
                     return With(new DesignThing(id, category, DesignForm.Line, ModelSource.Of(middle.GetEndPoint(0)), ModelSource.Of(middle.GetEndPoint(1))), box, null);
-                case FamilyInstance { Location: LocationCurve { Curve: Line beam } }:
-                    return With(new DesignThing(id, category, DesignForm.Line, ModelSource.Of(beam.GetEndPoint(0)), ModelSource.Of(beam.GetEndPoint(1))), box, null);
+                case FamilyInstance { Location: LocationCurve { Curve: Line beam } } member:
+                    var baseOf = InstancePlace.Foot(member);
+                    var along = With(new DesignThing(id, category, DesignForm.Line, ModelSource.Of(beam.GetEndPoint(0)), ModelSource.Of(beam.GetEndPoint(1))), box, baseOf);
+                    along.Foot = baseOf == null ? (P3?)null : along.From.Z <= along.To.Z ? along.From : along.To; // a slanted column
+                    return along;
                 case FamilyInstance panel when CurtainOf(panel) != null && PlaceOf(panel) is { } place:
                     return With(new DesignThing(id, category, DesignForm.Point, ModelSource.Of(place), ModelSource.Of(place)), box, place.Z);
-                case FamilyInstance { Location: LocationPoint point }:
-                    return With(new DesignThing(id, category, DesignForm.Point, ModelSource.Of(point.Point), ModelSource.Of(point.Point)), box, point.Point.Z);
+                case FamilyInstance { Location: LocationPoint point } standing:
+                    var stands = InstancePlace.Of(standing, point.Point);
+                    return With(new DesignThing(id, category, DesignForm.Point, ModelSource.Of(stands), ModelSource.Of(stands)), box, stands.Z);
                 default:
                     return box == null ? null : Body(e, id, category, box.Value);
             }

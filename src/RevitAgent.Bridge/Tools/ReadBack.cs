@@ -422,10 +422,10 @@ namespace RevitAgent.Bridge.Tools
             }
             else if (kind == FamilyPlacementType.TwoLevelsBased)
             {
-                check.Point("point", Flat(points[0]), at.Count == 0 ? null : Flat(at[0]));
+                check.Point("point", Flat(points[0]), at.Count == 0 ? null : Flat(at.OrderBy(p => p.Z).First())); // of a slanted one its foot
                 if (!c.SetMovesIt)
                 {
-                    var foot = Above(f, f.get_Parameter(BuiltInParameter.FAMILY_BASE_LEVEL_PARAM)?.AsElementId(), BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
+                    var foot = InstancePlace.Foot(f);
                     check.Length("base (z)", points[0].Z, foot);
                     if (c.Design == null) // an item has no word for this height, it is a default
                     {
