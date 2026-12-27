@@ -101,6 +101,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
         }
 
+        /// <summary>From a point in the material straight to the face, and where the face looks to there; null when the point does not lie behind the face itself.</summary>
+        internal (double Distance, P3 Normal)? Behind(P3 at)
+        {
+            double distance;
+            P3 normal;
+            if (_radius == 0)
+            {
+                (distance, normal) = ((_origin - at).Dot(_axis), _axis);
+            }
+            else
+            {
+                var fromAxis = (at - _origin) - (_axis * (at - _origin).Dot(_axis));
+                (distance, normal) = ((_radius - fromAxis.Length) * (_outward ? 1 : -1), fromAxis.Unit() * (_outward ? 1 : -1));
+            }
+
+            var foot = Map(at + (normal * distance));
+            return distance > 0 && _maps.Count(m => Inside(foot, m)) % 2 == 1 ? (distance, normal) : ((double Distance, P3 Normal)?)null;
+        }
+
         private IEnumerable<double> Meets(P3 from, P3 along)
         {
             if (_radius == 0)

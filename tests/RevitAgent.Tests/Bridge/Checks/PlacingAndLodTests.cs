@@ -21,6 +21,18 @@ public class PlacingAndLodTests
         Assert.Equal(expected, far is { } f ? Math.Round(f / M, 6) : null);
     }
 
+    [Theory]
+    [InlineData(0.2, 3.1, false)]
+    [InlineData(3.9, 4.9, true)] // a box with a flow arrow on top: only the body tells whether it is far
+    [InlineData(-3.8, 0.3, true)]
+    [InlineData(4.8, 5, true)]
+    public void OnlyWhatLeavesTheStoreyHasToBeMeasuredByItsBody(double bottom, double top, bool expected)
+    {
+        double[] levels = [-3 * M, 0, 0.1 * M, 4 * M, 8 * M];
+        Assert.Equal(expected, Placing.MayBeFar(bottom * M, top * M, 0, levels));
+        Assert.True(expected || Placing.FarFromLevel(bottom * M, top * M, 0, levels) == null);
+    }
+
     [Fact]
     public void FarFromLevel_OfTheOnlyLevel_UsesAUsualStorey()
     {

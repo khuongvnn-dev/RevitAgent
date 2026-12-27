@@ -125,7 +125,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 IsSolid = e is DirectShape,
                 NoCategoryMeaning = CheckRun.Is(e, BuiltInCategory.OST_GenericModel),
                 HasMaterial = e.GetMaterialIds(false).Count > 0,
-                HasLevelOrHost = LevelReader.LevelOf(e) != null || (e as FamilyInstance)?.Host != null,
+                HasLevelOrHost = run.Belonging.HasPlace(e),
                 InWall = HostLevelCheck.InWall(run, e),
                 ReachesTop = HostLevelCheck.ReachesTop(run, e),
             };

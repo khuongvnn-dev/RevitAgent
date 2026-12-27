@@ -52,6 +52,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                 .ToList();
         }
 
+        /// <summary>The elements that <paramref name="e"/> is connected to.</summary>
+        public static IEnumerable<long> JoinedTo(Element e) => Connectors(e).SelectMany(Joined).Select(c => Ids.Of(c.Owner.Id)).Distinct();
+
         /// <summary>Where <paramref name="e"/> is connected to the element with the id <paramref name="other"/>, and how far each of these connectors reaches from its middle.</summary>
         public static List<(P3 At, double Half)> Nozzles(Element e, long other)
         {

@@ -29,7 +29,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             var places = Places(run, result);
             int none = 0, holes = 0, sleeves = 0, windows = 0, inside = 0, inLinks = 0;
             var tally = new HostTally();
-            foreach (var place in places)
+            LyingRunList.Tell(run, places.Where(p => p.Lying != null).ToList(), result);
+            foreach (var place in places.Where(p => p.Lying == null))
             {
                 List<string>? read = null;
                 if (!result.Try<RevitException>("reading what stands around a run", place.HostSource.IdOf(place.Host), () => read = place.Problems(run)) || read is not { } problems)
@@ -76,7 +77,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             return result;
         }
 
-        /// <summary>Every place where a straight run of the scope goes through or into a host. What could not be looked at is told to <paramref name="result"/>.</summary>
+        /// <summary>
+        /// Every place where a straight run of the scope goes through or into a host, or lies along inside it (<see cref="Place.Lying"/>). What could not
+        /// be looked at is told to <paramref name="result"/>.
+        /// </summary>
         /// <param name="others">Hosts to look at instead of those the caller named.</param>
         public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null)
         {
@@ -142,6 +146,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var crossings = new List<RunCrossing>();
             var hostOf = new Dictionary<string, (ModelSource Source, Element Host)>();
+            var lying = new Dictionary<RunCrossing, LyingRun>();
             foreach (var pair in pairs.OrderBy(p => p.Key).ToList())
             {
                 if (result.StopIfOver(run.Clock))
@@ -154,7 +159,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Try<RevitException>("reading a host in the way of a run, so no way through it was looked for", source.IdOf(host), () => Cross(source, host, pair.Value));
             }
 
-            void Cross(ModelSource source, Element host, List<int> ways)
+            void Cross(ModelSource source, Element host, List<int> near)
             {
                 var faces = HostSolids.Faces(source, host);
                 if (faces.Count == 0)
@@ -165,11 +170,22 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 var key = source.Key(host);
                 hostOf[key] = (source, host);
+                var shape = LyingRunList.ShapeOf(source, host);
                 TriMesh? mesh = null;
-                foreach (var r in ways)
+                foreach (var r in near)
                 {
                     var id = Ids.Of(runs[r].Id);
-                    crossings.AddRange(Penetrations.Find(bodies[r], faces, out var unclear, () => mesh ??= HostSolids.Mesh(source, host)).Select(c => new RunCrossing(id, run.Graph.RunOf(id), key, bodies[r], c)));
+                    var ways = Penetrations.Find(bodies[r], faces, out var unclear, () => mesh ??= HostSolids.Mesh(source, host));
+                    foreach (var c in ways)
+                    {
+                        var crossing = new RunCrossing(id, run.Graph.RunOf(id), key, bodies[r], c);
+                        crossings.Add(crossing);
+                        if (shape is { } known && LyingRuns.Find(bodies[r], c, faces, known.Thickness, known.Axis) is { } along)
+                        {
+                            lying[crossing] = along;
+                        }
+                    }
+
                     if (unclear)
                     {
                         result.NotChecked("goes into a host whose faces are neither flat nor round, so the way through could not be followed", id);
@@ -180,8 +196,18 @@ namespace RevitAgent.Bridge.Tools.Checks
             result.Checked = runs.Count - pairs.Values.SelectMany(r => r).Distinct().Count(); // what is left has a host that was not looked at
             // By the id of the run: Revit gives connectors, and with them the pieces of a run, in another order every time.
             crossings = crossings.OrderBy(c => c.Runs[0]).ThenBy(c => c.Host, StringComparer.Ordinal).ThenBy(c => c.Crossing.From).ToList();
-            places.AddRange(Penetrations.Joined(crossings).Select(c => new Place(c, hostOf[c.Host].Source, hostOf[c.Host].Host)));
-            FindSleeves(run, places, result);
+            var lengths = new Dictionary<long, RunBody>();
+            for (var r = 0; r < runs.Count; r++)
+            {
+                lengths[Ids.Of(runs[r].Id)] = bodies[r];
+            }
+
+            places.AddRange(Penetrations.Joined(crossings).Select(c => new Place(c, hostOf[c.Host].Source, hostOf[c.Host].Host)
+            {
+                Lying = lying.TryGetValue(c, out var along) ? along : null,
+                LengthInside = c.Runs.Sum(id => LyingRuns.LengthInside(lengths[id], c.Crossing)),
+            }));
+            FindSleeves(run, places.Where(p => p.Lying == null).ToList(), result);
             return places;
         }
 
@@ -201,6 +227,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             foreach (var source in run.Sources)
             {
                 var bodies = new List<(Element Body, Box Box)>();
+                var openings = new Dictionary<int, Box?>(); // the bodies of doors and windows: their boxes also hold invisible lines
                 foreach (var e in source.Near(null, all))
                 {
                     result.Try<RevitException>("reading a family near a run, so it is not known whether it is a sleeve", source.IdOf(e), () =>
@@ -234,7 +261,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                     {
                         if (source == place.HostSource && bodies[b].Box.Contains(place.Passing.Crossing.Middle) && place.Hole != null)
                         {
-                            place.DoorOrWindow = body;
+                            if (!openings.TryGetValue(b, out var opening))
+                            {
+                                openings[b] = opening = source.BodyOf(body);
+                            }
+
+                            place.DoorOrWindow = opening is { } around && around.Contains(place.Passing.Crossing.Middle) ? body : place.DoorOrWindow;
                         }
 
                         return;
@@ -300,6 +332,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             /// <summary>One of <see cref="HostKinds"/>.</summary>
             public string Kind => HostKinds.Of(Host.Category == null ? null : Ids.BuiltInCategoryName(Host.Category.Id),
                 Host is Wall wall ? wall.StructuralUsage != StructuralWallUsage.NonBearing : Host.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.AsInteger() == 1);
+
+            /// <summary>Set for a run that lies along inside the host: it needs no opening there.</summary>
+            public LyingRun? Lying { get; set; }
+
+            /// <summary>How much of the run is inside the host.</summary>
+            public double LengthInside { get; set; }
 
             /// <summary>The free opening in the host itself; null when the run goes through the material.</summary>
             public Surround? Hole { get; }
