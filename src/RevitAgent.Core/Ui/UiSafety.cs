@@ -310,29 +310,17 @@ public static partial class UiSafety
 
         var hwnd = IsEditClass(e) ? WindowOf(e) : IntPtr.Zero;
         long? style = hwnd != IntPtr.Zero ? NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlStyle) : null;
-        bool? value = e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsValuePatternAvailablePropertyId) is true
-            ? e.GetCachedPropertyValue(UIA_PropertyIds.UIA_ValueIsReadOnlyPropertyId) as bool?
-            : null;
+        var value = e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsValuePatternAvailablePropertyId) is true ? Known(e, UIA_PropertyIds.UIA_ValueIsReadOnlyPropertyId) : null;
         // Only for a box without a window of its own (WPF): enabled, but made so that it never gets the keyboard.
-        var focusable = hwnd != IntPtr.Zero || e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsEnabledPropertyId) is not true || e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsKeyboardFocusablePropertyId) is not false;
-        bool? marked = null;
-        var silent = false;
-        if (value is null && style is null)
-        {
-            try
-            {
-                marked = IsReadOnlyText(e);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                silent = true; // it can be a message; taken for input, it would make the dialog a form and end the check of its texts
-            }
-        }
-
-        var readOnly = silent || DialogTextBox.IsReadOnly(document, value, style, marked, focusable);
+        var focusable = hwnd != IntPtr.Zero || Known(e, UIA_PropertyIds.UIA_IsEnabledPropertyId) is false || Known(e, UIA_PropertyIds.UIA_IsKeyboardFocusablePropertyId) is true;
+        var marked = value is null && style is null ? TryRead(e, IsReadOnlyText) : null;
+        var readOnly = DialogTextBox.IsReadOnly(value, style, marked, focusable);
         var text = readOnly ? TryRead(e, Text) ?? (hwnd != IntPtr.Zero ? Win32Windows.ReadText(hwnd, MaxMessageChars) : TryRead(e, Text)) : null; // one more try
         return new DialogTextBox(readOnly, document || (style & DialogTextBox.EsMultiline) is > 0, text);
     }
+
+    /// <summary>Null when the application does not say: UI Automation would give "false".</summary>
+    private static bool? Known(IUIAutomationElement e, int property) => e.GetCachedPropertyValueEx(property, 1) as bool?;
 
     private static bool? IsReadOnlyText(IUIAutomationElement e) => TextRange(e)?.GetAttributeValue(UIA_TextAttributeIds.UIA_IsReadOnlyAttributeId) as bool?;
 

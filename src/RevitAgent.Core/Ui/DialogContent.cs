@@ -17,19 +17,19 @@ public sealed record DialogTextBox(bool ReadOnly, bool MultiLine, string? Text)
     public bool IsMessage => ReadOnly && Text is { } text && (MultiLine || text.Length > LongestValue || text.IndexOfAny(['\r', '\n']) >= 0);
 
     /// <summary>
-    /// Whether a text box shows what the application says, not what somebody types. The first source that tells decides. When none does, a
-    /// document counts as read-only, so its text is checked, and an edit as input. Revit's warnings ("319 elements and 4 views will be
+    /// Whether a text box shows what the application says, not what somebody types. The first source that tells decides. When none does, it
+    /// counts as read-only, so its text is checked: taken for input, it would make a warning a form. Revit's warnings ("319 elements and 4 views will be
     /// deleted", seen live on 2026-12-25) stand in a native edit of several lines that is NOT marked read-only, but the TAB key does not go
     /// there: nobody is meant to type into it. A box to type into has a tab stop.
     /// </summary>
     /// <param name="valuePattern">IsReadOnly of its value pattern.</param>
     /// <param name="editStyle">Window style of a native edit control.</param>
     /// <param name="textPattern">The read-only attribute of its text pattern.</param>
-    /// <param name="focusable">False: it can never have the keyboard.</param>
-    public static bool IsReadOnly(bool document, bool? valuePattern, long? editStyle, bool? textPattern, bool focusable = true) =>
+    /// <param name="focusable">False: it can never have the keyboard, or nobody knows whether it can.</param>
+    public static bool IsReadOnly(bool? valuePattern, long? editStyle, bool? textPattern, bool focusable = true) =>
         !focusable ||
         editStyle is { } native && (native & (EsMultiline | WsTabStop)) == EsMultiline ||
-        (valuePattern ?? (editStyle is { } style ? (style & EsReadOnly) != 0 : textPattern) ?? document);
+        (valuePattern ?? (editStyle is { } style ? (style & EsReadOnly) != 0 : textPattern) ?? true);
 }
 
 /// <summary>

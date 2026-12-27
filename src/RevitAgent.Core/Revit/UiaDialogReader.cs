@@ -162,8 +162,8 @@ public static class UiaDialogReader
         var range = value is null ? e.Patterns.Text.PatternOrDefault?.DocumentRange : null;
         bool? valueReadOnly = value is not null && value.IsReadOnly.TryGetValue(out var v) ? v : null;
         var textReadOnly = range?.GetAttributeValue(e.Automation.TextAttributeLibrary.IsReadOnly) as bool?;
-        var focusable = !item.Enabled || !e.Properties.IsKeyboardFocusable.TryGetValue(out var f) || f;
-        return DialogTextBox.IsReadOnly(document, valueReadOnly, editStyle: null, textReadOnly, focusable)
+        var focusable = !item.Enabled || (e.Properties.IsKeyboardFocusable.TryGetValue(out var f) && f);
+        return DialogTextBox.IsReadOnly(valueReadOnly, editStyle: null, textReadOnly, focusable)
             ? item with { ControlType = ReadOnlyBox, Name = (value is not null ? value.Value.ValueOrDefault : range?.GetText(MaxBoxChars)) ?? Unread }
             : item with { ControlType = nameof(ControlType.Edit), Name = string.Empty };
     }
