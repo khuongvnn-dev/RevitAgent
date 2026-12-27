@@ -297,8 +297,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var points = new List<P3>();
                 foreach (var curve in loop)
                 {
-                    var tessellated = curve.Tessellate();
-                    points.AddRange(tessellated.Take(tessellated.Count - 1).Select(source.Point)); // the last one is the first of the next curve
+                    var turns = curve switch { Line _ => 0, Arc arc => arc.Length / arc.Radius, _ => (double?)null };
+                    points.AddRange(EdgePoints.Of(curve.Tessellate().Select(source.Point).ToList(), turns, part => source.Point(curve.Evaluate(part, true))));
                 }
 
                 loops.Add(points);

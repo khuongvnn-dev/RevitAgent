@@ -27,6 +27,8 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
         /// <summary>Largest difference in place and size that counts as right.</summary>
         public const double Tolerance = 1 / 304.8;
 
+        private const double ToleranceOfSize = 0.05; // of the asked size, for one below 20 mm: 11 mm is not 10 mm
+
         /// <summary>For <c>near</c> in <see cref="Of"/>: the host is known, its height is not.</summary>
         public const double Anywhere = double.PositiveInfinity;
 
@@ -119,7 +121,8 @@ namespace RevitAgent.Contracts.Bridge.ShopDrawing
             }
 
             var problems = new List<string>();
-            if (Math.Abs(seen.Width - asked.Width) > Tolerance || Math.Abs(seen.Height - asked.Height) > Tolerance || seen.Round != asked.Round)
+            bool Differs(double made, double wanted) => Math.Abs(made - wanted) > Math.Min(Tolerance, wanted * ToleranceOfSize);
+            if (Differs(seen.Width, asked.Width) || Differs(seen.Height, asked.Height) || seen.Round != asked.Round)
             {
                 problems.Add("the hole measures " + Size(unit, seen.Round, seen.Width, seen.Height) + ", asked " + Size(unit, asked.Round, asked.Width, asked.Height));
             }
