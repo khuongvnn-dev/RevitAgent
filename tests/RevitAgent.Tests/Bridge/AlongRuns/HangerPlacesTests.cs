@@ -378,7 +378,7 @@ public class HangerPlacesTests
     [Theory]
     [InlineData("スリーブ", "スリーブ")]
     [InlineData("Pipe Sleeve", "150")]
-    [InlineData("M_Pipe Hanger Sleeve", "150")]
+    [InlineData("Pipe Support Sleeve", "150")]
     [InlineData("Rohrhülse", null)]
     [InlineData("Ống lót thép", "DN100")]
     [InlineData("Family", "sleeve 200")]
@@ -387,6 +387,19 @@ public class HangerPlacesTests
         Assert.True(HangerNames.IsSleeve(family, type));
         Assert.False(HangerNames.IsHanger(family, type));
         Assert.False(HangerNames.IsSleeve("Clevis Hanger", "DN 50", "Pipe Accessories", null));
+    }
+
+    [Theory]
+    [InlineData("Clevis Hanger with Insulation Sleeve", "DN 50")]
+    [InlineData("Trapeze", "with sleeve")]
+    [InlineData("Giá treo có ống lót", null)]
+    public void AHangerWithASleeve_IsAHanger(string family, string? type) => Assert.True(HangerNames.IsHanger(family, type));
+
+    [Fact]
+    public void AHangerThatStays_SaysThatTheRunMayOnlyPass()
+    {
+        Assert.Equal("it also holds 12, 13 (Link), or that only passes between its rods; this item gives it no hanger (add it to 'element' if it is in this model)", HangerNames.AlsoHolds(["12", "13 (Link)"]));
+        Assert.Contains("1, 2, 3, 4, 5 (+2 more), or that", HangerNames.AlsoHolds(["1", "2", "3", "4", "5", "6", "7"]));
     }
 
     [Fact] // both hold the run in a ring; only one of them has a rod
