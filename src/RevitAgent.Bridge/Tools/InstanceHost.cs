@@ -201,7 +201,7 @@ namespace RevitAgent.Bridge.Tools
         private static XYZ? OnPlane(CreateItem item, Element host, XYZ point)
         {
             var found = new List<(FaceNear Face, P3 Foot)>();
-            foreach (var face in item.Faces.Of(host).OfType<PlanarFace>().Where(f => IsBroad(host, point, f.FaceNormal)))
+            foreach (var face in item.Faces.Of(host).Select(s => s.Face).OfType<PlanarFace>().Where(f => IsBroad(host, point, f.FaceNormal)))
             {
                 var outline = face.GetBoundingBox();
                 if (FaceNear.OnPlane(
@@ -287,8 +287,7 @@ namespace RevitAgent.Bridge.Tools
             var doc = item.Doc;
             if (doc.IsModifiable) // not in a check, which only reads
             {
-                doc.Regenerate(); // a wall made by an earlier item has no shape before
-                item.Faces.Forget();
+                doc.Regenerate(); // a wall made by an earlier item has no shape before, and a host that was cut has its old one
             }
 
             var reach = new XYZ(FaceNear.Reach, FaceNear.Reach, FaceNear.Reach);
