@@ -23,8 +23,11 @@ namespace RevitAgent.Bridge.Tools
             _key = key;
             _value = value;
             _asked = asked;
-            BuiltIn = (ParameterWriter.Lookup(e, key.Trim())?.Definition as InternalDefinition)?.BuiltInParameter.ToString();
+            BuiltIn = (ParameterWriter.Target(e, key, asked.Parameter)?.Definition as InternalDefinition)?.BuiltInParameter.ToString();
         }
+
+        /// <summary>As the caller wrote it.</summary>
+        public string Key => _key;
 
         /// <summary>The API name of the parameter, the same in every language; null for a parameter that is not built in.</summary>
         public string? BuiltIn { get; }
@@ -42,18 +45,21 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>The text Revit shows now for the parameter that was written.</summary>
+        public string? Shown(Element e) => ParameterWriter.Read(_doc, e, _key, _asked.Parameter);
+
         public void Compare(Comparison check, Element e)
         {
             // The name is asked first: fetching a parameter that Revit is calculating already waits for it.
-            var why = ParameterWriter.Late(e, _key) ?? (ParameterWriter.Lookup(e, _key.Trim()) is { } calculated ? ParameterReader.NoValue(calculated) : null);
+            var why = ParameterWriter.Late(e, _key, _asked.Parameter) ?? (ParameterWriter.Target(e, _key, _asked.Parameter) is { } calculated ? ParameterReader.NoValue(calculated) : null);
             if (why != null)
             {
                 check.Skip(_key, why);
                 return;
             }
 
-            var now = ParameterWriter.Now(_doc, e, _key);
-            if (_asked.Real is { } asked && now?.Real is { } got && ParameterWriter.Lookup(e, _key.Trim()) is { } p)
+            var now = ParameterWriter.Now(_doc, e, _key, _asked.Parameter);
+            if (_asked.Real is { } asked && now?.Real is { } got && ParameterWriter.Target(e, _key, _asked.Parameter) is { } p)
             {
                 CompareNumber(check, _doc, _key, p, asked, got);
                 return;
