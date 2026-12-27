@@ -42,23 +42,17 @@ namespace RevitAgent.Bridge.Tools
             .Where(s => s != null).OrderBy(s => Ids.Of(s.Id)).ToList();
 
         /// <summary>The boards of a model that <see cref="CircuitRules.WithoutFeed"/> tells of. It reads every board: ask once for a check.</summary>
-        public static HashSet<long> WithoutFeed(Document doc)
+        /// <param name="unread">The boards that Revit could not read: each may be the first one.</param>
+        public static HashSet<long> WithoutFeed(Document doc, out List<long> unread)
         {
             var boards = new List<(long Board, bool Feeds, bool IsFed)>();
-            foreach (var board in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_ElectricalEquipment).WhereElementIsNotElementType().OfType<FamilyInstance>())
+            unread = CircuitRules.NotRead<FamilyInstance, RevitException>(new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_ElectricalEquipment).WhereElementIsNotElementType().OfType<FamilyInstance>(), board =>
             {
-                try
+                if (Systems(Connectors(board)).Contains(CircuitRules.Power))
                 {
-                    if (Systems(Connectors(board)).Contains(CircuitRules.Power))
-                    {
-                        boards.Add((Ids.Of(board.Id), FeedsPower(board), CircuitsOf(board).Any(s => s.BaseEquipment != null && SystemOf(s) == CircuitRules.Power)));
-                    }
+                    boards.Add((Ids.Of(board.Id), FeedsPower(board), CircuitsOf(board).Any(s => s.BaseEquipment != null && SystemOf(s) == CircuitRules.Power)));
                 }
-                catch (RevitException)
-                {
-                    // The check tells of this board itself: reading its own ends fails there too.
-                }
-            }
+            }).Select(b => Ids.Of(b.Id)).ToList();
 
             return new HashSet<long>(CircuitRules.WithoutFeed(boards));
         }

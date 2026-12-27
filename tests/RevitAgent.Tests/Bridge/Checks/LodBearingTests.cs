@@ -597,16 +597,16 @@ public class LodBearingTests
     [Fact]
     public void OnlyOneBoard_CanBeTheFirst()
     {
-        LodAnswer Of(bool isFed, bool feeds, params long[] others) => LodSupply.Circuit(isFed, feeds, false, isFed, others, out _);
+        LodAnswer Of(bool isFed, bool feeds, params long[] others) => LodSupply.Circuit(isFed, feeds, false, isFed, others, [], out _);
         Assert.Equal(LodAnswer.Yes, Of(isFed: false, feeds: true)); // the main board of a house
         Assert.Equal(LodAnswer.Yes, Of(isFed: true, feeds: true, 5L)); // a sub-board on a circuit of the main one
         Assert.Equal(LodAnswer.Unknown, Of(isFed: false, feeds: true, 5L)); // two boards, and no circuit from one to the other
         Assert.Equal(LodAnswer.No, Of(isFed: false, feeds: false));
-        LodSupply.Circuit(false, true, false, false, [5L], out var why);
+        LodSupply.Circuit(false, true, false, false, [5L], [], out var why);
         Assert.Contains("board 5", why, StringComparison.Ordinal);
-        LodSupply.Circuit(false, false, false, true, [], out why);
+        LodSupply.Circuit(false, false, false, true, [], [], out why);
         Assert.Equal("its circuit has no panel", why);
-        Assert.Equal(LodAnswer.Yes, LodSupply.Circuit(false, false, isSwitched: true, false, [], out _));
+        Assert.Equal(LodAnswer.Yes, LodSupply.Circuit(false, false, isSwitched: true, false, [], [], out _));
     }
 
     [Fact]
