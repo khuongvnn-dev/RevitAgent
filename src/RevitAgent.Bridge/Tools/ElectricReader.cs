@@ -75,7 +75,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 var id = info.GetAssociateFamilyParameterId(new ElementId(BuiltInParameter.RBS_ELEC_VOLTAGE));
                 string? Named(Element? holder) => holder == null || id == ElementId.InvalidElementId ? null : ParameterReader.All(holder).FirstOrDefault(p => p.Id == id)?.Definition?.Name;
-                return Named(e) is { } own ? "'" + own + "' of the element" : Named((e as FamilyInstance)?.Symbol) is { } ofType ? "'" + ofType + "' of the type " + Ids.Of(e.GetTypeId()) : null;
+                return Named(e) is { } own ? "'" + own + "' of each element" : Named((e as FamilyInstance)?.Symbol) is { } ofType ? "'" + ofType + "' of the type " + Ids.Of(e.GetTypeId()) : null;
             }
             catch (RevitException)
             {

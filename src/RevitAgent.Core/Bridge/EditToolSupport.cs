@@ -398,7 +398,7 @@ public static partial class EditToolSupport
         }
 
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);
-        return Checked(args, problems, ItemsExample);
+        return Checked(args, problems, items.All(i => Word(i["kind"]) is "circuit" or "distribution_system") ? CircuitInput.Example : ItemsExample);
     }
 
     /// <summary>A design can say a category instead of a family; for a door to make that is enough when the size decides which type it is.</summary>

@@ -13,8 +13,6 @@ namespace RevitAgent.Contracts.Bridge.Mep
     /// </summary>
     internal sealed class CircuitSpec
     {
-        public const string Example = "{\"kind\":\"circuit\",\"element\":[101,102],\"panel\":\"DB1\",\"name\":\"Sockets kitchen\",\"rating\":16}";
-
         private static readonly Regex Amperes = new Regex(@"^\s*(\d+(?:[.,]\d+)?)\s*(?:A|amps?|amperes?)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private CircuitSpec()
@@ -95,6 +93,8 @@ namespace RevitAgent.Contracts.Bridge.Mep
     /// <summary>The checks of the kind circuit that need no Revit, for the gateway. The Bridge reads the same input with the same code.</summary>
     public static class CircuitInput
     {
+        public const string Example = "[{\"kind\":\"distribution_system\",\"volts\":[230,400],\"panel\":\"DB1\"},{\"kind\":\"circuit\",\"element\":[101,102],\"panel\":\"DB1\",\"name\":\"Sockets kitchen\",\"rating\":16}]";
+
         /// <summary>What is wrong with one item of the kind circuit; empty when Revit can be asked.</summary>
         public static List<string> Problems(string json)
         {
