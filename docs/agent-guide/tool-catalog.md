@@ -247,6 +247,7 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 
 - **Each kind is asked only its own rules**, and a rule that is asked must be answered: one without an answer (`not_measured`: no solid, no room in the model, a material nobody can tell, no time left) keeps the element at 300. No rule may use more than 40 % of the time of the check; the elements after that are in `not_checked`.
 - **Concrete**: the specification puts dowels and embeds at 350 and all other reinforcement at 400. `dowels` follows the line of every bar: one has to lie at least 50 mm in the member and at least 50 mm in another wall (masonry too), slab, beam, column, foundation or stair. A cage that stays inside is no proof, and a bar that ends in the air ties nothing. What a member is made of is told by its material (class, physical asset, then its name) before its family: a timber rafter drawn with a family for concrete is asked for its ends only. Slabs, walls and foundations under floors are not asked for reinforcement, so a 350 says nothing about it.
+- **Railings have no grade**: Revit counts no material for their category, and that is how the checks know a body. Only `stair_railing` looks at them, as a part of what a stair needs.
 - **Not looked at**: anchor bolts, embeds, joints, chamfers, stiffeners, seismic bracing, clear zones for access, and the hangers that a pipe or duct needs. `suspension` of a ceiling is no until its framing or hangers are modelled.
 - **`without_own_solid`** `{elements, ids}`: beams and columns whose whole volume a join gave to the wall or beam around them, such as a lintel inside its wall. They are measured as they were placed.
 - **Furniture and casework**: the specification stops at 300 for them; the rules here are the fundamental definition only.
@@ -268,7 +269,7 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 | `reaches_top` | 350 | a wall is not tied to a level or roof at its top, or does not reach it |
 | `ends_bear` | 350 | an end of a beam, rafter or purlin touches nothing that holds it. What only lies on top does not hold it; an end past its support (eaves) is held by what is under the outer third |
 | `stands_on` | 350 | the foot of a column touches nothing that goes on below it |
-| `carries` | 350 | the upper half of a column or foundation touches nothing that it carries |
+| `carries` | 350 | the upper half of a column or foundation touches no wall, column, beam, slab, roof or stair that begins higher than its foot, and no pipe, duct, tray or conduit lies on its top (3 mm, with its insulation). A run beside it, through it or clamped to its side is not carried |
 | `carried` | 350 | a floor or roof touches no wall, beam, column, foundation, slab or ground that begins lower |
 | `suspension` | 350 | a ceiling touches no framing, hanger, slab or roof above it (the walls around it do not count) |
 | `openings` | 350 | a run goes through the wall, floor, roof, ceiling or beam without an opening or sleeve, or does not fit it; or a stair goes up into the slab. No answer: a run that could not be followed (flexible, bent) touches it, or it has a face that is neither flat nor round where a run goes in |
@@ -276,11 +277,11 @@ The rules of 350 follow the fundamental definition of LOD 350 (300 plus the inte
 | `steel_connections` | 350 | a steel beam or column has no structural connection |
 | `stair_ends` | 350 | a stair does not touch a floor at its foot, or none at its head that is at most a riser higher |
 | `stair_opening` | 350 | a slab, roof or ceiling is less than 1800 mm above a tread |
-| `stair_railing` | 350 | a side of a run more than 500 mm above the foot has neither a wall within 150 mm nor a railing within 300 mm (landings are not looked at) |
+| `stair_railing` | 350 | a side of a run more than 500 mm above the foot has neither a wall within 150 mm nor a railing within 300 mm: its balusters or a rail, 100 to 1000 mm above the tread (landings are not looked at) |
 | `holds_run` | 350 | a hanger (known by its name) touches no pipe, duct, tray or conduit |
 | `hangs_on` | 350 | a hanger touches no slab, roof, beam, wall or column |
 | `sleeve_fits` | 350 | a sleeve (known by its name) stands around no run inside a host, is too small, or ends more than 10 mm inside the host |
-| `supported` | 350 | a fixture, equipment, railing, piece of furniture or hosted generic model touches nothing that holds it. A wall, post or floor that touches it holds it wherever that is; else furniture and equipment that stops up to 100 mm straight above a floor floats, and another piece of furniture or equipment holds it only when that one is held |
+| `supported` | 350 | a fixture, equipment, piece of furniture or hosted generic model touches nothing that holds it. A wall, post or floor that touches it holds it wherever that is; else furniture and equipment that stops up to 100 mm straight above a floor floats, and another piece of furniture or equipment holds it only when that one is held |
 | `service_connector` | 350 | a fixture or equipment has no connector at all |
 | `circuit` | 350 | a fixture or equipment with an electrical connector is on no circuit with a panel (a panel: feeds none and is on none; a switch: is in no switch system). Two or more panels that feed circuits and are fed by none have no answer: only one can be the first of the building |
 | `in_room` | 350 | furniture, casework or special equipment stands inside the building and in no room. Inside: under a slab or roof, and walls or a sloping roof are around it on every side. Not asked: what is on the facade, under the eaves, in the thickness of a wall or in a carport |

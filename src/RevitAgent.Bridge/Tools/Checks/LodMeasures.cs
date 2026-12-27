@@ -33,7 +33,6 @@ namespace RevitAgent.Bridge.Tools.Checks
         };
 
         private static readonly HashSet<string> Slabs = new HashSet<string> { "OST_Floors", "OST_Roofs", "OST_Ceilings" };
-        private static readonly HashSet<string> Rails = new HashSet<string> { "OST_StairsRailing", "OST_RailingTopRail", "OST_RailingHandRail" };
         private static readonly HashSet<string> Standing = new HashSet<string> { "OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_SpecialityEquipment", "OST_FoodServiceEquipment", "OST_MedicalEquipment", "OST_Site" };
 
         private readonly CheckRun _run;
@@ -112,7 +111,8 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case LodQuestions.StandsOn:
                     return s.Tell("foot", LodBearing.StandsOn(s.Mesh, s.Near, s.Touch), s.Touch);
                 case LodQuestions.Carries:
-                    return s.Tell("top", LodBearing.Carries(s.Mesh, s.Near, s.Touch), s.Touch);
+                    var (load, limit) = LodBearing.Carries(s.Mesh, s.Near, () => _near.RunsNear(s.Element, s.Box), s.Touch);
+                    return s.Tell("top", load, limit);
                 case LodQuestions.Carried:
                     return s.Tell("underside", LodBearing.CarriedBy(s.Mesh, s.Element is RoofBase, s.Near), Contacts.Touch);
                 case LodQuestions.Suspension:
@@ -320,10 +320,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return null;
             }
 
-            var near = _near.Near(stairs, new Box(box.Min, box.Max + new P3(0, 0, LodStairs.Head)));
+            var around = new Box(box.Min, box.Max + new P3(0, 0, LodStairs.Head));
+            var near = _near.Near(stairs, around, LodStairs.WallNear);
             var facts = new StairFacts { Ends = LodStairs.Ends(whole, stairs.ActualRiserHeight, near), IsClear = true };
             var slabs = near.Where(n => Slabs.Contains(n.Category)).ToList();
-            var (walls, rails) = (near.Where(n => n.Category == "OST_Walls").ToList(), near.Where(n => Rails.Contains(n.Category)).ToList());
+            var (walls, rails) = (near.Where(n => n.Category == "OST_Walls").ToList(), _near.RailsNear(stairs, around));
             foreach (var (run, mesh) in runs)
             {
                 var path = run.GetStairsPath().SelectMany(c => c.Tessellate()).Select(_own.Point).ToList();

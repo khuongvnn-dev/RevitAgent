@@ -17,7 +17,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private static readonly string[] Names =
         {
             "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFraming", "OST_StructuralTruss", "OST_StructuralFoundation", "OST_StructConnections",
-            "OST_StairsRuns", "OST_StairsLandings", "OST_StairsRailing", "OST_RailingTopRail", "OST_RailingHandRail", "OST_Ramps", "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads",
+            "OST_StairsRuns", "OST_StairsLandings", "OST_Ramps", "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads",
             "OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_SpecialityEquipment", "OST_FoodServiceEquipment", "OST_MedicalEquipment", "OST_MechanicalEquipment", "OST_ElectricalEquipment",
             "OST_PipeAccessory", "OST_DuctAccessory", "OST_GenericModel", "OST_Site", "OST_Doors", "OST_Windows",
         };
@@ -31,14 +31,18 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly Dictionary<Neighbour, (ModelSource Source, Element Element)> _of = new Dictionary<Neighbour, (ModelSource Source, Element Element)>();
         private List<Neighbour>? _all;
         private List<Neighbour>? _runs;
+        private List<Neighbour>? _rails;
 
         public LodNeighbours(CheckRun run) => _run = run;
 
         /// <summary>Everything of a building that can hold, carry or be hit.</summary>
-        private List<Neighbour> All => _all ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(Categories()))).ToList();
+        private List<Neighbour> All => _all ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(Categories(Names)), CheckRun.IsBody)).ToList();
 
         /// <summary>The pipes, ducts, trays and conduits, with their insulation.</summary>
-        private List<Neighbour> Runs => _runs ??= _run.Sources.SelectMany(s => Read(s, new ElementClassFilter(typeof(MEPCurve)))).ToList();
+        private List<Neighbour> Runs => _runs ??= _run.Sources.SelectMany(s => Read(s, new ElementClassFilter(typeof(MEPCurve)), CheckRun.IsBody)).ToList();
+
+        /// <summary>The railings, which are no bodies for the checks (see <see cref="LodStairs.Rails"/>).</summary>
+        private List<Neighbour> Rails => _rails ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(Categories(LodStairs.Rails)), _ => true)).ToList();
 
         public (ModelSource Source, Element Element) Of(Neighbour n) => _of[n];
 
@@ -71,6 +75,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         public List<Neighbour> RunsNear(Element e, Box box) => Near(Runs, e, box, Contacts.Look);
+
+        public List<Neighbour> RailsNear(Element e, Box box) => Near(Rails, e, box, LodStairs.RailNear);
 
         public bool IsHanger(Neighbour n)
         {
@@ -135,11 +141,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             }).ToList();
         }
 
-        private IEnumerable<Neighbour> Read(ModelSource source, ElementFilter filter)
+        private IEnumerable<Neighbour> Read(ModelSource source, ElementFilter filter, Func<Element, bool> isBody)
         {
             foreach (var e in new FilteredElementCollector(source.Doc).WhereElementIsNotElementType().WherePasses(filter))
             {
-                if (e.Category == null || !ModelSource.IsBuilt(e) || !CheckRun.IsBody(e) || e.ViewSpecific || !(source.BoxOf(e) is { } box))
+                if (e.Category == null || !ModelSource.IsBuilt(e) || !isBody(e) || e.ViewSpecific || !(source.BoxOf(e) is { } box))
                 {
                     continue;
                 }
@@ -165,7 +171,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>Some of them came with a later Revit.</summary>
-        private static List<ElementId> Categories() =>
-            Names.Select(n => Enum.TryParse(n, out BuiltInCategory category) ? new ElementId(category) : null).Where(id => id != null).Select(id => id!).ToList();
+        private static List<ElementId> Categories(IEnumerable<string> names) =>
+            names.Select(n => Enum.TryParse(n, out BuiltInCategory category) ? new ElementId(category) : null).Where(id => id != null).Select(id => id!).ToList();
     }
 }

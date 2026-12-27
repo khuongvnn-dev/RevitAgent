@@ -81,11 +81,37 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return Contacts.Nearest(Contacts.Slice(column, Up, low, low + Foot), near.Where(n => Below.Contains(n.Category) && n.Box.Min.Z < low - touch), touch);
         }
 
-        /// <summary>What a column or a foundation carries: it touches its upper half and does not begin as low as itself.</summary>
-        public static Contact Carries(TriMesh body, IEnumerable<Neighbour> near, double touch)
+        /// <summary>
+        /// What a column or a foundation carries: a part of the structure that touches its upper half and does not begin as low as itself, or else a
+        /// pipe, duct, tray or conduit that lies on its top. A run that only passes beside it, stands there or is clamped to its side is not carried.
+        /// </summary>
+        /// <param name="runs">Read only when no part of the structure is carried.</param>
+        /// <param name="touch">For the structure; a run has to lie on it, whatever the material.</param>
+        /// <returns>The contact, and how near it has to be.</returns>
+        public static (Contact Contact, double Touch) Carries(TriMesh body, IEnumerable<Neighbour> near, Func<IEnumerable<Neighbour>> runs, double touch)
         {
             var (low, high) = Contacts.Extent(body, Up);
-            return Contacts.Nearest(Contacts.Slice(body, Up, (low + high) / 2, high), near.Where(n => Loads.Contains(n.Category) && n.Box.Min.Z > low + touch && n.Box.Max.Z > (low + high) / 2), touch);
+            var built = Contacts.Nearest(Contacts.Slice(body, Up, (low + high) / 2, high), near.Where(n => Loads.Contains(n.Category) && n.Box.Min.Z > low + touch && n.Box.Max.Z > (low + high) / 2), touch);
+            var top = Contacts.Slice(body, Up, high - Foot, high);
+            if (built.Gap <= touch || !(top.Around is { } head))
+            {
+                return (built, touch);
+            }
+
+            var run = Contacts.Nearest(top, runs().Where(n => n.Box.Overlaps(head.Grown(Contacts.Look)) && IsOver(n.Mesh, head)));
+            if (run.Gap > Contacts.Touch && (built.Unclear ??= run.Unclear) != null)
+            {
+                return (built, touch);
+            }
+
+            return run.Gap < built.Gap ? (run, Contacts.Touch) : (built, touch);
+        }
+
+        /// <summary>Straight above the head nothing of the run is lower than it. A run whose surface is not whole is kept, so that the answer is not a no.</summary>
+        private static bool IsOver(TriMesh run, Box head)
+        {
+            var above = Contacts.Slice(Contacts.Slice(run, new P3(1, 0, 0), head.Min.X, head.Max.X), new P3(0, 1, 0), head.Min.Y, head.Max.Y);
+            return above.Count == 0 ? run.Count == 0 || run.IsPartial : Contacts.Extent(above, Up).Low >= head.Max.Z - Contacts.Touch;
         }
 
         /// <summary>What a floor or roof lies on: a wall, beam, column, foundation, the ground or another slab that begins lower.</summary>
@@ -184,8 +210,15 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>A side lower than this above the foot of the stair needs no railing.</summary>
         public const double Drop = 500 / 304.8;
 
-        private const double WallNear = 150 / 304.8;
-        private const double RailNear = 300 / 304.8;
+        /// <summary>A railing stands at most this far beside the edge of the treads.</summary>
+        public const double RailNear = 300 / 304.8;
+
+        /// <summary>A railing and its rails, each an element of its own. Revit counts no material for them, so they are not among the bodies that the checks look at.</summary>
+        public static readonly IReadOnlyList<string> Rails = new[] { "OST_StairsRailing", "OST_RailingTopRail", "OST_RailingHandRail" };
+
+        /// <summary>A wall this near to the edge of the treads closes that side.</summary>
+        public const double WallNear = 150 / 304.8;
+
         private const double Foot = 10 / 304.8;
         private const double FinishedFloor = 100 / 304.8;
 
