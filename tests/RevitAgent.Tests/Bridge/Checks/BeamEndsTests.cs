@@ -62,6 +62,31 @@ public class BeamEndsTests
             BeamEnds.AtCorner("end", 120 * Mm, ["structural framing 7"], Text));
     }
 
+    [Theory]
+    [InlineData(0, 6000, null, null, 240)] // an L corner
+    [InlineData(6000, 0, null, null, 240)] // the other way round
+    [InlineData(-120, 6000, null, null, 240)] // the line of the other one was drawn to the outer face
+    [InlineData(-3000, 3000, null, null, 0)] // a T joint: the other one passes
+    [InlineData(300, 6000, null, null, 0)] // it ends too far away
+    [InlineData(0, 6000, 0, -6000, 0)] // a T joint: the girder is two pieces that meet there
+    [InlineData(0, 6000, 0, 4000, 240)] // both go the same way
+    public void OnlyWhereTheOtherBeamEndsToo_IsACorner(double from, double to, int? from2, int? to2, double corner)
+    {
+        static (P3, P3, IReadOnlyCollection<P3>) Beam(double a, double b) =>
+            (P(a, 5650), P(b, 5650), [P(a, 5530), P(a, 5770), P(b, 5530), P(b, 5770)]);
+        List<(P3 From, P3 To, IReadOnlyCollection<P3> Corners)> others = [Beam(from, to)];
+        if (from2 is { } a && to2 is { } b)
+        {
+            others.Add(Beam(a, b));
+        }
+
+        Assert.Equal(corner, BeamEnds.Corner(To, To - From, others) / Mm, 6);
+    }
+
+    [Fact]
+    public void ABeamThatGoesOnInTheSameLine_IsNoCorner() =>
+        Assert.Equal(0, BeamEnds.Corner(To, To - From, [(To, P(0, 9000), Body(5650, 9000)), (P(0, 5650), P(6000, 5650), Crossing(5650))]));
+
     [Fact]
     public void AnotherBeam_IsWiderAtAnAngle_AndHasNoWidthInTheSameLine()
     {

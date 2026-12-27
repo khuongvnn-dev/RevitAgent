@@ -65,6 +65,7 @@ namespace RevitAgent.Bridge.Tools
                 var one = new Case(doc, m, itemOf, made);
                 try
                 {
+                    ExtraReader.Settle(one);
                     if (one.Elements.FirstOrDefault(e => e != null) is { } first && m.Asked.LeftOut.Count > 0)
                     {
                         LeftOut.Compare(one.Check(first), m.Asked.LeftOut); // first: only some differences of an element are told

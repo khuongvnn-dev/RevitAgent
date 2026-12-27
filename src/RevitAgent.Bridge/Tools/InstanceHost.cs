@@ -19,27 +19,33 @@ namespace RevitAgent.Bridge.Tools
 
         private static readonly BuiltInCategory[] AnyHost = { BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Ceilings, BuiltInCategory.OST_Roofs };
         private static readonly BuiltInCategory[] OnlyWalls = { BuiltInCategory.OST_Walls };
+        private static readonly BuiltInCategory[] LevelHosts = { BuiltInCategory.OST_Floors, BuiltInCategory.OST_Ceilings, BuiltInCategory.OST_Roofs };
 
         public static bool IsOpening(FamilySymbol symbol) => CategoryOf(symbol) is "OST_Doors" or "OST_Windows";
 
         /// <summary>
-        /// The element whose face is meant by the points of a work-plane-based family; null when it stays on its level. For a family made to lie on a
-        /// face that is told in the place of the item. One that is only based on a work plane lies on a level just as well: of these only
-        /// sockets, switches and the like look for a wall, because a lamp or a sprinkler of that kind hangs from its plane as it is.
+        /// The element whose face is meant by the points of a work-plane-based family; null when it stays on its level. Only sockets, switches and
+        /// lamps look for a wall (<see cref="FaceNear.SeeksWall"/>); that a lamp or socket made for a face has none is told in the place of the
+        /// item. Everything else made for a face lies flat. What is only based on a work plane lies on a level just as well: of these only
+        /// sockets and the like look for a wall, because a lamp or a sprinkler of that kind hangs from its plane as it is.
         /// </summary>
         public static Element? OfFace(CreateItem item, FamilySymbol symbol, List<XYZ> points)
         {
             var isMadeForIt = BehaviorOf(symbol) == FamilyHostingBehavior.Face;
-            if (!isMadeForIt && !(points.Count == 1 && IsSocket(symbol)))
+            if (!isMadeForIt && !(points.Count == 1 && FaceNear.IsSocket(CategoryOf(symbol))))
             {
                 return null;
             }
 
-            var found = Nearest(item, points, isMadeForIt ? AnyHost : OnlyWalls, noFloor: IsSocket(symbol) || HangsOnWalls(symbol), out var noSide);
-            if (found != null)
+            if (!FaceNear.SeeksWall(CategoryOf(symbol)))
             {
-                Tell(item, found, noSide);
-                return found;
+                return LevelFace(item, points);
+            }
+
+            if (Nearest(item, points, isMadeForIt ? AnyHost : OnlyWalls, noFloor: true) is { } found)
+            {
+                Tell(item, found.Host, found.Face.HasNoSide);
+                return found.Host;
             }
 
             var near = "within " + CreateModelKinds.Num(item, FaceNear.Reach) + " of the point, so it lies on a horizontal plane";
@@ -55,6 +61,26 @@ namespace RevitAgent.Bridge.Tools
             return null;
         }
 
+        /// <summary>The floor, roof or ceiling on whose level face a sink, a basin or the like lies; null for the plane of its level. A wall beside it is only told.</summary>
+        private static Element? LevelFace(CreateItem item, List<XYZ> points)
+        {
+            var wall = Nearest(item, points, OnlyWalls, noFloor: false);
+            var found = Nearest(item, points, LevelHosts, noFloor: false, onlyLevel: true);
+            if (found is { } level)
+            {
+                item.Place.Flat = true;
+                Tell(item, level.Host, noSide: false);
+            }
+
+            if (wall is { } near)
+            {
+                var z = points[0].Z - (found is { } on ? (on.Face.LooksUp ? on.Face.Off : -on.Face.Off) : 0);
+                item.Notes.Add(FaceNear.LiesFlat(CreateModelKinds.Num(item, z), Ids.Of(near.Host.Id), near.Face.Off < 0 ? null : CreateModelKinds.Num(item, near.Face.Off)));
+            }
+
+            return found?.Host;
+        }
+
         /// <summary>The host of a family that is made for walls, floors, ceilings or roofs and is not cut in like a door; null when none is near.</summary>
         public static Element? OfKind(CreateItem item, FamilySymbol symbol, XYZ point)
         {
@@ -63,13 +89,13 @@ namespace RevitAgent.Bridge.Tools
                 return null;
             }
 
-            var found = Nearest(item, new List<XYZ> { point }, new[] { category }, noFloor: false, out var noSide);
-            if (found != null)
+            var found = Nearest(item, new List<XYZ> { point }, new[] { category }, noFloor: false);
+            if (found is { } host)
             {
-                Tell(item, found, noSide);
+                Tell(item, host.Host, host.Face.HasNoSide);
             }
 
-            return found;
+            return found?.Host;
         }
 
         /// <summary>"no ceiling is within 100 mm of points[0]", for the message about a family without a host; null when its family does not say what it needs.</summary>
@@ -117,6 +143,37 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
+        /// The first point that the nearest face of its host moved farther than such a face explains: the point lies in a hole of the wall, past its
+        /// end, or far from it. Null when all are where they were asked.
+        /// </summary>
+        public static (XYZ Asked, XYZ Got, string Why)? Moved(CreateItem item, Element host, List<XYZ> points, Face face, List<IntersectionResult> hits)
+        {
+            var hasHeight = item.Has("elevation") || DesignReader.HasZ(item.Key("points"));
+            for (var i = 0; i < points.Count; i++)
+            {
+                var normal = face.ComputeNormal(hits[i].UVPoint);
+                var axis = (host.Location as LocationCurve)?.Curve;
+                var along = host is Wall && axis?.Project(CreateModelKinds.At(points[i], axis.GetEndPoint(0).Z)) is { } foot ? axis.ComputeDerivatives(foot.Parameter, false).BasisX.Normalize() : null;
+                var isBroad = host is Wall ? along == null || Math.Abs(normal.DotProduct(along)) < 0.5 : Math.Abs(normal.Z) > 0.1;
+                if (!(host is Wall) && isBroad && !hasHeight)
+                {
+                    continue; // the ceiling gives the height, nobody asked for another
+                }
+
+                var near = new FaceNear(host is Wall, (points[i] - hits[i].XYZPoint).DotProduct(normal), host is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0);
+                if (!near.Explains(isBroad))
+                {
+                    var by = CreateModelKinds.Num(item, hits[i].Distance);
+                    return (points[i], hits[i].XYZPoint, isBroad
+                        ? "the nearest face of its host is " + by + " from the point: pass a point on the face, or another 'element'."
+                        : "the face at the point is cut away or ends before it, so the family went " + by + " sideways onto the edge there: look for a hole or for another family at this place, or pass another point.");
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// The host as a caller knows it: Revit puts a family into a member of a stacked wall, which is told as the stacked wall itself unless the
         /// member is what was <paramref name="named"/>.
         /// </summary>
@@ -130,6 +187,12 @@ namespace RevitAgent.Bridge.Tools
             if (place.Found is { } found)
             {
                 check.Text("host", WireValues.AsString(Ids.Of(found)), HostId(f) is { } host ? WireValues.AsString(host) : null);
+            }
+
+            if (place.Moved is { } moved)
+            {
+                check.Point("point", new[] { moved.Asked.X, moved.Asked.Y, moved.Asked.Z }, new[] { moved.Got.X, moved.Got.Y, moved.Got.Z });
+                check.Because(moved.Why);
             }
 
             if (place.NoFace != null)
@@ -163,7 +226,8 @@ namespace RevitAgent.Bridge.Tools
                 + (noSide ? ". The point is in the middle of the wall, so it could not tell the side: put it on the face you mean." : "."));
         }
 
-        private static Element? Nearest(CreateItem item, List<XYZ> points, BuiltInCategory[] categories, bool noFloor, out bool noSide)
+        /// <param name="onlyLevel">Only faces that lie level count.</param>
+        private static (Element Host, FaceNear Face)? Nearest(CreateItem item, List<XYZ> points, BuiltInCategory[] categories, bool noFloor, bool onlyLevel = false)
         {
             var doc = item.Doc;
             if (doc.IsModifiable) // not in a check, which only reads
@@ -181,7 +245,7 @@ namespace RevitAgent.Bridge.Tools
                 .WherePasses(new BoundingBoxIntersectsFilter(new Outline(low, high))).Where(e => ModelSource.IsBuilt(e) && !(e is Wall { IsStackedWallMember: true })).OrderBy(e => e is Wall ? 0 : 1))
             {
                 if ((!(e is Wall) && e.get_BoundingBox(null) is { } box && FaceNear.IsNeedless(faces, noFloor, box.Max.Z, low.Z + FaceNear.Reach))
-                    || !(CreateModelKinds.NearestFace(item.Faces, e, points) is { } nearest))
+                    || !(CreateModelKinds.NearestFace(item.Faces, e, points, onlyLevel) is { } nearest))
                 {
                     continue;
                 }
@@ -189,16 +253,15 @@ namespace RevitAgent.Bridge.Tools
                 var normals = nearest.Hits.Select(h => nearest.Face.ComputeNormal(h.UVPoint)).ToList();
                 var off = nearest.Hits.Select((h, i) => (points[i] - h.XYZPoint).DotProduct(normals[i])).OrderByDescending(Math.Abs).First();
                 hosts.Add(e);
-                faces.Add(new FaceNear(e is Wall, off, e is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0, !(e is Wall) && normals[0].Z > 0.1));
+                faces.Add(new FaceNear(e is Wall, off, e is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0, !(e is Wall) && normals[0].Z > 0.1, e is Ceiling));
             }
 
-            var index = FaceNear.Choose(faces, noFloor);
-            noSide = index >= 0 && faces[index].HasNoSide;
-            return index < 0 ? null : hosts[index];
+            var index = onlyLevel ? FaceNear.ChooseLevel(faces) : FaceNear.Choose(faces, noFloor);
+            return index < 0 ? ((Element, FaceNear)?)null : (hosts[index], faces[index]);
         }
 
         /// <summary>The side of the wall on which the body of the instance stands; null when it stands in the wall.</summary>
-        private static XYZ? SideOf(FamilyInstance instance, Wall wall)
+        internal static XYZ? SideOf(FamilyInstance instance, Wall wall)
         {
             var (volume, sum) = (0.0, XYZ.Zero);
             foreach (var solid in HostSolids.Solids(instance))
@@ -240,12 +303,6 @@ namespace RevitAgent.Bridge.Tools
 
         private static FamilyHostingBehavior? BehaviorOf(FamilySymbol symbol) =>
             symbol.Family.get_Parameter(BuiltInParameter.FAMILY_HOSTING_BEHAVIOR) is { StorageType: StorageType.Integer } p ? (FamilyHostingBehavior)p.AsInteger() : (FamilyHostingBehavior?)null;
-
-        private static bool IsSocket(FamilySymbol symbol) => CategoryOf(symbol) is "OST_ElectricalFixtures" or "OST_ElectricalEquipment" or "OST_LightingDevices" or "OST_DataDevices"
-            or "OST_CommunicationDevices" or "OST_FireAlarmDevices" or "OST_SecurityDevices" or "OST_NurseCallDevices" or "OST_TelephoneDevices";
-
-        /// <summary>Lamps, grilles and sprinklers: a point near a wall and near the floor means the wall.</summary>
-        private static bool HangsOnWalls(FamilySymbol symbol) => !IsOpening(symbol) && DesignKinds.HostDecidesHeight(CategoryOf(symbol));
 
         private static string? CategoryOf(Element e) => e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id);
     }

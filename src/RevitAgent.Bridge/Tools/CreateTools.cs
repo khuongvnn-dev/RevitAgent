@@ -39,6 +39,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What the item gave and nothing used: the read-back counts it as a difference.</summary>
         public List<LeftOut> LeftOut { get; } = new List<LeftOut>();
 
+        /// <summary>The properties that no handler read; the read-back asks whether they are true of the new elements (<see cref="ExtraReader"/>).</summary>
+        public List<string> Extras { get; set; } = new List<string>();
+
         /// <summary>To call when a property that was read turns out to be of no use for this element.</summary>
         public void Leave(string name, string why)
         {
@@ -310,13 +313,7 @@ namespace RevitAgent.Bridge.Tools
                     item.ApplySet(elements);
                     SourceStore.Write(pieces.Own(elements), source);
                     item.Place.Connected = MepReadBack.Connected(elements);
-                    var unread = item.Unread.ToList();
-                    if (unread.Count > 0)
-                    {
-                        item.Notes.Add("ignored, not used for this item: '" + string.Join("', '", unread) + "'.");
-                        item.LeftOut.AddRange(unread.Where(n => LeftOut.Asks(n, raw[n])).Select(n => new LeftOut(n, raw[n], "ignored: this " + kind + " has no use for it")));
-                    }
-
+                    item.Extras = item.Unread.ToList();
                     DefaultNotes.Add(item, kind, elements);
                     item.Notes.AddRange(OwnDialogs.TakeNotes());
                     created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item));

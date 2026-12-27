@@ -57,6 +57,56 @@ public class FaceNearTests
         Assert.Equal(1, FaceNear.Choose([Wall(80), Ceiling(0)], noFloor: true));
     }
 
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(60, true, true)] // in front of the wall
+    [InlineData(-180, true, true)] // in the wall
+    [InlineData(254, true, false)]
+    [InlineData(254, false, false)] // the panel in the hole that another one cut into the wall
+    [InlineData(35, false, false)] // the same with a socket
+    [InlineData(-35, false, false)]
+    [InlineData(10, false, true)]
+    public void AFace_ExplainsOnlyTheWayOutOfItsBroadSide(double off, bool isBroad, bool explains) => Assert.Equal(explains, Wall(off).Explains(isBroad));
+
+    [Theory]
+    [InlineData("OST_ElectricalFixtures", true)]
+    [InlineData("OST_ElectricalEquipment", true)]
+    [InlineData("OST_LightingDevices", true)]
+    [InlineData("OST_DataDevices", true)]
+    [InlineData("OST_CommunicationDevices", true)]
+    [InlineData("OST_TelephoneDevices", true)]
+    [InlineData("OST_FireAlarmDevices", true)]
+    [InlineData("OST_SecurityDevices", true)]
+    [InlineData("OST_NurseCallDevices", true)]
+    [InlineData("OST_LightingFixtures", true)]
+    [InlineData("OST_PlumbingFixtures", false)] // a sink 45 mm from a wall lies in its counter
+    [InlineData("OST_SpecialityEquipment", false)]
+    [InlineData("OST_Casework", false)]
+    [InlineData("OST_DuctTerminal", false)]
+    [InlineData("OST_Sprinklers", false)]
+    [InlineData("OST_GenericModel", false)]
+    [InlineData(null, false)]
+    public void OnlySocketsAndLamps_LookForAWallByThemselves(string? category, bool seeks) => Assert.Equal(seeks, FaceNear.SeeksWall(category));
+
+    [Fact]
+    public void WhatLiesFlat_LiesOnALevelFaceInReach_ElseOnItsLevel()
+    {
+        FaceNear above = new(false, 20 * Mm, isCeiling: true), over = new(false, -20 * Mm, isCeiling: true), onCeiling = new(false, 0, looksUp: true, isCeiling: true);
+        Assert.Equal(-1, FaceNear.ChooseLevel([]));
+        Assert.Equal(-1, FaceNear.ChooseLevel([Floor(900)])); // a sink at the height of a counter
+        Assert.Equal(1, FaceNear.ChooseLevel([Floor(80), Floor(0)]));
+        Assert.Equal(0, FaceNear.ChooseLevel([Floor(-30)])); // the finish of the floor is above the level
+        Assert.Equal(0, FaceNear.ChooseLevel([above])); // just below a ceiling
+        Assert.Equal(-1, FaceNear.ChooseLevel([over, onCeiling])); // in it or on it
+    }
+
+    [Fact]
+    public void AWallBesideWhatLiesFlat_IsTold()
+    {
+        Assert.Equal("it lies flat at z 900 mm; wall 12 is 45 mm away: pass it as 'element' if the family hangs there.", FaceNear.LiesFlat("900 mm", 12, "45 mm"));
+        Assert.Equal("it lies flat at z 900 mm; the point is in wall 12: pass it as 'element' if the family hangs there.", FaceNear.LiesFlat("900 mm", 12, null));
+    }
+
     [Fact]
     public void TheMiddleOfAWall_NamesNoSide()
     {

@@ -13,7 +13,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     {
         private const int MaxText = 60;
 
-        public LeftOut(string name, object? asked, string why) => (Name, Asked, Why) = (name, asked, why);
+        public LeftOut(string name, object? asked, string why, object? got = null) => (Name, Asked, Why, Got) = (name, asked, why, got);
 
         public string Name { get; }
 
@@ -21,13 +21,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public string Why { get; }
 
+        /// <summary>What the element has instead; null when nothing tells it.</summary>
+        public object? Got { get; }
+
         /// <summary>
         /// Whether something is missing when nobody used this value. A permission or a limit that was not needed is no wish, and neither is
-        /// "false" or a turn by 0: without them the element would be the same.
+        /// "false" or a turn by 0: without them the element would be the same. Where a size comes from and its unit say nothing about the element.
         /// </summary>
         public static bool Asks(string name, object? value)
         {
-            if (value == null || value is false || name is "tolerance" or "any_size")
+            if (value == null || value is false || name is "tolerance" or "any_size" or "source" or "units" or "kind")
             {
                 return false;
             }
@@ -46,7 +49,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         {
             foreach (var left in items)
             {
-                check.Value(left.Name, false, Shown(left.Asked), null);
+                check.Value(left.Name, false, Shown(left.Asked), left.Got);
                 check.Because(left.Why);
             }
         }

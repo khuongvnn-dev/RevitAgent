@@ -11,21 +11,34 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const double Reach = 100 / 304.8;
 
         private const double Same = 1 / 304.8; // two faces this close are as near
+        private const double Sideways = 10 / 304.8;
 
         /// <param name="off">How far the point lies in front of the face; negative when it is behind it, so inside the element.</param>
         /// <param name="thickness">Of a wall; 0 for something else. A point anywhere in a wall means that wall, as for a window.</param>
         /// <param name="looksUp">The top of a floor or a roof.</param>
-        public FaceNear(bool isWall, double off, double thickness = 0, bool looksUp = false) => (IsWall, Off, Thickness, LooksUp) = (isWall, off, thickness, looksUp);
+        /// <param name="isCeiling">Nothing stands on the upper side of a ceiling.</param>
+        public FaceNear(bool isWall, double off, double thickness = 0, bool looksUp = false, bool isCeiling = false) =>
+            (IsWall, Off, Thickness, LooksUp, IsCeiling) = (isWall, off, thickness, looksUp, isCeiling);
 
         public bool IsWall { get; }
 
         public bool LooksUp { get; }
+
+        public bool IsCeiling { get; }
 
         public double Off { get; }
 
         public double Thickness { get; }
 
         public bool IsNear => Off >= 0 ? Off <= Reach : -Off <= Math.Max(Reach, Thickness);
+
+        /// <summary>
+        /// Whether the way from the point to this face is explained by the face. Out of or into the broad side of a wall, or up and down to a floor,
+        /// a point may be as far off as <see cref="IsNear"/> says. The end of a wall, the side of a hole or the edge of a slab moves the
+        /// family sideways, away from its place: 10 mm.
+        /// </summary>
+        /// <param name="isBroad">The broad side of a wall, or the upper or lower side of a floor, ceiling or roof.</param>
+        public bool Explains(bool isBroad) => isBroad ? IsNear : Math.Abs(Off) <= Sideways;
 
         /// <summary>The point is in the middle of a wall, so it says nothing about the side.</summary>
         public bool HasNoSide => IsWall && Off < 0 && Math.Abs(-Off - (Thickness / 2)) < Same;
@@ -39,6 +52,29 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="lowest">The lowest of the points.</param>
         public static bool IsNeedless(IEnumerable<FaceNear> faces, bool noFloor, double top, double lowest) =>
             noFloor && lowest >= top - Same && faces.Any(f => f.IsWall && f.IsNear);
+
+        /// <summary>
+        /// Families that go upright on a wall by themselves when their point is at one: sockets, switches, panels and lamps. A sink, a basin or
+        /// a mirror made for a face can be meant to lie on a counter just as well, so it hangs on a wall only when the item names the wall.
+        /// </summary>
+        public static bool SeeksWall(string? category) => IsSocket(category) || category == "OST_LightingFixtures";
+
+        public static bool IsSocket(string? category) => category is "OST_ElectricalFixtures" or "OST_ElectricalEquipment" or "OST_LightingDevices" or "OST_DataDevices"
+            or "OST_CommunicationDevices" or "OST_FireAlarmDevices" or "OST_SecurityDevices" or "OST_NurseCallDevices" or "OST_TelephoneDevices";
+
+        /// <summary>
+        /// The index of the level face on which a family that seeks no wall lies, or -1 for the plane of its level: the top of a floor or a roof in
+        /// reach, or an underside when the point is just below it. The nearest one.
+        /// </summary>
+        /// <param name="faces">Level faces only.</param>
+        public static int ChooseLevel(IReadOnlyList<FaceNear> faces) => Enumerable.Range(0, faces.Count)
+            .Where(i => Math.Abs(faces[i].Off) <= Reach && (faces[i].LooksUp ? !faces[i].IsCeiling : faces[i].Off >= -Same))
+            .OrderBy(i => Math.Abs(faces[i].Off)).DefaultIfEmpty(-1).First();
+
+        /// <summary>What is told when such a family lies beside a wall.</summary>
+        /// <param name="away">How far the wall is; null when the point lies in it.</param>
+        public static string LiesFlat(string z, long wall, string? away) =>
+            "it lies flat at z " + z + "; " + (away == null ? "the point is in wall " + wall : "wall " + wall + " is " + away + " away") + ": pass it as 'element' if the family hangs there.";
 
         /// <summary>
         /// The index of the face that is meant, or -1. The nearest one; of a wall and a floor that are as near the wall, because a point without

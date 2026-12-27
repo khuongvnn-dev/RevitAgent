@@ -17,6 +17,15 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public static bool IsVertical(double normalZ) => Math.Abs(normalZ) < Vertical;
 
+        /// <summary>
+        /// The 'rotation' that a wall gives to what hangs on it, from the way out of the wall: the family is drawn with its front to -y, so 0 looks to
+        /// -y, 90 to +x. In degrees from 0 to 360.
+        /// </summary>
+        public static double OfWall(double outX, double outY) => Math.Round(((Math.Atan2(outX, -outY) * 180 / Math.PI) + 360) % 360, 2) % 360;
+
+        /// <summary>Whether two turns are the same to one degree.</summary>
+        public static bool IsSame(double asked, double given) => Math.Abs(Left(asked, given)) <= DesignTolerance;
+
         /// <summary>Why an instance cannot be turned as seen from above, for the message about the item; null when it can.</summary>
         /// <param name="placement">The name of its FamilyPlacementType.</param>
         /// <param name="isOpening">A door or a window.</param>

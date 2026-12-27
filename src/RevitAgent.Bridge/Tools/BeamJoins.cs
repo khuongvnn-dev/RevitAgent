@@ -83,7 +83,7 @@ namespace RevitAgent.Bridge.Tools
                 var isSame = check.Point(word, Full(asked[i]), Full(got), ways);
                 var outward = ModelSource.Of(asked[i]) - ModelSource.Of(asked[1 - i]);
                 var isHeld = isCut || joined.Count > 0 || wall != null;
-                var corner = past > check.Places + slack && !c.Place.NoJoin ? Corner(joined, outward) : 0;
+                var corner = past > check.Places + slack && !c.Place.NoJoin ? Corner(joined, asked[i], outward) : 0;
                 var held = !isHeld && -past > check.Places + slack ? HeldAt(c.Doc, beam, asked[i], outward) : 0;
                 if (isSame && BeamEnds.Body(check, word, past, slack, isHeld, corner, held))
                 {
@@ -115,11 +115,14 @@ namespace RevitAgent.Bridge.Tools
         private static bool IsLength(string? parameter) =>
             parameter != null && new[] { "EXTENSION", "CUTBACK", "SETBACK" }.Any(w => parameter.IndexOf(w, StringComparison.Ordinal) >= 0);
 
-        /// <summary>The width of the beams at an end that is joined to nothing else; 0 when a wall or a column is among them.</summary>
-        private static double Corner(List<Element> joined, P3 outward) =>
-            joined.Count > 0 && joined.All(e => e.Category != null && Ids.Of(e.Category.Id) == (long)BuiltInCategory.OST_StructuralFraming)
-                ? joined.Max(e => WayOf(e) is { } way ? BeamEnds.Across(outward, way, Corners(e)) : 0)
-                : 0;
+        /// <summary>The width of the beams that this end meets in a corner; 0 when a wall, a column or a curved beam is among what it is joined to.</summary>
+        private static double Corner(List<Element> joined, XYZ asked, P3 outward)
+        {
+            var others = joined.Where(e => e.Category != null && Ids.Of(e.Category.Id) == (long)BuiltInCategory.OST_StructuralFraming && WayOf(e) != null)
+                .Select(e => (Line: ((LocationCurve)e.Location).Curve, Corners: Corners(e)))
+                .Select(o => (ModelSource.Of(o.Line.GetEndPoint(0)), ModelSource.Of(o.Line.GetEndPoint(1)), (IReadOnlyCollection<P3>)o.Corners)).ToList();
+            return others.Count == joined.Count ? BeamEnds.Corner(ModelSource.Of(asked), outward, others) : 0;
+        }
 
         /// <summary>
         /// How far the beam may end before the point because of a column or a beam that stands there. Revit cuts a steel beam back at a flange or a
