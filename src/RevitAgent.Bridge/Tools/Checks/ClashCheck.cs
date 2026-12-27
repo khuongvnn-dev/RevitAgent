@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Architecture;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
@@ -11,17 +12,22 @@ namespace RevitAgent.Bridge.Tools.Checks
     /// <summary>
     /// model_check clash: the scope against other categories, in the model and in its links. Boxes choose the pairs, solids decide. What is
     /// connected, joined or hosted does not clash; the insulation belongs to its run; a sleeve does not clash with the run in it and the wall around it.
+    /// When the caller names nothing, everything with a body is compared with everything else (<see cref="ClashKinds"/>); the rule clash_free of lod
+    /// compares its pairs here too (<see cref="Pairs"/>).
     /// </summary>
     internal static class ClashCheck
     {
         private const int ShownPlaces = 5;
+        private const int ShownKinds = 12;
 
         public static CheckResult Run(CheckRun run)
         {
             var result = new CheckResult(CheckVocabulary.Clash);
             var own = run.Sources[0];
-            var mep = Categories(CheckVocabulary.MepCategories);
-            var first = Things(own, run.Elements.Where(e => run.ScopeGiven || (e.Category is { } c && mep.Contains(c.Id))), result);
+            var mep = new HashSet<ElementId>(Categories(CheckVocabulary.MepCategories));
+            var solid = new HashSet<ElementId>(Categories(ClashKinds.Solid));
+            // Runs and equipment first: when the time is over, at least they were compared.
+            var first = Things(own, run.ScopeGiven ? run.Elements : run.Elements.Where(e => e.Category is { } c && solid.Contains(c.Id) && !IsOnlyParts(e)).OrderBy(e => mep.Contains(e.Category.Id) ? 0 : 1), result);
             result.InScope = first.Count;
             if (first.Count == 0)
             {
@@ -30,18 +36,19 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var all = Box.Around(first.SelectMany(t => new[] { t.Box.Min, t.Box.Max }))!.Value.Grown(run.Clearance);
             var second = new List<Thing>();
-            var others = run.AgainstOr(mep.Concat(Categories(CheckVocabulary.StructureCategories)));
+            var others = run.AgainstOr(solid);
             if (others.Count > 0)
             {
                 foreach (var source in run.Sources)
                 {
-                    second.AddRange(Things(source, source.Near(others, all), result));
+                    second.AddRange(Things(source, source.Near(others, all).Where(e => run.AgainstGiven || !IsOnlyParts(e)), result));
                 }
             }
 
             var known = new HashSet<string>(second.Select(t => t.Key));
             second.AddRange(Things(own, run.AgainstElements(result), result).Where(t => known.Add(t.Key)));
             run.NameMissingLinks(result);
+            Tell(run, second, solid, result);
             if (second.Count == 0)
             {
                 result.InScope = 0;
@@ -53,13 +60,21 @@ namespace RevitAgent.Bridge.Tools.Checks
             var inFirst = new HashSet<string>(first.Select(t => t.Key));
             var inSecond = new HashSet<string>(second.Select(t => t.Key));
             var pairs = first.Select(_ => new SortedSet<int>()).ToList();
+            var ways = 0; // of runs through walls, floors and roofs
             BoxPairs.Between(first.Select(t => t.Box).ToList(), second.Select(t => t.Box).ToList(), run.Clearance, (i, j) =>
             {
                 var (a, b) = (first[i], second[j]);
                 var twice = inSecond.Contains(a.Key) && inFirst.Contains(b.Key) && Ids.Of(a.Element.Id) > Ids.Of(b.Element.Id);
                 if (a.Key != b.Key && !twice)
                 {
-                    pairs[i].Add(j);
+                    if (!run.AgainstGiven && ClashKinds.IsForPenetrations(a.Category, b.Category))
+                    {
+                        ways++;
+                    }
+                    else
+                    {
+                        pairs[i].Add(j);
+                    }
                 }
 
                 return true;
@@ -70,6 +85,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var late = Enumerable.Range(0, first.Count).Any(i => pairs[i].Count > 0 && (Unread(first[i]) || pairs[i].Any(j => Unread(second[j])))) ? NetworkCalculation.Short(run.Doc) : null;
 
             var sleeves = Sleeves(run, first.Concat(second), result);
+            var natural = new Natural(run, sleeves, first.Concat(second));
             var standing = new List<(string Sleeve, string Host, bool? Uncut)>();
             var found = new List<((string A, string B) Keys, ClashPlace Place)>();
             var tested = 0;
@@ -96,13 +112,31 @@ namespace RevitAgent.Bridge.Tools.Checks
             var groups = ClashGroup.Of(found.Select(f => (f.Keys, (ClashPlace)f.Place)));
             foreach (var group in groups)
             {
-                result.Add(group.Rank, group.Key + ":" + group.Places.Count + (group.IsClash ? string.Empty : group.Worst.FreeZone ?? "close"), () => ToWire(run, group), group.Worst.FreeZone != FreeZones.Overlap);
+                // Layers and structure that are drawn through each other are many and large; what hits something else comes before them.
+                result.Add(group.Rank + (IsNotJoined(group) ? 5e8 : 0), group.Key + ":" + group.Places.Count + (group.IsClash ? string.Empty : group.Worst.FreeZone ?? "close"), () => ToWire(run, group), group.Worst.FreeZone != FreeZones.Overlap);
             }
 
             result.Summary["against"] = second.Count;
             result.Summary["pairs_tested"] = tested;
             result.Summary["clashes"] = groups.Count(g => g.IsClash);
             result.Summary["too_close"] = groups.Count(g => g.Worst.Gap > 0);
+            if (groups.Count > 0)
+            {
+                var kinds = new WireObject();
+                foreach (var kind in groups.Where(g => g.IsClash).GroupBy(g => string.Join(" x ", new[] { ((Hit)g.Worst).Sides.A, ((Hit)g.Worst).Sides.B }.Select(t => t.Element.Category?.Name ?? string.Empty).OrderBy(n => n, StringComparer.Ordinal))).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Take(ShownKinds))
+                {
+                    kinds[kind.Key] = kind.Count();
+                }
+
+                result.Summary["clashes_by_category"] = kinds.Count > 0 ? kinds : null;
+            }
+
+            if (groups.Count(IsNotJoined) is > 0 and var loose)
+            {
+                result.Summary["not_joined"] = loose;
+                result.Notes.Add("not_joined counts walls, slabs, roofs, ceilings, beams, columns and foundations that fill the same space and are not joined: a take-off counts it twice. Move them, or join them (model_transform_elements, action join; cut_joined says who cuts).");
+            }
+
             result.Summary["places"] = found.Count;
             if (sleeves.Count > 0)
             {
@@ -118,7 +152,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (result.Complete)
             {
                 var (nothing, why) = ClashPairs.Judge(first.Count, hosted.Count, pairs.Sum(p => p.Count), tested);
-                result.InScope = nothing ? 0 : result.InScope;
+                result.InScope = nothing && run.AgainstGiven ? 0 : result.InScope;
                 if (why != null)
                 {
                     result.Notes.Add(why);
@@ -139,8 +173,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             result.Notes.Add("One finding is one pair of runs with all its places. Connected, joined and hosted elements are not compared"
-                + (run.AgainstGiven ? "." : "; walls and floors are for the check penetrations unless 'against' names them."));
+                + (run.AgainstGiven || ways == 0 ? "." : "; how runs go through walls, floors and roofs (" + ways + " pairs near each other) is for the check penetrations unless 'against' names them."));
             return result;
+
+            static bool IsNotJoined(ClashGroup group) => group.IsClash && ClashKinds.CanBeJoined(((Hit)group.Worst).Sides.A.Category, ((Hit)group.Worst).Sides.B.Category);
 
             void Look(Thing a, Thing b)
             {
@@ -156,15 +192,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 tested++;
-                if (sleeves.IsInItsPlace(a.Key, CategoryOf(b)) || sleeves.IsInItsPlace(b.Key, CategoryOf(a)))
+                if (sleeves.IsInItsPlace(a.Key, b.Category) || sleeves.IsInItsPlace(b.Key, a.Category))
                 {
-                    var (sleeve, host) = sleeves.IsInItsPlace(a.Key, CategoryOf(b)) ? (a, b) : (b, a);
+                    var (sleeve, host) = sleeves.IsInItsPlace(a.Key, b.Category) ? (a, b) : (b, a);
                     if (Compare(a, b, 0, new List<Box>(), result) is { FreeZone: null } fill)
                     {
                         standing.Add((sleeve.Name, host.Name, fill.CommonBox is { } box && !host.Mesh.IsPartial ? SleeveSet.IsUncut(box, host.Mesh) : (bool?)null));
                     }
                 }
-                else if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place)
+                else if (Compare(a, b, run.Clearance, Nozzles(run, a, b), result) is { } place && !natural.Is(a, b, place))
                 {
                     found.Add(((RunKey(run, a), RunKey(run, b)), place));
                     place.Sides = (a, b);
@@ -172,9 +208,34 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             bool IsOwn(Thing sleeve, Thing other) => other.Source.Link == null && sleeves.IsItsOwn(sleeve.Key, Ids.Of(other.Element.Id), run.Graph);
-
-            static string? CategoryOf(Thing thing) => Ids.BuiltInCategoryName(thing.Element.Category.Id);
         }
+
+        /// <summary>What was compared with what, and what was not: a clean answer is meant only for that.</summary>
+        private static void Tell(CheckRun run, List<Thing> second, HashSet<ElementId> solid, CheckResult result)
+        {
+            result.Summary["compared_with"] = second.Select(t => t.Element.Category?.Name ?? string.Empty).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+            if (run.AgainstGiven)
+            {
+                result.Notes.Add("The scope was compared only with what 'against' names (compared_with).");
+                return;
+            }
+
+            if (!run.ScopeGiven)
+            {
+                var left = new WireObject();
+                foreach (var kind in run.Elements.Where(e => e.Category is { } c && !solid.Contains(c.Id) && !(e is StairsRun || e is StairsLanding) && (CheckRun.IsBody(e) || e is Railing || e is ContinuousRail)).GroupBy(e => e.Category.Name).OrderBy(g => g.Key, StringComparer.Ordinal))
+                {
+                    left[kind.Key] = kind.Count();
+                }
+
+                result.Summary["not_compared"] = left.Count > 0 ? left : null;
+            }
+
+            result.Notes.Add((run.ScopeGiven ? "The scope was compared with everything near it that has a body" : "Everything that has a body was compared with everything else") + ", but not with " + ClashKinds.LeftOut + ".");
+        }
+
+        /// <summary>A curtain wall, or a roof of glass: it has no body, its panels and mullions are compared.</summary>
+        private static bool IsOnlyParts(Element e) => e is Wall { CurtainGrid: not null } || (e as FootPrintRoof)?.CurtainGrids is { Size: > 0 } || (e as ExtrusionRoof)?.CurtainGrids is { Size: > 0 } || e is CurtainSystem;
 
         /// <summary>The elements that can be hit. One that Revit cannot read is told, and the others are still compared.</summary>
         private static List<Thing> Things(ModelSource source, IEnumerable<Element> elements, CheckResult result)
@@ -250,7 +311,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var (first, second) = (Ids.Of(a.Element.Id), Ids.Of(b.Element.Id));
             if (hard.Volume > Clashes.NoVolume)
             {
-                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, CommonBox = hard.Around, Pieces = hard.Pieces };
+                return new Hit(first, second, hard.At, hard.Volume, 0, round < 0 ? -round : null, bare <= Clashes.NoVolume) { Common = hard.Size, CommonBox = hard.Around, Whole = hard.Whole, Pieces = hard.Pieces };
             }
 
             var inZone = zone.Volume <= Clashes.NoVolume ? null : new Hit(first, second, zone.At, zone.Volume, 0, null, false)
@@ -280,24 +341,157 @@ namespace RevitAgent.Bridge.Tools.Checks
                 : inZone;
         }
 
-        /// <summary>How deep two elements reach into each other: 0 when they only touch or belong together, null when Revit could not compare them.</summary>
-        internal static double? Depth(CheckRun run, ModelSource one, Element first, ModelSource other, Element second)
+        /// <summary>
+        /// Compares one pair at a time for the rule clash_free of lod, with the solids and the exceptions of this check. Solids and answers are kept,
+        /// because every pair is asked from both sides.
+        /// </summary>
+        internal sealed class Pairs
         {
-            if (!(Thing.Of(one, first) is { } a) || !(Thing.Of(other, second) is { } b))
+            private readonly CheckRun _run;
+            private readonly Dictionary<string, Thing?> _things = new Dictionary<string, Thing?>(StringComparer.Ordinal);
+            private readonly Dictionary<(string A, string B), LodMeeting?> _known = new Dictionary<(string A, string B), LodMeeting?>();
+            private Natural? _natural;
+
+            public Pairs(CheckRun run) => _run = run;
+
+            /// <summary>Pairs whose solids were compared.</summary>
+            public int Tested { get; private set; }
+
+            /// <summary>Near something that was asked, but without a body to compare.</summary>
+            public SortedSet<long> WithoutSolid { get; } = new SortedSet<long>();
+
+            /// <summary>Hosted elements that lie in the material of their host. That is right for a box in a wall and wrong for a light in a ceiling, so it is told and not judged.</summary>
+            public SortedSet<long> HostNotCut { get; } = new SortedSet<long>();
+
+            /// <summary>With insulation; null when it has no body.</summary>
+            public Box? BodyOf(ModelSource source, Element e) => Of(source, e) is { Bare.Count: > 0 } thing ? thing.Box : (Box?)null;
+
+            /// <summary>What the first one meets in the second; null when nothing is to tell.</summary>
+            public LodMeeting? Meet(ModelSource one, Element first, ModelSource other, Element second)
             {
-                return null;
+                if (!(Of(one, first) is { } a) || !(Of(other, second) is { } b) || a.Key == b.Key || !a.Box.Overlaps(b.Box))
+                {
+                    return null;
+                }
+
+                if (a.Bare.Count == 0 || b.Bare.Count == 0)
+                {
+                    WithoutSolid.UnionWith(new[] { a, b }.Where(t => t.Bare.Count == 0 && t.Source.Link == null).Select(t => Ids.Of(t.Element.Id)));
+                    return null; // the one without a body has no pass itself
+                }
+
+                var key = string.CompareOrdinal(a.Key, b.Key) < 0 ? (a.Key, b.Key) : (b.Key, a.Key);
+                if (!_known.TryGetValue(key, out var met))
+                {
+                    _known[key] = met = Look(a, b);
+                }
+
+                return met == null ? null : new LodMeeting(b.Source.IdOf(b.Element), b.Category ?? string.Empty) { IsClash = met.IsClash, IsUnclear = met.IsUnclear, Text = met.Text };
             }
 
-            if (Belong(run, a, b))
+            private LodMeeting? Look(Thing a, Thing b)
             {
-                return 0;
+                if (Belong(_run, a, b))
+                {
+                    LookAtHost(a, b);
+                    return null;
+                }
+
+                Tested++;
+                var told = new CheckResult(CheckVocabulary.Clash);
+                var hit = Compare(a, b, 0, Nozzles(_run, a, b), told);
+                if (told.NotCheckedCount > 0 || hit is { FreeZone: null, Common: null })
+                {
+                    return new LodMeeting(b.Key, string.Empty) { IsUnclear = true }; // the surfaces meet, and nobody can tell how far
+                }
+
+                if (!IsClash(a, b, hit))
+                {
+                    return null;
+                }
+
+                var text = " " + string.Join(" x ", _run.Unit.Point(hit!.Common!.Value).Select(WireValues.AsString)) + " " + _run.Unit.Name + " at (" + string.Join(", ", _run.Unit.Point(hit.At).Select(WireValues.AsString)) + ")";
+                return new LodMeeting(b.Key, string.Empty) { IsClash = true, Text = text + (hit.OnlyInsulation ? ", insulation only" : ClashKinds.CanBeJoined(a.Category, b.Category) ? ", not joined" : string.Empty) };
             }
 
-            var told = new CheckResult(CheckVocabulary.Clash);
-            var hit = Compare(a, b, 0, new List<Box>(), told);
-            return told.NotCheckedCount > 0 ? (double?)null
-                : hit == null || hit.FreeZone != null ? 0
-                : hit.Common is { } size ? Math.Min(size.X, Math.Min(size.Y, size.Z)) : null; // the surfaces meet, and nobody can tell how far
+            private bool IsClash(Thing a, Thing b, Hit? hit)
+            {
+                if (hit is not { FreeZone: null, Common: { } common } || !ClashKinds.IsClash(common, hit.Volume ?? 0, Math.Min(a.Volume, b.Volume)))
+                {
+                    return false;
+                }
+
+                _natural ??= new Natural(_run);
+                return !_natural.IsSleeveInPlace(a, b) && !_natural.Is(a, b, hit);
+            }
+
+            /// <summary>What is hosted is right in its host, but only its family can cut the hole: one that does not is told.</summary>
+            private void LookAtHost(Thing a, Thing b)
+            {
+                var (x, y) = (Top(a.Element), Top(b.Element));
+                var hosted = IsHost(x, y) ? y : IsHost(y, x) ? x : null;
+                if (hosted != null && IsClash(a, b, Compare(a, b, 0, new List<Box>(), new CheckResult(CheckVocabulary.Clash))))
+                {
+                    HostNotCut.Add(Ids.Of(hosted.Id));
+                }
+            }
+
+            private Thing? Of(ModelSource source, Element e)
+            {
+                var key = source.Key(e);
+                if (!_things.TryGetValue(key, out var thing))
+                {
+                    _things[key] = thing = Thing.Of(source, e);
+                }
+
+                return thing;
+            }
+        }
+
+        /// <summary>What fills the space of another one and is right there: a sleeve in its wall, a run in its sleeve, a hanger and its run or what it hangs on.</summary>
+        private sealed class Natural
+        {
+            private readonly CheckRun _run;
+            private readonly SleeveSet _sleeves;
+            private readonly List<(string Key, Box Box)> _bodies;
+
+            public Natural(CheckRun run, SleeveSet sleeves, IEnumerable<Thing> things) =>
+                (_run, _sleeves, _bodies) = (run, sleeves, sleeves.Count == 0 ? new List<(string, Box)>() : things.Where(t => sleeves.Contains(t.Key)).GroupBy(t => t.Key).Select(g => (g.Key, g.First().Box)).ToList());
+
+            /// <summary>With the sleeves of the whole model.</summary>
+            public Natural(CheckRun run)
+                : this(run, All(run))
+            {
+            }
+
+            private Natural(CheckRun run, List<Thing> things)
+                : this(run, Sleeves(run, things, new CheckResult(CheckVocabulary.Clash)), things)
+            {
+            }
+
+            public bool IsSleeveInPlace(Thing a, Thing b) => _sleeves.IsInItsPlace(a.Key, b.Category) || _sleeves.IsInItsPlace(b.Key, a.Category) || IsOwn(a.Key, b) || IsOwn(b.Key, a);
+
+            public bool Is(Thing a, Thing b, Hit hit) => hit.Gap <= 0 && hit.FreeZone == null && hit.Whole is { } common && (IsInSleeve(a, b, common) || IsInSleeve(b, a, common) || IsHeld(a, b, hit, common) || IsHeld(b, a, hit, common));
+
+            private static List<Thing> All(CheckRun run) => new FilteredElementCollector(run.Doc).OfClass(typeof(FamilyInstance))
+                .Where(e => CheckRun.IsPart(e) && !MepReader.IsMep(e) && PenetrationCheck.MayBeSleeve(e)).Select(e => Thing.Of(run.Sources[0], e)).Where(t => t != null).Select(t => t!).ToList();
+
+            private bool IsOwn(string sleeve, Thing other) => other.Source.Link == null && _sleeves.IsItsOwn(sleeve, Ids.Of(other.Element.Id), _run.Graph);
+
+            private bool IsInSleeve(Thing run, Thing host, Box common) =>
+                CheckVocabulary.IsRunOrFitting(run.Category) && Array.IndexOf(CheckVocabulary.SleeveHosts, host.Category) >= 0
+                && ClashKinds.IsInSleeve(common, _bodies.Where(s => s.Box.Overlaps(common) && IsOwn(s.Key, run)).Select(s => s.Box));
+
+            private static bool IsHeld(Thing hanger, Thing other, Hit hit, Box common)
+            {
+                if (!LodNeighbours.IsHanger(hanger.Element, hanger.Category))
+                {
+                    return false;
+                }
+
+                bool Touches() => MeshGap.Between(hanger.Mesh, HostSolids.Mesh(other.Source, other.Element, other.Bare.Select(p => p.Own)), Contacts.Touch) != null;
+                return ClashKinds.IsAnchored(other.Category, hanger.Box, common) || ClashKinds.IsHeld(CheckVocabulary.IsRunOrFitting(other.Category), hit.OnlyInsulation, hit.OnlyInsulation && Touches());
+            }
         }
 
         /// <summary>
@@ -384,6 +578,16 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return true;
             }
 
+            if (a.Source.Link == null)
+            {
+                // The flights of one stair, the panels and mullions of one wall.
+                var (wholeA, wholeB) = (run.Belonging.WholeOf(x)?.Id ?? x.Id, run.Belonging.WholeOf(y)?.Id ?? y.Id);
+                if (wholeA == wholeB)
+                {
+                    return true;
+                }
+            }
+
             if (a.Source.Link == null && (run.Graph.AreJoined(Ids.Of(a.Element.Id), Ids.Of(b.Element.Id)) || run.Graph.AreJoined(Ids.Of(x.Id), Ids.Of(y.Id))))
             {
                 return true;
@@ -412,7 +616,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             return e;
         }
 
-        private static List<ElementId> Categories(IEnumerable<string> names) => names.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
+        /// <summary>Some came with a later Revit.</summary>
+        private static List<ElementId> Categories(IEnumerable<string> names) =>
+            names.Select(n => Enum.TryParse(n, out BuiltInCategory category) ? new ElementId(category) : null).Where(id => id != null).Select(id => id!).ToList();
 
         private static string RunKey(CheckRun run, Thing t) => t.Source.Link == null && MepReader.IsMep(t.Element) ? "run " + run.Graph.RunOf(Ids.Of(t.Element.Id)) : t.Key;
 
@@ -483,6 +689,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result["gap"] = run.Unit.Length(worst.Gap);
             }
 
+            if (group.IsClash && ClashKinds.CanBeJoined(a.Category, b.Category))
+            {
+                result["not_joined"] = true;
+            }
+
             if (group.Places.Count > 1)
             {
                 result["places"] = group.Places.Count;
@@ -525,6 +736,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             /// <summary>The box around the biggest part.</summary>
             public Box? Around { get; private set; }
 
+            /// <summary>The box around all of it.</summary>
+            public Box? Whole { get; private set; }
+
             /// <summary>The extent of the biggest part along x, y and z of the model.</summary>
             public P3? Size => Around is { } around ? around.Max - around.Min : (P3?)null;
 
@@ -533,9 +747,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             public void Add(Solid common, Piece a, Piece b)
             {
                 var volume = common.Volume;
+                var around = BoxOf(common);
+                Whole = Box.Around(new[] { Whole, around }.Where(b => b != null).SelectMany(b => new[] { b!.Value.Min, b.Value.Max }));
                 if (volume > _biggest)
                 {
-                    var around = BoxOf(common);
                     (_biggest, At, Around, Pieces) = (volume, MiddleOf(common) ?? around?.Middle ?? At, around, (a, b));
                 }
 
@@ -573,6 +788,9 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public Box? CommonBox { get; set; }
 
+            /// <summary>Around everything that both fill, not only the biggest part.</summary>
+            public Box? Whole { get; set; }
+
             /// <summary>The two solids with the biggest common body.</summary>
             public (Piece? A, Piece? B) Pieces { get; set; }
         }
@@ -584,6 +802,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             private List<Piece>? _insulation;
             private bool _zonesKnown;
             private TriMesh? _mesh;
+            private string? _category;
+            private double? _volume;
 
             private Thing(ModelSource source, Element element, Box box, List<Element> covers, RunBody? body)
             {
@@ -606,6 +826,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             public RunBody? Body { get; }
 
             public bool Told { get; set; }
+
+            /// <summary>OST_ name.</summary>
+            public string? Category => _category ??= Element.Category == null ? null : Ids.BuiltInCategoryName(Element.Category.Id);
+
+            /// <summary>Without insulation.</summary>
+            public double Volume => _volume ??= Bare.Sum(p => p.Placed.Volume);
 
             private List<Element> Covers { get; }
 

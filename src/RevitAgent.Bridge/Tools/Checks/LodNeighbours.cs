@@ -32,6 +32,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private List<Neighbour>? _all;
         private List<Neighbour>? _runs;
         private List<Neighbour>? _rails;
+        private List<Neighbour>? _solids;
 
         public LodNeighbours(CheckRun run) => _run = run;
 
@@ -40,6 +41,10 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>The pipes, ducts, trays and conduits, with their insulation.</summary>
         private List<Neighbour> Runs => _runs ??= _run.Sources.SelectMany(s => Read(s, new ElementClassFilter(typeof(MEPCurve)), CheckRun.IsBody)).ToList();
+
+        /// <summary>Flights and landings in place of their stair, and the ground for what stands on it.</summary>
+        private List<Neighbour> Solids => _solids ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(
+            Categories(ClashKinds.Solid.Where(c => c != "OST_Stairs").Concat(new[] { "OST_StairsRuns", "OST_StairsLandings", "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads" }))), CheckRun.IsPart)).ToList();
 
         /// <summary>The railings, which are no bodies for the checks (see <see cref="LodStairs.Rails"/>).</summary>
         private List<Neighbour> Rails => _rails ??= _run.Sources.SelectMany(s => Read(s, new ElementMulticategoryFilter(Categories(LodStairs.Rails)), _ => true)).ToList();
@@ -78,10 +83,15 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         public List<Neighbour> RailsNear(Element e, Box box) => Near(Rails, e, box, LodStairs.RailNear);
 
-        public bool IsHanger(Neighbour n)
+        /// <summary>Everything that clash_free compares with an element (<see cref="ClashKinds"/>), whatever it holds or carries.</summary>
+        public List<Neighbour> SolidsNear(Element e, Box box) => Near(Solids, e, box, Contacts.Look);
+
+        public bool IsHanger(Neighbour n) => IsHanger(Of(n).Element, n.Category);
+
+        public static bool IsHanger(Element e, string? category)
         {
-            var symbol = (Of(n).Element as FamilyInstance)?.Symbol;
-            return HangerStandIn.Is(Of(n).Element) || LodQuestions.IsHanger(n.Category, symbol?.FamilyName, symbol?.Name, hasEnds: false);
+            var symbol = (e as FamilyInstance)?.Symbol;
+            return HangerStandIn.Is(e) || LodQuestions.IsHanger(category, symbol?.FamilyName, symbol?.Name, hasEnds: false);
         }
 
         /// <summary>The surface of an element with its shared nested families, and of a run with its insulation.</summary>

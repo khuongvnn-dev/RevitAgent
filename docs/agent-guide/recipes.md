@@ -548,7 +548,8 @@ Format details and checks: [scenarios.md](scenarios.md).
 | `suspension` (350) | Model the framing (`beam`) or hangers of the ceiling up to the slab. |
 | `openings`, `sleeve_fits` (350) | `sleeve` or `opening` along the runs; a hole in the slab above a stair. |
 | `holds_run`, `hangs_on` (350) | `hanger` again with the right run and reach; its rods must touch the slab or beam. |
-| `supported`, `in_room`, `clash_free` (350) | Put it on its floor, wall or ceiling; place the room; move it out of what it reaches into. |
+| `supported`, `in_room` (350) | Put it on its floor, wall or ceiling; place the room. |
+| `clash_free` (350) | Read `where`. Move one of the two; cut the hole (`model_create_elements`, kind `opening`) for a run, light or diffuser; join a beam or lintel with its wall or roof (`model_transform_elements`, action `join`). |
 | `circuit` (350); `no_circuit`, `no_panel`, `no_feed` in `open_ends` | Kind `circuit` with `element` and `panel`; first `distribution_system` when the board has none. `no_feed`: several boards feed circuits and nothing feeds them; put each sub-board as `element` on a circuit of the board before it. |
 | `dowels`, `steel_connections`, `service_connector` (350) | Bars and structural connections must be in the model; a family without a connector needs another one. If no tool here makes them, say so in the report instead of claiming 350. |
 

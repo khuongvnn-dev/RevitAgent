@@ -382,28 +382,29 @@ public class LodBearingTests
     }
 
     [Theory]
-    [InlineData("OST_StructuralFraming", "Beam", "ends_bear,openings,dowels,steel_connections")]
-    [InlineData("OST_StructuralColumns", "Column", "stands_on,carries,dowels,steel_connections")]
-    [InlineData("OST_Ceilings", "Compound Ceiling", "suspension,openings")]
+    [InlineData("OST_StructuralFraming", "Beam", "ends_bear,openings,dowels,steel_connections,clash_free")]
+    [InlineData("OST_StructuralColumns", "Column", "stands_on,carries,dowels,steel_connections,clash_free")]
+    [InlineData("OST_Ceilings", "Compound Ceiling", "suspension,openings,clash_free")]
     [InlineData("OST_Furniture", "Chair", "supported,clash_free,in_room")]
-    [InlineData("OST_LightingFixtures", "Downlight", "supported,service_connector,circuit")]
-    [InlineData("OST_SpecialityEquipment", "Trapeze Hanger", "holds_run,hangs_on")]
-    [InlineData("OST_PipeAccessory", "Giá treo ống", "holds_run,hangs_on")]
-    [InlineData("OST_SpecialityEquipment", "スリーブ", "sleeve_fits")]
+    [InlineData("OST_LightingFixtures", "Downlight", "supported,service_connector,circuit,clash_free")]
+    [InlineData("OST_SpecialityEquipment", "Trapeze Hanger", "holds_run,hangs_on,clash_free")]
+    [InlineData("OST_PipeAccessory", "Giá treo ống", "holds_run,hangs_on,clash_free")]
+    [InlineData("OST_SpecialityEquipment", "スリーブ", "sleeve_fits,clash_free")]
     [InlineData("OST_SpecialityEquipment", "Shelving", "supported,clash_free,in_room")]
-    [InlineData("OST_PipeCurves", "Pipe", "")]
+    [InlineData("OST_PipeCurves", "Pipe", "clash_free")]
+    [InlineData("OST_Doors", "Door", "clash_free")]
     [InlineData("OST_Planting", "Shrub", "")]
     public void EachKind_IsAskedItsRules(string category, string family, string rules) =>
         Assert.Equal(rules, string.Join(",", LodQuestions.Of(category, family, null, hasEnds: false, isHosted: false)));
 
     [Fact]
-    public void AValveNamedLikeAHanger_StaysAPartOfItsRun() => Assert.Empty(LodQuestions.Of("OST_PipeAccessory", "Hanger Valve", null, hasEnds: true, isHosted: false));
+    public void AValveNamedLikeAHanger_StaysAPartOfItsRun() => Assert.Equal(["clash_free"], LodQuestions.Of("OST_PipeAccessory", "Hanger Valve", null, hasEnds: true, isHosted: false));
 
     [Fact]
     public void ALooseGenericModel_IsNotDefined_ATrimOnAWallIs()
     {
         Assert.True(LodQuestions.IsUndefined("OST_GenericModel", LodQuestions.Of("OST_GenericModel", "Box", null, false, isHosted: false)));
-        Assert.Equal(["supported"], LodQuestions.Of("OST_GenericModel", "Trim", null, false, isHosted: true));
+        Assert.Equal(["supported", "clash_free"], LodQuestions.Of("OST_GenericModel", "Trim", null, false, isHosted: true));
         Assert.False(LodQuestions.IsUndefined("OST_PipeCurves", []));
     }
 

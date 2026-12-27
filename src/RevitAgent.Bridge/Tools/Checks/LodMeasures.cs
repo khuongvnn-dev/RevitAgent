@@ -17,7 +17,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     /// </summary>
     internal sealed class LodMeasures
     {
-        private const double Into = 10 / 304.8;
+        private const double Into = ClashKinds.Into;
         private const string Late = "the time was over before all runs were followed through their hosts";
         private const string NoMaterial = "neither its material (class, physical asset, name) nor its family says whether it is concrete, steel or timber";
         private const string NoSolid = "it has no solid that could be measured";
@@ -39,6 +39,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly CheckRun _run;
         private readonly CheckResult _result;
         private readonly LodNeighbours _near;
+        private readonly ClashCheck.Pairs _pairs;
         private readonly ModelSource _own;
         private readonly Dictionary<ElementId, StairFacts?> _stairs = new Dictionary<ElementId, StairFacts?>();
         private Passes? _passes;
@@ -52,11 +53,14 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         public LodMeasures(CheckRun run, CheckResult result)
         {
-            (_run, _result, _own, _near) = (run, result, run.Sources[0], new LodNeighbours(run));
+            (_run, _result, _own, _near, _pairs) = (run, result, run.Sources[0], new LodNeighbours(run), new ClashCheck.Pairs(run));
             Clock = new RuleClock(run.Clock);
         }
 
         public RuleClock Clock { get; }
+
+        /// <summary>Pairs of bodies that clash_free compared, and what near them has no body.</summary>
+        public (int Tested, SortedSet<long> WithoutSolid, SortedSet<long> HostNotCut) Compared => (_pairs.Tested, _pairs.WithoutSolid, _pairs.HostNotCut);
 
         /// <summary>Fills the answers of the element, and says where one is no.</summary>
         /// <param name="why">Rule and place, only for what fails.</param>
@@ -428,28 +432,33 @@ namespace RevitAgent.Bridge.Tools.Checks
             return (s.Element as FamilyInstance)?.Room ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, s.Box.Min.Z + 0.5)) ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, middle.Z));
         }
 
+        /// <summary>Against everything with a body, as the check clash compares it. A stair is its flights and landings, a curtain wall its panels and mullions; a family has its nested ones too.</summary>
         private LodAnswer ClashFree(Subject s)
         {
-            var unclear = new List<object>();
-            var size = s.Box.Max - s.Box.Min;
-            var deep = Math.Min(Into, Math.Min(size.X, Math.Min(size.Y, size.Z)) / 2); // a mirror can be wholly inside a wall and not reach 10 mm into it
-            foreach (var n in s.Near.Where(n => n.Box.Overlaps(s.Box.Grown(-deep)) && !_near.IsHanger(n) && !(n.Category is "OST_PipeAccessory" or "OST_DuctAccessory" or "OST_Site")))
+            var parts = s.Element switch
             {
-                var (source, other) = _near.Of(n);
-                var depth = ClashCheck.Depth(_run, _own, s.Element, source, other);
-                if (depth == null)
+                Stairs stairs => stairs.GetStairsRuns().Concat(stairs.GetStairsLandings()).Select(_run.Doc.GetElement),
+                Wall { CurtainGrid: { } grid } => grid.GetPanelIds().Concat(grid.GetMullionIds()).Select(_run.Doc.GetElement),
+                FamilyInstance family => HostSolids.Whole(family),
+                _ => new[] { s.Element },
+            };
+            var bodies = parts.Where(e => e != null).Select(e => (Element: e, Box: _pairs.BodyOf(_own, e))).Where(b => b.Box != null).ToList();
+            var met = new List<LodMeeting>();
+            foreach (var (body, box) in bodies)
+            {
+                foreach (var n in _near.SolidsNear(body, box!.Value).Where(n => ClashKinds.AreCompared(s.Category, n.Category)))
                 {
-                    unclear.Add(n.Id);
-                }
-
-                if (depth > deep)
-                {
-                    s.Why = "it reaches " + _run.Unit.Text(depth.Value) + " into " + n.Id + " (" + n.Category + ")";
-                    return LodAnswer.No;
+                    var (source, other) = _near.Of(n);
+                    if (_pairs.Meet(_own, body, source, other) is { } meeting)
+                    {
+                        met.Add(meeting);
+                    }
                 }
             }
 
-            return unclear.Count > 0 ? s.Unknown("Revit could not compare its solids with those of " + string.Join(", ", unclear.Take(3))) : LodAnswer.Yes;
+            var answer = LodCoordination.Judge(bodies.Count > 0, met, out var why);
+            s.Why = why;
+            return answer == LodAnswer.Unknown ? s.Unknown(why) : answer;
         }
 
         private List<BarSet> Bars => _bars ??= BarSet.Of(_own);

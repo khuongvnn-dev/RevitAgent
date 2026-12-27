@@ -155,6 +155,23 @@ namespace RevitAgent.Bridge.Tools.Checks
                 result.Summary["seconds_by_rule"] = seconds;
             }
 
+            if (measures.Clock.Used.ContainsKey(LodQuestions.ClashFree))
+            {
+                var (tested, bare, uncut) = measures.Compared;
+                result.Summary["clash_free"] = new WireObject
+                {
+                    { "pairs_tested", tested },
+                    { "near_without_solid", bare.Count > 0 ? bare.Take(MaxIds).ToList() : null },
+                    { "host_not_cut", uncut.Count > 0 ? new WireObject { { "elements", uncut.Count }, { "ids", uncut.Take(MaxIds).ToList() } } : null },
+                };
+                if (uncut.Count > 0)
+                {
+                    result.Notes.Add("host_not_cut: these are hosted, and they lie in the material of their host, which has no hole there. That is usual for a box in a wall; a light or a diffuser in a ceiling needs its opening.");
+                }
+
+                result.Notes.Add("clash_free compared each element with everything near it that has a body, but not with " + ClashKinds.LeftOut + ". Hosted, connected and joined elements were taken as right.");
+            }
+
             if (measures.Swallowed.Count > 0)
             {
                 result.Summary["without_own_solid"] = new WireObject { { "elements", measures.Swallowed.Count }, { "ids", measures.Swallowed.Take(MaxIds).ToList() } };
@@ -165,6 +182,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (run.Sources.Count > 1)
             {
                 result.Notes.Add("Pipes, ducts, trays and conduits in links are not looked at by the rule openings.");
+            }
+
+            if (numbers.Where(n => n.Level < 350).Sum(n => n.Count) is > 0 and var below)
+            {
+                result.Notes.Add("result says only whether something is below 300. " + below + " of " + result.Checked + " elements do not have 350: see missing, not_measured and no_350_defined.");
             }
 
             result.Notes.Add(LodRules.Basis);

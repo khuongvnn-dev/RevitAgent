@@ -108,7 +108,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public Func<LodFacts, LodAnswer> Answer { get; }
 
-        /// <summary>False: it can only hold a grade back. A requirement of the caller may be anything, so meeting it proves no grade.</summary>
+        /// <summary>False: it can only hold a grade back. A requirement of the caller may be anything, and that nothing is in the way is no interface with anything.</summary>
         public bool Proves { get; }
     }
 
@@ -198,7 +198,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             Asked(LodQuestions.ServiceConnector, "has no connector, so nothing shows what it is connected to (LOD 350: location of service connections)"),
             Asked(LodQuestions.Circuit, "is on no circuit with a panel (LOD 350: connections of equipment and devices)"),
             Asked(LodQuestions.InRoom, "stands under a roof or slab but in no room (LOD 350: its place among its neighbours)"),
-            Asked(LodQuestions.ClashFree, "reaches into a neighbour (LOD 350: coordinated with its neighbours)"),
+            Asked(LodQuestions.ClashFree, "fills the same space as a neighbour that it is not joined to, hosted by or connected with (LOD 350: coordinated with its neighbours)", proves: false),
             Asked(LodQuestions.BarInHost, "has no concrete host, or does not lie in it (LOD 350: its interface with its host)"),
             new LodRule("requirements", 350, "does not meet a requirement of the caller", f => f.RequirementsFailed.Count > 0 ? LodAnswer.No : f.RequirementsMet > 0 ? LodAnswer.Yes : LodAnswer.NotForThis, proves: false),
         };
@@ -242,8 +242,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
         };
 
         /// <summary>A rule that only some kinds are asked; the Bridge measured its answer.</summary>
-        private static LodRule Asked(string id, string missing) =>
-            new LodRule(id, 350, missing, f => f.Measured.TryGetValue(id, out var answer) ? answer : LodAnswer.NotForThis);
+        private static LodRule Asked(string id, string missing, bool proves = true) =>
+            new LodRule(id, 350, missing, f => f.Measured.TryGetValue(id, out var answer) ? answer : LodAnswer.NotForThis, proves);
 
         private static LodAnswer Material(LodFacts f)
         {
