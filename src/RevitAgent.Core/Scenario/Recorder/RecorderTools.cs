@@ -115,6 +115,7 @@ public sealed class RecorderExportTool : GatewayTool
 
         var root = Path.GetFullPath(_paths.Root).TrimEnd('\\', '/');
         var dir = call.GetString("out_dir") is { Length: > 0 } od ? Path.GetFullPath(od) : Path.Combine(root, "scenarios", name);
+        Ui.UiPaths.RefuseDevice(dir, dir);
         // ui\ and scenario.yaml too: they are written and, on overwrite, deleted.
         if (!dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || new[] { dir, Path.Combine(dir, "ui"), Path.Combine(dir, ScenarioDefinition.FileName) }.Any(p => !RealPath.IsInside(p, root)))
