@@ -104,6 +104,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
         private long _generationCounter;
         private string? _busyTool;
         private IBridgeWork? _busyWork;
+        private string? _busyId;
         private DateTime _busySinceUtc;
         private long _requestCount;
 
@@ -404,7 +405,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
                 timeoutSec = Math.Min(timeoutSec, BridgeWire.MaxTimeoutSec);
 
                 _log.Info("-> " + tool + " id=" + id + " args=" + Clip(WireJson.Serialize(args), LogArgsChars));
-                var result = await ExecuteAsync(tool, args, TimeSpan.FromSeconds(timeoutSec), callerLeft).ConfigureAwait(false);
+                var result = await ExecuteAsync(id, tool, args, TimeSpan.FromSeconds(timeoutSec), callerLeft).ConfigureAwait(false);
                 response = WireJson.Serialize(new WireObject { { "id", id }, { "ok", true }, { "result", result } });
                 _log.Info("<- " + tool + " id=" + id + " ok " + sw.ElapsedMilliseconds + " ms, " + response.Length + " chars");
             }
@@ -454,14 +455,19 @@ namespace RevitAgent.Contracts.Bridge.Wire
             return response;
         }
 
-        private async Task<object?> ExecuteAsync(string tool, WireObject args, TimeSpan timeout, Func<bool>? callerLeft)
+        private async Task<object?> ExecuteAsync(string id, string tool, WireObject args, TimeSpan timeout, Func<bool>? callerLeft)
         {
+            if (tool == BridgeToolNames.Cancel)
+            {
+                return Cancel(WireValues.AsString(args["id"]));
+            }
+
             switch (_executor.GetKind(tool))
             {
                 case BridgeToolKind.Immediate:
                     return _executor.RunImmediate(tool, args, this);
                 case BridgeToolKind.Revit:
-                    return await RunOnRevitAsync(tool, args, timeout, callerLeft).ConfigureAwait(false);
+                    return await RunOnRevitAsync(id, tool, args, timeout, callerLeft).ConfigureAwait(false);
                 default:
                     throw new BridgeToolException(
                         GatewayErrorCodes.NotFound,
@@ -470,7 +476,20 @@ namespace RevitAgent.Contracts.Bridge.Wire
             }
         }
 
-        private async Task<object?> RunOnRevitAsync(string tool, WireObject args, TimeSpan timeout, Func<bool>? callerLeft)
+        /// <summary>Takes the request <paramref name="id"/> back when Revit has not begun with it. Neither of both: it is over, or not known yet.</summary>
+        private WireObject Cancel(string? id)
+        {
+            IBridgeWork? work;
+            lock (_busyGate)
+            {
+                work = id == _busyId ? _busyWork : null;
+            }
+
+            var cancelled = work?.TryCancelIfNotStarted() == true;
+            return new WireObject { { "cancelled", cancelled }, { "started", !cancelled && work?.Started == true } };
+        }
+
+        private async Task<object?> RunOnRevitAsync(string id, string tool, WireObject args, TimeSpan timeout, Func<bool>? callerLeft)
         {
             long generation;
             string running;
@@ -511,7 +530,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
 
             lock (_busyGate)
             {
-                _busyWork = work;
+                (_busyWork, _busyId) = (work, id);
             }
 
             // Released when the work really ends (it may outlive a TIMEOUT answer), and released eagerly
@@ -659,6 +678,7 @@ namespace RevitAgent.Contracts.Bridge.Wire
                     _busyGeneration = 0;
                     _busyTool = null;
                     _busyWork = null;
+                    _busyId = null;
                 }
             }
         }

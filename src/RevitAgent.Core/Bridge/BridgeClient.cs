@@ -26,6 +26,9 @@ public sealed class BridgeClientOptions
 
     /// <summary>How long a dialog may stand in the way of a call that watches dialogs (doc_open, …) before the call is given back.</summary>
     public TimeSpan DialogPatience { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How often a call that waits in Revit asks whether the owner still allows it.</summary>
+    public TimeSpan RightsCheck { get; init; } = TimeSpan.FromMilliseconds(250);
 }
 
 /// <summary>
@@ -54,6 +57,8 @@ public sealed class BridgeClient
 
     private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMilliseconds(250);
 
+    private static readonly TimeSpan TakeBackTime = TimeSpan.FromSeconds(2);
+
     /// <summary>The Bridge refused the call because Revit runs another one (its other BUSY errors have no running_tool).</summary>
     private static bool IsStillRunningAnother(GatewayException ex) =>
         ex.Code == GatewayErrorCodes.Busy && ex.Details is JsonElement { ValueKind: JsonValueKind.Object } details && details.TryGetProperty("running_tool", out _);
@@ -66,7 +71,7 @@ public sealed class BridgeClient
 
     // Answered by the Bridge without the Revit API thread, so they never need to wait.
     private static bool BypassesQueue(string tool) =>
-        tool is BridgeToolNames.Ping or BridgeToolNames.DialogListEvents or BridgeToolNames.CommandListPostable;
+        tool is BridgeToolNames.Ping or BridgeToolNames.Cancel or BridgeToolNames.DialogListEvents or BridgeToolNames.CommandListPostable;
 
     public BridgeClient(GatewayEvents events, IRevitProcessProbe processes, BridgeClientOptions options)
     {
@@ -116,13 +121,16 @@ public sealed class BridgeClient
 
     /// <summary>Calls <paramref name="tool"/> in the Bridge of Revit <paramref name="pid"/> and returns its JSON result.</summary>
     /// <param name="budget">Total time the caller grants; the Bridge gets a slightly shorter execution timeout.</param>
-    /// <param name="beforeSend">Runs after every wait, right before the request goes out; throws when the owner no longer allows the call.</param>
-    public async Task<JsonElement> CallAsync(int pid, string tool, JsonElement? args, TimeSpan budget, CancellationToken cancellationToken, Action? beforeSend = null)
+    /// <param name="stillAllowed">
+    /// Throws when the owner no longer allows the call. Runs after every wait, right before the request goes out, and then again and again until
+    /// Revit has begun with it: a user's command or Revit's own calculation can keep it waiting for minutes.
+    /// </param>
+    public async Task<JsonElement> CallAsync(int pid, string tool, JsonElement? args, TimeSpan budget, CancellationToken cancellationToken, Action? stillAllowed = null)
     {
         EnsureRevitProcess(pid);
         if (BypassesQueue(tool))
         {
-            return await CallCoreAsync(pid, tool, args, budget, beforeSend, cancellationToken).ConfigureAwait(false);
+            return await CallCoreAsync(pid, tool, args, budget, stillAllowed, cancellationToken).ConfigureAwait(false);
         }
 
         // Serialize per Revit pid: the wait counts against the budget; cancellation releases (or never takes) the slot.
@@ -155,7 +163,7 @@ public sealed class BridgeClient
             {
                 try
                 {
-                    return await CallCoreAsync(pid, tool, args, budget - sw.Elapsed, beforeSend, cancellationToken).ConfigureAwait(false);
+                    return await CallCoreAsync(pid, tool, args, budget - sw.Elapsed, stillAllowed, cancellationToken).ConfigureAwait(false);
                 }
                 catch (GatewayException ex) when (IsStillRunningAnother(ex) && sw.Elapsed < wait)
                 {
@@ -171,7 +179,7 @@ public sealed class BridgeClient
         }
     }
 
-    private async Task<JsonElement> CallCoreAsync(int pid, string tool, JsonElement? args, TimeSpan budget, Action? beforeSend, CancellationToken cancellationToken)
+    private async Task<JsonElement> CallCoreAsync(int pid, string tool, JsonElement? args, TimeSpan budget, Action? stillAllowed, CancellationToken cancellationToken)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var pipeName = PipeName(pid);
@@ -213,7 +221,7 @@ public sealed class BridgeClient
             bridgeTimeout = TimeSpan.FromSeconds(1);
         }
 
-        beforeSend?.Invoke();
+        stillAllowed?.Invoke();
         var request = new BridgeRequest
         {
             Id = Guid.NewGuid().ToString("N")[..12],
@@ -226,14 +234,37 @@ public sealed class BridgeClient
         try
         {
             await LengthPrefixedPipeFramer.WriteMessageAsync(pipe, JsonSerializer.Serialize(request), cancellationToken).ConfigureAwait(false);
-            responseJson = await LengthPrefixedPipeFramer.ReadMessageAsync(pipe, cancellationToken).ConfigureAwait(false);
+            var answer = LengthPrefixedPipeFramer.ReadMessageAsync(pipe, cancellationToken);
+            while (stillAllowed is not null && await Task.WhenAny(answer, Task.Delay(_options.RightsCheck, CancellationToken.None)).ConfigureAwait(false) != answer)
+            {
+                try
+                {
+                    stillAllowed();
+                }
+                catch (GatewayException refused)
+                {
+                    var begun = await HasBegunAsync(pid, request.Id).ConfigureAwait(false);
+                    if (begun == true)
+                    {
+                        stillAllowed = null; // it cannot be called back, so its caller gets the result
+                    }
+                    else if (begun == false || await Task.WhenAny(answer, Task.Delay(_options.RightsCheck, CancellationToken.None)).ConfigureAwait(false) != answer)
+                    {
+                        _ = answer.ContinueWith(a => a.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default); // nobody reads it any more
+                        var outcome = begun == false ? $"'{tool}' waited in Revit and did NOT run." : $"'{tool}' waited in Revit; look at the model whether it ran.";
+                        throw new GatewayException(refused.Code, refused.Message + " " + outcome, new { started = begun, reason = refused.Details }, refused);
+                    }
+                }
+            }
+
+            responseJson = await answer.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw new GatewayException(
-                GatewayErrorCodes.Timeout,
-                $"The Bridge in Revit pid {pid} did not answer '{tool}' within {sw.Elapsed.TotalSeconds:0}s. The call may still be running in Revit; check bridge_status and dialog_list_events before retrying.",
-                new { pid, tool });
+            var waited = $"The Bridge in Revit pid {pid} did not answer '{tool}' within {sw.Elapsed.TotalSeconds:0}s.";
+            throw !BypassesQueue(tool) && await HasBegunAsync(pid, request.Id).ConfigureAwait(false) == false
+                ? new GatewayException(GatewayErrorCodes.Timeout, waited + " Revit had not begun with it, so it did NOT run.", new { pid, tool, started = false })
+                : new GatewayException(GatewayErrorCodes.Timeout, waited + " The call may still be running in Revit; check bridge_status and dialog_list_events before retrying.", new { pid, tool });
         }
         catch (Exception ex) when (ex is IOException or EndOfStreamException or ObjectDisposedException)
         {
@@ -267,6 +298,24 @@ public sealed class BridgeClient
         var error = response.Error ?? new BridgeError { Message = "The Bridge reported an error without details." };
         var code = KnownCodes.Contains(error.Code) ? error.Code : GatewayErrorCodes.Internal;
         throw new GatewayException(code, string.IsNullOrWhiteSpace(error.Message) ? $"Bridge tool '{tool}' failed ({error.Code})." : error.Message, error.Details);
+    }
+
+    /// <summary>
+    /// Takes a request back that Revit has not begun with. False: it did not run and never will. True: Revit has begun with it, and nobody can call
+    /// that back. Null: it is over, or this Bridge (hung, or of an older version) does not say; it drops a request itself when its caller has left.
+    /// </summary>
+    private async Task<bool?> HasBegunAsync(int pid, string id)
+    {
+        using var soon = new CancellationTokenSource(TakeBackTime);
+        try
+        {
+            var state = await CallAsync(pid, BridgeToolNames.Cancel, JsonSerializer.SerializeToElement(new { id }), TakeBackTime, soon.Token).ConfigureAwait(false);
+            return state.GetProperty("cancelled").GetBoolean() ? false : state.GetProperty("started").GetBoolean() ? true : null;
+        }
+        catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Cheap liveness/version probe (no Revit API involved; works while Revit is busy).</summary>

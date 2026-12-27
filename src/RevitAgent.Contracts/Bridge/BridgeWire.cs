@@ -39,12 +39,18 @@ namespace RevitAgent.Contracts.Bridge
 
     /// <summary>
     /// Tool names understood by the Bridge. The Host-side gateway tools with the same names forward to it
-    /// (see RevitAgent.Core.Bridge.BridgeToolCatalog). <see cref="Ping"/> (bridge_status uses it) and <see cref="FamilyRead"/>
+    /// (see RevitAgent.Core.Bridge.BridgeToolCatalog). <see cref="Ping"/> (bridge_status uses it), <see cref="Cancel"/> and <see cref="FamilyRead"/>
     /// (the family tools use it) are internal.
     /// </summary>
     public static class BridgeToolNames
     {
         public const string Ping = "ping";
+
+        /// <summary>
+        /// Takes the request with the <c>id</c> back that Revit has not begun with: <c>{cancelled, started}</c>. Answered by the server itself, so
+        /// the gateway knows for sure whether a call ran whose rights the owner took back while it waited.
+        /// </summary>
+        public const string Cancel = "cancel";
         public const string DocInfo = "doc_info";
         public const string DocListOpen = "doc_list_open";
         public const string DocOpen = "doc_open";
@@ -74,7 +80,7 @@ namespace RevitAgent.Contracts.Bridge
         public const string DialogListEvents = "dialog_list_events";
         public const string FamilyRead = "family_read";
 
-        /// <summary>Every forwarded tool (excludes <see cref="Ping"/> and <see cref="FamilyRead"/>).</summary>
+        /// <summary>Every forwarded tool (excludes <see cref="Ping"/>, <see cref="Cancel"/> and <see cref="FamilyRead"/>).</summary>
         public static readonly string[] Forwarded =
         {
             DocInfo, DocListOpen, DocOpen, DocClose, DocSave, DocExport,
