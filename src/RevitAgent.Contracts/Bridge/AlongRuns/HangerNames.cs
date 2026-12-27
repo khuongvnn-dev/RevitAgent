@@ -64,6 +64,17 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             : inOption ? "it belongs to a design option"
             : null;
 
+        /// <summary>Why a hanger that <see cref="GivesWay"/> is false for stays.</summary>
+        public const string HoldsAll = "it holds all the runs that lie side by side here, which the type asked for cannot";
+
+        /// <summary>
+        /// Whether rule.replace may take away a hanger of another type that holds all runs of a row: for the type that was asked for, yes. When that is
+        /// too narrow and something else is made in its place, a real hanger that does the work is worth more than a stand-in.
+        /// </summary>
+        /// <param name="madeIsAsked">What is made in this row is the type of the item.</param>
+        /// <param name="standIn">The one that stands there is a stand-in.</param>
+        public static bool GivesWay(bool madeIsAsked, bool standIn) => madeIsAsked || standIn;
+
         /// <summary>What a stand-in keeps of its level and run: Revit has no level for such an element. Unique ids, which stay when ids are given anew.</summary>
         /// <param name="type">The family type it stands for, when that was asked for and is too narrow; null when a stand-in was asked for.</param>
         public static string Mark(string level, string run, string? type = null) => Data + "|level=" + level + "|run=" + run + (type == null ? string.Empty : "|for=" + type);
