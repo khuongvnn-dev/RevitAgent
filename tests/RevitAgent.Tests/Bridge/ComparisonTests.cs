@@ -168,4 +168,14 @@ public class ComparisonTests
 
         Assert.Equal("""[{"what":"length","was":1000,"now":900,"unit":"mm"}]""", WireJson.Serialize(check.AsChanges()));
     }
+
+    [Fact]
+    public void AsChanges_KeepsTheReason()
+    {
+        var check = new Comparison(null);
+        check.Value("shape", false, "a", "b");
+        check.Because("wall 100 holds it");
+
+        Assert.Equal("""[{"what":"shape","was":"a","now":"b","because":"wall 100 holds it"}]""", WireJson.Serialize(check.AsChanges()));
+    }
 }

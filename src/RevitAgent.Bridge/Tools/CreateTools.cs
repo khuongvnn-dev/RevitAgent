@@ -440,6 +440,7 @@ namespace RevitAgent.Bridge.Tools
             });
             var (taken, unmeasured) = (new List<WireObject>(), new List<string>());
             RevitAgent.Bridge.Tools.ReadBack.Try(result, () => taken = JoinOrders.Taken(doc, created, unit?.Name, unmeasured));
+            RevitAgent.Bridge.Tools.ReadBack.Try(result, () => JoinOrders.InTwo(doc, created, unit?.Name, unmeasured));
             RevitAgent.Bridge.Tools.ReadBack.Try(result, () =>
             {
                 ModelEdit.AddNotes(result, unmeasured);

@@ -103,20 +103,20 @@ namespace RevitAgent.Bridge.Tools
             var walls = made.Where(m => m.Asked.Place.Outside != null && !m.Asked.Place.NoJoin && m.Ids.Count > 0)
                 .Select(m => (m.Asked, Id: m.Ids[0])).Where(w => doc.GetElement(w.Id) is Wall wall && IsFree(wall, 0) && IsFree(wall, 1))
                 .Where(w => IsThere(doc, w)).ToList(); // one that is off already is told by the comparison
-            if (walls.Count == 0 || Joined(doc, walls, failures))
+            string? refusal = null;
+            if (walls.Count == 0 || Joined(doc, walls, failures, out refusal))
             {
                 return;
             }
 
             foreach (var one in walls)
             {
-                if (walls.Count > 1 && Joined(doc, new[] { one }, failures))
+                if (walls.Count > 1 && Joined(doc, new[] { one }, failures, out refusal))
                 {
                     continue;
                 }
 
-                one.Asked.Notes.Add("the ends of this wall are not joined: Revit would draw them to the middle lines of the walls that stand there, and move the whole outline along with them. "
-                    + "Where it reaches into those walls now, end the outline at their faces; an outline that ends on their middle lines is joined.");
+                one.Asked.Notes.Add(OutlineMatch.FreeEnds(refusal));
             }
         }
 
@@ -167,8 +167,10 @@ namespace RevitAgent.Bridge.Tools
             && Measure(wall, OutlineOf(made.Asked.Place.Loops![0]), made.Asked.Values.Any(v => Comparison.MovesUpOrDown(v.Value.BuiltIn)), Comparison.LengthTolerance) is { IsThere: true };
 
         /// <summary>Joins the ends of these walls and commits; undone, with everything it did to other walls, when one of the outlines moved.</summary>
-        private static bool Joined(Document doc, IReadOnlyCollection<(CreateItem Asked, ElementId Id)> walls, ModelEdit.FailureCollector failures)
+        /// <param name="refusal">Why Revit did not do it; null when it did.</param>
+        private static bool Joined(Document doc, IReadOnlyCollection<(CreateItem Asked, ElementId Id)> walls, ModelEdit.FailureCollector failures, out string? refusal)
         {
+            refusal = null;
             using (var group = new TransactionGroup(doc, "RevitAgent: " + Step))
             {
                 group.Start();
@@ -192,7 +194,7 @@ namespace RevitAgent.Bridge.Tools
                 }
                 catch (Exception ex) when (ex is RevitException || ex is BridgeToolException)
                 {
-                    // Revit refuses the join: the walls stay as they are
+                    refusal = ModelEdit.Reason(ex); // the walls stay as they are
                 }
 
                 if (!stays)
@@ -201,7 +203,12 @@ namespace RevitAgent.Bridge.Tools
                     return false;
                 }
 
-                ModelEdit.End(doc, group.Assimilate);
+                if (ModelEdit.End(doc, group.Assimilate) != TransactionStatus.Committed)
+                {
+                    refusal = "it did not finish the step and rolled it back";
+                    return false;
+                }
+
                 failures.Add(own);
                 return true;
             }

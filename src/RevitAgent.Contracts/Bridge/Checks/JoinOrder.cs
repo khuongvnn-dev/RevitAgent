@@ -3,6 +3,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
     /// Which of two joined elements keeps the volume they share. Revit decides that by itself and says nothing: a wall drawn over a lintel takes all
@@ -21,6 +22,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// </summary>
         public const double Share = 0.5;
 
+        /// <summary>What two bodies have to share before they hold the same volume, in cubic feet: 28 cubic centimetres. Faces that only touch share nothing.</summary>
+        public const double Shared = 0.001;
+
+        /// <summary>The note of model_check for beams and columns without a body.</summary>
+        public const string Swallowed = "without_own_solid: a join gave the whole volume of these beams and columns to the wall or beam around them. They were measured as they were placed; a quantity take-off finds no volume for them. "
+            + "model_transform_elements, action " + Cut + ", with the wall as target lets them cut it instead; without a target they would cut the slabs and columns they are joined to as well.";
+
         private const double NoVolume = 1e-6; // cubic feet: 0.03 cubic centimetres
         private const int MaxNames = 5;
 
@@ -30,9 +38,15 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="whole">What it has without joins; null when that is not known, and then only an element without any body has lost it.</param>
         public static bool IsLost(double own, double? whole) => IsNothing(own) ? !(whole <= NoVolume) : own < whole * Share;
 
+        /// <summary>
+        /// The volume of a straight wall before joins; null when something else than a join shapes it as well, so that a small body is no loss: openings,
+        /// an outline of its own, a roof it is attached to, a void that cuts it.
+        /// </summary>
+        public static double? OfWall(double length, double thickness, double? height, bool isShaped) => isShaped ? null : length * thickness * height;
+
         /// <summary>Compares an element that others cut in a join with its volume before that.</summary>
-        /// <param name="holders">The elements that cut it, by name.</param>
-        public static void Compare(Comparison check, double own, double? whole, IReadOnlyCollection<string> holders)
+        /// <param name="holders">The elements that cut it; the name has the id in it.</param>
+        public static void Compare(Comparison check, long id, double own, double? whole, IReadOnlyCollection<(long Id, string Name)> holders)
         {
             var isLost = IsLost(own, whole);
             if (whole is { } full)
@@ -46,15 +60,58 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             if (isLost)
             {
-                check.Because((IsNothing(own) ? "nothing is left of it: " : "less than half of it is left: ") + string.Join(", ", holders.Take(MaxNames))
-                    + (holders.Count > MaxNames ? " (+" + (holders.Count - MaxNames) + " more)" : string.Empty) + (holders.Count == 1 ? " holds" : " hold")
-                    + " its volume (join order). model_transform_elements, action " + Cut + ", with the id of this element gives it back");
+                // The target is always named: without one the element would cut everything it is joined to, also its columns and slabs.
+                check.Because((IsNothing(own) ? "nothing is left of it: " : "less than half of it is left: ") + Some(holders.Select(h => h.Name).ToList()) + (holders.Count == 1 ? " holds" : " hold")
+                    + " its volume (join order). model_transform_elements, action " + Cut + ", ids [" + id + "], target " + (holders.Count == 1
+                        ? holders.First().Id + " gives it back"
+                        : "one of them gives back what that one holds: a call for each that shall give way"));
             }
         }
 
-        /// <summary>The line of the read-back when new elements took the volume of others: "4 of 4 as asked" alone would hide it.</summary>
+        /// <summary>
+        /// The changes of an element that stood there before the call. What it had then was not measured. When only new elements cut it, it had its whole
+        /// volume; when an older one does too, a part or all of it may have been gone, so 'was' stays empty.
+        /// </summary>
+        /// <param name="older">The elements that cut it and stood there before the call too, by name.</param>
+        public static List<WireObject> Changes(Comparison check, IReadOnlyCollection<string> older)
+        {
+            var changes = check.AsChanges();
+            foreach (var change in changes.Where(_ => older.Count > 0))
+            {
+                change["without_joins"] = change["was"];
+                change["was"] = null;
+                change["because"] = change["because"] + ". Not measured before the call: " + Some(older) + " stood there too, so it may have been like this already";
+            }
+
+            return changes;
+        }
+
+        /// <summary>The line of the read-back when new elements cut others down: "4 of 4 as asked" alone would hide it.</summary>
         public static string? Line(string? line, int taken) => taken == 0 ? line
-            : (line == null ? string.Empty : line + "; but ") + taken + (taken == 1 ? " element that stood there has lost its volume" : " elements that stood there have lost their volume") + " to the new ones, all or most of it: see 'also_changed'";
+            : (line == null ? string.Empty : line + "; but ") + taken + (taken == 1 ? " element that stood there has" : " elements that stood there have") + " less than half of the volume left, cut by the new ones: see 'also_changed'";
+
+        /// <summary>The note about beams that lie in a wall without a join: both have a body there. Null when there are none.</summary>
+        /// <param name="unit">The unit of the call.</param>
+        public static string? InTwo(IReadOnlyCollection<(long Beam, long Wall, double Volume)> pairs, string? unit) => pairs.Count == 0 ? null
+            : (pairs.Count == 1 ? "a beam lies in a wall that it is not joined to" : pairs.Count + " times a beam lies in a wall that it is not joined to") + ", so both hold the same volume and a take-off counts it twice: "
+                + Some(pairs.Select(p => "beam " + p.Beam + " in wall " + p.Wall + " (" + Comparison.VolumeText(unit, p.Volume) + ")").ToList())
+                + ". To let the beam cut the wall: model_transform_elements, action " + Join + ", with the beam in ids and the wall as target, then " + Cut + " with the same";
+
+        /// <summary>Reads the volume of each element until it is late; the rest is null, and counted.</summary>
+        public static (Dictionary<long, double?> Volumes, int Left) Read(IEnumerable<long> ids, Func<long, double?> volume, Func<bool> isLate)
+        {
+            var (volumes, left) = (new Dictionary<long, double?>(), 0);
+            foreach (var id in ids.Where(id => !volumes.ContainsKey(id)))
+            {
+                var late = left > 0 || isLate();
+                left += late ? 1 : 0;
+                volumes[id] = late ? null : volume(id);
+            }
+
+            return (volumes, left);
+        }
+
+        private static string Some(IReadOnlyCollection<string> names) => string.Join(", ", names.Take(MaxNames)) + (names.Count > MaxNames ? " (+" + (names.Count - MaxNames) + " more)" : string.Empty);
 
         /// <summary>What one of the three actions has to do to which pairs.</summary>
         /// <param name="joined">The elements an element is joined to.</param>
@@ -106,25 +163,34 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return plan;
         }
 
-        /// <summary>For new beams and walls that ask for it: every beam cuts the walls it is joined to, also a beam that stood there before the wall.</summary>
-        /// <returns><see cref="JoinPlan.Alone"/> has the beams that no wall is joined to.</returns>
-        public static JoinPlan BeamsOverWalls(IEnumerable<long> asked, Func<long, IEnumerable<long>> joined, Func<long, bool> isBeam, Func<long, bool> isWall, Func<long, long, bool> cuts)
+        /// <summary>
+        /// For new beams and walls that ask for it: every beam cuts the walls it is joined to, also a beam that stood there before the wall. Revit does not
+        /// join every beam to the wall it lies in; then both have a body in one place, and they are joined first.
+        /// </summary>
+        /// <param name="inside">The beams that lie in a wall, or the walls that a beam lies in, by their bodies; joined or not.</param>
+        /// <returns><see cref="JoinPlan.Alone"/> has the beams without a wall and the walls without a beam.</returns>
+        public static JoinPlan BeamsOverWalls(
+            IEnumerable<long> asked, Func<long, IEnumerable<long>> joined, Func<long, IEnumerable<long>> inside, Func<long, bool> isBeam, Func<long, bool> isWall, Func<long, long, bool> cuts)
         {
             var plan = new JoinPlan();
             var seen = new HashSet<(long, long)>();
             foreach (var id in asked.Distinct())
             {
                 var beam = isBeam(id);
+                (long By, long Of) Pair(long other) => beam ? (id, other) : (other, id);
                 var others = joined(id).Where(beam ? isWall : isBeam).ToList();
-                if (beam && others.Count == 0)
+                var loose = inside(id).Where(beam ? isWall : isBeam).Except(others).ToList();
+                if (others.Count + loose.Count == 0)
                 {
                     plan.Alone.Add(id);
                 }
 
-                foreach (var pair in others.Select(o => beam ? (By: id, Of: o) : (By: o, Of: id)).Where(seen.Add))
+                foreach (var pair in others.Select(Pair).Where(seen.Add))
                 {
                     (cuts(pair.By, pair.Of) ? plan.Done : plan.Pairs).Add(pair);
                 }
+
+                plan.Loose.AddRange(loose.Select(Pair).Where(seen.Add));
             }
 
             return plan;
@@ -136,6 +202,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
     {
         /// <summary>To be joined, unjoined or turned round.</summary>
         public List<(long By, long Of)> Pairs { get; } = new List<(long By, long Of)>();
+
+        /// <summary>Not joined, though the first lies in the second: to be joined, and then turned if Revit lets the second one cut.</summary>
+        public List<(long By, long Of)> Loose { get; } = new List<(long By, long Of)>();
 
         /// <summary>As asked already.</summary>
         public List<(long By, long Of)> Done { get; } = new List<(long By, long Of)>();

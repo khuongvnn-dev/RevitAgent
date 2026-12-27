@@ -118,10 +118,16 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>A volume in cubic feet; <paramref name="part"/> is the share that may be missing.</summary>
         public bool Volume(string what, double asked, double? got, double part)
         {
-            var metric = _unit is "mm" or "cm" or "m";
+            var metric = IsMetric(_unit);
             double Shown(double value) => Math.Round(metric ? value / CubicMeter : value, 6);
             return Judge(what, got.HasValue && Math.Abs(asked - got.Value) <= Math.Abs(asked) * part, Shown(asked), got.HasValue ? Shown(got.Value) : null, metric ? "m3" : "ft3");
         }
+
+        /// <summary>A volume in cubic feet for a sentence: "0.0139 m3" in a metric call, else in ft3.</summary>
+        public static string VolumeText(string? unit, double value) =>
+            Math.Round(IsMetric(unit?.Trim().ToLowerInvariant()) ? value / CubicMeter : value, 4).ToString(System.Globalization.CultureInfo.InvariantCulture) + (IsMetric(unit?.Trim().ToLowerInvariant()) ? " m3" : " ft3");
+
+        private static bool IsMetric(string? unit) => unit is "mm" or "cm" or "m";
 
         /// <summary>A number in a unit of its own, as Revit shows it.</summary>
         public bool Quantity(string what, double asked, double? got, double tolerance, string? unit) =>
@@ -153,9 +159,12 @@ namespace RevitAgent.Contracts.Bridge
         public List<WireObject> AsChanges() => Differs.Select(d =>
         {
             var change = new WireObject { { "what", d["what"] }, { "was", d["asked"] }, { "now", d["got"] } };
-            if (d["unit"] is { } unit)
+            foreach (var name in new[] { "unit", "because" })
             {
-                change["unit"] = unit;
+                if (d[name] is { } value)
+                {
+                    change[name] = value;
+                }
             }
 
             return change;

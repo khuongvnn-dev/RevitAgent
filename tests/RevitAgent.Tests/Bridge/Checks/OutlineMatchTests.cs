@@ -137,6 +137,15 @@ public class OutlineMatchTests
         Assert.Equal(2, check.Differs.Count);
     }
 
+    /// <summary>When Revit refuses the join, nobody knows whether it would have moved the outline: its own words are told.</summary>
+    [Fact]
+    public void FreeEnds_TellTheRefusalOfRevit_AndNoGuess()
+    {
+        Assert.StartsWith("the ends of this wall are not joined: Revit refused it: Can't keep elements joined. Where it reaches", OutlineMatch.FreeEnds("Can't keep elements joined."));
+        Assert.DoesNotContain("middle lines of the walls that stand there", OutlineMatch.FreeEnds("Can't keep elements joined."));
+        Assert.Contains("move the whole outline along with them", OutlineMatch.FreeEnds(null));
+    }
+
     [Fact]
     public void AnEdgeOfWhichNothingIsLeft_IsADifference_WhateverCutIt()
     {

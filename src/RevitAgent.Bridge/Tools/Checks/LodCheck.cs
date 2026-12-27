@@ -158,7 +158,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             if (measures.Swallowed.Count > 0)
             {
                 result.Summary["without_own_solid"] = new WireObject { { "elements", measures.Swallowed.Count }, { "ids", measures.Swallowed.Take(MaxIds).ToList() } };
-                result.Notes.Add("without_own_solid: a join gave the whole volume of these beams and columns to the wall or beam around them. They were measured as they were placed; a quantity take-off finds no volume for them. model_transform_elements, action cut_joined, lets them cut instead.");
+                result.Notes.Add(JoinOrder.Swallowed);
             }
 
             run.NameMissingLinks(result); // what is in them may be what an element stands on

@@ -22,7 +22,7 @@ namespace RevitAgent.Bridge.Tools
         public const string Option = "beams_cut";
 
         private const string Step = "join order";
-        private const int MaxMs = 10000; // for the elements that nobody named
+        public const int MaxMs = 10000; // for volumes that nobody asked for
 
         private static readonly BuiltInCategory[] Bodies =
         {
@@ -90,24 +90,44 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public static void Apply(Document doc, IEnumerable<CreateTools.Made> made, ModelEdit.FailureCollector failures)
         {
-            var asked = made.Where(m => m.Asked.Place.BeamsCut).SelectMany(m => m.Ids.Select(id => (m.Asked, Id: Ids.Of(id)))).ToList();
+            var asked = made.Where(m => m.Asked.Place.BeamsCut).SelectMany(m => m.Ids.Where(id => doc.GetElement(id) != null).Select(id => (m.Asked, Id: Ids.Of(id)))).ToList();
             if (asked.Count == 0)
             {
                 return;
             }
 
+            var bodies = new BeamsInWalls(doc);
             var plan = JoinOrder.BeamsOverWalls(
-                asked.Select(a => a.Id), id => JoinedTo(doc, id), id => IsBeam(doc.GetElement(Ids.Make(id))), id => doc.GetElement(Ids.Make(id)) is Wall, (by, of) => Cuts(doc, by, of));
-            foreach (var item in asked.Where(a => plan.Alone.Contains(a.Id)).Select(a => a.Asked).Distinct())
+                asked.Select(a => a.Id),
+                id => JoinedTo(doc, id),
+                id => bodies.Around(doc.GetElement(Ids.Make(id))).Select(o => Ids.Of(o.Id)),
+                id => IsBeam(doc.GetElement(Ids.Make(id))),
+                id => doc.GetElement(Ids.Make(id)) is Wall,
+                (by, of) => Cuts(doc, by, of));
+            foreach (var (item, id) in asked.GroupBy(a => a.Asked).Where(g => g.All(a => plan.Alone.Contains(a.Id))).Select(g => g.First())) // of a route with several walls one is enough
             {
-                item.Leave(Option, "no wall is joined to this beam. A wall made later takes its volume all the same: give " + Option + " on that wall too, or use model_transform_elements, action " + JoinOrder.Cut + ", afterwards.");
+                if (IsBeam(doc.GetElement(Ids.Make(id))))
+                {
+                    item.Leave(Option, "no wall is joined to this beam and it lies in none. A wall made later can take its volume all the same: give " + Option + " on that wall too, or use model_transform_elements, action " + JoinOrder.Cut + " with the wall as target, afterwards.");
+                }
+                else
+                {
+                    item.Notes.Add("no beam lies in this wall yet, so " + Option + " turned nothing. Give it on the beams that are made in it later.");
+                }
             }
 
-            if (plan.Pairs.Count == 0)
+            if (bodies.Unread is { } unread)
+            {
+                failures.Notes.Add(unread);
+            }
+
+            if (plan.Pairs.Count + plan.Loose.Count == 0)
             {
                 return;
             }
 
+            var refused = new List<((long By, long Of) Pair, string Why)>();
+            bool IsJoined((long By, long Of) pair) => JoinedTo(doc, pair.By).Contains(pair.Of);
             try
             {
                 ModelEdit.InTransaction(
@@ -115,12 +135,30 @@ namespace RevitAgent.Bridge.Tools
                     Step,
                     () =>
                     {
-                        foreach (var pair in plan.Pairs)
+                        foreach (var pair in plan.Loose)
+                        {
+                            try
+                            {
+                                Do(doc, JoinOrder.Join, pair);
+                            }
+                            catch (BridgeToolException ex)
+                            {
+                                refused.Add((pair, ModelEdit.Reason(ex))); // such as a beam of steel: nothing is changed for this pair, and its item tells it
+                            }
+                        }
+
+                        if (refused.Count < plan.Loose.Count)
+                        {
+                            doc.Regenerate(); // Revit chooses who cuts
+                        }
+
+                        foreach (var pair in plan.Pairs.Concat(plan.Loose.Where(p => IsJoined(p) && !Cuts(doc, p.By, p.Of))))
                         {
                             Do(doc, JoinOrder.Cut, pair);
                         }
                     },
                     failures);
+                refused.AddRange(plan.Loose.Where(p => refused.All(r => r.Pair != p) && !IsJoined(p)).Select(p => (p, p.By + " with " + p.Of + ": Revit gave no error but did not join them")).ToList());
             }
             catch (Exception ex) when (ex is RevitException || ex is BridgeToolException)
             {
@@ -129,6 +167,15 @@ namespace RevitAgent.Bridge.Tools
                     known?.Code ?? GatewayErrorCodes.Conflict,
                     "Nothing was created, the other items were rolled back too: Revit does not let the beams cut the walls (" + Option + "): " + ModelEdit.Reason(ex),
                     known?.Details);
+            }
+
+            foreach (var item in asked.GroupBy(a => a.Asked))
+            {
+                var why = refused.Where(r => item.Any(a => a.Id == r.Pair.By || a.Id == r.Pair.Of)).Select(r => r.Why).ToList();
+                if (why.Count > 0)
+                {
+                    item.Key.Leave(Option, "Revit did not join the beam to the wall it lies in, so both hold the same volume: " + string.Join("; ", why.Take(5)) + (why.Count > 5 ? " (+" + (why.Count - 5) + " more)" : string.Empty));
+                }
             }
         }
 
@@ -151,7 +198,7 @@ namespace RevitAgent.Bridge.Tools
                     }
                 }
 
-                Compare(c.Check(e), e, Drawn(c, e), id => c.Names(new List<ElementId> { id }));
+                Compare(c.Check(e), e, Holders(e), Drawn(c, e), o => Named(o, id => c.Names(new List<ElementId> { id })));
             }
         }
 
@@ -183,10 +230,13 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     var check = new Comparison(unit);
-                    Compare(check, other, null, o => Ids.Of(o) + (itemOf.TryGetValue(o, out var item) ? " (items[" + item + "])" : string.Empty));
+                    var holders = Holders(other);
+                    string Name(Element o) => Named(o, h => Ids.Of(h) + (itemOf.TryGetValue(h, out var item) ? " (items[" + item + "])" : string.Empty));
+                    Compare(check, other, holders, null, Name);
                     if (check.Differs.Count > 0)
                     {
-                        rows.Add(new WireObject { { "id", Ids.Of(id) }, { "name", Describe.SafeName(other) }, { ReadBackReport.Changes, check.AsChanges() } });
+                        var older = holders.Where(h => !itemOf.ContainsKey(h.Id)).Select(Name).ToList();
+                        rows.Add(new WireObject { { "id", Ids.Of(id) }, { "name", Describe.SafeName(other) }, { ReadBackReport.Changes, JoinOrder.Changes(check, older) } });
                     }
                 }
             }
@@ -199,17 +249,56 @@ namespace RevitAgent.Bridge.Tools
             return rows;
         }
 
-        private static void Compare(Comparison check, Element e, double? drawn, Func<ElementId, string> name)
+        /// <summary>
+        /// The new beams that lie in a wall without a join, and the beams that lie in a new wall so. Both have a body there, which no comparison of one
+        /// element tells. Who asked for 'beams_cut' has his answer already.
+        /// </summary>
+        public static void InTwo(Document doc, IReadOnlyList<CreateTools.Made> made, string? unit, List<string> notes)
         {
-            var doc = e.Document;
-            var holders = JoinGeometryUtils.GetJoinedElements(doc, e).Select(id => doc.GetElement(id)).Where(o => o != null && JoinGeometryUtils.IsCuttingElementInJoin(doc, o, e)).ToList();
+            var asked = new HashSet<ElementId>(made.Where(m => m.Asked.Place.BeamsCut).SelectMany(m => m.Ids));
+            var mine = made.SelectMany(m => m.Ids).Where(id => !asked.Contains(id)).Distinct().Select(id => doc.GetElement(id)).Where(e => (e is Wall || IsBeam(e)) && HasBody(e)).ToList();
+            var bodies = new BeamsInWalls(doc);
+            var pairs = new Dictionary<(long Beam, long Wall), double>();
+            var clock = Stopwatch.StartNew();
+            var left = 0;
+            foreach (var e in mine)
+            {
+                if (clock.ElapsedMilliseconds > MaxMs)
+                {
+                    left++;
+                    continue;
+                }
+
+                var joined = JoinedTo(doc, Ids.Of(e.Id));
+                foreach (var (id, volume) in bodies.Around(e).Where(o => !asked.Contains(o.Id) && !joined.Contains(Ids.Of(o.Id))))
+                {
+                    pairs[e is Wall ? (Ids.Of(id), Ids.Of(e.Id)) : (Ids.Of(e.Id), Ids.Of(id))] = volume;
+                }
+            }
+
+            notes.AddRange(new[]
+            {
+                JoinOrder.InTwo(pairs.Select(p => (p.Key.Beam, p.Key.Wall, p.Value)).ToList(), unit),
+                bodies.Unread,
+                left == 0 ? null : "Not looked at, to save time: whether " + left + " more of the new walls and beams hold the same volume as a beam or wall that they are not joined to. With fewer of them in one call all are looked at.",
+            }.OfType<string>());
+        }
+
+        private static List<Element> Holders(Element e) =>
+            JoinGeometryUtils.GetJoinedElements(e.Document, e).Select(id => e.Document.GetElement(id)).Where(o => o != null && JoinGeometryUtils.IsCuttingElementInJoin(e.Document, o, e)).ToList();
+
+        private static string Named(Element e, Func<ElementId, string> id) =>
+            (DesignKinds.Word(Ids.BuiltInCategoryName(e.Category?.Id ?? ElementId.InvalidElementId) ?? "element")) + " " + id(e.Id);
+
+        private static void Compare(Comparison check, Element e, List<Element> holders, double? drawn, Func<Element, string> name)
+        {
             if (holders.Count == 0 || !(Volume(e) is { } own))
             {
                 return; // nothing was taken in a join: what openings and slopes cut off is no loss
             }
 
             var isUsual = IsBeam(e) && holders.All(o => Is(o, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Columns)); // a short beam between thick columns
-            JoinOrder.Compare(check, own, isUsual ? null : drawn ?? Whole(e), holders.Select(o => DesignKinds.Word(Ids.BuiltInCategoryName(o.Category?.Id ?? ElementId.InvalidElementId) ?? "element") + " " + name(o.Id)).ToList());
+            JoinOrder.Compare(check, Ids.Of(e.Id), own, isUsual ? null : drawn ?? Whole(e), holders.Select(o => (Ids.Of(o.Id), name(o))).ToList());
         }
 
         /// <summary>The volume of a new floor from its outline; null for one with an opening of its own, and for everything else.</summary>
@@ -219,16 +308,17 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>
         /// The volume before joins: Revit keeps the shape of a family, and a straight wall has a length, a height and a thickness. Null when that does not
-        /// tell it, as for a wall with openings or an outline of its own.
+        /// tell it, as for a wall with openings or an outline of its own, or attached to a roof, and for everything that a void cuts.
         /// </summary>
         private static double? Whole(Element e)
         {
             switch (e)
             {
                 case FamilyInstance f:
-                    return Sum(f, () => f.GetOriginalGeometry(new Options { DetailLevel = ViewDetailLevel.Fine })) is { } before && !JoinOrder.IsNothing(before) ? before : (double?)null;
-                case Wall { Location: LocationCurve line } wall when wall.SketchId == ElementId.InvalidElementId && !HasInserts(wall):
-                    return line.Curve.Length * wall.Width * ReadBack.Number(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM);
+                    return IsCut(f) ? null : Sum(f, () => f.GetOriginalGeometry(new Options { DetailLevel = ViewDetailLevel.Fine })) is { } before && !JoinOrder.IsNothing(before) ? before : (double?)null;
+                case Wall { Location: LocationCurve line } wall:
+                    var isShaped = wall.SketchId != ElementId.InvalidElementId || HasInserts(wall) || IsAttached(wall, BuiltInParameter.WALL_TOP_IS_ATTACHED) || IsAttached(wall, BuiltInParameter.WALL_BOTTOM_IS_ATTACHED) || IsCut(wall);
+                    return JoinOrder.OfWall(line.Curve.Length, wall.Width, ReadBack.Number(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM), isShaped);
                 default:
                     return null;
             }
@@ -243,10 +333,16 @@ namespace RevitAgent.Bridge.Tools
 
         private static bool HasInserts(HostObject host) => host.FindInserts(true, true, true, true).Count > 0;
 
-        /// <summary>An element that is made of something: a curtain or stacked wall has its body in other elements.</summary>
-        private static bool HasBody(Element e) => Is(e, Bodies) && !(e is Wall { WallType: { Kind: not WallKind.Basic } });
+        private static bool IsAttached(Wall wall, BuiltInParameter end) => wall.get_Parameter(end)?.AsInteger() == 1;
 
-        private static bool IsBeam(Element? e) => e is FamilyInstance && Is(e, BuiltInCategory.OST_StructuralFraming);
+        /// <summary>Whether a void or another solid cuts it, which is no join.</summary>
+        private static bool IsCut(Element e) =>
+            (InstanceVoidCutUtils.CanBeCutWithVoid(e) && InstanceVoidCutUtils.GetCuttingVoidInstances(e).Count > 0) || (SolidSolidCutUtils.IsAllowedForSolidCut(e) && SolidSolidCutUtils.GetCuttingSolids(e).Count > 0);
+
+        /// <summary>An element that is made of something: a curtain or stacked wall has its body in other elements.</summary>
+        public static bool HasBody(Element e) => Is(e, Bodies) && !(e is Wall { WallType: { Kind: not WallKind.Basic } });
+
+        public static bool IsBeam(Element? e) => e is FamilyInstance && Is(e, BuiltInCategory.OST_StructuralFraming);
 
         private static bool Is(Element e, params BuiltInCategory[] categories) => e.Category is { } c && categories.Any(b => Ids.Of(c.Id) == (long)b);
     }
