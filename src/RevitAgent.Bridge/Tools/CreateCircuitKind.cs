@@ -94,11 +94,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var asked = new AskedCircuit(there?.Id ?? ElementId.InvalidElementId, there == null) { Panel = item.Has("panel") ? panel!.Id : null };
-            if (panel != null)
+            if (panel != null && spec.NeedsSupply(able.Count))
             {
                 asked.DistributionSystem = NeedSupply(item, panel, system, able, there);
             }
-            else if (item.Has("distribution_system"))
+            else if (panel == null && item.Has("distribution_system"))
             {
                 throw ToolArgs.Invalid("distribution_system belongs to a panel, and circuit " + spec.Circuit + " has none: pass panel too.");
             }

@@ -231,12 +231,33 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <summary>How many of the electrical connectors of an element count as ends, and how many of them are open.</summary>
         /// <param name="all">The systems of all its electrical connectors, one entry for each.</param>
         /// <param name="fed">The systems of its circuits that have a panel.</param>
-        /// <param name="feeds">It is a board that circuits hang on. The first board of a building has its supply from outside the model, so its own feed is no open end.</param>
-        public static (int Ends, int Open) Ends(IReadOnlyCollection<string> all, IReadOnlyCollection<string> fed, bool feeds)
+        /// <param name="isFirst">It is the first board of the building: that has its supply from outside the model, so its own feed is no open end.</param>
+        public static (int Ends, int Open) Ends(IReadOnlyCollection<string> all, IReadOnlyCollection<string> fed, bool isFirst)
         {
-            var open = all.GroupBy(s => s).Sum(g => feeds && g.Key == Power ? 0 : Math.Max(0, g.Count() - fed.Count(f => f == g.Key)));
+            var open = all.GroupBy(s => s).Sum(g => isFirst && g.Key == Power ? 0 : Math.Max(0, g.Count() - fed.Count(f => f == g.Key)));
             return (all.Count, open);
         }
+
+        /// <summary>
+        /// The boards that feed circuits while nothing feeds them, when there are several: one of them can be the first board of the building,
+        /// but nobody can say which, so none of them counts as fed. Empty when there is only one.
+        /// </summary>
+        public static List<long> WithoutFeed(IEnumerable<(long Board, bool Feeds, bool IsFed)> boards)
+        {
+            var open = boards.Where(b => b.Feeds && !b.IsFed).Select(b => b.Board).Distinct().ToList();
+            return open.Count > 1 ? open : new List<long>();
+        }
+
+        /// <summary>What to do about them.</summary>
+        public static string FeedNote(IReadOnlyCollection<long> boards) => "boards " + Ids(boards) + " feed circuits, but no circuit feeds them. Only one can be the first board of the building: "
+            + "put each other one on a circuit of the board before it (model_create_elements kind circuit, element = the sub-board, panel = that board). A building with several supplies has several first boards";
+
+        /// <summary>
+        /// Why a board does not get another distribution system, or null: its circuits were made for the voltages of the one it has.
+        /// </summary>
+        public static string? KeepsSupply(string panel, string? has, string wanted, IReadOnlyCollection<long> circuits) => has == null || has == wanted || circuits.Count == 0 ? null
+            : panel + " feeds " + circuits.Count + " circuit(s) with distribution system '" + has + "' (" + Ids(circuits) + "), and they were made for its voltages, so it does not get '" + wanted + "'. "
+                + "Take another panel for it, or delete these circuits first (model_transform_elements), give the panel the new one and make them again";
 
         /// <summary>The circuit an element is on, as model_query_elements shows and groups it.</summary>
         public static string Label(string? panel, string? number) =>

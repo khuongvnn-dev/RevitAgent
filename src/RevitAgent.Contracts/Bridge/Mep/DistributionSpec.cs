@@ -106,6 +106,12 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <summary>The lowest and the highest voltage that count as this one.</summary>
         public static (double Low, double High) Range(double volts) => (volts * (1 - Tolerance), volts * (1 + Tolerance));
 
+        /// <summary>
+        /// Why what Revit made is not this, or null. The API does not say in which unit it takes a voltage, and a wrong one must not stay in the
+        /// document until somebody reads the difference.
+        /// </summary>
+        public string? NotMade(CircuitSupply made) => Is(made) ? null : "Revit was asked for a distribution system of " + Volts + " V (" + Name + ") and made " + made + ". Nothing was kept";
+
         /// <summary>A net that feeds this, for the message that the document has none; null when no usual net does.</summary>
         public static DistributionSpec? Proposal(CircuitLoad load)
         {
