@@ -46,7 +46,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Curved = "not a straight member";
         public const string Carries = "carries something outside: a roof, a floor or another member";
         public const string Hidden = "a wall or a slab stands before the face";
-        public const string Bare = "the wall has no layer outside its structure";
+        public const string Bare = "a beam flush in a wall of bare concrete";
 
         /// <summary>Farther out than this it may be meant.</summary>
         public const double Projection = 100 / 304.8;
@@ -63,14 +63,28 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public static bool IsLevel(P3 from, P3 to) => Math.Abs((to - from).Unit().Z) <= Level;
 
         /// <summary>
-        /// The outer face of the wall is its structure itself: one layer of concrete, or plaster on the inside only. A beam that is joined to it ends in
-        /// that face, and that is right.
+        /// The outer face of the wall is concrete structure itself: one layer, or plaster on the inside only. A concrete beam that is joined to it is
+        /// cast with it and ends in that face, and that is right. In brick, timber or a generic wall, or of steel, the end shows.
         /// </summary>
-        /// <param name="layers">From the real outside to the inside. Structure is what carries and lies in the core.</param>
-        public static bool IsBare(IEnumerable<(double Width, bool IsStructure)> layers)
+        /// <param name="layers">From the real outside to the inside. Structure is what carries and lies in the core; concrete is null when nothing tells the material.</param>
+        /// <param name="beamIsConcrete">Null when nothing tells it; then only a wall of one layer counts.</param>
+        public static bool IsBare(IEnumerable<(double Width, bool IsStructure, bool? IsConcrete)> layers, bool? beamIsConcrete)
         {
             var thick = layers.Where(l => l.Width > 0).ToList(); // a membrane has no thickness
-            return (thick.Count == 0 || thick[0].IsStructure) && !thick.SkipWhile(l => l.IsStructure).Any(l => l.IsStructure); // an outer leaf before the insulation is a facade
+            return thick.Count > 0 && thick[0].IsStructure && thick[0].IsConcrete == true
+                && !thick.SkipWhile(l => l.IsStructure).Any(l => l.IsStructure) // an outer leaf before the insulation is a facade
+                && (beamIsConcrete ?? thick.Count == 1);
+        }
+
+        /// <summary>Whether a material is concrete; null when neither its class nor its structural asset tells.</summary>
+        /// <param name="materialClass">Free text, in the language of the one who made the material.</param>
+        /// <param name="assetClass">StructuralAssetClass of Revit; the same in every language.</param>
+        public static bool? IsConcrete(string? materialClass, string? assetClass)
+        {
+            var text = materialClass?.Trim() ?? string.Empty;
+            bool Is(params string[] words) => words.Contains(text, StringComparer.OrdinalIgnoreCase);
+            return Is("Concrete") || (assetClass == "Concrete" && !Is("Masonry", "Brick", "Stone")) ? true
+                : Is(string.Empty, "Generic", "Unassigned", "Miscellaneous") && (assetClass is null or "Undefined" or "Basic" or "Generic") ? null : false;
         }
 
         /// <summary>The end that shows in the face of the wall on the side <paramref name="outside"/>; null when none does.</summary>

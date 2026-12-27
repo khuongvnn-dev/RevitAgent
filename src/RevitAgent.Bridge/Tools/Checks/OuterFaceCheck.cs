@@ -4,6 +4,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
@@ -125,7 +126,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 var (beam, wall) = (beams[end.Beam].Beam, walls[end.Wall]);
                 string? why = null;
                 if (!result.Try<RevitException>("looking what is outside the wall", Ids.Of(beam.Id), () => why =
-                    end.End.IsFlush && IsBare(source, wall.Wall, end.End, end.Outside) ? OuterFaces.Bare
+                    end.End.IsFlush && IsBare(source, beam, wall.Wall, end.End, end.Outside) ? OuterFaces.Bare
                     : OuterFaces.IsHidden(end.End, end.Outside, walls.Where(w => w != wall).Select(w => (w.Edges[0], w.Low, w.High))) ? OuterFaces.Hidden
                     : Why(source, beam, wall.Wall, end.End, end.Outside, slabs)))
                 {
@@ -195,15 +196,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                 : null;
         }
 
-        /// <summary>Whether nothing lies outside the structure of the wall, by its layers at the height of the end.</summary>
-        private static bool IsBare(ModelSource source, Wall wall, FaceEnd end, P3 outside)
+        /// <summary>Whether the beam ends in bare concrete, by the layers of the wall at the height of the end.</summary>
+        private static bool IsBare(ModelSource source, FamilyInstance beam, Wall wall, FaceEnd end, P3 outside)
         {
             double Off(Wall part) => source.BoxOf(part) is { } box ? Math.Max(0, Math.Max(box.Min.Z - end.At.Z, end.At.Z - box.Max.Z)) : double.MaxValue;
             var at = wall.IsStackedWall ? wall.GetStackedWallMemberIds().Select(id => wall.Document.GetElement(id)).OfType<Wall>().OrderBy(Off).FirstOrDefault() : wall;
-            var layers = new List<(double Width, bool IsStructure)>();
+            var layers = new List<(double Width, bool IsStructure, bool? IsConcrete)>();
             if (at?.WallType.GetCompoundStructure() is { } structure)
             {
-                layers = structure.GetLayers().Select((l, i) => (l.Width, l.Function == MaterialFunctionAssignment.Structure && structure.IsCoreLayer(i))).ToList();
+                layers = structure.GetLayers().Select((l, i) => (l.Width, l.Function == MaterialFunctionAssignment.Structure && structure.IsCoreLayer(i), IsConcrete(wall.Document, l.MaterialId))).ToList();
             }
 
             if (source.Vector(wall.Orientation).Dot(outside) < 0)
@@ -211,8 +212,24 @@ namespace RevitAgent.Bridge.Tools.Checks
                 layers.Reverse(); // it stands inside out
             }
 
-            return OuterFaces.IsBare(layers);
+            return OuterFaces.IsBare(layers, IsConcrete(beam));
         }
+
+        /// <summary>By the material that the family says it behaves like, else by its structural material.</summary>
+        private static bool? IsConcrete(FamilyInstance beam)
+        {
+            bool? behaves = beam.StructuralMaterialType switch
+            {
+                StructuralMaterialType.Concrete or StructuralMaterialType.PrecastConcrete => true,
+                StructuralMaterialType.Steel or StructuralMaterialType.Wood or StructuralMaterialType.Aluminum => false,
+                _ => null,
+            };
+            return behaves == true ? true : IsConcrete(beam.Document, beam.StructuralMaterialId) ?? behaves;
+        }
+
+        private static bool? IsConcrete(Document doc, ElementId id) =>
+            doc.GetElement(id) is Material material
+                ? OuterFaces.IsConcrete(material.MaterialClass, (doc.GetElement(material.StructuralAssetId) as PropertySetElement)?.GetStructuralAsset()?.StructuralAssetClass.ToString()) : null;
 
         private static bool IsUpright(Wall wall)
         {
