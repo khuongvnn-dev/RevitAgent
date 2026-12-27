@@ -27,4 +27,18 @@ public class NamesakesTests
         Assert.True(Namesakes.Differ([1L, 2L]));
         Assert.False(Namesakes.Differ([1L, 1L]));
     }
+
+    [Fact]
+    public void ForWriting_TheValuesDoNotCount()
+    {
+        const long mark = -1001203, shared = 5001;
+        (long, object?)[] empty = [(shared, "D-07"), (mark, null)], filled = [(shared, null), (mark, "D-08")]; // two doors of one call
+        Assert.NotEqual(Namesakes.Best(empty), Namesakes.Best(filled)); // read: each one's own filled one
+        Assert.Equal(1, Namesakes.ToWrite([(shared, true), (mark, true)])); // written: the built-in one on both
+        Assert.Equal(0, Namesakes.ToWrite([(shared, true), (mark, false)])); // unless it cannot be written
+        Assert.Equal(1, Namesakes.ToWrite([(ViewerSheetNumber, false), (SheetNumber, true)]));
+        Assert.Equal(1, Namesakes.ToWrite([(5002, true), (shared, true)]));
+        Assert.Equal(1, Namesakes.ToWrite([(shared, false), (mark, false)]));
+        Assert.Equal(-1, Namesakes.ToWrite([]));
+    }
 }

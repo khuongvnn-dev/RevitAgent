@@ -249,7 +249,9 @@ it is not refused where they are missing: `TellCopy` adds `on_copy` when grant a
   elements are counted, so `limit` and `offset` cannot change them.
 * A name is looked up on the element, then on its type; without regard to case when there is no exact match; of several parameters
   with one name a filled one wins, a built-in one first (`Contracts/Bridge/Namesakes.cs`; `LookupParameter` returns any). A text parameter
-  with "" says that it has a value, and counts as empty. `ParameterReader.Lookup`, which every other tool uses, reads the same one.
+  with "" says that it has a value, and counts as empty. `ParameterReader.Lookup`, which the other tools use, reads the same one. Writing must not depend on values, or one call would write the built-in
+  parameter on some elements and a shared one on others: `ParameterWriter.Lookup` takes one that can be written, a built-in one first, then the lowest id, and
+  `StoredValue.Parameter` keeps its id for the read-back.
 * A member path that runs out of its time budget in a filter, group or total fails the call: a total of a part would look like the whole.
 
 ## Installation

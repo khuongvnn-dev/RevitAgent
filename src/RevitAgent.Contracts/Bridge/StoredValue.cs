@@ -30,6 +30,9 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>The value of a measured number in Revit's internal unit, which the caller compares with a tolerance; null for everything else.</summary>
         public double? Real => _value as double?;
 
+        /// <summary>The id of the parameter that a call wrote it to: that one is read again, not another one of its name. Null for what is no parameter, such as a type.</summary>
+        public long? Parameter { get; set; }
+
         public static StoredValue Text(string? text) => new StoredValue(Kind.Text, null, text);
 
         public static StoredValue YesNo(bool yes) => new StoredValue(Kind.YesNo, yes, null);

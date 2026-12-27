@@ -111,9 +111,10 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The text Revit shows for the key, with the exact number beside a rounded one; null when the element has no such value.</summary>
-        public static string? Read(Document doc, Element e, string key)
+        /// <param name="written">The parameter that the key was written to: <see cref="StoredValue.Parameter"/>.</param>
+        public static string? Read(Document doc, Element e, string key, long? written = null)
         {
-            var (kind, p) = Resolve(e, key);
+            var (kind, p) = Resolve(e, key, written);
             switch (kind)
             {
                 case Kind.Pinned:
@@ -156,10 +157,11 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The value the element has for the key now, as Revit stores it; null when it has no such value.</summary>
-        public static StoredValue? Now(Document doc, Element e, string key)
+        /// <param name="written">As for <see cref="Read"/>.</param>
+        public static StoredValue? Now(Document doc, Element e, string key, long? written = null)
         {
-            var (kind, p) = Resolve(e, key);
-            var shown = Read(doc, e, key);
+            var (kind, p) = Resolve(e, key, written);
+            var shown = Read(doc, e, key, written);
             switch (kind)
             {
                 case Kind.Unknown:
@@ -220,7 +222,13 @@ namespace RevitAgent.Bridge.Tools
                         return e;
                     case Kind.Parameter:
                         QuietParameters.Remember(e, key, p!);
-                        SetParameter(e, p!, value);
+                        var id = Ids.Of(p!.Id);
+                        SetParameter(e, p, value);
+                        if (Stored != null && id != Ids.Of(ElementId.InvalidElementId))
+                        {
+                            Stored.Parameter = id;
+                        }
+
                         return e;
                     default:
                         throw Unknown(e, key);
@@ -236,14 +244,14 @@ namespace RevitAgent.Bridge.Tools
         public static bool IsType(Element e, string key) => Resolve(e, key).Kind == Kind.Type;
 
         /// <summary>What the key means on this element.</summary>
-        private static (Kind Kind, Parameter? Parameter) Resolve(Element e, string key)
+        private static (Kind Kind, Parameter? Parameter) Resolve(Element e, string key, long? written = null)
         {
             if (Same(key, "Pinned"))
             {
                 return (Kind.Pinned, null);
             }
 
-            var p = Lookup(e, key.Trim());
+            var p = Target(e, key, written);
             var builtIn = BuiltIn(p);
             var isType = e is ElementType;
             if (e is View view && (VisualStyleParameters.Contains(builtIn) || Same(key, "Visual Style")) && view.HasDisplayStyle())
@@ -275,23 +283,35 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// The parameter by BuiltInParameter or display name, else by a name that differs in case only. Several parameters can share a
-        /// name and LookupParameter returns any of them: the writable one wins.
+        /// The parameter that a value for the key is written to: by BuiltInParameter or display name, else by a name that differs in case only.
+        /// Several can share a name; which one is meant does not depend on what they hold (<see cref="Namesakes.ToWrite"/>).
         /// </summary>
         internal static Parameter? Lookup(Element e, string key)
         {
-            var found = ParameterReader.Lookup(e, key) ?? ParameterReader.Lookup(e, key.ToUpperInvariant());
+            var found = (ParameterReader.BuiltIn(e, key) ?? ParameterReader.BuiltIn(e, key.ToUpperInvariant())) is { } builtIn ? builtIn : ToWrite(ParameterReader.Named(e, key));
             if (found != null && !found.IsReadOnly)
             {
                 return found;
             }
 
-            var namesakes = ParameterReader.All(e).Where(p => Same(p.Definition?.Name, key)).ToList();
-            return namesakes.Find(p => !p.IsReadOnly) ?? found ?? namesakes.FirstOrDefault();
+            var other = ToWrite(ParameterReader.All(e).Where(p => Same(p.Definition?.Name, key)).ToList());
+            return found == null || other is { IsReadOnly: false } ? other : found;
         }
 
+        /// <summary>The parameter with the id <paramref name="written"/>, null when the element does not have it any more; without an id the one of <see cref="Lookup"/>.</summary>
+        internal static Parameter? Target(Element e, string key, long? written)
+        {
+            var name = key.Trim();
+            return !(written is { } id) ? Lookup(e, name)
+                : id < 0 ? e.get_Parameter((BuiltInParameter)(int)id)
+                : ParameterReader.Named(e, name).Concat(ParameterReader.All(e)).FirstOrDefault(p => Ids.Of(p.Id) == id);
+        }
+
+        private static Parameter? ToWrite(IReadOnlyList<Parameter> found) =>
+            found.Count < 2 ? found.FirstOrDefault() : found[Namesakes.ToWrite(found.Select(p => (Ids.Of(p.Id), !p.IsReadOnly)).ToList())];
+
         /// <summary>Why the key could not be read now, for a key without a value; see <see cref="ParameterReader.Late"/>.</summary>
-        internal static string? Late(Element e, string key) => Resolve(e, key) is (Kind.Unknown, _) ? ParameterReader.Late(e, key.Trim()) : null;
+        internal static string? Late(Element e, string key, long? written = null) => Resolve(e, key, written) is (Kind.Unknown, _) ? ParameterReader.Late(e, key.Trim()) : null;
 
         private void SetParameter(Element e, Parameter p, object? value)
         {

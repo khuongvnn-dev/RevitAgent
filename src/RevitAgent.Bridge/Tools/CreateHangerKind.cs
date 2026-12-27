@@ -506,7 +506,7 @@ namespace RevitAgent.Bridge.Tools
                     if (Shape(hanger) is { } now)
                     {
                         var wanted = hanger.Underside - now.HoldsRunAt(hanger.Run.Body, hanger.At);
-                        var value = ParameterReader.Lookup(hanger.Element!, rod!.Name)!.AsDouble() + ((wanted - now.Height) / rod.Factor);
+                        var value = ParameterWriter.Lookup(hanger.Element!, rod!.Name)!.AsDouble() + ((wanted - now.Height) / rod.Factor);
                         try
                         {
                             FamilyPlacer.Set(hanger.Element!, rod, value);

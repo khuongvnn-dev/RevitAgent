@@ -129,7 +129,7 @@ namespace RevitAgent.Bridge.Tools
 
         public static void Set(Element owner, FoundParameter parameter, double value)
         {
-            var p = ParameterReader.Lookup(owner, parameter.Name);
+            var p = ParameterWriter.Lookup(owner, parameter.Name);
             if (p == null || p.IsReadOnly || !p.Set(value))
             {
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit did not accept the value for '" + parameter.Name + "'");
@@ -272,7 +272,7 @@ namespace RevitAgent.Bridge.Tools
                 return known;
             }
 
-            bool Has(FamilySymbol t) => values.All(v => ParameterReader.Lookup(t, v.Parameter.Name) is { StorageType: StorageType.Double } p && Math.Abs(p.AsDouble() - v.Value) < Millimeter / 20);
+            bool Has(FamilySymbol t) => values.All(v => ParameterWriter.Lookup(t, v.Parameter.Name) is { StorageType: StorageType.Double } p && Math.Abs(p.AsDouble() - v.Value) < Millimeter / 20);
             var type = Has(_symbol) ? _symbol : _symbol.Family.GetFamilySymbolIds().Select(id => (FamilySymbol)_doc.GetElement(id)).FirstOrDefault(Has);
             if (type == null)
             {

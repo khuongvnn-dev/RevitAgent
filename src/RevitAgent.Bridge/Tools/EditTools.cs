@@ -188,7 +188,8 @@ namespace RevitAgent.Bridge.Tools
                 var values = new WireObject();
                 foreach (var before in target.Before)
                 {
-                    values[before.Key] = new WireObject { { "before", before.Value }, { "after", ParameterWriter.Read(doc, element, before.Key) } };
+                    var after = target.Asked.Find(a => a.Key == before.Key) is { } asked ? asked.Shown(element) : ParameterWriter.Read(doc, element, before.Key);
+                    values[before.Key] = new WireObject { { "before", before.Value }, { "after", after } };
                 }
 
                 var item = new WireObject { { "id", target.Id }, { "name", Describe.SafeName(element) }, { "values", values } };
