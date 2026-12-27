@@ -1,3 +1,4 @@
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.Views;
 using RevitAgent.Contracts.Bridge.Wire;
 
@@ -171,6 +172,40 @@ public class ViewInputTests
     [InlineData("""{"fields":["A"],"filters":[{"name":"A","unit":"mm","value":1}]}""", "filters[0] has unknown unit")]
     public void AWrongSchedule_IsNamed(string item, string expected) => Assert.Contains(ViewInput.ScheduleProblems(item), p => p.Contains(expected, StringComparison.Ordinal));
 
+    /// <summary>The same units and texts as in model_query_elements, in a project that shows metres.</summary>
+    [Theory]
+    [InlineData("""{"name":"Width","op":"gte","value":800,"units":"mm"}""", 800)]
+    [InlineData("""{"name":"Width","op":"gte","value":"800 mm"}""", 800)]
+    [InlineData("""{"name":"Width","op":"gte","value":"800","units":"MM"}""", 800)]
+    [InlineData("""{"name":"Width","op":"lt","value":80,"units":"cm"}""", 800)]
+    [InlineData("""{"name":"Width","value":0.8,"units":"m"}""", 800)]
+    [InlineData("""{"name":"Width","value":0.8}""", 800)]
+    [InlineData("""{"name":"Width","value":"0.8"}""", 800)]
+    [InlineData("""{"name":"Width","value":800,"units":"millimeters"}""", 800)]
+    [InlineData("""{"name":"Width","value":2,"units":"ft"}""", 609.6)]
+    [InlineData("""{"name":"Width","value":24,"units":"in"}""", 609.6)]
+    [InlineData("""{"name":"Width","value":"24\""}""", 609.6)]
+    [InlineData("""{"name":"Width","value":"2' 0\""}""", 609.6)]
+    public void AFilterValue_IsReadAsInModelQueryElements(string filter, double millimetres) =>
+        Assert.Equal(millimetres / 304.8, Condition(filter).Raw(new Lengths(), "meters"), 9);
+
+    [Fact]
+    public void AFilterOfATemperature_CountsFromItsOwnZero() =>
+        Assert.Equal(293.15, Condition("""{"name":"Temperature","value":20,"units":"C"}""").Raw(new Temperatures(), "fahrenheit"), 9);
+
+    [Theory]
+    [InlineData("""{"name":"Width","op":"gt","value":800,"units":"m2"}""", "Units of it: mm, cm, m, in, ft; or a plain number in meters")]
+    [InlineData("""{"name":"Width","value":"wide"}""", "needs a number in meters or a text with a unit")]
+    public void AFilterValueThatIsNoLength_IsToldWithTheUnitsThatFit(string filter, string expected) =>
+        Assert.Contains(expected, Assert.Throws<BridgeToolException>(() => Condition(filter).Raw(new Lengths(), "meters")).Message);
+
+    [Theory]
+    [InlineData("""{"name":"Width","op":"gt","value":800,"units":"stones"}""", "filters[0]: Filter 'gt' on 'Width' does not know the unit 'stones'")]
+    [InlineData("""{"name":"Width","value":"800 mm","units":"cm"}""", "names two units")]
+    [InlineData("""{"name":"Width","op":"gt","value":"wide"}""", "needs a numeric value")]
+    public void AFilterThatCannotBeRight_IsRefusedByTheGateway(string filter, string expected) =>
+        Assert.Contains(ViewInput.ScheduleProblems("""{"fields":["Width"],"filters":[""" + filter + "]}"), p => p.Contains(expected, StringComparison.Ordinal));
+
     [Fact]
     public void AFilterWithoutAValue_AsksWhetherThereIsOne()
     {
@@ -179,6 +214,40 @@ public class ViewInputTests
 
         Assert.Equal(["Mark"], spec.Fields);
         Assert.Equal("exists", Assert.Single(spec.Filters).Op);
+    }
+
+    private static ScheduleCondition Condition(string filter)
+    {
+        var problems = new List<string>();
+        var item = WireJson.ParseObject("""{"fields":["Mark"],"filters":[""" + filter + "]}");
+        var spec = ScheduleSpec.Read(k => item[k], problems);
+        Assert.Empty(problems);
+        return Assert.Single(spec.Filters);
+    }
+
+    private sealed class Lengths : IQuantity
+    {
+        private static readonly Dictionary<string, double> PerFoot = new() { ["millimeters"] = 304.8, ["centimeters"] = 30.48, ["meters"] = 0.3048, ["inches"] = 12, ["feet"] = 1 };
+
+        public IReadOnlyList<string> Units => [.. PerFoot.Keys];
+
+        public bool DecimalComma => false;
+
+        public double FromInternal(double raw, string unit) => raw * PerFoot[unit];
+
+        public double? Parse(string text) => text == "2' 0\"" ? 2 : null;
+    }
+
+    /// <summary>Revit keeps a temperature in kelvin.</summary>
+    private sealed class Temperatures : IQuantity
+    {
+        public IReadOnlyList<string> Units => ["celsius", "fahrenheit"];
+
+        public bool DecimalComma => false;
+
+        public double FromInternal(double raw, string unit) => unit == "celsius" ? raw - 273.15 : (raw * 1.8) - 459.67;
+
+        public double? Parse(string text) => null;
     }
 
     private static ViewChange Read(string json, double feet = 1)

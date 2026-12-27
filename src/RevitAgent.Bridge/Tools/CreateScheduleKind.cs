@@ -231,8 +231,14 @@ namespace RevitAgent.Bridge.Tools
             var spec = field.GetSpecTypeId();
             if (type != ScheduleFilterType.Contains && spec != null && !spec.Empty() && UnitUtils.IsMeasurableSpec(spec))
             {
-                yield return new ScheduleFilter(id, type, Internal(doc, spec, condition, field.GetName()));
+                var quantity = Quantity.Of(doc, spec) ?? throw ToolArgs.Invalid("Revit tells no unit of '" + field.GetName() + "', so it cannot be filtered by a number.");
+                yield return new ScheduleFilter(id, type, condition.Raw(quantity, quantity.ProjectUnit));
                 yield break;
+            }
+
+            if (condition.Unit != null)
+            {
+                throw ToolArgs.Invalid("the filter on '" + field.GetName() + "' has units '" + condition.Unit + "', but that field measures nothing: leave units out.");
             }
 
             if (type != ScheduleFilterType.Contains)
@@ -258,32 +264,6 @@ namespace RevitAgent.Bridge.Tools
             }
 
             yield return new ScheduleFilter(id, type, text);
-        }
-
-        /// <summary>A number in the unit of the project or the one that is named, or a text with its unit, in Revit's internal unit.</summary>
-        private static double Internal(Document doc, ForgeTypeId spec, ScheduleCondition condition, string field)
-        {
-            var quantity = Quantity.Of(doc, spec);
-            var text = WireValues.AsString(condition.Value)!.Trim();
-            var isNumber = double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number);
-            if (quantity == null || (!isNumber && quantity.Parse(text) == null))
-            {
-                throw ToolArgs.Invalid("the filter value '" + text + "' of '" + field + "' is no number; pass one in the unit of the project, or with units, or as text with its unit (\"300 mm\").");
-            }
-
-            if (!isNumber)
-            {
-                return quantity.Parse(text)!.Value;
-            }
-
-            var unit = condition.Unit ?? quantity.ProjectUnit;
-            if (unit != quantity.ProjectUnit && !quantity.Units.Contains(unit))
-            {
-                throw ToolArgs.Invalid("'" + unit + "' is no unit of '" + field + "'. Use one of: " + string.Join(", ", quantity.Units) + ".");
-            }
-
-            var (zero, one) = (quantity.FromInternal(0, unit), quantity.FromInternal(1, unit)); // a temperature has an offset
-            return (number - zero) / (one - zero);
         }
 
         /// <summary>The levels, phases, types, families and materials of this name; an id is that element.</summary>
