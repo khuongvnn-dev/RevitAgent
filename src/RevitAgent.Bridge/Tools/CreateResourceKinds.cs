@@ -357,7 +357,7 @@ namespace RevitAgent.Bridge.Tools
             var source = TypeToCopy(item);
             var name = item.ReqStr("name");
             item.SetNeedsUnits = true;
-            var others = source is FamilySymbol symbol ? symbol.Family.GetFamilySymbolIds().Select(id => (ElementType)doc.GetElement(id)) 
+            var others = source is FamilySymbol symbol ? symbol.Family.GetFamilySymbolIds().Select(id => (ElementType)doc.GetElement(id))
                 : Find.Types(doc).Where(t => t.GetType() == source.GetType() && t.FamilyName == source.FamilyName && t.Category?.Id == source.Category?.Id);
             var type = others.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             if (type == null)

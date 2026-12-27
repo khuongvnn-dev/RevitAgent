@@ -417,7 +417,7 @@ public class PenetrationTests
         Assert.True(Penetrations.Fit(run, c, CheckGeometryTests.Cube(P(0, 1800, 1350), P(200, 2200, 1650)))!.Encloses);
     }
 
-    // Ids, sizes and places in the next three tests are those of a real clash check that listed 44 sleeves in beams and foundations.
+    // Ids, sizes and places in the next three tests come from a clash check of Autodesk's Japanese MEP sample of Revit 2024 (サンプル設備.rvt): it listed 44 sleeves in beams and foundations.
     [Fact]
     public void ASleeve_IsKnownByItsFamily_AndBelongsToItsOwnRunOnly()
     {

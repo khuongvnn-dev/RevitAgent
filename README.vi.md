@@ -12,13 +12,35 @@ Bật dashboard (hoặc để AI client tự bật). Mọi agent hỗ trợ MCP,
 
 - **Không phụ thuộc agent:** MCP thuần qua stdio; luật an toàn nằm ở gateway chứ không ở client.
 - **Chạy với mọi bản Revit và mọi add-in:** tầng UI Automation không cần cài gì vào Revit; add-in Bridge tuỳ chọn bổ sung đọc và sửa model ở mức API, cùng ribbon của mọi add-in.
-- **Tool trước, giao diện sau:** sáu tool tổng quát sửa model qua Revit API (sửa giá trị, tạo mới, dời/copy/xoay/xoá, True North, lưu, xuất file), chỉ trên bản sao sandbox và tự hoàn tác khi có lỗi. Giao diện chỉ dùng cho việc chưa có tool.
+- **Tool trước, giao diện sau:** một số ít tool tổng quát sửa model qua Revit API (sửa giá trị, tạo mới, dời/copy/xoay/xoá, chỉnh view, True North, tạo dự án mới, lưu, xuất file), chỉ trên bản sao sandbox và tự hoàn tác khi có lỗi. Giao diện chỉ dùng cho việc chưa có tool.
+- **Hệ thống nối liền:** ống nước, ống gió, máng cáp, ống luồn dây cùng phụ kiện; ống lồng và giá treo đặt theo quy tắc; mạch điện. Xem [Dựng và kiểm tra được gì](#dựng-và-kiểm-tra-được-gì).
+- **Kiểm tra bằng số đo:** đầu hở, mối nối, va chạm, chỗ xuyên thiếu lỗ mở, tầng, so với yêu cầu ban đầu, và chấm LOD theo quy tắc riêng.
 - **Quan sát, hành động, kiểm chứng:** ảnh chụp/snapshot UI, dò hộp thoại, đọc model/schedule để kiểm tra kết quả thao tác UI.
 - **An toàn mặc định:** các tool chỉ mở và sửa bản sao trong sandbox, không động tới bản gốc; hộp thoại cần người quyết thì AI không bao giờ tự trả lời.
 - **Kịch bản và macro:** kịch bản là một thư mục có `scenario.yaml` do gateway chạy; macro là công thức đã kiểm chứng, truy cập qua hai tool.
 - **Ghi và phát lại:** ghi một lần AI giải, phát lại không cần AI.
-- **Bề mặt tool nhỏ cho model nhỏ:** 75 tool; profile `core` mặc định chỉ liệt kê 27.
+- **Bề mặt tool nhỏ cho model nhỏ:** 78 tool; profile `core` mặc định chỉ liệt kê 31.
 - **Có audit:** mọi lời gọi tool đều được ghi; bằng chứng của mỗi lần chạy nằm trong run store.
+
+## Dựng và kiểm tra được gì
+
+Các việc này cần có Bridge. Mọi thay đổi nằm trên bản sao sandbox. Kiểm tra thì chỉ đọc, nên chạy được cả trên model bạn đang mở.
+
+| Việc | Tool làm được gì |
+|---|---|
+| Dự án mới | Tạo từ template của Revit, lưu trong sandbox (`doc_new`). |
+| Công trình | Tầng, lưới trục, tường, sàn, mái, trần, cầu thang, lan can, cửa đi, cửa sổ, phòng, lỗ mở, kích thước, tag, sheet (`model_create_elements`). `family_search` tìm family phù hợp trong model, thư mục của bạn và thư viện của Revit. |
+| Hệ MEP nối liền | Tuyến ống nước, ống gió, máng cáp, ống luồn dây cùng co, tê, chữ thập, côn thu, van, nắp bịt và bảo ôn. Kết quả nêu rõ mọi đầu còn hở. |
+| Ống lồng và giá treo | Đặt dọc tuyến theo quy tắc: khe hở, cỡ, khoảng cách. Các tuyến chạy song song có thể dùng chung một giá treo. Khi không có family giá treo, AI có thể vẽ khối tạm và ghi rõ đó là khối tạm. |
+| Mạch điện | Đưa ổ cắm, đèn, thiết bị vào mạch của một tủ điện; tạo hệ phân phối điện (distribution system) từ các mức điện áp. Tủ điện, hệ phân phối và thiết bị phải cùng điện áp. |
+| View | Vùng cắt (crop), section box, tỉ lệ, view template, ẩn hiện category, đầu lưới trục, vị trí trên sheet; sửa nhiều view trong một lần gọi (`view_change`). |
+| Bảng thống kê (schedule) | Cột, bộ lọc, nhóm và tổng, đặt được lên sheet. |
+| Kiểm tra | `model_check` tìm đầu hở, mối nối sai, phần tử trùng, va chạm, tuyến xuyên tường, sàn, dầm mà không có lỗ mở, phần tử không có host hoặc nằm xa tầng của nó. Nó cũng kiểm tra quy tắc riêng của bạn và so model với danh sách dùng để dựng. |
+| LOD | `model_check` chấm phần tử ở mức 200, 300 hoặc 350 theo [quy tắc riêng của nó](docs/agent-guide/tool-catalog.md#model_check). Đây không phải chứng nhận và không thay cho yêu cầu LOD trong hợp đồng. |
+
+**Chưa làm được:** không tool nào tạo được hệ công tắc (switch system, vì Revit API không cho), dây điện, cốt thép hay liên kết thép. Cốt thép chỉ làm được ở mức Tự động, bằng script do AI tự viết. Ở mức An toàn, AI dừng lại và nói rõ thiếu gì (xem [Nguyên tắc an toàn](#nguyên-tắc-an-toàn), mục 5).
+
+Mới chạy thử trực tiếp trên Revit 2024. Mạch điện, giá treo dùng chung và các quy tắc đo của LOD 350 còn mới, gần như chưa được thử.
 
 ## Cách hoạt động
 
@@ -72,7 +94,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    ```
 
    Cấu hình cho Claude Code, Claude Desktop, Cursor (Grok Build), Antigravity (agy), Codex CLI, client MCP khác và model mở, cùng cách chọn profile theo model: mục 1 của [docs/agent-guide/README.md](docs/agent-guide/README.md).
-3. **Profile tool:** `--profile core|full` (hoặc biến môi trường `REVITAGENT_PROFILE`; mặc định `core`). `core` liệt kê 27 tool, `full` liệt kê cả 75. Gọi thẳng một tool ngoài profile sẽ bị từ chối (`NOT_FOUND`); macro và kịch bản vẫn dùng được các tool đó ở bên trong.
+3. **Profile tool:** `--profile core|full` (hoặc biến môi trường `REVITAGENT_PROFILE`; mặc định `core`). `core` liệt kê 31 tool, `full` liệt kê cả 78. Gọi thẳng một tool ngoài profile sẽ bị từ chối (`NOT_FOUND`); macro và kịch bản vẫn dùng được các tool đó ở bên trong.
 4. **Nghiệm thu trên Revit thật:** mở Revit 2024, rồi `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
 ## Nhóm tool
@@ -82,8 +104,8 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `gateway_*`, `bridge_*` | gateway_get_info; bridge_status, list_installs, install, uninstall | Tự mô tả gateway, cài Bridge cho từng năm Revit. |
 | `revit_*` | list_installed, list_instances, launch, close, get_state, wait_ready, list_dialogs, handle_dialog | Tìm, mở, đóng Revit; cổng "sẵn sàng"; hộp thoại. |
 | `ui_*` | list_windows, snapshot, find, inspect, click, type, select, toggle, expand, keys, scroll, wait, expect, read_table, screenshot, run_script | Điều khiển Revit và cửa sổ add-in. |
-| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, ... | Đọc model qua Bridge. |
-| `model_*`, `project_*`, `doc_*`, `schedule_*` (sửa) | model_set_values, model_create_elements, model_transform_elements, project_set_position, doc_save, doc_export, schedule_create | Sửa, lưu, xuất model qua Revit API; chỉ sửa trên bản sao sandbox, lỗi thì hoàn tác tất cả. |
+| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | doc_info, doc_open, doc_close, model_query_elements, model_get_element, model_check, schedule_read, view_export_image, ... | Đọc và kiểm tra model qua Bridge. |
+| `model_*`, `view_*`, `project_*`, `doc_*`, `schedule_*` (sửa) | model_set_values, model_create_elements, model_transform_elements, view_change, project_set_position, doc_new, doc_save, doc_export, schedule_create | Sửa, lưu, xuất model qua Revit API; chỉ sửa trên bản sao sandbox, lỗi thì hoàn tác tất cả. |
 | `family_*` | search, load_online | Tìm family phù hợp: model đang mở, thư mục `.rfa`, tệp model; thư viện trên mạng của Autodesk chỉ khi chủ máy bật. |
 | `ribbon_list_items`, `command_post` | | Thấy và chạy nút ribbon của bất kỳ add-in nào. |
 | `sandbox_*` | create_run, copy_model, list_runs | Bản sao model kèm băm SHA-256 chứng minh bản gốc không đổi. |
@@ -91,7 +113,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `macro_list`, `macro_run` | `create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule` có sẵn | Công thức nhiều bước đã kiểm chứng ([macros](docs/agent-guide/macros.md)). |
 | `human_ask` | | Hỏi chủ máy qua Telegram bằng nút bấm và chờ trả lời. Script và agent không dùng MCP thì gọi `RevitAgent.Shim.exe ask` ([hướng dẫn](docs/agent-guide/README.md#ask-the-owner)). |
 
-Danh mục đầy đủ: [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
+Bảng chỉ nêu các nhóm chính. Danh mục đầy đủ 78 tool: [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
 
 ## Nguyên tắc an toàn
 
