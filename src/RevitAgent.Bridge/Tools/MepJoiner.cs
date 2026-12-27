@@ -46,6 +46,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Whether a network of this call has a tap: then its systems are read once more after the commit (<see cref="MepLeftoverSystems"/>).</summary>
         public bool Taps { get; set; }
 
+        /// <summary>The systems that a joint left behind, each with why it was not deleted; null when that was tried.</summary>
+        public Dictionary<long, string?> KeptSystems { get; } = new Dictionary<long, string?>();
+
         /// <summary>The end of the call: the types get their rules back, and the items with tees of an uncertain side get one note for all of them.</summary>
         public void Finish()
         {

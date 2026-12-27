@@ -37,13 +37,14 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <param name="network">All elements of the network at hand: their connectors tell their systems, so a name counts for nothing there.</param>
         /// <param name="carriers">Every element of the document that belongs to the system by any of its lists or connectors.</param>
         /// <param name="named">The runs of the document that have its name as System Name. A hint only, but in doubt the system stays.</param>
-        public static string? Kept(IEnumerable<long> taps, IEnumerable<long> network, IEnumerable<long> carriers, IEnumerable<long> named)
+        /// <param name="whole">Whether the document was read to its end for these lists.</param>
+        public static string? Kept(IEnumerable<long> taps, IEnumerable<long> network, IEnumerable<long> carriers, IEnumerable<long> named, bool whole = true)
         {
             var others = carriers.Except(taps).OrderBy(id => id).ToList();
             var hints = named.Except(network).OrderBy(id => id).ToList();
             return others.Count > 0 ? "other elements belong to it: " + Text(others)
                 : hints.Count > 0 ? "runs elsewhere have its name as System Name: " + Text(hints)
-                : null;
+                : whole ? null : "the model was not looked at to the end for want of time, so other elements may belong to it";
         }
 
         /// <summary>Whether a System Name is that of a system; an element of several systems has them all, with commas between.</summary>

@@ -58,6 +58,16 @@ public class MepLeftoverTests
         Assert.Null(MepLeftover.Kept(taps, network, carriers: taps, named: [1, 3])); // their connectors told already that they belong to the other one
     }
 
+    [Fact]
+    public void AModelThatWasNotReadToTheEnd_KeepsTheSystem()
+    {
+        long[] taps = [1, 2];
+        var kept = MepLeftover.Kept(taps, [1, 2, 3], carriers: taps, named: [], whole: false);
+        Assert.StartsWith("the model was not looked at to the end", kept);
+        Assert.Contains("was not deleted: the model was not looked at to the end", MepLeftover.Note("Cold Water 1", Old, "Cold Water 2", taps, kept));
+        Assert.Equal("other elements belong to it: 7", MepLeftover.Kept(taps, [1, 2, 3], carriers: [1, 7], named: [], whole: false)); // what was found says more
+    }
+
     [Theory]
     [InlineData("Cold Water 1", true)]
     [InlineData("Cold Water 2,Cold Water 1", true)]
