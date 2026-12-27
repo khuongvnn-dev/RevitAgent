@@ -39,7 +39,8 @@ internal static class TestTemp
     internal static bool IsAlive(string name)
     {
         // A name that this class did not give is not its to delete.
-        if (!int.TryParse(name.Split('-')[0], out var pid)) return true;
+        var parts = System.Text.RegularExpressions.Regex.Match(name, @"^(\d+)-\d{10}$");
+        if (!parts.Success || !int.TryParse(parts.Groups[1].Value, out var pid)) return true;
         try
         {
             using var process = Process.GetProcessById(pid);

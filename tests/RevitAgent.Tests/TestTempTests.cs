@@ -13,7 +13,7 @@ public class TestTempTests
         var living = Folder(parent, TestTemp.NameOf(me.Id, me.StartTime));
         var numberTakenAgain = Folder(parent, TestTemp.NameOf(me.Id, me.StartTime.AddDays(-1)));
         var dead = Folder(parent, TestTemp.NameOf(int.MaxValue, DateTime.Now));
-        var foreign = Folder(parent, "notes");
+        var foreign = Folder(parent, "2026-12-28");
         var target = Folder(TestGateway.NewTempDir("revitagent_testtemp_"), "kept");
         TestGateway.Junction(Path.Combine(dead, "link"), target);
 

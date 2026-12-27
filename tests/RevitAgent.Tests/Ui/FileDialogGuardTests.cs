@@ -275,8 +275,10 @@ public sealed class FileDialogGuardTests
         try
         {
             TopLevelWindow? Window() => TopLevelWindows.List(host.Id).FirstOrDefault(w => w.Title == "Audit " + kind);
-            for (var i = 0; i < 200 && (Window() is not { } w || FileDialogGuard.Read(w) is not { FileName: not null }); i++)
+            // Windows makes the file name box twice while the dialog comes up: wait until it has been there for half a second.
+            for (int i = 0, steady = 0; i < 200 && steady < 5; i++)
             {
+                steady = Window() is { } w && FileDialogGuard.Read(w) is { FileName: not null } ? steady + 1 : 0;
                 await Task.Delay(100);
             }
 
