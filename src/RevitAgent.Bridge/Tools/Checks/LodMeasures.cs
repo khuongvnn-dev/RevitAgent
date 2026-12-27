@@ -65,7 +65,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         public RuleClock Clock { get; }
 
         /// <summary>Pairs of bodies that clash_free compared, and what near them has no body.</summary>
-        public (int Tested, SortedSet<long> WithoutSolid, SortedSet<long> HostNotCut) Compared => (_pairs.Tested, _pairs.WithoutSolid, _pairs.HostNotCut);
+        public (int Tested, SortedSet<long> WithoutSolid, List<object> WithMesh, SortedSet<long> HostNotCut) Compared => (_pairs.Tested, _pairs.WithoutSolid, _pairs.WithMesh.Values.ToList(), _pairs.HostNotCut);
 
         /// <summary>Runs that run_support was not asked of, by reason, and how many it was.</summary>
         public SortedDictionary<string, int> RunsNotAsked { get; } = new SortedDictionary<string, int>(StringComparer.Ordinal);

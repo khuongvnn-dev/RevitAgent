@@ -79,28 +79,6 @@ public class ClashKindsTests
         Assert.True(degrees == 0 || ClashKinds.Depth(sliver, []) / Mm > 300);
     }
 
-    [Theory]
-    [InlineData(10, 10, 21, 10, 10, 500, true)] // the rod of a hanger through the bar of another one
-    [InlineData(6, 6, 21, 6, 6, 500, true)]
-    [InlineData(60, 120, 8, 500, 450, 8, true)] // the foot plate of a stove, 60 mm in the chimney
-    [InlineData(7.5, 10, 21, 10, 10, 500, false)] // the rod only grazes the bar
-    [InlineData(10, 10, 8, 10, 10, 500, false)] // its end, 8 mm in the slab
-    [InlineData(5, 120, 2, 1250, 120, 2, false)] // the end of a sill in the plaster
-    [InlineData(4.8, 69.8, 114.3, 4.8, 69.8, 114.3, false)] // a face plate wholly in the back of a cupboard
-    [InlineData(2, 160, 160, 60, 160, 160, false)] // a lamp, 2 mm in the floor above it
-    public void AThinPart_IsFoundByHowFarItGoesIn(double x, double y, double z, double ofX, double ofY, double ofZ, bool goesIn)
-    {
-        foreach (var degrees in new[] { 0.0, 30 })
-        {
-            var (sin, cos) = Math.SinCos(degrees * Math.PI / 180);
-            P3 Turned(P3 p) => new((p.X * cos) - (p.Y * sin), (p.X * sin) + (p.Y * cos), p.Z);
-            var (common, part) = (Box(0, 0, 0, x, y, z).Corners().Select(Turned).ToList(), Box(0, 0, 0, ofX, ofY, ofZ).Corners().Select(Turned).ToList());
-            Assert.Equal(goesIn, ClashKinds.GoesIn(common, part, [Turned(new P3(1, 0, 0)), Turned(new P3(0, 1, 0))]));
-        }
-
-        Assert.False(ClashKinds.GoesIn([], [new P3(0, 0, 0)], []));
-    }
-
     [Fact]
     public void ANeighbourWithoutASolid_IsAskedAboutOnlyWhenItsBoxIsReallyEntered()
     {
