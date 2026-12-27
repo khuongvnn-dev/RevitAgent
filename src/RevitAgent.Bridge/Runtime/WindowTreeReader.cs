@@ -116,7 +116,8 @@ namespace RevitAgent.Bridge.Runtime
 
             public List<object?> Nodes { get; } = new List<object?>();
 
-            public void Add(AutomationPeer peer, int parent)
+            /// <param name="whole">It stands in a part of the window that is read whole (<see cref="WindowTreeWire.IsReadWhole"/>).</param>
+            public void Add(AutomationPeer peer, int parent, bool whole = false)
             {
                 var index = Nodes.Count;
                 var node = new WireObject();
@@ -129,6 +130,7 @@ namespace RevitAgent.Bridge.Runtime
                 var type = WindowTreeWire.FirstControlType + (int)Ask(peer.GetAutomationControlType, AutomationControlType.Custom);
                 var name = Ask(peer.GetName, string.Empty) ?? string.Empty;
                 var className = Ask(peer.GetClassName, string.Empty) ?? string.Empty;
+                var id = Ask(peer.GetAutomationId, string.Empty) ?? string.Empty;
                 var control = _request.Raw || index == 0 || Ask(peer.IsControlElement, true);
                 var hidden = control && index > 0 && Ask(peer.IsOffscreen, false);
                 var flags = (control ? WindowTreeFlags.None : WindowTreeFlags.NotControl) | (hidden ? WindowTreeFlags.Offscreen : WindowTreeFlags.None);
@@ -137,7 +139,7 @@ namespace RevitAgent.Bridge.Runtime
                 if (control)
                 {
                     Text(node, WindowTreeWire.Name, name);
-                    Text(node, WindowTreeWire.Id, Ask(peer.GetAutomationId, string.Empty));
+                    Text(node, WindowTreeWire.Id, id);
                     Text(node, WindowTreeWire.Class, className);
                 }
 
@@ -160,7 +162,7 @@ namespace RevitAgent.Bridge.Runtime
                 {
                     node[WindowTreeWire.Hosted] = host.Handle.ToInt64();
                 }
-                else if (control && !_request.Everything && WindowTreeWire.IsLeftOut(type, name, className))
+                else if (control && !whole && !_request.Everything && WindowTreeWire.IsLeftOut(type, name, className))
                 {
                     flags |= WindowTreeFlags.NotRead;
                 }
@@ -173,9 +175,10 @@ namespace RevitAgent.Bridge.Runtime
                     }
                     else
                     {
+                        whole |= control && index > 0 && WindowTreeWire.IsReadWhole(type, id, name, className);
                         foreach (var child in children)
                         {
-                            Add(child, index);
+                            Add(child, index, whole);
                         }
 
                         if (!control && Nodes.Count == index + 1)

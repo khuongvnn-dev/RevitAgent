@@ -10,7 +10,7 @@ namespace RevitAgent.Core.Revit;
 /// <summary>What the native controls of a window say, read without UI Automation.</summary>
 /// <param name="Boxes">Text boxes nobody types into.</param>
 /// <param name="Unread">The windows of labels and such boxes whose text did not come back in time: nobody knows what they say. A label has no Box.</param>
-/// <param name="DrawsOwnTexts">A part of the window (WPF, the content of a TaskDialog) has texts that only UI Automation can read.</param>
+/// <param name="DrawsOwnTexts">The window (WPF) or a part of it (WPF, the content of a TaskDialog) has texts that only UI Automation can read.</param>
 public sealed record NativeTexts(IReadOnlyList<string> Labels, IReadOnlyList<DialogTextBox> Boxes, IReadOnlyList<(IntPtr Window, DialogTextBox? Box)> Unread, bool DrawsOwnTexts)
 {
     public static NativeTexts None { get; } = new([], [], [], false);
@@ -262,7 +262,9 @@ public static class DialogInspector
             }
         }
 
-        return new NativeTexts(labels, boxes, unread, children.Any(c => c.ClassName == "DirectUIHWND" || c.ClassName.StartsWith(Win32Windows.WpfClassPrefix, StringComparison.Ordinal)));
+        return new NativeTexts(labels, boxes, unread, children.Select(c => c.ClassName).Append(Win32Windows.ClassName(hwnd)).Any(DrawsOwnTexts));
+
+        static bool DrawsOwnTexts(string cls) => cls == "DirectUIHWND" || cls.StartsWith(Win32Windows.WpfClassPrefix, StringComparison.Ordinal);
     }
 
     private static DialogButton ClassicButton(ChildControl c, string text, List<(ChildControl Control, string Text)> all)

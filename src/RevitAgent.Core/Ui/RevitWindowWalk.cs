@@ -35,6 +35,7 @@ public sealed class WalkNode<T>
         Path = parent is null ? [] : [.. parent.Path, index];
         InPanel = parent?.InPanel == true || RevitWindowWalk.IsActivePanel(facts);
         InPane = parent?.InPane == true || RevitWindowWalk.IsLeftOut(facts);
+        InWhole = parent?.Parent is not null && (parent.InWhole || RevitWindowWalk.IsReadWhole(parent.Facts));
     }
 
     /// <summary>Can be replaced by the same element with more facts.</summary>
@@ -51,6 +52,9 @@ public sealed class WalkNode<T>
 
     /// <summary>In a docked pane, a tree, a list or a table.</summary>
     public bool InPane { get; }
+
+    /// <summary>In a part that is read whole, so a list in it is read too, also when that part has to be read level by level.</summary>
+    public bool InWhole { get; }
 
     public List<WalkNode<T>> Children { get; } = [];
 
@@ -83,9 +87,9 @@ public static class RevitWindowWalk
     };
 
     /// <summary>The panels of the tab that is active; the id starts with that of the tab.</summary>
-    public const string ActivePanelSuffix = "_PanelBarScrollViewer";
+    public const string ActivePanelSuffix = WindowTreeWire.ActivePanelSuffix;
 
-    public static bool IsActivePanel(WalkFacts f) => f.Id.EndsWith(ActivePanelSuffix, StringComparison.Ordinal);
+    public static bool IsActivePanel(WalkFacts f) => WindowTreeWire.IsActivePanel(f.Id);
 
     public static bool IsLeaf(WalkFacts f) => !f.Open && LeafTypes.Contains(f.Type);
 
@@ -94,13 +98,9 @@ public static class RevitWindowWalk
     public static bool IsLeftOut(WalkFacts f) => WindowTreeWire.IsLeftOut(ControlTypes.Id(f.Type) ?? 0, f.Name, f.ClassName);
 
     /// <summary>Small enough, and known to be, to ask for all that is in it with one round trip.</summary>
-    public static bool IsReadWhole(WalkFacts f) => IsActivePanel(f) || IsRibbon(f) || f.Type is "ToolBar" or "StatusBar" or "TitleBar" or "MenuBar";
+    public static bool IsReadWhole(WalkFacts f) => WindowTreeWire.IsReadWhole(ControlTypes.Id(f.Type) ?? 0, f.Id, f.Name, f.ClassName);
 
-    private static bool IsRibbon(WalkFacts f)
-    {
-        bool Says(string s) => s.Contains("Ribbon", StringComparison.OrdinalIgnoreCase);
-        return Says(f.Id) || Says(f.ClassName) || (Says(f.Name) && f.Type is "Pane" or "Custom" or "Group");
-    }
+    private static bool IsRibbon(WalkFacts f) => WindowTreeWire.IsRibbon(ControlTypes.Id(f.Type) ?? 0, f.Id, f.Name, f.ClassName);
 
     /// <summary>Where the ribbon is looked for first: 0 = it says so itself, 2 = the parts of the window that are something else.</summary>
     public static int RibbonRank(WalkFacts f) =>
@@ -197,6 +197,9 @@ public sealed class RevitWindowWalk<T>
 
     public int Visited { get; private set; } = 1;
 
+    /// <summary>Elements that did not say what is in them, or not all: what was looked for may be there.</summary>
+    public int NotAnswered { get; private set; }
+
     /// <summary>The tabs and the whole active panel are there.</summary>
     public bool RibbonRead => Tabs.Count > 0 && _restSince is not null;
 
@@ -280,6 +283,7 @@ public sealed class RevitWindowWalk<T>
 
         var (children, answered) = _children(node.Item);
         node.Answered = answered;
+        NotAnswered += answered ? 0 : 1;
         var queued = 0;
         foreach (var (child, facts) in Add(node, children))
         {
@@ -303,7 +307,7 @@ public sealed class RevitWindowWalk<T>
             {
                 child.State = WalkState.TooDeep;
             }
-            else if (RevitWindowWalk.IsLeftOut(facts) && !Everything)
+            else if (RevitWindowWalk.IsLeftOut(facts) && !Everything && !child.InWhole)
             {
                 child.State = WalkState.LeftOut;
                 if (NeedsTitle(facts))

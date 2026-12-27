@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -14,6 +15,7 @@ using RevitAgent.Contracts.Bridge.Wire;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core;
 using RevitAgent.Core.Bridge;
+using RevitAgent.Core.Revit;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
 using RevitAgent.Tests.Bridge;
@@ -129,6 +131,8 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
             AutomationProperties.SetAutomationId(toggle, "ID_THIN_LINES");
             var types = new ComboBox { ItemsSource = new[] { "Wall 100", "Wall 200" }, SelectedIndex = 1 };
             AutomationProperties.SetAutomationId(types, "types");
+            var gallery = new ListBox { ItemsSource = new[] { "tile 1", "tile 2" } };
+            AutomationProperties.SetAutomationId(gallery, "gallery"); // a list in the ribbon is read, not only named
             var pane = new TabItem { Header = "Properties", Content = new Part("inPane", "in the pane", Command("apply")).Fill() };
             AutomationProperties.SetName(pane, "Xceed.Wpf.AvalonDock.Layout.LayoutAnchorable");
             var rows = new ListBox { ItemsSource = Enumerable.Range(0, 5).Select(i => $"row {i}").ToArray() };
@@ -140,7 +144,7 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
                 "Autodesk Revit",
                 new Part("Architecture_PanelBarScrollViewer", "Architecture",
                     new Part("build_rac", "Build", Command("ID_OBJECTS_WALL", Pictures("Wall")), Command("ID_OBJECTS_DOOR", enabled: false), toggle).Fill(),
-                    new Part("circulation_shr", "Circulation", types, new CheckBox { Content = "Chain", IsChecked = null }).Fill()).Fill(),
+                    new Part("circulation_shr", "Circulation", types, new CheckBox { Content = "Chain", IsChecked = null }, gallery).Fill()).Fill(),
                 hidden,
                 new Part("tabs", string.Empty, Command("Architecture"), Command("Structure"), Command("Insert"), Command("View"), Command("Manage"), Command("Modify")).Fill(),
                 new TabControl { Items = { pane, new TabItem { Header = "Level 1", Content = new TextBox { Text = "1 : 100" } } }, SelectedIndex = 0 },
@@ -290,6 +294,112 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         Assert.Contains(below.Lines, l => l.Contains("id=apply", StringComparison.Ordinal));
         Assert.Equal(1, below.RoundTrips);
         Assert.Equal(0, below.LabelLookups);
+    }
+
+    /// <summary>As if the Bridge had reached its limit at this element: it is told, and what is in it is not.</summary>
+    /// <param name="gone">UI Automation does not find it either.</param>
+    private Func<InsideWindow?> ToldWithout(UiaCore core, string id, bool everything, bool gone = false)
+    {
+        var answer = JsonNode.Parse(Answer(JsonSerializer.SerializeToElement(new { window = (long)_window.Handle, everything, include_offscreen = false, raw = false })).GetRawText())!;
+        var kept = new List<JsonNode>();
+        var place = new Dictionary<int, int>(); // of the nodes that stay
+        var (all, cut) = (answer[WindowTreeWire.Nodes]!.AsArray().Select(n => n!.DeepClone()).ToList(), -1);
+        for (var i = 0; i < all.Count; i++)
+        {
+            var parent = (int?)all[i][WindowTreeWire.Parent];
+            if (parent is { } p && (p == cut || !place.ContainsKey(p)))
+            {
+                continue;
+            }
+
+            if ((string?)all[i][WindowTreeWire.Id] == id)
+            {
+                cut = i;
+                all[i][WindowTreeWire.Flags] = (int)all[i][WindowTreeWire.Flags]! | (int)WindowTreeFlags.NotRead;
+                all[i][WindowTreeWire.Runtime] = gone ? -1 : (int)all[i][WindowTreeWire.Runtime]!;
+            }
+
+            place[i] = kept.Count;
+            if (parent is { } at)
+            {
+                all[i][WindowTreeWire.Parent] = place[at];
+            }
+
+            kept.Add(all[i]);
+        }
+
+        Assert.True(cut > 0 && kept.Count < all.Count, id);
+        answer[WindowTreeWire.Nodes] = new JsonArray([.. kept]);
+        var told = JsonSerializer.SerializeToElement(answer);
+        return () => new InsideWindowReader((_, _, _) => Task.FromResult(told)).Read(core, Top(), new WindowTreeRequest(), null, CancellationToken.None);
+    }
+
+    private SnapshotResult SnapshotOf(UiaCore core, Func<InsideWindow?> told)
+    {
+        var n = 0;
+        return TreeSnapshot.Take(core, core.FromHandle(_window.Handle), new SnapshotOptions { RibbonFirst = true, ReadInside = told }, _ => $"e{++n}", CancellationToken.None);
+    }
+
+    private SearchResult Search(UiaCore core, string selector, Func<InsideWindow?>? told) => ElementSearch.Find(
+        core, core.FromHandle(_window.Handle), Selector.Parse(selector), int.MaxValue, TimeSpan.FromSeconds(20), CancellationToken.None, ribbonFirst: true, readInside: told);
+
+    [Theory]
+    [InlineData("build_rac")] // in the panel that is read whole
+    [InlineData("Architecture_PanelBarScrollViewer")]
+    [InlineData("tabs")]
+    public void WhatTheBridgeDidNotRead_IsAskedFromUiAutomation(string id)
+    {
+        using var core = new UiaCore();
+        Assert.Equal(Snapshot(core, false).Lines, SnapshotOf(core, ToldWithout(core, id, everything: false)).Lines);
+        Assert.True(Search(core, "id=ID_OBJECTS_WALL", ToldWithout(core, id, everything: true)).IsUnique);
+        Assert.True(Search(core, "id=Manage", ToldWithout(core, id, everything: true)).IsUnique);
+    }
+
+    [Fact]
+    public void WhatNobodyCouldRead_IsSaid_AndAMatchElsewhereIsNotTheOnlyOne()
+    {
+        using var core = new UiaCore();
+
+        var snapshot = SnapshotOf(core, ToldWithout(core, "build_rac", everything: false, gone: true));
+        Assert.Equal(1, snapshot.NotAnswered);
+        Assert.Contains(snapshot.Lines, l => l.Contains("gave nothing of what is in it", StringComparison.Ordinal));
+        Assert.Contains(snapshot.Lines, l => l.Contains("id=types", StringComparison.Ordinal)); // the rest of the panel is there
+
+        var told = ToldWithout(core, "build_rac", everything: true, gone: true);
+        var (none, one) = (Search(core, "id=ID_OBJECTS_WALL", told), Search(core, "id=circulation_shr", told));
+        Assert.Empty(none.Matches);
+        Assert.NotNull(none.Stopped);
+        Assert.Single(one.Matches);
+        Assert.False(one.IsUnique);
+    }
+
+    [Theory]
+    [InlineData(UiaCore.UiaElementNotAvailable, int.MaxValue, true)] // it is gone, so the other one is the only one
+    [InlineData(UiaCore.UiaElementNotAvailable, 2, false)] // the search had ended with it: there may be one more behind it
+    [InlineData(UiaCore.UiaTimeout, int.MaxValue, false)]
+    public void AMatchThatDoesNotAnswer_LeavesTheOtherOneNotUnique(int error, int need, bool unique)
+    {
+        using var core = new UiaCore();
+        var answer = Answer(JsonSerializer.SerializeToElement(new { window = (long)_window.Handle, everything = true, include_offscreen = false, raw = false }));
+        var asked = 0;
+        var tree = InsideWindow.Parse(answer, Environment.ProcessId, default, (_, _) => ++asked == 1 ? throw new COMException("no answer", error) : core.FromHandle(_window.Handle));
+
+        var found = ElementSearch.Find(
+            core, core.FromHandle(_window.Handle), Selector.Parse("type=ListItem;name~=tile"), need, TimeSpan.FromSeconds(20), CancellationToken.None, ribbonFirst: true, readInside: () => tree);
+
+        Assert.Equal(2, asked);
+        Assert.Single(found.Matches);
+        Assert.Equal(unique, found.IsUnique);
+    }
+
+    [Fact]
+    public void AWindowOfWpf_IsNotReadByTheNativeLabelInIt()
+    {
+        var native = DialogInspector.NativeMessages(_window.Handle); // of the class HwndWrapper, with one native control
+        var content = DialogContent.Unread.With(["Links"], [], !native.DrawsOwnTexts); // UI Automation gave nothing
+
+        Assert.False(content.Complete);
+        Assert.Contains("could not be read", Assert.Throws<GatewayException>(() => UiSafety.EnsureAllowed("Warning", content, true)).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -587,6 +697,21 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         Assert.Equal(new UiRect(300, 150, 75, 30), tree.Children[0].Bounds);
         Assert.Null(tree.Children[1].Bounds);
         Assert.Equal([7, 7, 2], tree.Children[0].RuntimeId!);
+    }
+
+    [Theory]
+    [InlineData("\"f\":98304")] // the limit was reached at it
+    [InlineData("\"f\":32768,\"h\":77")] // it holds a window that is not WPF
+    public void WhatWasNotReadOutsideTheControlView_CountsForTheElementAroundIt(string flags)
+    {
+        var answer = JsonDocument.Parse($$"""
+            {"box":[0,0,9,9],"nodes":[{"t":50032,"f":0,"r":1},{"p":0,"t":50025,"f":0,"r":2,"i":"pane"},{"p":1,"t":50000,"f":32,"r":3,"i":"button"},{"p":1,"t":50025,"f":32768,"r":4},{"p":3,"t":50025,{{flags}},"r":5},{"p":0,"t":50025,"f":0,"r":6,"i":"other"}]}
+            """).RootElement;
+        var tree = InsideWindow.Parse(answer, 7, new UiRect(0, 0, 9, 9), (_, _) => throw new InvalidOperationException());
+
+        Assert.Equal(["pane", "other"], tree.Children.Select(c => c.AutomationId));
+        Assert.Null(tree.ChildrenOf(tree.Children[0], out _)); // so UI Automation is asked for all of it
+        Assert.Empty(tree.ChildrenOf(tree.Children[1], out _)!);
     }
 
     [Fact]

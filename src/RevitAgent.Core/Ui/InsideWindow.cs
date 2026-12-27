@@ -51,6 +51,7 @@ public sealed class InsideWindow
         var parents = new int[count];
         var runtimes = new int[]?[count];
         var lists = new List<UiNode>[count]; // of a node that is not in the control view: the list of the one around it
+        var shown = new UiNode[count]; // the same for the node itself
         InsideWindow? tree = null;
         var i = -1;
         foreach (var t in told.EnumerateArray())
@@ -63,20 +64,26 @@ public sealed class InsideWindow
             var node = new UiNode(t, processId, bounds, () => find(PathTo(index), bounds));
             runtimes[i] = node.RuntimeId;
             tree ??= new InsideWindow { Root = node };
+            var hosted = t.TryGetProperty(WindowTreeWire.Hosted, out var h) ? h.GetInt64() : 0;
+            var read = hosted == 0 && (flags & WindowTreeFlags.NotRead) == 0;
             if ((flags & WindowTreeFlags.NotControl) != 0)
             {
-                lists[i] = lists[parent];
+                (lists[i], shown[i]) = (lists[parent], shown[parent]);
+                if (!read)
+                {
+                    tree._inside[shown[i]] = tree._inside[shown[i]] with { Read = false }; // UI Automation is asked for all that is in it
+                }
+
                 continue;
             }
 
-            lists[i] = [];
+            (lists[i], shown[i]) = ([], node);
             if (i > 0)
             {
                 lists[parent].Add(node);
             }
 
-            var hosted = t.TryGetProperty(WindowTreeWire.Hosted, out var h) ? h.GetInt64() : 0;
-            tree._inside[node] = (lists[i], hosted == 0 && (flags & WindowTreeFlags.NotRead) == 0, hosted);
+            tree._inside[node] = (lists[i], read, hosted);
         }
 
         return tree ?? throw new JsonException("The Bridge told no element.");
@@ -192,17 +199,17 @@ public sealed class InsideWindowReader
     /// </summary>
     private static IUIAutomationElement Find(UiaCore core, long hwnd, UiNode? below, IReadOnlyList<int[]> path, UiRect? bounds)
     {
-        if (path.Count == 0)
-        {
-            return below?.Element ?? core.FromHandle(hwnd);
-        }
+        var top = below?.Element ?? core.FromHandle(hwnd);
+        return path.Count == 0 ? top : LateAnswers.Shared.Ask(() => Find(core, hwnd, top, path, bounds), () => null, _ => null);
+    }
 
+    private static IUIAutomationElement Find(UiaCore core, long hwnd, IUIAutomationElement element, IReadOnlyList<int[]> path, UiRect? bounds)
+    {
         if (bounds is { } b && AtPoint(core, hwnd, path[^1], b) is { } hit)
         {
             return hit;
         }
 
-        var element = below?.Element ?? core.FromHandle(hwnd);
         foreach (var runtime in path)
         {
             element = element.FindFirst(TreeScope.TreeScope_Children, core.Native.CreatePropertyCondition(UIA_PropertyIds.UIA_RuntimeIdPropertyId, runtime)) ?? throw InsideWindow.Gone();
@@ -233,7 +240,7 @@ public sealed class InsideWindowReader
                 element = core.Native.RawViewWalker.GetParentElementBuildCache(element, cr);
             }
         }
-        catch (COMException)
+        catch (COMException ex) when (ex.HResult != UiaCore.UiaTimeout) // no answer is not "gone"
         {
             // Then level by level.
         }
@@ -252,11 +259,13 @@ internal sealed class WindowSource
     private readonly UiNode _root;
     private readonly InsideWindow? _inside;
     private readonly Func<bool> _mayWait;
+    private readonly bool _skipOffscreen;
 
     /// <param name="mayWait">Waits a little for a window that gave nothing; false when there is no time left.</param>
     /// <param name="inParts">UI Automation is asked only for <see cref="UiaCore.WalkProperties"/> first, and <see cref="Complete"/> gets the rest.</param>
-    public WindowSource(UiaCore core, UiNode root, InsideWindow? inside, Func<bool> mayWait, bool raw = false, bool inParts = true)
+    public WindowSource(UiaCore core, UiNode root, InsideWindow? inside, Func<bool> mayWait, bool skipOffscreen, bool raw = false, bool inParts = true)
     {
+        _skipOffscreen = skipOffscreen;
         (_core, _walker, _root, _inside, _mayWait) = (core, core.Walker(raw), root, inside, mayWait);
         _cr = core.NewCacheRequest(inParts ? UiaCore.WalkProperties : UiaCore.NodeProperties);
         _read = inParts ? UiaCore.ReadPart : UiaCore.ReadCached;
@@ -292,7 +301,14 @@ internal sealed class WindowSource
             () =>
             {
                 RoundTrips++;
-                return (ElementSearch.Children(_walker, n.Element, _cr, out var complete), complete);
+                try
+                {
+                    return (ElementSearch.Children(_walker, n.Element, _cr, out var complete), complete);
+                }
+                catch (COMException) // the Bridge told of it, and now it is not to be found
+                {
+                    return ([], false);
+                }
             },
             mustHaveSome: ReferenceEquals(n, _root) && n.Type == "Window", // an element further down may well have nothing
             _mayWait,
@@ -300,17 +316,45 @@ internal sealed class WindowSource
         return (children, answered);
     }
 
+    /// <summary>Null when a part of it could not be read: then the walk goes on level by level, and tells what is missing.</summary>
     public WalkBranch<UiNode>? Whole(UiNode n)
     {
-        if (_inside?.ChildrenOf(n, out _) is not null)
+        return _inside?.ChildrenOf(n, out _) is not null ? Inside(n) : Outside(() => n.Element);
+
+        WalkBranch<UiNode>? Inside(UiNode node)
         {
-            return Inside(n);
+            if (_inside!.ChildrenOf(node, out var hosted) is not { } children)
+            {
+                return hosted != 0 ? Outside(() => _core.FromHandle(hosted)) is { } window ? new(node, [window]) : null
+                    : node.Offscreen && _skipOffscreen ? new(node, []) : null;
+            }
+
+            var branches = new List<WalkBranch<UiNode>>(children.Count);
+            foreach (var child in children)
+            {
+                if (Inside(child) is not { } branch)
+                {
+                    return null;
+                }
+
+                branches.Add(branch);
+            }
+
+            return new(node, branches);
         }
 
-        RoundTrips++;
-        return ElementSearch.Whole(_walker, n.Element, _cr) is { } branch ? Read(branch) : null;
-
-        WalkBranch<UiNode> Inside(UiNode node) => new(node, (_inside!.ChildrenOf(node, out var hosted) ?? (hosted != 0 ? Children(node).Children : [])).ConvertAll(Inside));
+        WalkBranch<UiNode>? Outside(Func<IUIAutomationElement> top)
+        {
+            RoundTrips++;
+            try
+            {
+                return ElementSearch.Whole(_walker, top(), _cr) is { } branch ? Read(branch) : null;
+            }
+            catch (COMException)
+            {
+                return null;
+            }
+        }
     }
 
     /// <summary>The element with all that a line of a snapshot tells.</summary>

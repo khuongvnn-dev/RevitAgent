@@ -132,7 +132,7 @@ public static class TreeSnapshot
         result.Inside = inside is not null;
         root.Label = inside?.Root.Label;
         var source = new WindowSource(
-            core, root, inside, () => sw.Elapsed < options.Budget && !cancellationToken.WaitHandle.WaitOne(EmptyWindowPauseMs), options.Raw, inParts: ribbonFirst);
+            core, root, inside, () => sw.Elapsed < options.Budget && !cancellationToken.WaitHandle.WaitOne(EmptyWindowPauseMs), skipOffscreen, options.Raw, inParts: ribbonFirst);
         var w = new Walker(core, source, options, result, refName, skipOffscreen, sw, cancellationToken);
         if (ribbonFirst)
         {
@@ -144,7 +144,6 @@ public static class TreeSnapshot
         }
 
         result.RoundTrips += source.RoundTrips;
-
         result.ElapsedMs = sw.ElapsedMilliseconds;
         return result;
     }
