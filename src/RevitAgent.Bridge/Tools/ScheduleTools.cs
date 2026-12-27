@@ -119,6 +119,15 @@ namespace RevitAgent.Bridge.Tools
             return result;
         }
 
+        /// <summary>The body of a schedule with its first <paramref name="limit"/> data rows, as schedule_read gives it.</summary>
+        internal static WireObject? Table(ViewSchedule schedule, int limit)
+        {
+            NeedsNoCalculation(schedule);
+            var definition = schedule.Definition;
+            var headings = Enumerable.Range(0, definition.GetFieldCount()).Select(definition.GetField).Where(f => !f.IsHidden).Select(f => (string?)f.ColumnHeading).ToList();
+            return Body(schedule, schedule.GetTableData(), headings, definition.ShowHeaders, limit, 0);
+        }
+
         /// <summary>Ends the call when the table has values that Revit may be calculating: reading the schedule computes the table as a whole.</summary>
         private static void NeedsNoCalculation(ViewSchedule schedule)
         {
@@ -360,7 +369,7 @@ namespace RevitAgent.Bridge.Tools
             return names.FirstOrDefault(n => !seen.Add(n));
         }
 
-        private static string? FieldName(SchedulableField field, Document doc)
+        internal static string? FieldName(SchedulableField field, Document doc)
         {
             try
             {
@@ -373,7 +382,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Exact name first, then case-insensitive.</summary>
-        private static SchedulableField? Match(List<KeyValuePair<string, SchedulableField>> available, string wanted)
+        internal static SchedulableField? Match(List<KeyValuePair<string, SchedulableField>> available, string wanted)
         {
             foreach (var a in available)
             {
@@ -395,7 +404,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>VALIDATION_FAILED listing up to 30 field names of the category, those containing the requested text first.</summary>
-        private static BridgeToolException UnknownField(string wanted, List<KeyValuePair<string, SchedulableField>> available, WireObject category)
+        internal static BridgeToolException UnknownField(string wanted, List<KeyValuePair<string, SchedulableField>> available, WireObject category)
         {
             var names = available.Select(a => a.Key).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
             var shown = names.Where(n => n.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0)

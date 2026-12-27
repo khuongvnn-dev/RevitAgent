@@ -5,6 +5,7 @@ using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.AlongRuns;
 using RevitAgent.Contracts.Bridge.Mep;
 using RevitAgent.Contracts.Bridge.ShopDrawing;
+using RevitAgent.Contracts.Bridge.Views;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
@@ -17,7 +18,7 @@ namespace RevitAgent.Core.Bridge;
 /// instead, report every bad item at once, and accept two habits of weaker models (a JSON list sent as text, one object instead of
 /// a list). Names, types and values are checked by the Bridge, which knows the model.
 /// </summary>
-public static class EditToolSupport
+public static partial class EditToolSupport
 {
     private const int MaxReported = 10;
 
@@ -63,6 +64,7 @@ public static class EditToolSupport
         ["space"] = [],
         ["room_separation"] = ["points"],
         ["railing"] = [],
+        ["schedule"] = ["category", "fields"],
     };
 
     // ---- schemas ----
@@ -92,7 +94,7 @@ public static class EditToolSupport
         },
         "ids");
 
-    internal static JsonObject ItemsSchema() => ListOf(
+    internal static JsonObject ItemsSchema() => WithSchedule(ListOf(
         "Later entries may use earlier ones by name.",
         new JsonObject
         {
@@ -183,7 +185,7 @@ public static class EditToolSupport
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
-        "kind");
+        "kind"));
 
     internal static Schema Units(this Schema schema, string of) =>
         schema.String("units", $"Required with {of}; ft for values read with model_get_element.", enumValues: EditVocabulary.LengthUnits);
@@ -306,7 +308,7 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward", "for", "refs" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward", "for", "refs", "fields", "filters", "group_by", "sort_by", "totals" })
             {
                 if (item[list] is { } sent)
                 {
@@ -352,6 +354,11 @@ public static class EditToolSupport
             {
                 problems.AddRange(ShopDrawingItems.Problems(kind, item, Word(args["units"])).Select(p => $"{what}: {p}"));
                 lengths = true; // the rows are in the units of the call
+            }
+
+            if (kind == "schedule")
+            {
+                problems.AddRange(ViewInput.ScheduleProblems(item.ToJsonString()).Select(p => $"{what}: {p}"));
             }
 
             if (!NormalizeValues(item, "set"))

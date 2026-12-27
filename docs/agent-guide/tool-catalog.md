@@ -1,6 +1,6 @@
 # RevitAgent tool catalog (generated from `tools/list`)
 
-76 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (29 tools); other tools need `--profile full` or a macro.
+77 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (30 tools); other tools need `--profile full` or a macro.
 
 ## `addin_*`
 
@@ -78,7 +78,7 @@
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `model_check` | yes | Read | `pid`*, `document`, `checks`*, `ids`, `categories`, `view_id`, `level`, `against`, `clearance`, `sleeves`, `rules`, `items`, `units`, `limit`, `offset`, `max_seconds` | Measure a model instead of judging by eye, links included: counts, worst findings first, what could not be checked. Details below. |
-| `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Kinds `sleeve` and `hanger` find their places along runs by a rule, `opening` cuts holes at a point or around runs, `dimension` returns what Revit measures between elements, `room` and `space` fill closed regions, `room_separation` closes an open one, `railing` follows a path or a stair (recipes, (e) step 3). |
+| `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Kinds `sleeve` and `hanger` find their places along runs by a rule, `opening` cuts holes at a point or around runs, `dimension` returns what Revit measures between elements, `room` and `space` fill closed regions, `room_separation` closes an open one, `railing` follows a path or a stair, `schedule` makes a table with filters, groups and totals, also on a sheet (recipes, (e) step 3). |
 | `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location, bounding box (feet) and all parameters. |
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
 | `model_list_categories` |  | Read | `pid`*, `document`, `name_contains`, `type`, `limit` | List the categories of a model: name (localized), id, builtin (OST_* name, use it in model_query_elements), type (model/annotation/...), schedulable, subcategory_count. |
@@ -243,6 +243,7 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule the active view (view_id or name). |
+| `view_change` | yes | Write | `pid`*, `document`, `changes`*, `units` | Change views in a sandbox copy (else SANDBOX_VIOLATION), also those on sheets and view templates, all or nothing: crop, section box, categories and elements hidden or shown, scale and other settings, ends of grid and level lines, place and title on the sheet. See [Changing views](#changing-views-view_change). |
 | `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale (sandbox copies only). See [Close look](#close-look-view_export_image). |
 
 <!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->
@@ -292,6 +293,25 @@ What `model_query_elements` returns for a parameter, and which key to use:
 - **Flow and pressure** (`RBS_*FLOW*`, `RBS_*VELOCITY*`, `RBS_*PRESSURE*`, friction, loss, fixture units; `@ConnectorManager.Connectors.Direction`, `.Flow`, `.PressureDrop`; `@GetFlow` of a system) are calculated by Revit in the background after each change of a network, some seconds to half a minute. A call that asks for one, an edit, a save, an export or a change of the view waits for the end by itself, at most 90 s (`waited` in the answer tells it when it took more than 3 s): just call, do not sleep between edits. When the calculation does not end in that time, an edit ends with `BUSY` and was not started; a read has `null` for these values, `notes` says so, and all other fields are there; parameters that only the family of a fitting or a piece of equipment has are `null` too, and `model_get_element` leaves them out (`parameters_note`). A filter, `group_by` or total on one, and `schedule_read` of a schedule with such a column, end with `BUSY` then: wait and ask again. A value that Revit could not calculate is `null` with a note, and in no total.
 - Several parameters of an element can share a name ("Sheet Number" of a sheet): the one that is filled is read, a built-in one first.
 - Read `notes`: names that no element has, parameters that share a name and have different values, elements of other design options, demolished elements and stacked walls inside a total.
+
+### Changing views (`view_change`)
+
+One entry of `changes` does the same to all its `views` (names, sheet numbers, ids of views, view templates or viewports). Steps run in this order for the whole call: `set`, `hide` and `show`, `crop`, `annotation_crop`, `section_box`, `datums`, `place`.
+
+| Argument | Values |
+|---|---|
+| `set` | `scale` (50 or "1:50"), `detail_level`, `visual_style`, `template` (name; `none` takes it off), `apply_template` (copies its settings once, nothing stays locked), `underlay` (a level; `none`), `scope_box`, `crop_visible`, `far_clip`, `name`, or any parameter of the view |
+| `crop` | `on`, `off`, `fit` (the whole building), `{fit: [ids or categories], margin}`, or `{min, max}`: of a plan the model's `[x, y]`, of a section or elevation `[along, z]`, where along is the model's x or y; of a section that is turned give both corners as `[x, y, z]` |
+| `annotation_crop` | `true`, `false`, or its offset on paper |
+| `section_box` | as `crop`, with `[x, y, z]`; 3D views only |
+| `hide`, `show` | categories (`OST_Grids`, the name Revit shows, `Walls: Common Edges`, the file name of an imported drawing), ids, or whole classes: `annotations`, `imports`, `model`, `analytical` |
+| `datums` | `true`: the lines of grids and levels end at the crop, in this view only; a number: that far beyond it |
+| `place` | on its sheet: `at` (middle of the viewport; top left corner of a schedule), `title` (`on`, `off` or a viewport type), `title_at`, `title_length` |
+
+- **Everything is read back** from the views after the commit: `elements` has per view the values before and after, `read_back` counts what is as asked, and a row with `differs` says what is not and why (an element that was shown while its category is hidden).
+- **A view template locks settings.** Then nothing is changed and the error names the template and both ways out: `set: {"template": "none"}` in the same entry, or the id of the template in `views`. `template_locks` of each row lists what its template locks.
+- **A scope box decides the crop** of its views: `set: {"scope_box": "none"}` first. A crop with a shape of its own or with a break becomes a rectangle; `notes` say so.
+- **On a sheet** a new crop or scale changes the room a view takes: `on_sheet` has its rectangle beside the paper, and `notes` say when it reaches over the edge.
 
 ### Close look (`view_export_image`)
 

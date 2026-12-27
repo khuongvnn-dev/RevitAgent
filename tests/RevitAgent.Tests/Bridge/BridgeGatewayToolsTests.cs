@@ -46,6 +46,7 @@ public class BridgeGatewayToolsTests
         ["command_post"] = ToolPermission.Interact,
         ["view_activate"] = ToolPermission.Interact,
         ["view_export_image"] = ToolPermission.Read,
+        ["view_change"] = ToolPermission.Write,
         ["selection_get"] = ToolPermission.Read,
         ["selection_set"] = ToolPermission.Interact,
         ["dialog_list_events"] = ToolPermission.Read,

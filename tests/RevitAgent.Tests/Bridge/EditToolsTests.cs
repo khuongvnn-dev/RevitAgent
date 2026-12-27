@@ -22,7 +22,7 @@ public class EditToolsTests
 
     private static readonly string[] WriteTools =
     {
-        "model_set_values", "model_create_elements", "model_transform_elements", "project_set_position", "doc_save",
+        "model_set_values", "model_create_elements", "model_transform_elements", "project_set_position", "doc_save", "view_change",
     };
 
     /// <summary>One valid call of each write tool.</summary>
@@ -33,6 +33,7 @@ public class EditToolsTests
         ["model_transform_elements"] = """{"action":"delete","ids":[12]}""",
         ["project_set_position"] = """{"true_north_angle":30}""",
         ["doc_save"] = """{}""",
+        ["view_change"] = """{"changes":[{"views":["Level 1"],"hide":["OST_Grids"]}]}""",
     };
 
     [Fact]
@@ -54,7 +55,7 @@ public class EditToolsTests
         Assert.Equal(EditVocabulary.CreateViewTypes, Words(item.GetProperty("view_type")));
         Assert.Equal(EditVocabulary.TransformActions, Words(Props("model_transform_elements").GetProperty("action")));
         Assert.Equal(EditVocabulary.ExportFormats, Words(Props("doc_export").GetProperty("format")));
-        foreach (var tool in new[] { "model_create_elements", "model_transform_elements", "project_set_position" })
+        foreach (var tool in new[] { "model_create_elements", "model_transform_elements", "project_set_position", "view_change" })
         {
             Assert.Equal(EditVocabulary.LengthUnits, Words(Props(tool).GetProperty("units")));
         }
@@ -185,6 +186,12 @@ public class EditToolsTests
         { "model_transform_elements", """{"action":"flip_facing","ids":[1],"angle":180}""", "flip_facing takes ids only" },
         { "model_transform_elements", """{"action":"attach_base","ids":[1],"target":"Roof"}""", "'target' must be an integer" },
         { "model_transform_elements", """{"action":"detach","ids":[1],"target":[2,3]}""", "'target' must be an integer" },
+        { "model_create_elements", """{"items":[{"kind":"schedule","category":"OST_Doors"}]}""", "items[0] (schedule) needs fields" },
+        { "model_create_elements", """{"items":[{"kind":"schedule","category":"OST_Doors","fields":["Type"],"totals":["Count"]}]}""", "items[0] (schedule): totals 'Count' must be in fields" },
+        { "view_change", """{}""", "'changes' must be a list" },
+        { "view_change", """{"changes":[{"views":["Level 1"]}]}""", "changes[0] changes nothing: pass one of set, crop" },
+        { "view_change", """{"changes":[{"views":["Level 1"],"crop":{"fit":["OST_Walls"],"margin":500}}]}""", "units must say" },
+        { "view_change", """{"units":"mm","changes":[{"views":["Level 1"],"crop":"tight","hide":[]}]}""", "changes[0].crop must be on, off, fit" },
         { "project_set_position", """{"east_west":10}""", "units must say" },
         { "project_set_position", """{"true_north_angle":"north"}""", "'true_north_angle' must be a number" },
         { "doc_save", """{"save_as":"copy.rvt"}""", "absolute file path" },
@@ -450,6 +457,40 @@ public class EditToolsTests
         Assert.Equal("family_type", item.GetProperty("kind").GetString());
         Assert.Equal("1600 mm", item.GetProperty("set").GetProperty("Width").GetString());
         Assert.False(forwarded.TryGetProperty("units", out _));
+    }
+
+    [Fact]
+    public async Task ViewChange_ForwardsListsAndObjectsThatCameAsText_AndNeedsNoUnitsWithoutALength()
+    {
+        var (r, forwarded) = await Forward("view_change", """{"units":"MM","changes":"[{\"views\":[\"Level 1\",12],\"crop\":{\"fit\":[\"OST_Walls\"],\"margin\":500}}]"}""");
+        Assert.False(r.IsError, Text(r));
+        Assert.Equal("mm", forwarded.GetProperty("units").GetString());
+        Assert.Equal(500, forwarded.GetProperty("changes")[0].GetProperty("crop").GetProperty("margin").GetInt32());
+
+        (r, forwarded) = await Forward("view_change", """{"changes":[{"views":"[\"A-101\"]","set":"{\"template\":\"none\"}","crop":"fit"}]}""");
+        Assert.False(r.IsError, Text(r));
+        var change = forwarded.GetProperty("changes")[0];
+        Assert.Equal("A-101", Assert.Single(change.GetProperty("views").EnumerateArray()).GetString());
+        Assert.Equal("none", change.GetProperty("set").GetProperty("template").GetString());
+        Assert.Equal("fit", change.GetProperty("crop").GetString());
+        Assert.False(forwarded.TryGetProperty("units", out _));
+    }
+
+    [Fact]
+    public async Task Create_ForwardsASchedule_AndAsksForUnitsOnlyForItsPlaceOnASheet()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """{"items":[{"kind":"Schedule","category":"OST_Doors","fields":"[\"Type\",\"Width\"]","filters":[{"name":"Width","op":"gt","value":900,"units":"mm"}],"group_by":["Type"]}]}""");
+        Assert.False(r.IsError, Text(r));
+        var item = forwarded.GetProperty("items")[0];
+        Assert.Equal("schedule", item.GetProperty("kind").GetString());
+        Assert.Equal(["Type", "Width"], Words(item, "fields"));
+        Assert.Equal(["Type"], Words(item, "group_by"));
+
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out _);
+        var placed = await Invoke(sp, "model_create_elements", """{"items":[{"kind":"schedule","category":"OST_Doors","fields":["Type"],"sheet":"A-101","points":[[20,270]]}]}""");
+        Assert.Contains("units must say", Text(placed));
+
+        static IEnumerable<string?> Words(JsonElement of, string name) => of.GetProperty(name).EnumerateArray().Select(w => w.GetString());
     }
 
     [Theory]

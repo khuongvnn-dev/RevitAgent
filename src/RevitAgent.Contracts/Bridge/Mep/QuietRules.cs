@@ -35,6 +35,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
             [BridgeToolNames.ModelTransformElements] = QuietNeed.Must,
             [BridgeToolNames.ScheduleCreate] = QuietNeed.Must,
             [BridgeToolNames.ProjectSetPosition] = QuietNeed.Must,
+            [BridgeToolNames.ViewChange] = QuietNeed.Must,
             [BridgeToolNames.DocSave] = QuietNeed.Before,
             [BridgeToolNames.DocClose] = QuietNeed.Before,
             [BridgeToolNames.DocExport] = QuietNeed.Before,

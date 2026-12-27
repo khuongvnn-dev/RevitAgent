@@ -27,7 +27,7 @@ Levels are schedulable (verified on Revit 2024.3: `schedule_list_schedulable_cat
    ```json
    { "tool": "macro_run", "args": { "name": "create-schedule", "args": { "pid": 12345, "category": "OST_Levels", "fields": ["Name", "Elevation"], "sort_by": ["Elevation"] } } }
    ```
-   The macro calls `schedule_create` (Write; sandbox copies only, otherwise `SANDBOX_VIOLATION`) then `schedule_read`. For another category you are unsure about, check first with `schedule_list_schedulable_categories` (`category`); if `check.schedulable=false`, fall back to path 1.
+   Filters, groups, totals or a place on a sheet: `model_create_elements` with the kind `schedule`, recipe (e). The macro calls `schedule_create` (Write; sandbox copies only, otherwise `SANDBOX_VIOLATION`) then `schedule_read`. For another category you are unsure about, check first with `schedule_list_schedulable_categories` (`category`); if `check.schedulable=false`, fall back to path 1.
 3. **Verify**: the number of elements returned matches the Levels you see (open a Section/Elevation view or `ui_screenshot`); names are not empty; `doc_info` confirms you read the copy.
    ```json
    { "tool": "doc_info", "args": { "pid": 12345 } }
@@ -331,6 +331,29 @@ Format details and checks: [scenarios.md](scenarios.md).
 7. **Verify**: the results already hold values read back from the model and `read_back` compares them with the call; look at `warnings`, and at the drawing with `ui_screenshot` when the look matters.
 
 **Traps**: `units` is required for coordinates (there is no default). Coordinates count from the internal origin, as `model_get_element` returns them (feet). A view template can lock a view's scale, detail level or visual style: the error names it. Revit does not change a member of a group that is placed more than once: the error lists those ids, so send the call again without them. No tool manages links or changes Visibility/Graphics: use a Revit command (`run-revit-command`) or the UI.
+
+---
+
+### Views and schedules for a sheet
+
+> New on 2026-12-27 and **not yet verified on a live Revit**.
+
+1. **Crop the plans to the building, take away what disturbs, end the grid lines at the crop.** All in one call; a view template that locks one of these settings is named in the error:
+   ```json
+   { "tool": "view_change", "args": { "pid": 12345, "units": "mm", "changes": [
+     { "views": ["Level 1", "Level 2"], "set": { "scale": 50, "underlay": "none" }, "crop": { "fit": ["OST_Walls"], "margin": 1500 }, "datums": true, "hide": ["OST_Topography", "imports"] },
+     { "views": ["{3D}"], "section_box": { "fit": [1001, 1002], "margin": 500 } }
+   ] } }
+   ```
+2. **Make a schedule and place it.** `fields` are the columns; what only filters or sorts needs no column. `points` is the top left corner on the sheet:
+   ```json
+   { "tool": "model_create_elements", "args": { "pid": 12345, "units": "mm", "items": [
+     { "kind": "schedule", "category": "OST_Doors", "name": "Doors by type", "fields": ["Type", "Width", "Height", "Count"], "filters": [{ "name": "Level", "value": "Level 1" }],
+       "group_by": ["Type"], "totals": ["Count"], "itemized": false, "sheet": "A-101", "points": [[20, 270]] }
+   ] } }
+   ```
+   `rows` tells how many elements and data rows it has and shows the first ones. An empty schedule is no error; `notes` say it.
+3. **Check `on_sheet`** in both answers: the rectangle that the view or table takes, beside the paper. Move it with `view_change` and `place: {"at": [x, y]}`.
 
 ---
 

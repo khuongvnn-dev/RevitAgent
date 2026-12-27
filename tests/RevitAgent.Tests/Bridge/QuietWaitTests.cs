@@ -325,7 +325,7 @@ public class QuietWaitTests
             BridgeToolNames.SelectionGet, BridgeToolNames.DialogListEvents,
         ];
         Assert.Equal(none.Order(), BridgeToolNames.Forwarded.Append(BridgeToolNames.FamilyRead).Where(t => QuietRules.Of(t) == QuietNeed.None).Order());
-        Assert.Equal(["model_create_elements", "model_set_values", "model_transform_elements", "project_set_position", "schedule_create"], BridgeToolNames.Forwarded.Where(t => QuietRules.Of(t) == QuietNeed.Must).Order());
+        Assert.Equal(["model_create_elements", "model_set_values", "model_transform_elements", "project_set_position", "schedule_create", "view_change"], BridgeToolNames.Forwarded.Where(t => QuietRules.Of(t) == QuietNeed.Must).Order());
     }
 
     [Fact]
