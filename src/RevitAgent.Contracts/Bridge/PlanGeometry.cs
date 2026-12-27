@@ -48,6 +48,30 @@ namespace RevitAgent.Contracts.Bridge
             return inside;
         }
 
+        /// <summary>The part of the line from a to b, in shares of it from 0 to 1, that lies in an upright rectangle; null when none does.</summary>
+        public static (double From, double To)? Inside(double[] a, double[] b, double[] low, double[] high)
+        {
+            var (from, to) = (0.0, 1.0);
+            for (var i = 0; i < 2; i++)
+            {
+                var way = b[i] - a[i];
+                if (Math.Abs(way) < 1e-9)
+                {
+                    if (a[i] < low[i] || a[i] > high[i])
+                    {
+                        return null;
+                    }
+
+                    continue;
+                }
+
+                var (p, q) = ((low[i] - a[i]) / way, (high[i] - a[i]) / way);
+                (from, to) = (Math.Max(from, Math.Min(p, q)), Math.Min(to, Math.Max(p, q)));
+            }
+
+            return from <= to ? (from, to) : ((double, double)?)null;
+        }
+
         /// <summary>The direction from a to b in degrees, counter-clockwise from +x; null when the points are one above the other.</summary>
         public static double? Heading(double[] a, double[] b) => Distance(a, b) < 1e-6 ? (double?)null : Heading(new[] { b[0] - a[0], b[1] - a[1] });
 

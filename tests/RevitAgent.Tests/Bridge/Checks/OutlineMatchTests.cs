@@ -37,11 +37,14 @@ public class OutlineMatchTests
     private static OutlineMatch Match(double[][] asked, List<(double[] From, double[] To)> body, double low = 0, double high = 0) =>
         OutlineMatch.Of(asked, body, low * Mm, high * Mm, Comparison.LengthTolerance);
 
-    private static (bool Right, Comparison Check, List<string> Notes) Tell(OutlineMatch match, string? because = null, string? cutBy = null)
+    private static (bool Right, Comparison Check, List<string> Notes) Tell(OutlineMatch match, string? because = null, params OutlineCut[] cuts)
     {
         var (check, notes) = (new Comparison("mm"), new List<string>());
-        return (match.Tell(check, Points, Way, because, cutBy, notes.Add, feet => CheckUnit.Of("mm")!.Text(feet)), check, notes);
+        return (match.Tell(check, Points, Way, because, cuts, notes.Add, feet => CheckUnit.Of("mm")!.Text(feet)), check, notes);
     }
+
+    /// <summary>Something in the wall or joined with it, by the lowest and the highest place that it takes up.</summary>
+    private static OutlineCut Cut(string name, double low, double bottom, double high, double top) => new(name, [At((low, bottom)), At((high, top))]);
 
     [Fact]
     public void ABodyWithTheAskedCorners_IsThere()
@@ -126,24 +129,17 @@ public class OutlineMatchTests
         Assert.True(match.IsThere);
         Assert.Equal([(2, 3), (3, 4)], match.Gaps.Select(g => (g.From, g.To)));
 
-        var (right, check, notes) = Tell(match, cutBy: "its geometry is joined with 77");
+        var (right, check, notes) = Tell(match, cuts: Cut("the joined element 77", 2900, 8000, 3100, 8300));
         Assert.True(right);
         Assert.Empty(check.Differs);
         Assert.Equal(2, notes.Count);
-        Assert.Equal("the outline is as asked, but over 130.5 mm of the edge points[2] to points[3] the body is cut away: its geometry is joined with 77.", notes[0]);
+        Assert.Equal("the outline is as asked, but over 130.5 mm of the edge points[2] to points[3] the body is cut away by the joined element 77.", notes[0]);
+
+        Assert.True(Tell(match, cuts: new OutlineCut("the joined element 77", [])).Right); // without a box nobody knows how far it reaches
 
         (right, check, _) = Tell(match);
         Assert.False(right);
         Assert.Equal(2, check.Differs.Count);
-    }
-
-    /// <summary>When Revit refuses the join, nobody knows whether it would have moved the outline: its own words are told.</summary>
-    [Fact]
-    public void FreeEnds_TellTheRefusalOfRevit_AndNoGuess()
-    {
-        Assert.StartsWith("the ends of this wall are not joined: Revit refused it: Can't keep elements joined. Where it reaches", OutlineMatch.FreeEnds("Can't keep elements joined."));
-        Assert.DoesNotContain("middle lines of the walls that stand there", OutlineMatch.FreeEnds("Can't keep elements joined."));
-        Assert.Contains("move the whole outline along with them", OutlineMatch.FreeEnds(null));
     }
 
     [Fact]
@@ -153,10 +149,42 @@ public class OutlineMatchTests
         Assert.False(match.IsThere);
         Assert.Null(match.Moved);
 
-        var (right, check, notes) = Tell(match, cutBy: "its geometry is joined with 77");
+        var (right, check, notes) = Tell(match, cuts: Cut("the joined element 77", -500, 5700, 6500, 9000));
         Assert.False(right);
         Assert.Equal(2, check.Differs.Count);
-        Assert.All(check.Differs, d => Assert.Equal("its geometry is joined with 77", d["because"]));
+        Assert.All(check.Differs, d => Assert.Equal("cut away by the joined element 77", d["because"]));
         Assert.Empty(notes);
+    }
+
+    [Fact]
+    public void AMissingPieceOfASlope_IsADifference_ThoughTheWallHasAWindowElsewhere()
+    {
+        // 400 mm along the wall are gone from the slope that goes down to points[4]; the window stands low in the middle.
+        var match = Match(Asked, Edges((0, Base), (6000, Base), (6000, Eaves), (3000, Top), (1400, Roof(1400)), (1400, Roof(1000) - 300), (1000, Roof(1000) - 300), (1000, Roof(1000)), (0, Eaves)));
+        Assert.True(match.IsThere);
+        var window = Cut("the opening 5", 2600, 5800, 3400, 6900);
+
+        var (right, check, notes) = Tell(match, cuts: window);
+        Assert.False(right);
+        Assert.Empty(notes);
+        var differs = Assert.Single(check.Differs);
+        Assert.Equal("missing at the edge points[3] to points[4]", differs["what"]);
+        Assert.Equal(522.2, (double)differs["got"]!, 1);
+        Assert.Equal("no opening and no joined element of this wall reaches there", differs["because"]);
+
+        (right, check, notes) = Tell(match, cuts: [window, Cut("the opening 6", 1000, 6200, 1400, 7000)]);
+        Assert.True(right);
+        Assert.Empty(check.Differs);
+        Assert.Contains("is cut away by the opening 6.", Assert.Single(notes));
+    }
+
+    [Fact]
+    public void AnOpeningThatReachesAPartOfWhatIsMissing_ExplainsOnlyThat()
+    {
+        var match = Match(Asked, Edges((0, Base), (1000, Base), (1000, 5700), (3000, 5700), (3000, Base), (6000, Base), (6000, Eaves), (3000, Top), (0, Eaves)));
+        var (right, check, _) = Tell(match, cuts: Cut("the opening 5", 1000, Base, 1900, 5700));
+        Assert.False(right);
+        Assert.Equal(1100 - 30.48, (double)Assert.Single(check.Differs)["got"]!, 0.06); // it may be 30 mm wider than its box
+        Assert.True(Tell(match, cuts: [Cut("the opening 5", 1000, Base, 1900, 5700), Cut("the opening 6", 1900, Base, 3000, 5700)]).Right);
     }
 }

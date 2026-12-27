@@ -265,7 +265,7 @@ namespace RevitAgent.Bridge.Tools
                 () => NewElements.Created(
                     created.SelectMany(m => m.Ids.Select(id => (m.Item, Id: Ids.Of(id)))).ToList(), x => new WireObject { { "item", x.Item }, { "id", x.Id } }, (_, __) => { }, new string[0]),
                 ex => ctx.Runtime.Log?.Error(Tool + ", reading back", ex));
-            var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => starts.Count > 1 || items.Any(NeedsGroup)
+            var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => starts.Count > 1 || items.Any(i => NeedsGroup(i, unit))
                 ? ModelEdit.RunGroup(doc, Tool, () => Step(0), Then, ReadBack)
                 : ModelEdit.Run(doc, Tool, () => Step(0), ReadBack));
             ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
@@ -276,8 +276,8 @@ namespace RevitAgent.Bridge.Tools
         /// A stair, an opening (a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit), a wall with an
         /// outline, whose joins are tried after the commit, or a wall or beam whose joins are turned round then.
         /// </summary>
-        private static bool NeedsGroup(object? item) =>
-            KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening || (KindOf(item) == "wall" && WallJoins.IsOutline((WireObject)item!)) || (item as WireObject)?[JoinOrders.Option] != null;
+        private static bool NeedsGroup(object? item, LengthUnit? unit) =>
+            KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening || (KindOf(item) == "wall" && WallJoins.IsOutline((WireObject)item!, unit)) || (item as WireObject)?[JoinOrders.Option] != null;
 
         private static string? KindOf(object? item) => item is WireObject raw ? WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() : null;
 

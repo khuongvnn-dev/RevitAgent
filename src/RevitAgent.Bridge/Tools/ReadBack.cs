@@ -266,11 +266,14 @@ namespace RevitAgent.Bridge.Tools
 
             var joined = wall.Location is LocationCurve axis ? new[] { 0, 1 }.SelectMany(end => WallJoins.JoinedAt(wall, axis, end)).Select(e => e.Id).Distinct().ToList() : new List<ElementId>();
             var because = joined.Count == 0 ? null : "Revit joined its ends to " + c.Names(joined) + " and moved it with them. \"join\": false keeps the ends as asked";
-            var inserts = wall.FindInserts(true, true, true, true).ToList();
-            var cutBy = string.Join(", ", new[] { c.JoinedWith(wall), inserts.Count == 0 ? null : "it has the openings " + c.Names(inserts) }.Where(t => t != null));
+            OutlineCut Cut(string what, ElementId id) => new OutlineCut(
+                what + c.Names(new List<ElementId> { id }),
+                c.Doc.GetElement(id)?.get_BoundingBox(null) is { } box ? ViewBoxes.Corners(box).Select(outline.On).ToList() : new List<double[]>());
+            var cuts = JoinGeometryUtils.GetJoinedElements(c.Doc, wall).Select(id => Cut("the joined element ", id))
+                .Concat(wall.FindInserts(true, true, true, true).Select(id => Cut("the opening ", id))).ToList();
             var points = c.Place.Points!.Take(corners.Count).Select(p => new[] { p.X, p.Y, p.Z }).ToList();
             Action<string> tell = c.Item.Notes.Add; // the check of a design has no notes for an item: what is cut off a wall that stands right is no difference there
-            return match.Tell(check, points, outline.Way, because, cutBy.Length == 0 ? null : cutBy, tell, feet => CreateModelKinds.Num(c.Item, Math.Round(feet, 5)));
+            return match.Tell(check, points, outline.Way, because, cuts, tell, feet => CreateModelKinds.Num(c.Item, Math.Round(feet, 5)));
         }
 
         // ---- slabs, roofs and stairs ----
