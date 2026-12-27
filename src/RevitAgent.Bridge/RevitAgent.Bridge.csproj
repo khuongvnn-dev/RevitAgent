@@ -123,6 +123,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\AlongRuns\*.cs" LinkBase="Shared\AlongRuns" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Look\*.cs" LinkBase="Shared\Look" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ShopDrawing\*.cs" LinkBase="Shared\ShopDrawing" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Views\*.cs" LinkBase="Shared\Views" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireJson.cs" Link="Shared\WireJson.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireFraming.cs" Link="Shared\WireFraming.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\BridgeServerCore.cs" Link="Shared\BridgeServerCore.cs" />
