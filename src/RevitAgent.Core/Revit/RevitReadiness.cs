@@ -844,7 +844,7 @@ public sealed class RevitReadiness : IRevitReadiness
         }
 
         details ??= DialogInspector.Inspect(window, UiaTimeout);
-        var button = SafeDismissPolicy.Pick(window.Title, details, owned, blocksGatewayOperation: true, allowCancel, opensDocument: operation is "doc_open" or Contracts.Bridge.BridgeToolNames.FamilyRead);
+        var button = SafeDismissPolicy.Pick(window.Title, details, owned, blocksGatewayOperation: true, allowCancel, opensDocument: operation is "doc_open" or Contracts.Bridge.BridgeToolNames.FamilyRead, readsFamily: operation == Contracts.Bridge.BridgeToolNames.FamilyRead);
         if (button is null)
         {
             return null;

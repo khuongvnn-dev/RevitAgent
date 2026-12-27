@@ -17,8 +17,9 @@ namespace RevitAgent.Core.Revit;
 /// Không phải bây giờ, then Close / Đóng, then Cancel / Hủy / Huỷ. The first tier with a hit wins; two hits in one tier
 /// are ambiguous and press nothing.</item>
 /// </list>
-/// OK, Yes, No, Apply, Update / Cập nhật and every other label are never pressed, with one exception: while doc_open waits,
-/// Revit's own warnings window (<see cref="WarningsWindowOk"/>) gets OK, because its Cancel cancels the open.
+/// OK, Yes, No, Apply, Update / Cập nhật and every other label are never pressed, with two exceptions: while doc_open waits,
+/// Revit's own warnings window (<see cref="WarningsWindowOk"/>) gets OK, because its Cancel cancels the open; and while a family is only
+/// read, so does a known warning about it (<see cref="FamilyWarningOk"/>).
 /// </summary>
 public static class SafeDismissPolicy
 {
@@ -30,6 +31,21 @@ public static class SafeDismissPolicy
     };
 
     private const int CancelTier = 2;
+
+    /// <summary>
+    /// Warnings about a family that have a button of their own to change it, as they begin (English Revit). The Bridge dismisses them before a window
+    /// opens; this is for one that opens all the same.
+    /// </summary>
+    private static readonly string[] FamilyWarnings =
+    {
+        "Constraints between geometry in the family can behave unpredictably on parameter modification.",
+        "A dimension labeled by a parameter is being deleted, but the elements will still be constrained.",
+        "A dimension that has EQ constraints is being deleted, but the elements will still be constrained.",
+        "A dimension that has lock constraints is being deleted, but the elements will still be constrained.",
+    };
+
+    /// <summary>What these buttons change is never wanted; that they are there does not keep OK from being pressed.</summary>
+    private static readonly string[] ConstraintButtons = { "remove constraints", "unconstrain" };
 
     /// <summary>Destructive meaning beyond the forbidden categories of <see cref="DialogSafety"/> (which already has delete / overwrite / replace).</summary>
     private static readonly Regex Destructive = new(
@@ -54,8 +70,9 @@ public static class SafeDismissPolicy
     /// <param name="blocksGatewayOperation">The dialog blocks a gateway operation in progress (revit_close, doc_open, revit_launch, revit_wait_ready).</param>
     /// <param name="allowCancel">False skips the Cancel tier (revit_close: Cancel on a closing question cancels the close).</param>
     /// <param name="opensDocument">The blocked operation is doc_open: Revit's own warnings window gets OK instead of Cancel.</param>
+    /// <param name="readsFamily">The blocked operation is family_read, which closes everything it opened without saving: a known warning about a family gets OK.</param>
     public static DialogButton? Pick(
-        string? title, DialogDetails? details, bool owned, bool blocksGatewayOperation, bool allowCancel = true, bool opensDocument = false)
+        string? title, DialogDetails? details, bool owned, bool blocksGatewayOperation, bool allowCancel = true, bool opensDocument = false, bool readsFamily = false)
     {
         if (!owned || !blocksGatewayOperation || details is not { Complete: true } || details.HasProgressBar || details.Buttons.Count == 0)
         {
@@ -65,6 +82,11 @@ public static class SafeDismissPolicy
         if (DialogSafety.ClassifyDialog(title, details, typedTextCounts: true).IsForbidden)
         {
             return null;
+        }
+
+        if (readsFamily && FamilyWarningOk(details) is { } keep)
+        {
+            return keep;
         }
 
         var enabled = details.Buttons.Where(b => b.Enabled).ToList();
@@ -109,16 +131,29 @@ public static class SafeDismissPolicy
     /// </summary>
     private static DialogButton? WarningsWindowOk(DialogDetails details)
     {
-        static bool Expands(string label) => label.Contains("expand", StringComparison.Ordinal) || label.Contains("collapse", StringComparison.Ordinal);
-
         var labels = details.Buttons.Select(b => Label(b.Text)).ToList();
         if (details.IsTaskDialog || !labels.Contains("show") || !labels.Contains("more info") || !labels.Any(Expands))
         {
             return null;
         }
 
+        return OkAmong(details, []);
+    }
+
+    /// <summary>
+    /// The OK button of a warning about a family that Revit is known to raise while it is read, else null. OK leaves the family as it is. Any button
+    /// besides those of Revit's failure window and the one that takes constraints away means: not this case.
+    /// </summary>
+    private static DialogButton? FamilyWarningOk(DialogDetails details) =>
+        !details.IsTaskDialog && details.Texts.Any(t => FamilyWarnings.Any(w => t.Trim().StartsWith(w, StringComparison.Ordinal))) ? OkAmong(details, ConstraintButtons) : null;
+
+    private static bool Expands(string label) => label.Contains("expand", StringComparison.Ordinal) || label.Contains("collapse", StringComparison.Ordinal);
+
+    /// <summary>The one OK that can be pressed, when every other enabled button belongs to Revit's failure window or is one of <paramref name="also"/>.</summary>
+    private static DialogButton? OkAmong(DialogDetails details, string[] also)
+    {
         var enabled = details.Buttons.Where(b => b.Enabled).ToList();
-        var onlyKnown = enabled.Select(b => Label(b.Text)).All(l => l is "ok" or "cancel" or "show" or "more info" || Expands(l) || !l.Any(char.IsLetter));
+        var onlyKnown = enabled.Select(b => Label(b.Text)).All(l => l is "ok" or "cancel" or "show" or "more info" || Expands(l) || !l.Any(char.IsLetter) || also.Contains(l));
         var ok = enabled.Where(b => Label(b.Text) == "ok").ToList();
         return onlyKnown && ok.Count == 1 ? ok[0] : null;
     }

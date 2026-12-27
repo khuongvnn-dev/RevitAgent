@@ -231,6 +231,32 @@ public class SafeDismissPolicyTests
         Assert.Null(Open(OpeningWarnings(more: B("Delete Element(s)"))));
     }
 
+    /// <summary>The window that held up the reading of a family for 80 s (Revit 2024): OK keeps the constraints, the third button changes the family.</summary>
+    private static DialogDetails UnstableConstraints(string text = "Constraints between geometry in the family can behave unpredictably on parameter modification.  To make the family reliable, constrain geometry to levels, reference planes, or reference lines.", params DialogButton[] more) =>
+        D(new[] { text }, [B("OK"), B("Cancel"), B("Remove Constraints"), .. more]);
+
+    private static DialogButton? PickReading(DialogDetails details, bool readsFamily = true, bool owned = true) =>
+        SafeDismissPolicy.Pick("Autodesk Revit 2024", details, owned, blocksGatewayOperation: true, opensDocument: true, readsFamily: readsFamily);
+
+    [Fact]
+    public void WarningAboutConstraints_WhileAFamilyIsRead_GetsOk_NeverRemoveConstraints()
+    {
+        Assert.Equal("OK", PickReading(UnstableConstraints())?.Text);
+        Assert.Equal("OK", PickReading(UnstableConstraints("Constraints between geometry in the family can behave unpredictably on parameter modification.\n1 of 3", B("Show"), B("More Info"), B("Expand >>"), B("<<")))?.Text);
+        Assert.Null(PickReading(UnstableConstraints() with { Buttons = [B("OK", enabled: false), B("Cancel"), B("Remove Constraints")] }));
+    }
+
+    [Fact]
+    public void WarningAboutConstraints_InAnyOtherCase_IsLeftToTheUser()
+    {
+        Assert.Null(PickReading(UnstableConstraints(), readsFamily: false)); // doc_open: the document stays open, so its user decides
+        Assert.Null(PickReading(UnstableConstraints(), owned: false));
+        Assert.Null(PickReading(UnstableConstraints(more: B("Delete Element(s)"))));
+        Assert.Null(PickReading(UnstableConstraints("The constraints of 3 dimensions will be removed.")));
+        Assert.Null(PickReading(UnstableConstraints() with { IsTaskDialog = true }));
+        Assert.Null(PickReading(UnstableConstraints() with { Complete = false }));
+    }
+
     [Fact]
     public void OtherDialogs_DuringDocOpen_NeverPressOk() =>
         Assert.Equal("Cancel", SafeDismissPolicy.Pick("Add-in", D(new[] { "Information." }, B("OK"), B("Cancel")), owned: true, blocksGatewayOperation: true, opensDocument: true)?.Text);
