@@ -151,8 +151,8 @@ namespace RevitAgent.Bridge.Tools
 
         public Level Level => _level;
 
-        /// <summary>One more instance, of any type, to see how it opens.</summary>
-        public DoorLeaf Like(FamilyInstance door) => new DoorLeaf(_item, door, _level, door.Host as Wall);
+        /// <summary>One more instance, of any type and level, to see how it opens.</summary>
+        public DoorLeaf Like(FamilyInstance door, Level level) => new DoorLeaf(_item, door, level, door.Host as Wall);
 
         public DoorSwing? Swing => _swing;
 
@@ -285,7 +285,8 @@ namespace RevitAgent.Bridge.Tools
                     {
                         try
                         {
-                            open = ReadInNewPlan(doc, open[0]._level, open);
+                            ReadInNewPlan(doc, open[0]._level, open);
+                            open = open.Where(l => l._swing is not { Leaves: > 0 }).ToList();
                         }
                         catch (Autodesk.Revit.Exceptions.ApplicationException)
                         {
@@ -309,40 +310,68 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// Reads swings in a new plan of the level that shows every one of them: detail level Fine, doors and windows on, no crop, and cut through the
-        /// openings that the usual height misses. The caller undoes the plan. Returns the leaves that are drawn without a swing.
+        /// Reads swings in a new plan of the level that shows as many as it can: detail level Fine, doors and windows on, no crop, and cut through the
+        /// openings that the usual height misses. The caller undoes the plan.
         /// </summary>
-        internal static List<DoorLeaf> ReadInNewPlan(Document doc, Level level, List<DoorLeaf> leaves)
+        /// <param name="perType">So many instances of a type are read, and only those that the plan shows; null: every leaf for itself.</param>
+        /// <returns>The types that the plan shows without a swing; one whose instances are all hidden in it is not among them. Null when this document has no type of floor plan.</returns>
+        internal static List<ElementId>? ReadInNewPlan(Document doc, Level level, IReadOnlyCollection<DoorLeaf> leaves, int? perType = null)
         {
             var type = TemporaryView.TypeOf(doc, ViewFamily.FloorPlan, ElementTypeGroup.ViewTypeFloorPlan);
             if (type == null)
             {
-                return leaves;
+                return null;
             }
 
             var plan = ViewPlan.Create(doc, type, level.Id);
             TemporaryView.Plain(plan, ViewDetailLevel.Fine);
-            TemporaryView.Try(() => plan.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Doors), false));
-            TemporaryView.Try(() => plan.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Windows), false));
+            foreach (var category in new[] { BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows })
+            {
+                Show(plan, Category.GetCategory(doc, category));
+            }
+
             TemporaryView.Try(() => plan.CropBoxActive = false);
             doc.Regenerate();
-            List<DoorLeaf> Without() => leaves.Where(l => !l.ReadIn(new Options { View = plan })).ToList();
-            leaves = Without();
-            foreach (var cut in leaves.Select(l => l.JustAboveSill()).Where(z => z != null).Select(z => Math.Round(z!.Value, 1)).Distinct().Take(MaxCuts).ToList())
+
+            var sample = new SwingSample(leaves.Select(l => (Ids.Of(l._door.Id), Ids.Of(perType == null ? l._door.Id : l._door.Symbol.Id), l.JustAboveSill())), perType ?? 1, MaxCuts);
+            void Read(double? cut)
             {
-                if (leaves.Count > 0)
+                var shown = perType == null ? null : new HashSet<ElementId>(new FilteredElementCollector(doc, plan.Id).OfClass(typeof(FamilyInstance)).ToElementIds());
+                foreach (var leaf in leaves)
                 {
-                    TemporaryView.SetRange(plan, level, cut + 1, cut, Math.Min(level.ProjectElevation, cut));
-                    doc.Regenerate();
-                    leaves = Without();
+                    var id = Ids.Of(leaf._door.Id);
+                    if (sample.Wants(id, shown == null || shown.Contains(leaf._door.Id)))
+                    {
+                        sample.Read(id, cut, leaf.ReadIn(new Options { View = plan }));
+                    }
                 }
             }
 
-            return leaves;
+            Read(null);
+            while (sample.NextCut() is { } height)
+            {
+                TemporaryView.SetRange(plan, level, height + 1, height, Math.Min(level.ProjectElevation, height));
+                doc.Regenerate();
+                Read(height);
+            }
+
+            return sample.WithoutSwing.Select(Ids.Make).ToList();
+        }
+
+        /// <summary>With its subcategories: the swing often has one of its own, which the template of new plans can hide.</summary>
+        private static void Show(View plan, Category? category)
+        {
+            if (category != null)
+            {
+                foreach (var c in new[] { category }.Concat(category.SubCategories.Cast<Category>()).ToList())
+                {
+                    TemporaryView.Try(() => plan.SetCategoryHidden(c.Id, false));
+                }
+            }
         }
 
         private double? JustAboveSill() =>
-            ReadBack.Above(_door, _door.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) is { } sill ? sill + AboveSill : (double?)null;
+            ReadBack.Above(_door, _door.LevelId, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM) is { } sill ? Math.Round(sill + AboveSill, 1) : (double?)null;
 
         private static DoorSwing Nothing => DoorSwing.Read(new double[2], new double[] { 0, 1 }, new double[] { 1, 0 }, 0, Enumerable.Empty<DoorSwing.Arc>());
 

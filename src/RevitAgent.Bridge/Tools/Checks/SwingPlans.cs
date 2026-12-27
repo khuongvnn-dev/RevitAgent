@@ -14,11 +14,12 @@ namespace RevitAgent.Bridge.Tools.Checks
     internal sealed class SwingPlans
     {
         private const int MaxPlans = 8;
-        private const int MaxSame = 3; // instances of one type: one of them can be hidden by its phase or its option
+        private const int MaxSame = 3; // instances of one type to read: one can be cut by another element
 
         private readonly CheckRun _run;
         private readonly Dictionary<ElementId, DoorSwing> _known;
-        private readonly HashSet<ElementId> _seen = new HashSet<ElementId>(); // types that a plan of ours had in it
+        private readonly HashSet<ElementId> _drawNone = new HashSet<ElementId>(); // types that a plan of ours shows, without a swing
+        private readonly Dictionary<ElementId, string?> _planned = new Dictionary<ElementId, string?>(); // the levels, with the reason when Revit made no plan
         private readonly List<string> _levels = new List<string>();
         private string? _change;
 
@@ -29,50 +30,69 @@ namespace RevitAgent.Bridge.Tools.Checks
         public string? Note => _levels.Count == 0 ? null
             : "No plan of the project shows how some families open, so a temporary one (detail level Fine) was made and undone for: " + string.Join(", ", _levels) + "." + (_change == null ? string.Empty : " But " + _change + ".");
 
-        /// <summary>Looks at a door in a plan made for it. Returns why there is no swing, for the case that there is none.</summary>
+        /// <summary>
+        /// Looks at a door in a plan made for its level, and when it is hidden there at others of its type on their levels. Returns why there is no
+        /// swing, for the case that there is none.
+        /// </summary>
         public string Look(DoorLeaf leaf)
         {
-            var (doc, type, level) = (_run.Doc, leaf.Door.Symbol.Id, leaf.Level);
-            if (_seen.Contains(type))
+            var (doc, type) = (_run.Doc, leaf.Door.Symbol.Id);
+            bool IsKnown() => _drawNone.Contains(type) || (_known.TryGetValue(type, out var swing) && swing.Leaves > 0);
+            if (!IsKnown() && TemporaryView.IsAllowed(_run.Context, doc))
             {
-                return DoorSwing.DrawsNone;
+                var levels = new[] { leaf.Level }.Concat(new FilteredElementCollector(doc).WherePasses(new FamilyInstanceFilter(doc, type)).Select(d => doc.GetElement(d.LevelId)).OfType<Level>())
+                    .GroupBy(l => l.Id).Select(g => g.First()).Where(l => !_planned.ContainsKey(l.Id)).ToList();
+                foreach (var level in levels.TakeWhile(_ => !IsKnown() && _planned.Count < MaxPlans && !_run.Clock.IsOver))
+                {
+                    Plan(leaf, level);
+                }
             }
 
-            var none = DoorSwing.NoPlanShowsIt(level.Name);
-            if (_levels.Count >= MaxPlans || _run.Clock.IsOver || !TemporaryView.IsAllowed(_run.Context, doc))
+            return _drawNone.Contains(type) ? DoorSwing.DrawsNone
+                : !_planned.TryGetValue(leaf.Level.Id, out var failed) ? DoorSwing.NoPlanShowsIt(leaf.Level.Name)
+                : failed == null ? DoorSwing.NotInOwnPlan(leaf.Level.Name)
+                : DoorSwing.NoPlanShowsIt(leaf.Level.Name) + " (Revit made no temporary plan: " + failed + ")";
+        }
+
+        /// <summary>One plan tells every type on its level that is not known yet.</summary>
+        private void Plan(DoorLeaf asked, Level level)
+        {
+            var doc = _run.Doc;
+            var leaves = new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).WherePasses(new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows })).Cast<FamilyInstance>()
+                .Where(d => d.LevelId == level.Id && d.Id != asked.Door.Id && d.Location is LocationPoint && !_drawNone.Contains(d.Symbol.Id) && !(_known.TryGetValue(d.Symbol.Id, out var swing) && swing.Leaves > 0))
+                .Select(d => asked.Like(d, level)).ToList();
+            if (level.Id == asked.Level.Id)
             {
-                return none;
+                leaves.Insert(0, asked.Like(asked.Door, level));
             }
 
-            var others = new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).WherePasses(new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows })).Cast<FamilyInstance>()
-                .Where(d => d.LevelId == level.Id && d.Id != leaf.Door.Id && d.Location is LocationPoint && !_seen.Contains(d.Symbol.Id) && !(_known.TryGetValue(d.Symbol.Id, out var swing) && swing.Leaves > 0))
-                .GroupBy(d => d.Symbol.Id).SelectMany(g => g.Take(MaxSame));
-            var leaves = new[] { leaf.Door }.Concat(others).Select(leaf.Like).ToList();
             var before = TemporaryView.StateOf(doc);
+            _planned[level.Id] = null;
             _levels.Add("'" + level.Name + "'");
             try
             {
-                TemporaryView.Undone(doc, BridgeToolNames.ModelCheck, () => DoorLeaf.ReadInNewPlan(doc, level, leaves));
+                if (TemporaryView.Undone(doc, BridgeToolNames.ModelCheck, () => DoorLeaf.ReadInNewPlan(doc, level, leaves, MaxSame)) is { } drawNone)
+                {
+                    _drawNone.UnionWith(drawNone);
+                }
+                else
+                {
+                    _planned[level.Id] = "the model has no type of floor plan";
+                }
             }
             catch (RevitException ex)
             {
-                return none + " (Revit made no temporary plan: " + ModelEdit.Reason(ex) + ")";
+                _planned[level.Id] = ModelEdit.Reason(ex);
             }
             finally
             {
                 _change ??= TemporaryView.Change(before, TemporaryView.StateOf(doc));
             }
 
-            foreach (var read in leaves.Where(l => l.Swing != null).GroupBy(l => l.Door.Symbol.Id))
+            foreach (var drawn in leaves.Where(l => l.Swing is { Leaves: > 0 }))
             {
-                _seen.Add(read.Key);
-                if (read.FirstOrDefault(l => l.Swing!.Leaves > 0) is { } drawn)
-                {
-                    _known[read.Key] = drawn.Swing!;
-                }
+                _known[drawn.Door.Symbol.Id] = drawn.Swing!;
             }
-
-            return _seen.Contains(type) ? DoorSwing.DrawsNone : none;
         }
     }
 }

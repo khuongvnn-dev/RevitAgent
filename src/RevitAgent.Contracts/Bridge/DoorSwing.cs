@@ -121,6 +121,10 @@ namespace RevitAgent.Contracts.Bridge
         public static string NoPlanShowsIt(string level) =>
             "no plan of level '" + level + "' shows a swing of this family. Look at it with view_export_image (ids, from plan), or make a floor plan with detail level Fine and check again";
 
+        /// <summary>Of a family that is there and was not in the plan: nothing is known about how it is drawn.</summary>
+        public static string NotInOwnPlan(string level) =>
+            "a plan made for level '" + level + "' does not show this element either: its workset, phase or design option can be hidden there. Look at it in a view that shows it";
+
         public const string DrawsNone = "this family draws no swing, also not in a plan made for it at detail level Fine: a fixed or sliding one, or one that turns around a level axis";
 
         /// <summary>
