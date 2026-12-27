@@ -207,6 +207,7 @@ Never assume an action succeeded; always check the result.
 Rules:
 
 - After each action, observe again (`ui_snapshot` or `ui_screenshot`) before the next step.
+- A snapshot with `not_answered` and the line `NOT THE WHOLE WINDOW` is not the window: a busy application gave nothing, or draws itself. Wait and repeat, or take `ui_screenshot`.
 - Prefer AutomationId selectors (`id=...`) over `ref`. A `ref` belongs to one snapshot; `id=` is stable across runs and survives being recorded into a scenario. Ribbon buttons have ids like `ID_...`; an add-in window is its own window (`ui_list_windows`).
 - With the Bridge, verify in the model (`doc_info`, `model_query_elements`, `schedule_read`). Without it, verify through the UI (`ui_read_table`, screenshots).
 - To repeat work without an AI, record the session as a scenario (`recorder_*`, see [scenarios.md](scenarios.md)).
