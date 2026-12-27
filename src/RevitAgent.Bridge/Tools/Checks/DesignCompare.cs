@@ -730,6 +730,12 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 var (key, value, text) = (entry.Key, entry.Value, WireValues.AsString(entry.Value));
                 var p = ParameterOf(e, key);
+                if (p == null && ParameterWriter.Late(e, key) is { } late)
+                {
+                    item.Gaps.Add("'" + key + "' in 'set' was not compared: " + late);
+                    continue;
+                }
+
                 if (p == null)
                 {
                     var shown = ParameterWriter.Read(Doc, e, key); // name, type, pinned

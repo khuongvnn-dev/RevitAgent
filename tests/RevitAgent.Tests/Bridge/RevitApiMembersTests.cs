@@ -152,6 +152,17 @@ public class RevitApiMembersTests(ITestOutputHelper output)
     }
 
     [RevitApiFact]
+    public void NamesOfEnumerationsThatContractsWritesAsText_AreRealOnes_InEveryYear()
+    {
+        foreach (var (year, file) in Assemblies)
+        {
+            var missing = MepCalculated.Categories.Except(EnumNames(file, "BuiltInCategory")).ToList();
+            Assert.True(year == "2022" ? missing.Count <= 3 : missing.Count == 0, $"Revit {year} has no category {string.Join(", ", missing)}");
+            output.WriteLine($"{year}: not there: {string.Join(", ", missing)}");
+        }
+    }
+
+    [RevitApiFact]
     public void VectorsOfTheApi_AreDirectionsOrReviewed_InEveryYear()
     {
         // XYZ and UV members whose name sounds like a direction and is none: they keep the millimetres of a point.
@@ -179,6 +190,14 @@ public class RevitApiMembersTests(ITestOutputHelper output)
             var wrong = UnitNames.All.Concat(BareNumbers.Units).Where(n => !units.Contains(n)).ToList();
             Assert.True(wrong.Count == 0, $"Revit {year} has no unit {string.Join(", ", wrong)}");
         }
+    }
+
+    private static HashSet<string> EnumNames(string file, string type)
+    {
+        using var pe = new PEReader(File.OpenRead(file));
+        var reader = pe.GetMetadataReader();
+        return reader.TypeDefinitions.Select(reader.GetTypeDefinition).Where(t => reader.GetString(t.Name) == type).SelectMany(t => t.GetFields())
+            .Select(f => reader.GetFieldDefinition(f)).Where(f => (f.Attributes & FieldAttributes.Literal) != 0).Select(f => reader.GetString(f.Name)).ToHashSet();
     }
 
     /// <summary>The words of a PascalCase name: "GetDeletePartFailureState" has Delete, "GetDeletedElementIds" has Deleted.</summary>

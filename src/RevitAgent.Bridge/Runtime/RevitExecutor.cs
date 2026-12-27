@@ -57,7 +57,11 @@ namespace RevitAgent.Bridge.Runtime
             var ev = _event ?? throw new BridgeToolException(GatewayErrorCodes.DependencyFailed, "The Bridge is shutting down or failed to initialize; restart Revit.");
             var handler = _tools.GetRevitHandler(tool);
             var toolArgs = new ToolArgs(args);
-            var item = new RevitWorkItem(app => handler(new ToolContext(app, toolArgs, _tools.Runtime, _tools.Dialogs)));
+            var item = new RevitWorkItem(app =>
+            {
+                NetworkCalculation.BeginCall();
+                return handler(new ToolContext(app, toolArgs, _tools.Runtime, _tools.Dialogs));
+            });
             _queue.Enqueue(item);
             var raised = ev.Raise();
             if (raised != ExternalEventRequest.Accepted && raised != ExternalEventRequest.Pending)

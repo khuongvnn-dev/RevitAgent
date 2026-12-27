@@ -88,6 +88,7 @@ namespace RevitAgent.Bridge.Tools
         public static void InTransaction(Document doc, string tool, Action change, FailureCollector failures)
         {
             using (new OwnDialogs())
+            using (NetworkCalculation.Writing())
             {
                 Transact(doc, tool, change, failures);
                 failures.Notes.AddRange(OwnDialogs.TakeNotes());

@@ -25,10 +25,12 @@ namespace RevitAgent.Tests.Bridge
         [InlineData("RBS_FRICTION")]
         [InlineData("RBS_REYNOLDSNUMBER_PARAM")]
         [InlineData("RBS_PIPE_FIXTURE_UNITS_PARAM")]
+        [InlineData("RBS_PIPE_SYSTEM_FIXTURE_UNIT_PARAM")]
         public void ResultsOfTheCalculation_AreKnown(string parameter) => Assert.True(MepCalculated.IsParameter(parameter));
 
         [Theory]
         [InlineData("RBS_PIPE_DIAMETER_PARAM")]
+        [InlineData("RBS_DUCT_SYSTEM_CALCULATION_PARAM")]
         [InlineData("RBS_CALCULATED_SIZE")]
         [InlineData("RBS_SYSTEM_NAME_PARAM")]
         [InlineData("RBS_DUCT_FLOW_DIRECTION_PARAM")]
@@ -59,16 +61,56 @@ namespace RevitAgent.Tests.Bridge
 
             clock.Touch(1);
             now = 112.4;
+            clock.BeginCall();
             Assert.Equal(Late, MepCalculated.Reason(clock.Since(1)));
             Assert.Equal("not read, Revit is calculating the network: ask again in 48 s", MepCalculated.Short(clock.Since(1)));
             Assert.Null(MepCalculated.Reason(clock.Since(2)));
 
             clock.Touch(1); // changed again
             now = 171.9;
+            clock.BeginCall();
             Assert.Contains("Ask again in 1 s", MepCalculated.Reason(clock.Since(1)));
             now = 172.4;
+            clock.BeginCall();
             Assert.Null(MepCalculated.Reason(clock.Since(1)));
             Assert.Null(MepCalculated.Short(clock.Since(1)));
+        }
+
+        [Fact]
+        public void WhatACallMayAskFor_IsDecidedAtItsStart()
+        {
+            var now = 0.0;
+            var clock = new ChangeClock(() => now);
+            clock.Touch(1);
+
+            now = 59;
+            clock.BeginCall();
+            now = 65; // the minute ends while the call runs: a total of the rest of the elements would look like one of all
+            Assert.Contains("Ask again in 1 s", MepCalculated.Reason(clock.Since(1)));
+
+            now = 200;
+            clock.BeginCall();
+            Assert.Null(MepCalculated.Reason(clock.Since(1)));
+            now = 290;
+            clock.Touch(1); // the call itself changed the model, long after it began
+            Assert.Contains("0 s ago", MepCalculated.Reason(clock.Since(1)));
+            now = 340;
+            clock.BeginCall();
+            Assert.Contains("50 s ago", MepCalculated.Reason(clock.Since(1)));
+        }
+
+        [Fact]
+        public void AName_IsJudgedWithoutTheElement()
+        {
+            (string, bool)[] known = [("Mark", false), ("Flow", true), ("Size", false), ("Size", false), ("Strömung", true), ("size", false), ("Offset", false), ("Offset", true)];
+            Assert.Equal([0], MepCalculated.Find(known, "Mark"));
+            Assert.Equal([0], MepCalculated.Find(known, "MARK"));
+            Assert.Equal([2, 3], MepCalculated.Find(known, "Size")); // an exact name first
+            Assert.Equal([5], MepCalculated.Find(known, "size"));
+            Assert.Empty(MepCalculated.Find(known, "Damper Angle")!); // perhaps one of the family alone
+            Assert.Null(MepCalculated.Find(known, "Flow"));
+            Assert.Null(MepCalculated.Find(known, "strömung"));
+            Assert.Null(MepCalculated.Find(known, "Offset")); // one of the two would be fetched
         }
 
         // ---- the answers ----
@@ -156,7 +198,7 @@ namespace RevitAgent.Tests.Bridge
 
         private sealed class Waiting : MemberHost
         {
-            public override string? WhyNotNow(MemberInfo member) => member.Name == "Flow" ? Late : null;
+            public override string? WhyNotNow(object target, MemberInfo member) => member.Name == "Flow" && target is FakeEnd ? Late : null;
         }
 
         private sealed class Quiet : MemberHost

@@ -161,7 +161,7 @@ namespace RevitAgent.Bridge.Tools
                 total++;
                 if (request.Summarize)
                 {
-                    totals.Add(Ids.Of(e.Id), request.GroupBy.Select(g => reader.Key(e, g)).ToList(), request.Totals.Select(t => reader.Value(e, t)).ToList());
+                    totals.Add(Ids.Of(e.Id), request.GroupBy.Select(g => reader.Key(e, g)).ToList(), request.Totals.Select(t => reader.Needed(e, t)).ToList());
                     reader.Watch(e);
                 }
 
@@ -316,6 +316,11 @@ namespace RevitAgent.Bridge.Tools
 
             o["source"] = SourceStore.Read(e);
             o["parameters"] = Parameters(e, doc);
+            if (NetworkCalculation.Avoids(e))
+            {
+                o["parameters_note"] = NetworkCalculation.WhyNot(doc) + " Until then parameters that only the family of the element has are missing here.";
+            }
+
             if (args.Bool("include_type_parameters", false) && typeElement != null)
             {
                 o["type_parameters"] = Parameters(typeElement, doc);
@@ -495,7 +500,7 @@ namespace RevitAgent.Bridge.Tools
         private static List<object?> Parameters(Element e, Document doc)
         {
             var list = new List<WireObject>();
-            foreach (Parameter p in e.Parameters)
+            foreach (var p in ParameterReader.All(e))
             {
                 try
                 {
@@ -505,6 +510,14 @@ namespace RevitAgent.Bridge.Tools
                 {
                     // skip unreadable parameters
                 }
+            }
+
+            if (NetworkCalculation.Avoids(e))
+            {
+                list.AddRange(QuietParameters.Of(e).Results.Select(r => new WireObject
+                {
+                    { "name", r.Name }, { "value", null }, { "display", null }, { "has_value", false }, { "note", NetworkCalculation.Short(doc) }, { "builtin", r.BuiltIn.ToString() },
+                }));
             }
 
             list.Sort((a, b) => string.Compare((string?)a["name"], (string?)b["name"], StringComparison.OrdinalIgnoreCase));

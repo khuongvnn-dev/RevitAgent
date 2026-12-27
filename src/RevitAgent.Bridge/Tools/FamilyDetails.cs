@@ -69,6 +69,11 @@ namespace RevitAgent.Bridge.Tools
                 if (placed != null)
                 {
                     row["on_instances"] = OnInstances(placed.Instances);
+                    if (NetworkCalculation.Avoids(placed.Instances[0]))
+                    {
+                        row["details_error"] = "on_instances has only the parameters of the category: " + NetworkCalculation.Short(doc);
+                    }
+
                     if (placed.Instances[0].MEPModel?.ConnectorManager?.Connectors is { } connectors)
                     {
                         row["connectors"] = FamilyFacts.Connectors(connectors.Cast<Connector>().Select(c => (c.Domain.ToString(), Shape(c)))).Cast<object?>().ToList();
@@ -118,7 +123,7 @@ namespace RevitAgent.Bridge.Tools
         private static List<object?> OnInstances(IReadOnlyList<FamilyInstance> instances)
         {
             var rows = new List<object?>();
-            foreach (var p in instances[0].Parameters.Cast<Parameter>().Where(p => !p.IsReadOnly).OrderBy(p => p.StorageType == StorageType.Double ? 0 : 1))
+            foreach (var p in ParameterReader.All(instances[0]).Where(p => !p.IsReadOnly).OrderBy(p => p.StorageType == StorageType.Double ? 0 : 1))
             {
                 var builtin = (p.Definition as InternalDefinition)?.BuiltInParameter ?? BuiltInParameter.INVALID;
                 if (Hidden.Contains(builtin) || Texts.Contains(builtin) || !(Value(p, builtin) is var (kind, _)))
@@ -145,7 +150,7 @@ namespace RevitAgent.Bridge.Tools
             var rows = new List<object?>();
             for (var i = 0; i < types.Count; i++)
             {
-                foreach (Parameter p in types[i].Parameters)
+                foreach (var p in ParameterReader.All(types[i]))
                 {
                     var builtin = (p.Definition as InternalDefinition)?.BuiltInParameter ?? BuiltInParameter.INVALID;
                     if (!p.HasValue || Hidden.Contains(builtin) || !(Value(p, builtin) is var (kind, value)))

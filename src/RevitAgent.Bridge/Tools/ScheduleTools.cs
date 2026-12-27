@@ -84,11 +84,7 @@ namespace RevitAgent.Bridge.Tools
             var offset = args.Offset();
             var schedule = Find(doc, args);
             var definition = schedule.Definition;
-            if (NetworkCalculation.WhyNot(doc) is { } why && Calculated(definition) is { Count: > 0 } late)
-            {
-                throw new BridgeToolException(GatewayErrorCodes.Busy, "The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole. " + why);
-            }
-
+            NeedsNoCalculation(schedule);
             var table = schedule.GetTableData();
 
             var fields = new List<object?>();
@@ -123,9 +119,28 @@ namespace RevitAgent.Bridge.Tools
             return result;
         }
 
-        /// <summary>The fields that are results of Revit's calculation of a network, also the hidden ones.</summary>
-        private static List<string> Calculated(ScheduleDefinition definition) => Enumerable.Range(0, definition.GetFieldCount()).Select(definition.GetField)
-            .Where(f => f.ParameterId is { } id && NetworkCalculation.IsResult((BuiltInParameter)(int)Ids.Of(id))).Select(f => f.GetName()).ToList();
+        /// <summary>Ends the call when the table has values that Revit may be calculating: reading the schedule and showing it both compute the table as a whole.</summary>
+        public static void NeedsNoCalculation(ViewSchedule schedule)
+        {
+            if (NetworkCalculation.WhyNot(schedule.Document) is { } why && Calculated(schedule.Document, schedule.Definition) is { Count: > 0 } late)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.Busy, "The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole. " + why);
+            }
+        }
+
+        /// <summary>
+        /// The fields that are results of Revit's calculation of a network: also hidden ones, those that combine several parameters, those of the
+        /// embedded schedule, and formulas in a schedule of a network, because the API does not say what they compute from.
+        /// </summary>
+        private static List<string> Calculated(Document doc, ScheduleDefinition definition)
+        {
+            var ofNetwork = definition.CategoryId == ElementId.InvalidElementId || NetworkCalculation.IsNetwork(Category.GetCategory(doc, definition.CategoryId));
+            var own = Enumerable.Range(0, definition.GetFieldCount()).Select(definition.GetField)
+                .Where(f => IsResult(f.ParameterId) || (f.IsCombinedParameterField && f.GetCombinedParameters().Any(c => IsResult(c.ParamId))) || (ofNetwork && f.IsCalculatedField)).Select(f => f.GetName());
+            return own.Concat(definition.HasEmbeddedSchedule ? Calculated(doc, definition.EmbeddedDefinition) : new List<string>()).ToList();
+        }
+
+        private static bool IsResult(ElementId? parameter) => parameter != null && Ids.Of(parameter) < 0 && NetworkCalculation.IsResult((BuiltInParameter)(int)Ids.Of(parameter));
 
         /// <summary>
         /// Creates a regular schedule of one category with the given fields and sort order, in one transaction (any error
@@ -205,6 +220,7 @@ namespace RevitAgent.Bridge.Tools
                 throw new BridgeToolException(GatewayErrorCodes.TargetNotReady, "'" + doc.Title + "' is read-only right now; no schedule was created.");
             }
 
+            var calculating = NetworkCalculation.WhyNot(doc); // before the transaction, in which the answer is always no
             ViewSchedule schedule;
             var fieldsOut = new List<object?>();
             var sortOut = new List<object?>();
@@ -229,6 +245,11 @@ namespace RevitAgent.Bridge.Tools
                     foreach (var w in wanted)
                     {
                         var match = Match(available, w) ?? throw UnknownField(w, available, categoryInfo);
+                        if (IsResult(match.ParameterId) && calculating != null)
+                        {
+                            throw new BridgeToolException(GatewayErrorCodes.Busy, "No schedule was created: Revit computes its table at once, and '" + w + "' is a column of it. " + calculating);
+                        }
+
                         var field = definition.AddField(match);
                         added[w] = field;
                         fieldsOut.Add(new WireObject { { "name", field.GetName() }, { "heading", field.ColumnHeading } });

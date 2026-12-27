@@ -617,8 +617,8 @@ namespace RevitAgent.Contracts.Bridge
         /// <summary>An element or an element id: a path does not go through a list of these, they are queried on their own.</summary>
         public virtual bool IsElement(Type type) => false;
 
-        /// <summary>Why a member that the policy allows must not be asked for just now; null when it may.</summary>
-        public virtual string? WhyNotNow(MemberInfo member) => null;
+        /// <summary>Why a member that the policy allows must not be asked for just now on this object; null when it may.</summary>
+        public virtual string? WhyNotNow(object target, MemberInfo member) => null;
 
         /// <summary>Converts an API value (XYZ, BoundingBoxXYZ, ElementId, ...) to wire values; false when not an API value it knows.</summary>
         public virtual bool TryConvert(object value, MemberPathReader reader, int depth, out object? converted)
@@ -945,7 +945,7 @@ namespace RevitAgent.Contracts.Bridge
 
             // Properties are read through their getter only (the policy allowed none without one); a setter is never called.
             member = lookup.Member;
-            if (_host.WhyNotNow(member!) is { } why)
+            if (_host.WhyNotNow(target, member!) is { } why)
             {
                 throw new MemberPathFault(MemberPathErrors.Calculating, why);
             }
