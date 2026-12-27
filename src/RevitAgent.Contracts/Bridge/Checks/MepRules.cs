@@ -3,6 +3,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using RevitAgent.Contracts.Bridge.Mep;
 
     /// <summary>An end of a pipe, duct, tray, conduit, fitting or equipment that nothing is connected to.</summary>
     public sealed class OpenEnd
@@ -89,7 +90,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="width">The diameter of a round one.</param>
         /// <param name="outwards">Out of the element.</param>
         /// <param name="across">The direction of the width.</param>
-        public JointEnd(string shape, double width, double height, P3 at, P3 outwards, P3 across)
+        /// <param name="isPipe">A pipe size has a name in inches and one in millimetres.</param>
+        /// <param name="trade">The trade size of a conduit, whose connectors have its outer diameter; 0 for everything else.</param>
+        public JointEnd(string shape, double width, double height, P3 at, P3 outwards, P3 across, bool isPipe = false, double trade = 0)
         {
             Shape = shape;
             Width = width;
@@ -97,6 +100,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             At = at;
             Outwards = outwards;
             Across = across;
+            IsPipe = isPipe;
+            Trade = trade;
         }
 
         public string Shape { get; }
@@ -110,6 +115,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public P3 Outwards { get; }
 
         public P3 Across { get; }
+
+        public bool IsPipe { get; }
+
+        public double Trade { get; }
     }
 
     /// <summary>What does not agree at a joint, and by how much: feet, or degrees for angles.</summary>
@@ -160,7 +169,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 var quarter = !round && Math.Abs(a.Across.Dot(b.Across)) < 0.5; // the width of one is the height of the other
                 var (width, height) = quarter ? (b.Height, b.Width) : (b.Width, b.Height);
                 var by = Math.Max(Math.Abs(a.Width - width), round ? 0 : Math.Abs(a.Height - height));
-                if (by > SizeTolerance)
+                if (by > SizeTolerance && !(round && SameNominal(a, b)))
                 {
                     result.Add(new Difference("size", by, false));
                 }
@@ -188,6 +197,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             return result;
+        }
+
+        /// <summary>One size under two names: a part of 2" on a pipe of DN 50, a conduit and a fitting that has its trade size.</summary>
+        private static bool SameNominal(JointEnd a, JointEnd b)
+        {
+            bool Fits(double trade, double width) => trade > 0 && Math.Abs(trade - width) <= SizeTolerance;
+            return (a.IsPipe && b.IsPipe && MepNominal.IsPair(a.Width, b.Width)) || Fits(a.Trade, b.Width) || Fits(b.Trade, a.Width);
         }
 
         /// <summary>Whether the table has the size; <paramref name="nearest"/> is its closest row. Null when the table is empty.</summary>
