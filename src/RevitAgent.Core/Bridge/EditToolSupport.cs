@@ -150,6 +150,7 @@ public static class EditToolSupport
             ["flip"] = Flag("Wall: outer face right of its route; default: outside of a closed outline."),
             ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
             ["hinge_at"] = NumbersSchema("[x,y] at its hinge."),
+            ["join"] = Flag("Beam: false keeps its ends as asked."),
             ["width"] = Number("Stair."),
             ["risers"] = Number("Stair: count."),
             ["color"] = NumbersSchema("[r,g,b], 0-255."),

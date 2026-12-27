@@ -411,7 +411,7 @@ namespace RevitAgent.Bridge.Tools
         {
             if (item.Has("set"))
             {
-                item.Notes.Add("'set' was not used for the round opening(s) in walls: they are no elements of their own. For a value of the wall itself use model_set_values.");
+                item.Leave("set", "the round opening(s) in walls are no elements of their own. For a value of the wall itself use model_set_values.");
             }
         }
 

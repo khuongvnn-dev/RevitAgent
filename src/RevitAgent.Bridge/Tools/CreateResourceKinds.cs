@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -216,6 +217,7 @@ namespace RevitAgent.Bridge.Tools
             if (unread.Count > 0)
             {
                 item.Notes.Add(what + " ignored, not used for a layer: '" + string.Join("', '", unread) + "'.");
+                item.LeftOut.AddRange(unread.Select(n => new LeftOut(what + "." + n, raw[n], "ignored: a layer has no use for it")));
             }
 
             var word = new ToolArgs(raw).Str("function") ?? "structure";

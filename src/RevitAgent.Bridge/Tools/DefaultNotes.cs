@@ -95,9 +95,9 @@ namespace RevitAgent.Bridge.Tools
 
                     break;
                 case "family_instance":
-                    if (elements.FirstOrDefault() is FamilyInstance { Host: null, ViewSpecific: false, Location: LocationPoint })
+                    if (item.Place.Turn == null && elements.FirstOrDefault() is FamilyInstance { Host: null, ViewSpecific: false, Location: LocationPoint })
                     {
-                        item.Notes.Add("it stands as the family is drawn, not turned; model_transform_elements rotates it.");
+                        item.Notes.Add("rotation not given: it stands as the family is drawn, not turned.");
                     }
 
                     if (elements.FirstOrDefault() is FamilyInstance made && OpeningSizer.Untold(item, made) is { } size)

@@ -505,6 +505,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var count = kind is FamilyPlacementType.CurveBased or FamilyPlacementType.CurveDrivenStructural ? 2 : 1;
             var host = CreateModelKinds.HostOf(item);
             var (_, points) = CreateModelKinds.Place(item, symbol == null ? 1 : count, symbol == null ? 2 : count, host);
+            host ??= symbol != null && InstanceHost.WantsFace(symbol) ? InstanceHost.OfFace(item, symbol, points) : null; // as create finds it
             var ownHeight = item.Has("elevation") || HasZ(item.Key("points"));
             if (!ownHeight && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased && !IsDoor(symbol))
             {

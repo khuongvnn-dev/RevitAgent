@@ -63,6 +63,11 @@ namespace RevitAgent.Bridge.Tools
                 var one = new Case(doc, m, itemOf, made);
                 try
                 {
+                    if (one.Elements.FirstOrDefault(e => e != null) is { } first && m.Asked.LeftOut.Count > 0)
+                    {
+                        LeftOut.Compare(one.Check(first), m.Asked.LeftOut); // first: only some differences of an element are told
+                    }
+
                     if (Kinds.TryGetValue(m.Kind, out var read))
                     {
                         read(one);
@@ -433,6 +438,10 @@ namespace RevitAgent.Bridge.Tools
                     }
                 }
             }
+            else if (kind == FamilyPlacementType.CurveDrivenStructural && c.Design == null)
+            {
+                BeamJoins.Compare(c, check, f);
+            }
             else
             {
                 // An offset in 'set' moves a family away from its face, which for a wall is sideways and not up.
@@ -454,6 +463,11 @@ namespace RevitAgent.Bridge.Tools
             else if (isNamed)
             {
                 c.Gaps?.Add("this family stands without a host, or what is named is not in the model", "element", "element_items");
+            }
+
+            if (c.Design == null)
+            {
+                InstanceHost.Compare(c, check, f);
             }
 
             LevelOf(c, check, f);
@@ -769,7 +783,7 @@ namespace RevitAgent.Bridge.Tools
                 return others.Count == 0 ? null : "its geometry is joined with " + Names(others);
             }
 
-            private string Names(List<ElementId> ids) => string.Join(", ", ids.Take(5).Select(id => Ids.Of(id) + (_itemOf.TryGetValue(id, out var item) ? " (items[" + item + "])" : string.Empty)));
+            internal string Names(List<ElementId> ids) => string.Join(", ", ids.Take(5).Select(id => Ids.Of(id) + (_itemOf.TryGetValue(id, out var item) ? " (items[" + item + "])" : string.Empty)));
         }
     }
 }

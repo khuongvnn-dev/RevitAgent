@@ -57,5 +57,23 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>How many ends of each new element were connected when its item was done; set by the dispatcher.</summary>
         public Dictionary<ElementId, int> Connected { get; set; } = new Dictionary<ElementId, int>();
+
+        /// <summary>The heading asked for a family instance, in degrees; null when nobody asked or its host decides.</summary>
+        public double? Turn { get; set; }
+
+        /// <summary>The host of a family instance that the tool found, because the item named none.</summary>
+        public ElementId? Found { get; set; }
+
+        /// <summary>Why a family made for a face has none.</summary>
+        public string? NoFace { get; set; }
+
+        /// <summary>The normal of the face a family was put on.</summary>
+        public XYZ? Normal { get; set; }
+
+        /// <summary>The side of its wall on which the point of a family lies.</summary>
+        public XYZ? Side { get; set; }
+
+        /// <summary>A beam whose ends Revit must not join.</summary>
+        public bool NoJoin { get; set; }
     }
 }
