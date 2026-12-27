@@ -141,13 +141,40 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return Math.Abs(along) <= SameAlong && (off - (run.Along * along)).Length <= SameBeside;
         }
 
+        /// <summary>
+        /// Where along <paramref name="line"/> this hanger holds one of its runs, whatever type it is and also when it carries others beside it; null when
+        /// it does not. What stands under a run without going up from it is a support, no hanger.
+        /// </summary>
+        public double? PlaceOn(HangerLine line)
+        {
+            var at = line.At(Middle);
+            if (IsUpsideDown || at < -SameAlong || at > line.Length + SameAlong)
+            {
+                return null;
+            }
+
+            var (run, p) = (line.PieceAt(at).Body, line.Point(at));
+            var side = new P3(line.Along.X, line.Along.Y, 0).Unit().Cross(new P3(0, 0, 1));
+            var beside = Math.Abs((Middle - p).Dot(side));
+            var holds = HasRing ? beside <= Loose : beside + (Level(run) / 2) <= (_body.Along(side) / 2) + Tolerance;
+            return holds && Math.Abs(HoldsAt - HoldsRunAt(run, p)) <= Loose ? at : (double?)null;
+        }
+
+        /// <summary>It stands so near to this place of the line that a second hanger is of no use.</summary>
+        /// <param name="placeOn">Of <see cref="PlaceOn"/>.</param>
+        public static bool IsAt(double? placeOn, double at) => placeOn is { } there && Math.Abs(there - at) <= SameAlong;
+
         /// <summary>Why a place gets no new hanger: it has one.</summary>
         /// <param name="standIn">The one there is a stand-in of simple shapes.</param>
         /// <param name="wantsFamily">A real family is asked for now.</param>
         /// <param name="misfit"><see cref="Misfit"/> of the one there.</param>
         public static string Taken(long id, bool standIn, bool wantsFamily, string? misfit) =>
-            "has the " + (standIn ? "stand-in " : "hanger ") + id + " already" + (standIn && wantsFamily ? ": delete it and send this item again to put the family there" : string.Empty)
+            "has the " + (standIn ? "stand-in " : "hanger ") + id + " already" + (standIn && wantsFamily ? ": rule.replace true puts the family there" : string.Empty)
             + (misfit == null ? string.Empty : ", but " + misfit);
+
+        /// <summary>The same for a hanger family of another type.</summary>
+        public static string TakenByOther(long id, string type, bool canReplace, string? misfit) =>
+            "has the hanger " + id + " of another type already, '" + type + "'" + (canReplace ? ": rule.replace true puts this one there" : string.Empty) + (misfit == null ? string.Empty : ", but " + misfit);
 
         /// <summary>The inside a ring needs to go around this run, a rectangular one with its corners.</summary>
         public static double RingFor(RunBody run) => run.Round ? run.Width : Math.Sqrt((run.Width * run.Width) + (run.Height * run.Height));

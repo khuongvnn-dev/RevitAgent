@@ -1,0 +1,69 @@
+namespace RevitAgent.Contracts.Bridge.AlongRuns
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using System.Text;
+    using System.Text.RegularExpressions;
+
+    /// <summary>What is a hanger by its name, and the marks of a stand-in.</summary>
+    public static class HangerNames
+    {
+        /// <summary>The name of every stand-in, by which the owner and the next call know it.</summary>
+        public const string StandIn = "STAND-IN hanger";
+
+        /// <summary>DirectShape.ApplicationId of what the tool drew itself.</summary>
+        public const string Application = "RevitAgent";
+
+        private const string Data = "hanger";
+        private const int ShownIds = 10;
+
+        // Words of hanger families in the languages of common libraries. A name decides only together with a shape that holds the run.
+        private static readonly Regex Words = Of(
+            @"hanger|clevis|trapeze|\bsuspension|(pipe|duct|tray|conduit|cable)[ _-]*supports?\b|giá[ _-]*(treo|đỡ)|\bty[ _-]*treo|(ab|auf)h(ä|ae)ng|(rohr|kanal)(schelle|halter)|\bsuspente|\bcolgante|\bcolgador|吊");
+
+        private static readonly Regex SteelWords = Of(@"steel|galvani|\bthép|stahl|verzinkt|\bacier|\bacero");
+        private static readonly Regex Coated = Of(@"galvani|verzinkt|mạ kẽm");
+        private static readonly Regex Concrete = Of(@"concrete|bê ?tông|beton|béton|reinforc|rebar|cốt|bewehr");
+
+        public static bool IsHanger(string? family, string? type) => new[] { family, type }.Any(n => n != null && Words.IsMatch(Composed(n)));
+
+        /// <summary>What a stand-in keeps of its level and run: Revit has no level for such an element. Unique ids, which stay when ids are given anew.</summary>
+        public static string Mark(string level, string run) => Data + "|level=" + level + "|run=" + run;
+
+        /// <summary>The unique id of the level in <see cref="Mark"/>; null for anything else.</summary>
+        public static string? LevelIn(string? application, string? data)
+        {
+            var parts = application == Application ? data?.Split('|') : null;
+            return parts?[0] == Data ? parts.Where(p => p.StartsWith("level=", StringComparison.Ordinal)).Select(p => p.Substring(6)).FirstOrDefault(p => p.Length > 0) : null;
+        }
+
+        /// <summary>A steel among the materials of the model by its name, galvanized first; null when no name says so.</summary>
+        public static string? Steel(IEnumerable<string> materials) =>
+            materials.Where(m => SteelWords.IsMatch(Composed(m)) && !Concrete.IsMatch(Composed(m)))
+                .OrderByDescending(m => Coated.IsMatch(Composed(m))).ThenBy(m => m.Length).ThenBy(m => m, StringComparer.Ordinal).FirstOrDefault();
+
+        /// <summary>Which hangers of another type keep places from this one; null when there are none.</summary>
+        /// <param name="others">Type and id of the hanger at each place left out.</param>
+        public static string? LeftOutFor(IEnumerable<(string Type, long Id)> others, bool canReplace)
+        {
+            var groups = others.GroupBy(o => o.Type).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
+            return groups.Count == 0 ? null
+                : groups.Sum(g => g.Count()) + " place(s) left out, because a hanger of another type stands there: "
+                    + string.Join("; ", groups.Select(g => "'" + g.Key + "' at " + g.Count() + ", " + Ids(g.Select(o => o.Id))))
+                    + (canReplace ? ". rule.replace true deletes these hangers and puts the new type there." : ".");
+        }
+
+        /// <summary>Like "ids 1, 2, 3 (+68 more)".</summary>
+        public static string Ids(IEnumerable<long> ids)
+        {
+            var all = ids.Distinct().OrderBy(i => i).ToList();
+            return "ids " + string.Join(", ", all.Take(ShownIds)) + (all.Count > ShownIds ? " (+" + (all.Count - ShownIds) + " more)" : string.Empty);
+        }
+
+        private static Regex Of(string words) => new Regex(words.Normalize(NormalizationForm.FormC), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Accents written as marks of their own become part of their letter.</summary>
+        private static string Composed(string name) => name.Normalize(NormalizationForm.FormC);
+    }
+}

@@ -1,0 +1,255 @@
+namespace RevitAgent.Contracts.Bridge.AlongRuns
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using RevitAgent.Contracts.Bridge.Checks;
+
+    /// <summary>
+    /// The real body of a hanger: one box per solid (a bar, each rod), measured from its place on the axis of the run in three directions, along
+    /// the run seen from above, across it and up. It tells how far the hanger reaches into a wall, another run or another hanger. Feet.
+    /// </summary>
+    public sealed class HangerBody
+    {
+        /// <summary>Two bodies that share less than this only touch.</summary>
+        public const double Contact = 2 / 304.8;
+
+        private const double Inset = 0.5 / 304.8;
+        private const double Step = 50 / 304.8;
+        private const double Parallel = 1e-6;
+
+        private static readonly P3 Up = new P3(0, 0, 1);
+
+        private readonly List<(P3 Min, P3 Max)> _parts;
+        private readonly P3[] _axes;
+
+        /// <param name="parts">Each with its smallest and largest distance along, across and up.</param>
+        /// <param name="along">The direction of the run; its rise does not count.</param>
+        public HangerBody(IEnumerable<(P3 Min, P3 Max)> parts, P3 along)
+        {
+            _parts = parts.ToList();
+            var level = new P3(along.X, along.Y, 0).Unit();
+            level = level.Length < 0.5 ? new P3(1, 0, 0) : level;
+            _axes = new[] { level, level.Cross(Up), Up };
+        }
+
+        public IReadOnlyList<(P3 Min, P3 Max)> Parts => _parts;
+
+        /// <summary>The body of a hanger that stands at <paramref name="at"/>; null when it has no points.</summary>
+        /// <param name="solids">The corners of each of its solids, in the model.</param>
+        public static HangerBody? Of(IEnumerable<IReadOnlyList<P3>> solids, P3 at, P3 along)
+        {
+            var body = new HangerBody(new (P3 Min, P3 Max)[0], along);
+            foreach (var points in solids)
+            {
+                if (Box.Around(points.Select(p => body.Local(p - at))) is { } box)
+                {
+                    body._parts.Add((box.Min, box.Max));
+                }
+            }
+
+            return body._parts.Count == 0 ? null : body;
+        }
+
+        /// <summary>A bar under the run on two rods, as the stand-in is drawn.</summary>
+        /// <param name="up">From the axis of the run up to the structure.</param>
+        public static HangerBody Bar(RunBody run, double deep, double thick, double rod, double up)
+        {
+            var (bottom, wide, side) = (-HangerShape.Below(run), HangerShape.BarFor(run) / 2, HangerShape.RodsFor(run));
+            return new HangerBody(
+                new[]
+                {
+                    (new P3(-deep / 2, -wide, bottom - thick), new P3(deep / 2, wide, bottom)),
+                    (new P3(-rod, side - rod, bottom - thick), new P3(rod, side + rod, up)),
+                    (new P3(-rod, -side - rod, bottom - thick), new P3(rod, rod - side, up)),
+                },
+                run.Along);
+        }
+
+        /// <summary>The same hanger with rods that go up by <paramref name="by"/> more.</summary>
+        public HangerBody Longer(double by)
+        {
+            var top = _parts.Max(p => p.Max.Z);
+            return new HangerBody(_parts.Select(p => p.Max.Z > top - Contact ? (p.Min, new P3(p.Max.X, p.Max.Y, Math.Max(p.Min.Z, p.Max.Z + by))) : p), _axes[0]);
+        }
+
+        /// <summary>The box around it when it stands at <paramref name="at"/>.</summary>
+        public Box BoxAt(P3 at) => Box.Around(_parts.SelectMany(p => new Box(p.Min, p.Max).Corners()).Select(c => at + World(c)))!.Value;
+
+        /// <summary>How far it reaches into another run; null when it is clear of it or only touches it.</summary>
+        public double? IntoRun(P3 at, RunBody run) => Deepest(p =>
+        {
+            var (middle, half) = Middle(p, at);
+            var center = (run.From + run.To) * 0.5;
+            var ways = new List<P3>(_axes) { run.Along, run.Across, run.Up };
+            ways.AddRange(_axes.SelectMany(a => new[] { a.Cross(run.Along), a.Cross(run.Across), a.Cross(run.Up) }));
+            if (run.Round)
+            {
+                // The way from the axis to an edge of the hanger: a corner beside a round pipe is clear of it.
+                ways.AddRange(new Box(p.Min, p.Max).Corners().Select(c => at + World(c) - run.From).Select(d => d - (run.Along * d.Dot(run.Along))));
+            }
+
+            double Reach(P3 way)
+            {
+                var along = way.Dot(run.Along);
+                return (run.Length / 2 * Math.Abs(along)) + (run.Round
+                    ? run.Width / 2 * Math.Sqrt(Math.Max(0, 1 - (along * along)))
+                    : (run.Width / 2 * Math.Abs(way.Dot(run.Across))) + (run.Height / 2 * Math.Abs(way.Dot(run.Up))));
+            }
+
+            return Shared(ways, w => ReachOf(half, w) + Reach(w) - Math.Abs((middle - center).Dot(w)));
+        });
+
+        /// <summary>How far it reaches into another hanger.</summary>
+        public double? Into(P3 at, HangerBody other, P3 otherAt) => Deepest(p =>
+        {
+            var (middle, half) = Middle(p, at);
+            double? deepest = null;
+            foreach (var q in other._parts)
+            {
+                var (center, size) = other.Middle(q, otherAt);
+                var ways = _axes.Concat(other._axes); // both stand upright, so no edges cross in other directions
+                deepest = Larger(deepest, Shared(ways, w => ReachOf(half, w) + other.ReachOf(size, w) - Math.Abs((middle - center).Dot(w))));
+            }
+
+            return deepest;
+        });
+
+        /// <summary>
+        /// How far it reaches into a wall, floor or beam: how far it would have to go in the best direction to come out. Null when it is clear.
+        /// </summary>
+        public double? IntoHost(P3 at, IReadOnlyList<HostFace> faces) => Deepest(p =>
+        {
+            double? least = null;
+            for (var way = 0; way < 3; way++)
+            {
+                double? most = null;
+                foreach (var (from, start, end) in Rays(p, way))
+                {
+                    foreach (var (into, outOf) in Inside(at + World(from), _axes[way], faces))
+                    {
+                        if (Math.Min(end, outOf) - Math.Max(start, into) > 0)
+                        {
+                            most = Larger(most, Math.Min(end - into, outOf - start));
+                        }
+                    }
+                }
+
+                least = most == null || most >= least ? least : most;
+            }
+
+            return least > Contact ? least : null; // less than that in any direction: they only touch
+        });
+
+        /// <summary>Where the line is inside the material, as distances along it.</summary>
+        private static IEnumerable<(double Into, double OutOf)> Inside(P3 from, P3 along, IReadOnlyList<HostFace> faces)
+        {
+            double? into = null;
+            foreach (var hit in faces.SelectMany(f => f.Hits(from, along)).Where(h => h.Hole == null).OrderBy(h => h.At))
+            {
+                if (hit.Cosine < 0)
+                {
+                    into = hit.At;
+                }
+                else if (into is { } start)
+                {
+                    into = null;
+                    yield return (start, hit.At);
+                }
+            }
+        }
+
+        /// <summary>Lines through a part in one of the three directions, close enough together to meet whatever is thicker than a step.</summary>
+        private static IEnumerable<(P3 From, double Start, double End)> Rays((P3 Min, P3 Max) part, int way)
+        {
+            double Low(int axis) => axis == 0 ? part.Min.X : axis == 1 ? part.Min.Y : part.Min.Z;
+            double High(int axis) => axis == 0 ? part.Max.X : axis == 1 ? part.Max.Y : part.Max.Z;
+            var (a, b) = ((way + 1) % 3, (way + 2) % 3);
+            foreach (var u in Marks(Low(a), High(a)))
+            {
+                foreach (var v in Marks(Low(b), High(b)))
+                {
+                    var at = new double[3];
+                    (at[a], at[b]) = (u, v);
+                    yield return (new P3(at[0], at[1], at[2]), Low(way), High(way));
+                }
+            }
+        }
+
+        private static IEnumerable<double> Marks(double low, double high)
+        {
+            if (high - low <= 4 * Inset)
+            {
+                return new[] { (low + high) / 2 };
+            }
+
+            var parts = Math.Max(2, (int)Math.Ceiling((high - low) / Step));
+            return Enumerable.Range(0, parts + 1).Select(i => low + Inset + ((high - low - (2 * Inset)) * i / parts));
+        }
+
+        /// <summary>The least that two bodies share over all directions; null when they are apart in one of them.</summary>
+        private static double? Shared(IEnumerable<P3> ways, Func<P3, double> overlap)
+        {
+            var least = double.MaxValue;
+            foreach (var way in ways.Where(w => w.Length > Parallel).Select(w => w.Unit()))
+            {
+                least = Math.Min(least, overlap(way));
+                if (least <= Contact)
+                {
+                    return null;
+                }
+            }
+
+            return least;
+        }
+
+        private static double? Larger(double? a, double? b) => a == null || b > a ? b : a;
+
+        private double? Deepest(Func<(P3 Min, P3 Max), double?> into) => _parts.Select(into).Aggregate((double?)null, Larger);
+
+        private P3 Local(P3 v) => new P3(v.Dot(_axes[0]), v.Dot(_axes[1]), v.Z);
+
+        private P3 World(P3 v) => (_axes[0] * v.X) + (_axes[1] * v.Y) + (_axes[2] * v.Z);
+
+        private (P3 Middle, P3 Half) Middle((P3 Min, P3 Max) part, P3 at) => (at + World((part.Min + part.Max) * 0.5), (part.Max - part.Min) * 0.5);
+
+        private double ReachOf(P3 half, P3 way) => (half.X * Math.Abs(way.Dot(_axes[0]))) + (half.Y * Math.Abs(way.Dot(_axes[1]))) + (half.Z * Math.Abs(way.Z));
+    }
+
+    /// <summary>Looks along the line for a place where a hanger that stands in the way of something is clear of everything.</summary>
+    public static class HangerMove
+    {
+        private const double Step = 50 / 304.8;
+        private const double Same = 0.5 / 304.8;
+        private const double Apart = 100 / 304.8; // two hangers closer than this are one too many
+
+        /// <summary>
+        /// The free place nearest to <paramref name="at"/> that keeps the spacing to the hangers before and behind it; null when there is none. A
+        /// distance that is more than the spacing already may stay as it is, but not grow.
+        /// </summary>
+        /// <param name="others">Where the other hangers of the line stand.</param>
+        /// <param name="free">Whether the hanger is clear of everything at a place.</param>
+        public static double? Nearest(HangerLine line, double at, IEnumerable<double> others, double spacing, double fromFitting, Func<double, bool> free)
+        {
+            var stops = others.ToList();
+            var part = line.Hanging.Where(h => at >= h.From - Same && at <= h.To + Same).DefaultIfEmpty((0, line.Length)).First();
+            var (before, behind) = (stops.Where(o => o < at).Select(o => (double?)o).Max(), stops.Where(o => o > at).Select(o => (double?)o).Min());
+            var (low, high) = (Math.Max(before ?? part.Item1, part.Item1), Math.Min(behind ?? part.Item2, part.Item2));
+            bool Keeps(double x) =>
+                x - low <= Math.Max(spacing, at - low) + Same && high - x <= Math.Max(spacing, high - at) + Same
+                && (before == null || x - before >= Apart) && (behind == null || behind - x >= Apart) && x >= part.Item1 && x <= part.Item2 && line.CanStand(x, fromFitting);
+            for (var by = Step; by <= high - low; by += Step)
+            {
+                foreach (var x in new[] { at - by, at + by })
+                {
+                    if (Keeps(x) && free(x))
+                    {
+                        return x;
+                    }
+                }
+            }
+
+            return null;
+        }
+    }
+}

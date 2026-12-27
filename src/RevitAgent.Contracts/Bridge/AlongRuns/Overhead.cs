@@ -64,6 +64,28 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
         }
 
+        /// <summary>The parts of the line where the run itself lies inside a host, ascending.</summary>
+        public List<(double From, double To, int Host)> InsideParts
+        {
+            get
+            {
+                var inside = new List<(double From, double To, int Host)>();
+                foreach (var part in Parts.Where(p => p.Inside))
+                {
+                    if (inside.Count > 0 && inside[inside.Count - 1] is var last && last.Host == part.Host && part.From <= last.To + Same)
+                    {
+                        inside[inside.Count - 1] = (last.From, part.To, part.Host);
+                    }
+                    else
+                    {
+                        inside.Add((part.From, part.To, part.Host));
+                    }
+                }
+
+                return inside;
+            }
+        }
+
         private List<Part> Parts => _parts ??= FindParts();
 
         /// <param name="host">A number for it; the answers name it.</param>

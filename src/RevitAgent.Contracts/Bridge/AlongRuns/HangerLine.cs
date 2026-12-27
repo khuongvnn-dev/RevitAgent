@@ -34,6 +34,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double Same = 1 / 304.8;
 
         private readonly List<(double From, double To)> _blocked = new List<(double From, double To)>();
+        private readonly List<(double From, double To)> _leftOut = new List<(double From, double To)>();
 
         private HangerLine(List<HangerRun> pieces)
         {
@@ -101,11 +102,61 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>A part of the line where no hanger may stand: inside a wall or a beam.</summary>
         public void Block(double from, double to) => _blocked.Add((Math.Min(from, to), Math.Max(from, to)));
 
-        public HangerRow Row(double spacing, double fromEnd, double fromFitting) =>
-            HangerRow.Along(Length, _blocked.Concat(Fittings.Select(f => (f.From - fromFitting, f.To + fromFitting))), spacing, fromEnd, fromFitting);
+        /// <summary>A part of the line that needs no hanger, because it lies in the ground or in a floor.</summary>
+        public void LeaveOut(double from, double to) => _leftOut.Add((Math.Max(0, Math.Min(from, to)), Math.Min(Length, Math.Max(from, to))));
+
+        /// <summary>The parts that have to hang, ascending: the whole line without what is left out.</summary>
+        public List<(double From, double To)> Hanging
+        {
+            get
+            {
+                var parts = new List<(double From, double To)>();
+                double at = 0;
+                foreach (var part in _leftOut.OrderBy(p => p.From))
+                {
+                    if (part.From > at + Same)
+                    {
+                        parts.Add((at, part.From));
+                    }
+
+                    at = Math.Max(at, part.To);
+                }
+
+                if (at < Length - Same || _leftOut.Count == 0)
+                {
+                    parts.Add((at, Length));
+                }
+
+                return parts;
+            }
+        }
+
+        public HangerRow Row(double spacing, double fromEnd, double fromFitting)
+        {
+            var blocked = BlockedFor(fromFitting).ToList();
+            return _leftOut.Count == 0 ? HangerRow.Along(Length, blocked, spacing, fromEnd, fromFitting) : HangerRow.Along(Hanging, blocked, spacing, fromEnd, fromFitting);
+        }
+
+        /// <summary>Whether the rule and the hosts allow a hanger at this place.</summary>
+        public bool CanStand(double at, double fromFitting) =>
+            at >= fromFitting && at <= Length - fromFitting && Hanging.Any(h => at >= h.From && at <= h.To) && !BlockedFor(fromFitting).Any(b => at > b.From + 1e-9 && at < b.To - 1e-9);
+
+        /// <summary>The longest part that has to hang and has no hanger.</summary>
+        /// <param name="places">Where hangers stand.</param>
+        public double LargestGap(IEnumerable<double> places)
+        {
+            var all = places.OrderBy(p => p).ToList();
+            return Hanging.Select(h =>
+            {
+                var stops = new[] { h.From }.Concat(all.Where(p => p > h.From && p < h.To)).Concat(new[] { h.To }).ToList();
+                return stops.Skip(1).Zip(stops, (b, a) => b - a).Max();
+            }).DefaultIfEmpty(0).Max();
+        }
 
         /// <summary>The middle of the longest part without a fitting, tap or host, and how long that part is; null when there is none.</summary>
-        public (double At, double Length)? LongestFree() => new HangerRow.FreeParts(0, Length, _blocked.Concat(Fittings)).Longest;
+        public (double At, double Length)? LongestFree() => new HangerRow.FreeParts(0, Length, _blocked.Concat(Fittings).Concat(_leftOut)).Longest;
+
+        private IEnumerable<(double From, double To)> BlockedFor(double fromFitting) => _blocked.Concat(Fittings.Select(f => (f.From - fromFitting, f.To + fromFitting)));
 
         private static bool GoesOn(HangerRun a, HangerRun b) =>
             Math.Abs(a.Size - b.Size) < UpToTable.Same
@@ -128,6 +179,15 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             LargestGap = stops.Skip(1).Zip(stops, (b, a) => b - a).Max();
             LargestSpacing = places.Count < 2 ? 0 : places.Skip(1).Zip(places, (b, a) => b - a).Max();
             IsWithin = places.Count > 0 && LargestGap <= spacing + Same;
+        }
+
+        private HangerRow(IReadOnlyList<(double Start, HangerRow Row)> parts)
+        {
+            Places = parts.SelectMany(p => p.Row.Places.Select(x => p.Start + x)).ToList();
+            Why = parts.Select(p => p.Row.Why).FirstOrDefault(w => w != null);
+            LargestGap = parts.Select(p => p.Row.LargestGap).DefaultIfEmpty(0).Max();
+            LargestSpacing = parts.Select(p => p.Row.LargestSpacing).DefaultIfEmpty(0).Max();
+            IsWithin = parts.All(p => p.Row.IsWithin);
         }
 
         /// <summary>Distances from the start of the line, ascending.</summary>
@@ -184,6 +244,14 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
             return Judged(best ?? Step(free, first, last, spacing), length, spacing);
         }
+
+        /// <summary>
+        /// The same for the parts of a line that have to hang, from its start. Each part has ends of its own; one that is shorter than twice
+        /// <paramref name="fromFitting"/> needs nothing, what it comes out of carries it.
+        /// </summary>
+        public static HangerRow Along(IEnumerable<(double From, double To)> parts, IReadOnlyList<(double From, double To)> blocked, double spacing, double fromEnd, double fromFitting) =>
+            new HangerRow(parts.Where(p => p.To - p.From >= 2 * fromFitting).Select(p => (p.From, Along(
+                p.To - p.From, blocked.Where(b => b.To > p.From && b.From < p.To).Select(b => (b.From - p.From, b.To - p.From)), spacing, fromEnd, fromFitting))).ToList());
 
         private static HangerRow Judged(List<double> places, double length, double spacing) => new HangerRow(
             places, length, spacing, Widest(places) > spacing + Same ? "fittings or hosts leave no free place within the spacing"

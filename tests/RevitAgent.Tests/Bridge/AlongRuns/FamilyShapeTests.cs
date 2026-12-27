@@ -369,7 +369,7 @@ public class FamilyShapeTests
     {
         Assert.Equal("has the hanger 7 already", HangerShape.Taken(7, false, true, null));
         Assert.Equal("has the stand-in 7 already", HangerShape.Taken(7, true, false, null));
-        Assert.Equal("has the stand-in 7 already: delete it and send this item again to put the family there", HangerShape.Taken(7, true, true, null));
+        Assert.Equal("has the stand-in 7 already: rule.replace true puts the family there", HangerShape.Taken(7, true, true, null));
         Assert.Equal("has the hanger 7 already, but its ring is too small", HangerShape.Taken(7, false, true, "its ring is too small"));
     }
 

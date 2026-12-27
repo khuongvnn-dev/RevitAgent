@@ -19,7 +19,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         private const double Millimeter = 1 / 304.8;
 
-        private static readonly string[] Keys = { "spacing", "from_end", "from_fitting", "reach", "params" };
+        private static readonly string[] Keys = { "spacing", "from_end", "from_fitting", "reach", "replace", "params" };
 
         private readonly UpToTable? _spacing;
 
@@ -34,6 +34,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             FromFitting = raw.Length("from_fitting") ?? 100 * Millimeter;
             FromEnd = raw.Length("from_end") ?? 300 * Millimeter;
             Reach = raw.Length("reach", positive: true) ?? 5000 * Millimeter;
+            Replace = raw.Flag("replace");
             Names = raw.Names(Meanings);
             Chosen = new[] { ("from_end", FromEnd), ("from_fitting", FromFitting) }.Where(d => !raw.Has(d.Item1)).ToList();
             if (FromEnd < FromFitting)
@@ -50,6 +51,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>How far above the run the structure is looked for.</summary>
         public double Reach { get; }
+
+        /// <summary>Hangers of another type on the runs are deleted and this type is put there.</summary>
+        public bool Replace { get; }
 
         public IReadOnlyDictionary<string, string> Names { get; }
 
