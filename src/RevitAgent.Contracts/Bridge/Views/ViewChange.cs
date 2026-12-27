@@ -147,7 +147,7 @@ namespace RevitAgent.Contracts.Bridge.Views
                     var numbers = BoxRequest.Numbers(point, feet);
                     if (numbers == null)
                     {
-                        problems.Add(what + "." + key + " must be [x, y] on the sheet");
+                        problems.Add(what + "." + key + " must be [x, y] on the sheet (at: the middle of a view, the top left corner of a schedule)");
                     }
                     else if (key == "at")
                     {
@@ -233,7 +233,7 @@ namespace RevitAgent.Contracts.Bridge.Views
             change.Views = ListOf(o["views"], textIsId: false) ?? new List<object>();
             if (change.Views.Count == 0)
             {
-                problems.Add(what + ".views must list names, sheet numbers or ids of views");
+                problems.Add(what + ".views must list names, sheet numbers or ids of views or view templates");
             }
 
             if (Keys.Skip(1).All(k => o[k] == null))
@@ -247,7 +247,7 @@ namespace RevitAgent.Contracts.Bridge.Views
             }
             else if (o["set"] != null)
             {
-                problems.Add(what + ".set must be an object {setting: value}");
+                problems.Add(what + ".set must be an object {setting: value}: scale, detail_level, visual_style, template, apply_template, underlay, scope_box, crop_visible, far_clip, name or a parameter of the view; the value none takes off a template, an underlay or a scope box");
             }
 
             if (o["crop"] is { } crop)
