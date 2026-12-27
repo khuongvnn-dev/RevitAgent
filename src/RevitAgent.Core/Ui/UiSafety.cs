@@ -57,16 +57,7 @@ public static partial class UiSafety
         DialogContent? content = null;
         if (!main)
         {
-            content = TryRead(op, w);
-            if (!content.Complete && w.IsModalDialog)
-            {
-                content = TryRead(op, w); // it may have been busy for a moment
-            }
-
-            var (labels, boxes) = DialogInspector.NativeMessages(w.Handle);
-            // The message of a warning that was expanded stands in the hidden dialog below it.
-            var hidden = Win32Windows.Describe(w.Handle) is { } window ? DialogInspector.TextsOfHiddenOwner(window) : [];
-            content = content.With([.. hidden, .. labels], boxes);
+            content = Read(op, w);
         }
 
         EnsureAllowed(w.Title, content, w.IsModalDialog);
@@ -157,11 +148,40 @@ public static partial class UiSafety
             new { window = w.Title, hwnd = w.HwndHex, blocker = blocker?.Title, blocker_hwnd = blocker?.HwndHex });
     }
 
-    private static DialogContent TryRead(UiOp op, TopLevelWindow w)
+    /// <summary>
+    /// What the dialog shows, by UI Automation and by its native controls. It may be busy for a moment, or be built or torn down just now, so
+    /// a modal one that did not come back completely, or whose controls were not the same afterwards, is read once more. If that is no better,
+    /// the answer is not <see cref="DialogContent.Complete"/>.
+    /// </summary>
+    private static DialogContent Read(UiOp op, TopLevelWindow w)
+    {
+        for (var last = !w.IsModalDialog; ; last = true)
+        {
+            var controls = Win32Windows.VisibleChildren(w.Handle);
+            var named = new HashSet<IntPtr>();
+            var seen = TryRead(op, w, named);
+            var native = DialogInspector.NativeMessages(w.Handle);
+            // The message of a warning that was expanded stands in the hidden dialog below it. UI Automation does not see that one.
+            var hidden = Win32Windows.Describe(w.Handle) is { } window ? DialogInspector.TextsOfHiddenOwner(window) : NativeTexts.None;
+            var missing = native.Unread.Where(u => !named.Contains(u.Window)).ToArray();
+            var content = seen.With(native.Labels, [.. native.Boxes, .. missing.Select(u => u.Box).OfType<DialogTextBox>()], !native.DrawsOwnTexts);
+            content = content with
+            {
+                Texts = [.. hidden.All, .. content.Texts],
+                Complete = content.Complete && missing.Length == 0 && controls.SequenceEqual(Win32Windows.VisibleChildren(w.Handle)),
+            };
+            if (last || (seen.Complete && hidden.Unread.Count == 0 && !content.HasUnreadMessage && (content.Complete || content.IsForm)))
+            {
+                return hidden.Unread.Count == 0 ? content : throw Refusal(w.Title, DialogSafetyVerdict.UnreadMessage);
+            }
+        }
+    }
+
+    private static DialogContent TryRead(UiOp op, TopLevelWindow w, HashSet<IntPtr> named)
     {
         try
         {
-            return Read(op, op.Core.FromHandle(w.Hwnd), ReadBudget);
+            return Read(op, op.Core.FromHandle(w.Hwnd), ReadBudget, named);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -173,13 +193,15 @@ public static partial class UiSafety
     /// The dialog's own words: names of Text and Button elements and what stands in text boxes, NOT the contents of lists, trees, combo
     /// boxes or grids. Data shown in a dialog (e.g. the category "Security Devices" in Revit's New Schedule list, a view named
     /// "Security Plan") is not a security prompt and must not make the dialog unusable (live finding 2026-11-20).
+    /// A dialog without any content is not complete: it is not there yet, or not any more.
     /// </summary>
-    private static DialogContent Read(UiOp op, IUIAutomationElement root, TimeSpan budget)
+    /// <param name="named">Gets the native controls whose text was read.</param>
+    private static DialogContent Read(UiOp op, IUIAutomationElement root, TimeSpan budget, HashSet<IntPtr> named)
     {
         var texts = new List<string>();
         var buttons = new List<string>();
         var textBoxes = new List<DialogTextBox>();
-        bool hasInput = false, hasComboBox = false, complete = true;
+        bool hasInput = false, hasComboBox = false, complete = true, empty = true;
         var walker = op.Core.Walker(false);
         var cr = op.Core.NewCacheRequest(new[]
         {
@@ -196,7 +218,8 @@ public static partial class UiSafety
         });
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var stack = new Stack<IUIAutomationElement>();
-        stack.Push(root.BuildUpdatedCache(cr));
+        root = root.BuildUpdatedCache(cr);
+        stack.Push(root);
         while (stack.Count > 0 && sw.Elapsed < budget)
         {
             op.Token.ThrowIfCancellationRequested();
@@ -211,6 +234,8 @@ public static partial class UiSafety
                     continue;
                 }
 
+                var name = (e.GetCachedPropertyValue(UIA_PropertyIds.UIA_NamePropertyId) as string)?.Trim() ?? string.Empty;
+                empty &= e == root || (name.Length == 0 && ct is ControlTypes.Pane or ControlTypes.Custom); // a bare frame says nothing
                 if (ct is ControlTypes.List or ControlTypes.Tree or ControlTypes.ComboBox or ControlTypes.DataGrid or ControlTypes.Table)
                 {
                     hasInput = true;
@@ -225,15 +250,20 @@ public static partial class UiSafety
 
                 if (IsTextBox(e, ct))
                 {
-                    textBoxes.Add(ReadTextBox(e, ct));
+                    var box = ReadTextBox(e, ct);
+                    textBoxes.Add(box);
+                    if (box.Text is not null)
+                    {
+                        named.Add(WindowOf(e));
+                    }
+
                     continue; // below it are only its own text and the parts of its scroll bar
                 }
 
-                if (ct is ControlTypes.Text or ControlTypes.Button &&
-                    e.GetCachedPropertyValue(UIA_PropertyIds.UIA_NamePropertyId) is string name &&
-                    name.Trim().Length > 0)
+                if (ct is ControlTypes.Text or ControlTypes.Button && name.Length > 0)
                 {
-                    (ct == ControlTypes.Text ? texts : buttons).Add(name.Trim());
+                    (ct == ControlTypes.Text ? texts : buttons).Add(name);
+                    named.Add(WindowOf(e));
                 }
 
                 if (ct == ControlTypes.Button)
@@ -254,8 +284,11 @@ public static partial class UiSafety
             }
         }
 
-        return new DialogContent(texts, buttons, hasInput, textBoxes, hasComboBox, complete && stack.Count == 0);
+        return new DialogContent(texts, buttons, hasInput, textBoxes, hasComboBox, complete && !empty && stack.Count == 0);
     }
+
+    /// <summary>The native window of an element, zero when it has none.</summary>
+    private static IntPtr WindowOf(IUIAutomationElement e) => e.GetCachedPropertyValue(UIA_PropertyIds.UIA_NativeWindowHandlePropertyId) is int handle ? new IntPtr(handle) : IntPtr.Zero;
 
     private const int MaxMessageChars = 32000;
 
@@ -275,14 +308,28 @@ public static partial class UiSafety
             return new DialogTextBox(ReadOnly: false, document, null);
         }
 
-        var hwnd = IsEditClass(e) && e.GetCachedPropertyValue(UIA_PropertyIds.UIA_NativeWindowHandlePropertyId) is int handle ? new IntPtr(handle) : IntPtr.Zero;
+        var hwnd = IsEditClass(e) ? WindowOf(e) : IntPtr.Zero;
         long? style = hwnd != IntPtr.Zero ? NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlStyle) : null;
         bool? value = e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsValuePatternAvailablePropertyId) is true
             ? e.GetCachedPropertyValue(UIA_PropertyIds.UIA_ValueIsReadOnlyPropertyId) as bool?
             : null;
         // Only for a box without a window of its own (WPF): enabled, but made so that it never gets the keyboard.
         var focusable = hwnd != IntPtr.Zero || e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsEnabledPropertyId) is not true || e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsKeyboardFocusablePropertyId) is not false;
-        var readOnly = DialogTextBox.IsReadOnly(document, value, style, value is null && style is null ? TryRead(e, IsReadOnlyText) : null, focusable);
+        bool? marked = null;
+        var silent = false;
+        if (value is null && style is null)
+        {
+            try
+            {
+                marked = IsReadOnlyText(e);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                silent = true; // it can be a message; taken for input, it would make the dialog a form and end the check of its texts
+            }
+        }
+
+        var readOnly = silent || DialogTextBox.IsReadOnly(document, value, style, marked, focusable);
         var text = readOnly ? TryRead(e, Text) ?? (hwnd != IntPtr.Zero ? Win32Windows.ReadText(hwnd, MaxMessageChars) : TryRead(e, Text)) : null; // one more try
         return new DialogTextBox(readOnly, document || (style & DialogTextBox.EsMultiline) is > 0, text);
     }
@@ -319,12 +366,14 @@ public static partial class UiSafety
     }
 
     /// <summary>
-    /// The rule for a dialog that was read (no UIA): throws PERMISSION_DENIED when it is forbidden, when a prompt has a message that could
-    /// not be read or did not come back completely, and when a modal prompt is in a UI language whose forbidden terms cannot be checked (a German "Immer laden").
+    /// The rule for a dialog that was read (no UIA): throws PERMISSION_DENIED when it is forbidden (said first: trying again does not help),
+    /// when a prompt has a message that could not be read or did not come back completely, and when a modal prompt is in a UI language whose
+    /// forbidden terms cannot be checked (a German "Immer laden").
     /// </summary>
     /// <param name="content">Null when the window was not read: then only the title counts.</param>
     public static void EnsureAllowed(string? title, DialogContent? content, bool modal)
     {
+        EnsureAllowed(title, content?.Checked);
         if (content is { HasUnreadMessage: true } || (modal && content is { Complete: false, IsForm: false }))
         {
             throw Refusal(title, DialogSafetyVerdict.UnreadMessage);
@@ -334,8 +383,6 @@ public static partial class UiSafety
         {
             throw Refusal(title, DialogSafetyVerdict.UnrecognizedLanguage);
         }
-
-        EnsureAllowed(title, content?.Checked);
     }
 
     /// <summary>Classification only (no UIA): throws PERMISSION_DENIED when the dialog is forbidden.</summary>

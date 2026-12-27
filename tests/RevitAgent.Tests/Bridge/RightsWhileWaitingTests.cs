@@ -205,8 +205,19 @@ public class RightsWhileWaitingTests
     {
         public BusyRevit()
         {
-            Server = new BridgeServerCore(PipeName, () => new NamedPipeServerStream(PipeName, PipeDirection.InOut, 8, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly), this, new NullBridgeLog());
+            var open = new ManualResetEventSlim();
+            Server = new BridgeServerCore(
+                PipeName,
+                () =>
+                {
+                    var pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 8, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    open.Set();
+                    return pipe;
+                },
+                this,
+                new NullBridgeLog());
             Server.Start();
+            open.Wait(Soon); // it opens its pipe on another thread; a call before that gets DEPENDENCY_FAILED: no Bridge in this Revit
         }
 
         public string PipeName { get; } = BridgeClientProtocolTests.NewPipeName();

@@ -135,9 +135,10 @@ public class DocOpenDialogWatchTests
         var dialog = new WindowInfo(0x5E, "Unresolved References", "#32770", true, true, false, false, 1, 400, 300, 0, 0);
         var readiness = new WatchOnlyReadiness(null) { Clears = progress, Blocker = new RawBlocker(dialog, BlockerKinds.Dialog) };
         var pipe = BridgeClientProtocolTests.NewPipeName();
+        var closed = new ManualResetEventSlim();
         var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) =>
         {
-            Thread.Sleep(TimeSpan.FromSeconds(9)); // Revit is inside OpenDocument
+            closed.Wait(TimeSpan.FromSeconds(progress ? 9 : 60)); // Revit is inside OpenDocument until somebody closes the question
             return "{\"id\":\"x\",\"ok\":true,\"result\":{\"opened\":true}}";
         });
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, configure: s => s.AddSingleton<IRevitReadiness>(readiness)
@@ -146,6 +147,7 @@ public class DocOpenDialogWatchTests
         var time = System.Diagnostics.Stopwatch.StartNew();
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(
             "doc_open", JsonSerializer.SerializeToElement(new { pid = Pid, path = Path.Combine(paths.RunsDir, "r1", "model.rvt") }), "t", CancellationToken.None);
+        closed.Set();
 
         if (progress)
         {
@@ -154,7 +156,7 @@ public class DocOpenDialogWatchTests
         }
 
         Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
-        Assert.InRange(time.Elapsed.TotalSeconds, 3, 8.5);
+        Assert.InRange(time.Elapsed.TotalSeconds, 3, 18); // about 6 s on a free PC: its patience, then up to 2 s to take the call back
         var text = Assert.IsType<TextContent>(r.Content[0]).Text;
         Assert.Contains("'Unresolved References'", text);
         Assert.Contains("call doc_open again", text);
