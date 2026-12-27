@@ -13,7 +13,12 @@ namespace RevitAgent.Bridge.Tools
     /// </summary>
     internal sealed class MepFront
     {
-        private readonly Dictionary<(long Type, string Group), (ElementId Part, Action GiveBack)> _first = new Dictionary<(long Type, string Group), (ElementId Part, Action GiveBack)>();
+        private readonly Dictionary<(long Type, string Group), (ElementId Part, Action GiveBack, Func<MepRoutingWord, double, List<FamilySymbol>> Own)> _first =
+            new Dictionary<(long Type, string Group), (ElementId Part, Action GiveBack, Func<MepRoutingWord, double, List<FamilySymbol>> Own)>();
+
+        /// <summary>What the own rules of a type have for a joint of this size, also while another fitting stands before them.</summary>
+        public List<FamilySymbol> Choices(MEPCurveType type, MepRoutingWord word, string group, double size) =>
+            (_first.TryGetValue((Ids.Of(type.Id), group), out var now) ? now.Own : MepCatalog.Written(type, group))(word, size);
 
         /// <summary>Puts a fitting first in these types. Not inside a sub-transaction that may be rolled back: this object would not know.</summary>
         public void Put(Document doc, IReadOnlyList<MEPCurveType> types, MepRoutingWord word, string group, FamilySymbol part)
@@ -34,9 +39,10 @@ namespace RevitAgent.Bridge.Tools
                         part.Activate();
                     }
 
+                    var own = MepCatalog.Written(type, group);
                     var giveBack = MepCatalog.PutFirst(type, word, group, part);
                     attempt.Commit();
-                    _first[key] = (part.Id, giveBack);
+                    _first[key] = (part.Id, giveBack, own);
                 }
             }
         }

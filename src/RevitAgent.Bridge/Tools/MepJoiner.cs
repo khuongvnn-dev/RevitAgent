@@ -37,6 +37,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The fittings that stand first in the types for the joints of this call.</summary>
         public MepFront Front { get; } = new MepFront();
 
+        /// <summary>How often the types of the parts stand in the model.</summary>
+        public PartsInUse Uses { get; } = new PartsInUse();
+
         /// <summary>The tees whose branch had to bend to one side without anything that tells which, each with the run on that side and the notes of its item.</summary>
         public List<(long Tee, long Run, List<string> Notes)> NoReason { get; } = new List<(long Tee, long Run, List<string> Notes)>();
 
@@ -156,15 +159,20 @@ namespace RevitAgent.Bridge.Tools
             var wanted = word != null && word.Word == WantedFor;
             var failed = new List<(string Name, string Reason)>();
             var bent = new List<(FamilySymbol? Part, int Failed)>(); // refused for the angle: a small one between the tee and a run is the last resort
+            var routed = wanted && Wanted.Count > 1 ? types.SelectMany(t => Choices(joint, t, word!)).ToList() : new List<FamilySymbol>();
             void Took(FamilySymbol? part)
             {
-                if (failed.Count > 0 && part != null && !wanted)
+                if (wanted)
+                {
+                    NamedParts.Tell(_item, Wanted, part!, routed);
+                }
+                else if (failed.Count > 0 && part != null)
                 {
                     _item.Notes.Add("took '" + Find.TypeName(part) + "' for the " + joint.Text(_units) + ": '" + failed[0].Name + "', which type '" + type!.Name + "' has before it, did not fit: " + MepRouting.Tried(failed) + ".");
                 }
             }
 
-            foreach (var part in Candidates(joint, type, word, wanted))
+            foreach (var part in wanted ? NamedParts.InTurn(_item, Wanted, routed, Sizes(joint).Max()) : Candidates(joint, type, word))
             {
                 _refused = false;
                 var reason = Prefer(joint, types, word, part) ?? Try(joint, () => Apply(joint, part));
@@ -210,27 +218,17 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>What to try in turn; null leaves the choice to Revit. Read only as far as something fails.</summary>
-        private IEnumerable<FamilySymbol?> Candidates(MepJoint joint, MEPCurveType? type, MepRoutingWord? word, bool wanted)
+        private IEnumerable<FamilySymbol?> Candidates(MepJoint joint, MEPCurveType? type, MepRoutingWord? word)
         {
-            if (wanted)
+            yield return null;
+            foreach (var part in type == null || word == null ? new List<FamilySymbol>() : Choices(joint, type, word).Skip(1))
             {
-                return Wanted;
+                yield return part;
             }
-
-            IEnumerable<FamilySymbol?> Others()
-            {
-                yield return null;
-                foreach (var part in type == null || word == null ? new List<FamilySymbol>() : Choices(joint, type, word).Skip(1))
-                {
-                    yield return part;
-                }
-            }
-
-            return Others();
         }
 
         private List<FamilySymbol> Choices(MepJoint joint, MEPCurveType type, MepRoutingWord word) =>
-            MepCatalog.Choices(type, word, MepRouting.Group(word, joint.Ends.Select(e => e.Profile.Shape)), Sizes(joint).Max());
+            _item.Pieces.Front.Choices(type, word, MepRouting.Group(word, joint.Ends.Select(e => e.Profile.Shape)), Sizes(joint).Max());
 
         private string FirstName(MepJoint joint, MEPCurveType? type, MepRoutingWord? word) =>
             type == null || word == null || Choices(joint, type, word).FirstOrDefault() is not { } first ? joint.Fitting : Find.TypeName(first);
