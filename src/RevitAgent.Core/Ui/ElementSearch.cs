@@ -21,6 +21,7 @@ public sealed class SearchResult
 /// Selector search over a subtree : cached depth-first walk in document order instead of
 /// one unbounded FindAll, so it can stop at a time budget, skip offscreen subtrees, defer slow subtrees and return
 /// as soon as enough onscreen matches are found. Results: onscreen matches first, then offscreen, each in document order.
+/// With ribbonFirst (Revit's main window) the walk begins with the ribbon and leaves the docked panes to the end.
 /// </summary>
 public static class ElementSearch
 {
@@ -35,8 +36,14 @@ public static class ElementSearch
         TimeSpan budget,
         CancellationToken cancellationToken,
         bool includeOffscreen = false,
-        bool raw = false)
+        bool raw = false,
+        bool ribbonFirst = false)
     {
+        if (ribbonFirst && !raw && !selector.FromEnd)
+        {
+            return FindInRevit(core, root, selector, need, budget, includeOffscreen, cancellationToken);
+        }
+
         var result = new SearchResult();
         var walker = core.Walker(raw);
         var cr = core.NewCacheRequest(UiaCore.SearchProperties);
@@ -128,6 +135,86 @@ public static class ElementSearch
         result.Matches.AddRange(on);
         result.Matches.AddRange(off);
         return result;
+    }
+
+    /// <summary>
+    /// The search in Revit's main window (<see cref="RevitWindowWalk{T}"/>). The first match it returns when it stops early is the first
+    /// that was found, not always the first of the window: a selector with an index is for the other search.
+    /// </summary>
+    private static SearchResult FindInRevit(UiaCore core, IUIAutomationElement root, Selector selector, int need, TimeSpan budget, bool includeOffscreen, CancellationToken cancellationToken)
+    {
+        var walker = core.Walker(raw: false);
+        var cr = core.NewCacheRequest(UiaCore.SearchProperties.Append(UIA_PropertyIds.UIA_ExpandCollapseExpandCollapseStatePropertyId));
+        var sw = Stopwatch.StartNew();
+        var on = new List<WalkNode<IUIAutomationElement>>();
+        var off = new List<WalkNode<IUIAutomationElement>>();
+        var walk = new RevitWindowWalk<IUIAutomationElement>(
+            root.BuildUpdatedCache(cr), Facts, e => (Children(walker, e, cr, out var complete), complete), e => Whole(walker, e, cr), _ => null, () => sw.Elapsed)
+        {
+            Budget = budget,
+            Everything = true,
+            IncludeOffscreen = includeOffscreen,
+            MaxVisited = MaxVisited,
+        };
+        walk.Run(
+            n =>
+            {
+                var f = n.Facts;
+                if (selector.Matches(f.Id, f.Name, f.ClassName, ControlTypes.Id(f.Type) ?? 0))
+                {
+                    (f.Offscreen ? off : on).Add(n);
+                }
+
+                return on.Count >= need;
+            },
+            cancellationToken);
+
+        var result = new SearchResult { Visited = walk.Visited, ElapsedMs = sw.ElapsedMilliseconds };
+        if (walk.TimedOut)
+        {
+            result.Stopped = walk.Visited >= MaxVisited ? $"{MaxVisited}-element budget" : $"{budget.TotalSeconds:0.#}s time budget";
+        }
+
+        result.Matches.AddRange(on.Concat(off).OrderBy(n => n.Facts.Offscreen).ThenBy(n => n.Path, RevitWindowWalk<IUIAutomationElement>.ByPath).Select(n => n.Item));
+        return result;
+
+        static WalkFacts Facts(IUIAutomationElement e)
+        {
+            try
+            {
+                string S(int id) => e.GetCachedPropertyValue(id) as string ?? string.Empty;
+                return new WalkFacts(
+                    ControlTypes.Name(e.GetCachedPropertyValue(UIA_PropertyIds.UIA_ControlTypePropertyId) is int type ? type : 0),
+                    S(UIA_PropertyIds.UIA_AutomationIdPropertyId), S(UIA_PropertyIds.UIA_NamePropertyId), S(UIA_PropertyIds.UIA_ClassNamePropertyId),
+                    e.GetCachedPropertyValue(UIA_PropertyIds.UIA_IsOffscreenPropertyId) is true,
+                    e.GetCachedPropertyValue(UIA_PropertyIds.UIA_ExpandCollapseExpandCollapseStatePropertyId) is 1 or 2);
+            }
+            catch (COMException)
+            {
+                return new WalkFacts("Unknown", string.Empty, string.Empty, Offscreen: true); // gone meanwhile
+            }
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="top"/> with all that is in it, in one cross-process round trip. Only for branches that are known to be small: Revit
+    /// answers nothing else meanwhile. Null when the application refuses, or takes longer than the time limit of one call.
+    /// </summary>
+    internal static WalkBranch<IUIAutomationElement>? Whole(IUIAutomationTreeWalker walker, IUIAutomationElement top, IUIAutomationCacheRequest cr)
+    {
+        try
+        {
+            var all = cr.Clone();
+            all.TreeScope = TreeScope.TreeScope_Subtree;
+            all.TreeFilter = walker.condition;
+            return Branch(top.BuildUpdatedCache(all));
+        }
+        catch (COMException)
+        {
+            return null;
+        }
+
+        static WalkBranch<IUIAutomationElement> Branch(IUIAutomationElement e) => new(e, TreeSnapshot.CachedChildren(e).ConvertAll(Branch));
     }
 
     internal static List<IUIAutomationElement> Children(IUIAutomationTreeWalker walker, IUIAutomationElement parent, IUIAutomationCacheRequest cr) =>

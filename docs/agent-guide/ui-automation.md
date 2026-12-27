@@ -82,6 +82,12 @@ Actions in parentheses: `invoke`, `toggle`, `expand`, `select`, `type`, `range`,
 Default: interactive elements (and trees, grids, tables and lists that scroll or have an id or name), 400 nodes, depth 25; the JSON header lists `also_open` windows of the
 same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a window is large.
 
+**The main window of Revit** has its own order, because each question to a busy Revit takes 0.2 to 0.4 s: first the tabs of the ribbon,
+then the panels of the active tab, then the rest for at most 12 s. The header says `ribbon {tabs, active}`. Pictures and texts inside
+buttons are left away. Docked panes (Properties, Project Browser, panes of add-ins), trees, tables and lists can be huge: each gets one
+line with `- not read`, and `left_out` lists them; `ui_snapshot ref=…` reads one. `interactive_only=false` reads them too, at the end.
+`id=…` without `index`, and `ui_find`, search the window in the same order.
+
 ## 5. Tools
 
 | Tool | Permission | What it does |
@@ -95,7 +101,7 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 | `ui_wait` | Read | Window appears / gone, element appears / gone / enabled; `TIMEOUT` error with the last state. |
 | `ui_expect` | Read | Retrying assertion → `{pass, message, actual, target}`; `is` (exists, gone, enabled, disabled, visible, hidden, focused, checked, unchecked, mixed, selected, expanded, collapsed), `text` (+`exact`), `match` (regex), `count`. |
 | `ui_click` | Interact | Pattern first: Invoke → Toggle → SelectionItem → ExpandCollapse → default action; then a real mouse click. `button=right`, `double=true`, `mouse=true` force the mouse. `x`,`y` without ref/selector = window-relative pixels (canvas). |
-| `ui_type` | Interact | Value pattern (`append`, `verify`); `keyboard=true` real Unicode keystrokes after Ctrl+A; `clear=true` empties the field first (alone: only empties it; needs a target); no target = focused element. Refuses password fields. |
+| `ui_type` | Interact | Value pattern (`append`, `verify`); `keyboard=true` real Unicode keystrokes after Ctrl+A; `clear=true` empties the field first (alone: only empties it; needs a target); no target = focused element. In the file name box of a file dialog it types with keys by itself (`note` says so): the dialog ignores a value that is only set. Refuses password fields. |
 | `ui_select` | Interact | `item` (name: exact, then contains) or `index` inside a combo/list/tab/tree (expands and collapses combos); no item = select the target itself (a ribbon tab). |
 | `ui_toggle` | Interact | `state=on/off` (idempotent) or flip. |
 | `ui_expand` | Interact | Expand / `collapse=true`. |
@@ -266,4 +272,4 @@ localized equivalents included). An unknown `action` is a validation error. Warn
 - Applications running elevated cannot be automated from a non-elevated gateway (UIPI).
 - Owner-drawn / DirectX surfaces (Revit canvas) have no tree: screenshot + coordinates only.
 - Virtualized lists/grids expose only realized items: scroll, then read again.
-- UIA calls are cross-process; a full Revit main-window snapshot can take seconds — snapshot subtrees.
+- UIA calls are cross-process: 5 ms each in an idle Revit, 200 to 400 ms in a busy one. A snapshot of its main window then takes 10 to 20 s; an add-in window or a subtree takes less.
