@@ -35,6 +35,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public (P3 A, P3 B, P3 C) Triangle(int i) => (_points[_triangles[i].A], _points[_triangles[i].B], _points[_triangles[i].C]);
 
+        /// <summary>The same surface at another place.</summary>
+        public TriMesh Moved(P3 by)
+        {
+            var moved = new TriMesh { IsPartial = IsPartial };
+            moved.Add(_points.ConvertAll(p => p + by), _triangles);
+            return moved;
+        }
+
         /// <summary>The numbers of the points of a triangle, to add it to another mesh.</summary>
         public (int A, int B, int C) Corners(int i) => _triangles[i];
 

@@ -54,6 +54,16 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                     + (canReplace ? ". rule.replace true deletes these hangers and puts the new type there." : ".");
         }
 
+        /// <summary>Why a hanger still stands where it reaches into something. Only a search that failed may say that there is no other place.</summary>
+        /// <param name="besideSame">The search failed for another hanger of the run because of the same element, and was not repeated.</param>
+        /// <param name="chain">It is the one hanger of a chain of short pieces.</param>
+        public static string WhyStill(bool moved, bool searched, bool besideSame, bool chain) =>
+            searched ? "no other place on the run is clear and keeps the spacing"
+            : besideSame ? "not moved: another hanger of this run found no clear place beside the same element"
+            : moved ? "it was moved along the run and still reaches into it"
+            : chain ? "not moved: it is the one hanger of a chain of short pieces"
+            : "not moved: no other place was looked for";
+
         /// <summary>Like "ids 1, 2, 3 (+68 more)".</summary>
         public static string Ids(IEnumerable<long> ids)
         {
