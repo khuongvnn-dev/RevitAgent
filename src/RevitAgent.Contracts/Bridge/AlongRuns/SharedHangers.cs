@@ -28,7 +28,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             // Heights are compared in the middle of the stretch along which all of them lie side by side, because runs may have a fall.
             var ends = runs.Select(r => new[] { r.Body.From, r.Body.To }.Select(p => (p - first.From).Dot(along)).OrderBy(d => d).ToList()).ToList();
             var at = first.From + (along * ((ends.Max(e => e[0]) + ends.Min(e => e[1])) / 2));
-            var heights = runs.Select(r => UnderAt(r.Body, at)).ToList();
+            var heights = runs.Select(r => HangerShape.UnderAt(r.Body, at)).ToList();
             Step = heights.Max() - heights.Min();
         }
 
@@ -71,17 +71,11 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return groups.Select(g => new SharedHangers(g.Values.OrderBy(r => r.Id).ToList())).ToList();
         }
 
-        public string Text(CheckUnit unit) =>
+        /// <param name="why">Why the tool places no shared hanger there, and what helps.</param>
+        public string Text(CheckUnit unit, string why) =>
             "the runs " + string.Join(", ", Runs) + " lie side by side with " + (Clear > 0 ? "only " + unit.Text(Clear) : "nothing") + " between them, so hangers of their own do not fit there. They need shared hangers at least "
             + unit.Text(Width) + " wide, with their middle between the outer runs"
             + (Step > SameHeight ? "; the undersides of the runs differ by " + unit.Text(Step) + ", so the higher one needs a packer" : string.Empty)
-            + ". This tool makes none: place them with kind family_instance and delete the hangers that hit.";
-
-        private static double UnderAt(RunBody run, P3 p)
-        {
-            var level = new P3(run.Along.X, run.Along.Y, 0);
-            var share = level.Dot(level) < 1e-9 ? 0 : new P3(p.X - run.From.X, p.Y - run.From.Y, 0).Dot(level) / level.Dot(level);
-            return run.From.Z + (run.Along.Z * share) - HangerShape.Below(run);
-        }
+            + ". " + why;
     }
 }

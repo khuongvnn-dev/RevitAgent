@@ -19,7 +19,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         private const double Millimeter = 1 / 304.8;
 
-        private static readonly string[] Keys = { "spacing", "from_end", "from_fitting", "reach", "replace", "params" };
+        private static readonly string[] Keys = { "spacing", "from_end", "from_fitting", "reach", "replace", "shared", "params" };
 
         private readonly UpToTable? _spacing;
 
@@ -35,6 +35,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             FromEnd = raw.Length("from_end") ?? 300 * Millimeter;
             Reach = raw.Length("reach", positive: true) ?? 5000 * Millimeter;
             Replace = raw.Flag("replace");
+            Shared = raw.IsNumber("shared") ? raw.Length("shared", positive: true) : !raw.Has("shared") ? null : raw.Flag("shared") ? SharedRuns.Near : 0;
             Names = raw.Names(Meanings);
             Chosen = new[] { ("from_end", FromEnd), ("from_fitting", FromFitting) }.Where(d => !raw.Has(d.Item1)).ToList();
             if (FromEnd < FromFitting)
@@ -54,6 +55,12 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>Hangers of another type on the runs are deleted and this type is put there.</summary>
         public bool Replace { get; }
+
+        /// <summary>
+        /// The largest free distance between runs side by side that hang from one hanger; 0 for never. Null when the caller says nothing: then only
+        /// those share one that have no room for hangers of their own.
+        /// </summary>
+        public double? Shared { get; }
 
         public IReadOnlyDictionary<string, string> Names { get; }
 

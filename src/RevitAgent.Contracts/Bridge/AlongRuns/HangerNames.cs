@@ -65,13 +65,19 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             : null;
 
         /// <summary>What a stand-in keeps of its level and run: Revit has no level for such an element. Unique ids, which stay when ids are given anew.</summary>
-        public static string Mark(string level, string run) => Data + "|level=" + level + "|run=" + run;
+        /// <param name="type">The family type it stands for, when that was asked for and is too narrow; null when a stand-in was asked for.</param>
+        public static string Mark(string level, string run, string? type = null) => Data + "|level=" + level + "|run=" + run + (type == null ? string.Empty : "|for=" + type);
 
         /// <summary>The unique id of the level in <see cref="Mark"/>; null for anything else.</summary>
-        public static string? LevelIn(string? application, string? data)
+        public static string? LevelIn(string? application, string? data) => PartIn(application, data, "level=");
+
+        /// <summary>The unique id of the type that a stand-in stands for; null for one that was asked for, and for anything else.</summary>
+        public static string? TypeIn(string? application, string? data) => PartIn(application, data, "for=");
+
+        private static string? PartIn(string? application, string? data, string key)
         {
             var parts = application == Application ? data?.Split('|') : null;
-            return parts?[0] == Data ? parts.Where(p => p.StartsWith("level=", StringComparison.Ordinal)).Select(p => p.Substring(6)).FirstOrDefault(p => p.Length > 0) : null;
+            return parts?[0] == Data ? parts.Where(p => p.StartsWith(key, StringComparison.Ordinal)).Select(p => p.Substring(key.Length)).FirstOrDefault(p => p.Length > 0) : null;
         }
 
         /// <summary>A steel among the materials of the model by its name, galvanized first; null when no name says so.</summary>

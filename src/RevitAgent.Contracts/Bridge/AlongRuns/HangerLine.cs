@@ -36,7 +36,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private readonly List<(double From, double To)> _blocked = new List<(double From, double To)>();
         private readonly List<(double From, double To)> _leftOut = new List<(double From, double To)>();
 
-        private HangerLine(List<HangerRun> pieces)
+        private HangerLine(List<HangerRun> pieces, bool hasFittings = true)
         {
             var first = pieces[0].Body;
             Along = first.Along;
@@ -44,7 +44,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             From = first.From + (Along * (ends[0] - first.From).Dot(Along));
             Length = (ends[ends.Count - 1] - From).Dot(Along);
             Pieces = pieces.OrderBy(p => Math.Min(At(p.Body.From), At(p.Body.To))).ToList();
-            for (var i = 1; i < Pieces.Count; i++)
+            for (var i = 1; hasFittings && i < Pieces.Count; i++)
             {
                 var (end, start) = (Pieces.Take(i).Max(p => Math.Max(At(p.Body.From), At(p.Body.To))), Math.Min(At(Pieces[i].Body.From), At(Pieces[i].Body.To)));
                 Fittings.Add((Math.Min(end, start), Math.Max(end, start)));
@@ -89,6 +89,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
             return lines;
         }
+
+        /// <summary>One line through pieces that follow each other on one axis without a fitting between them.</summary>
+        internal static HangerLine Through(IEnumerable<HangerRun> pieces) => new HangerLine(pieces.ToList(), hasFittings: false);
 
         /// <summary>How far <paramref name="p"/> is along the line.</summary>
         public double At(P3 p) => (p - From).Dot(Along);
@@ -137,6 +140,11 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return _leftOut.Count == 0 ? HangerRow.Along(Length, blocked, spacing, fromEnd, fromFitting) : HangerRow.Along(Hanging, blocked, spacing, fromEnd, fromFitting);
         }
 
+        /// <summary>The same for a line that hangers shared with other runs carry in part: only what lies between them and the ends gets hangers of its own.</summary>
+        /// <param name="shared">Where the shared hangers stand. The part in which they do is blocked.</param>
+        public HangerRow RowBeside(IEnumerable<double> shared, double spacing, double fromEnd, double fromFitting) =>
+            HangerRow.Beside(Hanging, BlockedFor(fromFitting).ToList(), shared.ToList(), spacing, fromEnd, fromFitting);
+
         /// <summary>Whether the rule and the hosts allow a hanger at this place.</summary>
         public bool CanStand(double at, double fromFitting) =>
             at >= fromFitting && at <= Length - fromFitting && Hanging.Any(h => at >= h.From && at <= h.To) && !BlockedFor(fromFitting).Any(b => at > b.From + 1e-9 && at < b.To - 1e-9);
@@ -156,7 +164,8 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>The middle of the longest part without a fitting, tap or host, and how long that part is; null when there is none.</summary>
         public (double At, double Length)? LongestFree() => new HangerRow.FreeParts(0, Length, _blocked.Concat(Fittings).Concat(_leftOut)).Longest;
 
-        private IEnumerable<(double From, double To)> BlockedFor(double fromFitting) => _blocked.Concat(Fittings.Select(f => (f.From - fromFitting, f.To + fromFitting)));
+        /// <summary>Where no hanger may stand, with the distance to fittings.</summary>
+        internal IEnumerable<(double From, double To)> BlockedFor(double fromFitting) => _blocked.Concat(Fittings.Select(f => (f.From - fromFitting, f.To + fromFitting)));
 
         private static bool GoesOn(HangerRun a, HangerRun b) =>
             Math.Abs(a.Size - b.Size) < UpToTable.Same
@@ -170,6 +179,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     public sealed class HangerRow
     {
         private const double Same = 0.5 / 304.8;
+        private const double Apart = 100 / 304.8; // two hangers closer than this are one too many
 
         private HangerRow(List<double> places, double length, double spacing, string? why)
         {
@@ -188,6 +198,22 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             LargestGap = parts.Select(p => p.Row.LargestGap).DefaultIfEmpty(0).Max();
             LargestSpacing = parts.Select(p => p.Row.LargestSpacing).DefaultIfEmpty(0).Max();
             IsWithin = parts.All(p => p.Row.IsWithin);
+        }
+
+        /// <param name="shared">The hangers of other rows that carry this line too.</param>
+        private HangerRow(List<double> places, IReadOnlyCollection<double> shared, IReadOnlyList<(double From, double To)> parts, double spacing)
+        {
+            Places = places;
+            foreach (var part in parts)
+            {
+                var stops = places.Concat(shared).Where(p => p >= part.From && p <= part.To).OrderBy(p => p).ToList();
+                var ends = new[] { part.From }.Concat(stops).Concat(new[] { part.To }).ToList();
+                LargestGap = Math.Max(LargestGap, ends.Skip(1).Zip(ends, (b, a) => b - a).Max());
+                LargestSpacing = Math.Max(LargestSpacing, Widest(stops));
+            }
+
+            IsWithin = LargestGap <= spacing + Same;
+            Why = IsWithin ? null : "fittings or hosts leave no free place within the spacing";
         }
 
         /// <summary>Distances from the start of the line, ascending.</summary>
@@ -242,7 +268,105 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 }
             }
 
-            return Judged(best ?? Step(free, first, last, spacing), length, spacing);
+            return Judged(Thin(best ?? Step(free, first, last, spacing), free, length, spacing, fromEnd), length, spacing);
+        }
+
+        /// <summary>
+        /// Places for the parts of a line that shared hangers do not carry. They count as hangers of the line: from an end to the first of them, and
+        /// from one to the next, the rule is kept with as few of its own as possible.
+        /// </summary>
+        /// <param name="blocked">The parts with shared hangers too.</param>
+        internal static HangerRow Beside(
+            IReadOnlyList<(double From, double To)> parts, IReadOnlyList<(double From, double To)> blocked, IReadOnlyCollection<double> shared, double spacing, double fromEnd, double fromFitting)
+        {
+            var places = new List<double>();
+            var hanging = parts.Where(p => p.To - p.From >= 2 * fromFitting).ToList();
+            foreach (var (from, to) in hanging)
+            {
+                var stops = shared.Where(s => s >= from && s <= to).OrderBy(s => s).ToList();
+                if (stops.Count == 0)
+                {
+                    places.AddRange(Along(to - from, blocked.Where(b => b.To > from && b.From < to).Select(b => (b.From - from, b.To - from)), spacing, fromEnd, fromFitting).Places.Select(p => from + p));
+                    continue;
+                }
+
+                places.AddRange(FromEnd(from, stops[0]));
+                for (var i = 1; i < stops.Count; i++)
+                {
+                    places.AddRange(Between(stops[i - 1], stops[i]));
+                }
+
+                places.AddRange(FromEnd(to, stops[stops.Count - 1]));
+            }
+
+            return new HangerRow(places.OrderBy(p => p).ToList(), shared, hanging, spacing);
+
+            // From an end of the line to the first shared hanger.
+            IEnumerable<double> FromEnd(double end, double stop)
+            {
+                var (length, way) = (Math.Abs(stop - end), stop >= end ? 1 : -1);
+                var isEnough = length <= (spacing / 2) + Same;
+                var free = new FreeParts(fromFitting, length, blocked.Select(b => ((b.From - end) * way, (b.To - end) * way)).Select(b => (From: Math.Min(b.Item1, b.Item2), To: Math.Max(b.Item1, b.Item2))).Where(b => b.To > 0 && b.From < length));
+                if ((isEnough && length <= 2 * fromEnd) || free.IsEmpty)
+                {
+                    return new double[0];
+                }
+
+                var first = free.Nearest(fromEnd);
+                var own = end + (way * first);
+                return isEnough && length - first < Math.Max(fromEnd, Apart) ? new double[0] : new[] { own }.Concat(Between(Math.Min(own, stop), Math.Max(own, stop)));
+            }
+
+            IEnumerable<double> Between(double from, double to)
+            {
+                if (to - from <= spacing + Same)
+                {
+                    return new double[0];
+                }
+
+                var free = new FreeParts(from, to, blocked.Where(b => b.To > from && b.From < to));
+                if (free.IsEmpty)
+                {
+                    return new double[0];
+                }
+
+                var least = (int)Math.Ceiling((to - from - Same) / spacing);
+                for (var n = least; n <= least + 2; n++)
+                {
+                    var tried = Enumerable.Range(1, n - 1).Select(i => free.Nearest(from + ((to - from) * i / n))).Distinct().OrderBy(p => p).ToList();
+                    if (Widest(new[] { from }.Concat(tried).Concat(new[] { to }).ToList()) <= spacing + Same)
+                    {
+                        return tried;
+                    }
+                }
+
+                return Step(free, from, to, spacing).Where(p => p > from + Same && p < to - Same && free.Contains(p));
+            }
+        }
+
+        /// <summary>
+        /// Two hangers that a wall or a fitting pushed towards each other, closer than an end is from its first hanger, or two on a line that is
+        /// hardly longer than one needs: one between them does, when the spacing is kept and no end hangs out farther than half of it.
+        /// </summary>
+        private static List<double> Thin(List<double> places, FreeParts free, double length, double spacing, double fromEnd)
+        {
+            for (var i = 0; i + 1 < places.Count; i++)
+            {
+                var (a, b) = (places[i], places[i + 1]);
+                if (b - a >= (free.IsPushed(a) || free.IsPushed(b) ? Math.Max(Apart, fromEnd) : Apart) - Same)
+                {
+                    continue;
+                }
+
+                var one = free.Nearest((a + b) / 2);
+                if ((i == 0 ? one <= (spacing / 2) + Same : one - places[i - 1] <= spacing + Same) && (i + 2 == places.Count ? length - one <= (spacing / 2) + Same : places[i + 2] - one <= spacing + Same))
+                {
+                    places = places.Take(i).Concat(new[] { one }).Concat(places.Skip(i + 2)).ToList();
+                    i--;
+                }
+            }
+
+            return places;
         }
 
         /// <summary>
@@ -278,9 +402,12 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         internal sealed class FreeParts
         {
             private readonly List<(double From, double To)> _parts = new List<(double From, double To)>();
+            private readonly double _from;
+            private readonly double _to;
 
             public FreeParts(double from, double to, IEnumerable<(double From, double To)> blocked)
             {
+                (_from, _to) = (from, to);
                 var at = from;
                 foreach (var b in blocked.OrderBy(b => b.From))
                 {
@@ -302,6 +429,11 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
             public (double At, double Length)? Longest =>
                 _parts.OrderByDescending(p => p.To - p.From).Select(p => ((double At, double Length)?)((p.From + p.To) / 2, p.To - p.From)).FirstOrDefault();
+
+            public bool Contains(double at) => _parts.Any(p => at >= p.From - 1e-9 && at <= p.To + 1e-9);
+
+            /// <summary>The place is at the edge of something that is blocked, so it is not the one that was wanted.</summary>
+            public bool IsPushed(double at) => _parts.Any(p => (Math.Abs(p.From - at) < 1e-9 && p.From > _from + 1e-9) || (Math.Abs(p.To - at) < 1e-9 && p.To < _to - 1e-9));
 
             public double Nearest(double at) => _parts.Select(p => Math.Max(p.From, Math.Min(p.To, at))).OrderBy(p => Math.Abs(p - at)).First();
 

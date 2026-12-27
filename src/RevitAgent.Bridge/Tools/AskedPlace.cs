@@ -61,6 +61,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The distribution system of the kind distribution_system, new or found.</summary>
         public ElementId? Supply { get; set; }
 
+        /// <summary>New hangers that several runs share: the ids of the runs, and of those that were measured to lie on it.</summary>
+        public List<(ElementId Hanger, List<long> Runs, List<long> Held)> Carried { get; } = new List<(ElementId Hanger, List<long> Runs, List<long> Held)>();
+
         /// <summary>New hangers without a solid, so nobody knows what they reach into.</summary>
         public HashSet<ElementId> NotCompared { get; } = new HashSet<ElementId>();
 

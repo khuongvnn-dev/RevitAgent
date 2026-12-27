@@ -67,7 +67,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The values of <c>set</c> as they were written, with the element each went to.</summary>
         public List<(ElementId Id, AskedValue Value)> Values { get; } = new List<(ElementId Id, AskedValue Value)>();
 
-        /// <summary>The faces read for this item; a check gives one for all its items.</summary>
+        /// <summary>The faces read for this item; a check and a call that creates give one for all their items.</summary>
         public HostFaces Faces { get; set; } = new HostFaces();
 
         /// <summary>The numbers of the whole call that came without a unit.</summary>
@@ -238,8 +238,14 @@ namespace RevitAgent.Bridge.Tools
             var created = new List<Made>();
             var neighbours = Neighbours.OfItems(doc, items, unit);
             var bare = new BareNumbers(takesUnits: true);
+            var faces = new HostFaces();
             var (starts, pieces, sides) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces(MepFlowReader.Before(ctx, doc, items)), WallSides.OfCall(ctx, doc, unit, items));
-            void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces, sides);
+            void Step(int n)
+            {
+                faces.Forget(); // each step is a transaction of its own
+                CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces, sides, faces);
+            }
+
             void Then(ModelEdit.FailureCollector failures)
             {
                 for (var n = 1; n < starts.Count; n++)
@@ -288,7 +294,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The items from <paramref name="from"/> up to but not including <paramref name="to"/>: all of them, or one of the <see cref="RoomSteps"/>.</summary>
-        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, int from, int to, List<Made> created, BareNumbers bare, MepPieces pieces, WallSides sides)
+        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, int from, int to, List<Made> created, BareNumbers bare, MepPieces pieces, WallSides sides, HostFaces faces)
         {
             var errors = new List<string>();
             var hint = string.Empty;
@@ -300,7 +306,7 @@ namespace RevitAgent.Bridge.Tools
                 try
                 {
                     var raw = items[i] as WireObject ?? throw ToolArgs.Invalid("must be an object with 'kind'.");
-                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces, Bare = bare, Outside = () => sides.Of(index) };
+                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces, Bare = bare, Faces = faces, Outside = () => sides.Of(index) };
                     kind = item.ReqStr("kind").ToLowerInvariant();
                     if (!Kinds.TryGetValue(kind, out var handler))
                     {

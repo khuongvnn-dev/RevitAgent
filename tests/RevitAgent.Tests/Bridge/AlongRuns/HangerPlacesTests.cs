@@ -339,8 +339,9 @@ public class HangerPlacesTests
         Assert.Equal(605, group.Width / Mm, 3); // from -55 to 450, and 50 on each side
         Assert.Equal(85, group.Clear / Mm, 3);
         Assert.Equal(28, group.Step / Mm, 3); // undersides at -27, -22 and -50
-        Assert.StartsWith("the runs 1, 2, 3 lie side by side with only 85 mm between them", group.Text(Unit));
-        Assert.Contains("at least 605 mm wide", group.Text(Unit));
+        Assert.StartsWith("the runs 1, 2, 3 lie side by side with only 85 mm between them", group.Text(Unit, "Why."));
+        Assert.Contains("at least 605 mm wide", group.Text(Unit, "Why."));
+        Assert.EndsWith(". Why.", group.Text(Unit, "Why."));
         Assert.Empty(SharedHangers.Of([(a, crossing)]));
         Assert.Empty(SharedHangers.Of([(a, Run(5, Duct(P(0, 40, 300), P(5000, 40, 300), 400, 100)))])); // one above the other
     }
@@ -441,6 +442,10 @@ public class HangerPlacesTests
     [Fact]
     public void AStandIn_KeepsItsLevel()
     {
+        var narrow = HangerNames.Mark("level-1", "run-1", "type-1"); // for a type that is too narrow for the runs side by side
+        Assert.Equal(("level-1", "type-1"), (HangerNames.LevelIn(HangerNames.Application, narrow), HangerNames.TypeIn(HangerNames.Application, narrow)));
+        Assert.Null(HangerNames.TypeIn(HangerNames.Application, HangerNames.Mark("level-1", "run-1")));
+        Assert.Null(HangerNames.TypeIn("Another add-in", narrow));
         Assert.Equal("a-1", HangerNames.LevelIn(HangerNames.Application, HangerNames.Mark("a-1", "b-2")));
         Assert.Null(HangerNames.LevelIn("Other", HangerNames.Mark("a-1", "b-2")));
         Assert.Null(HangerNames.LevelIn(HangerNames.Application, "solid|level=a-1"));

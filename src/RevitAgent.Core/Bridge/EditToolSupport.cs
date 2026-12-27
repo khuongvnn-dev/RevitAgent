@@ -182,7 +182,7 @@ public static partial class EditToolSupport
                 ["description"] = "Categories sleeves go through, hangers hang from, also in links.",
                 ["items"] = new JsonObject { ["type"] = "string" },
             },
-            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting, replace: true}. " +
+            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting, replace: true, shared: false}. " +
                               "params: {diameter|width|height|length|rod: its name}, else found. Opening with for: {clearance, step or sizes, shape: rect|round, gap}."),
             ["panel"] = Text("Circuit: id or Panel Name of the board."),
             ["circuit"] = new JsonObject { ["type"] = "integer", ["description"] = "Id of one to add to." },

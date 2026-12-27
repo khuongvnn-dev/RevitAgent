@@ -12,8 +12,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
     public sealed class HangerShape
     {
         private const double Moves = 0.05;
-        private const double Margin = 50 / 304.8; // a bar reaches this far beyond the run on each side
-        private const double FromEnd = 15 / 304.8; // and its rods stand this far from its ends
+        internal const double Margin = 50 / 304.8; // a bar reaches this far beyond the run on each side
+        internal const double LeastMargin = 30 / 304.8; // and has to: its rod stands 15 from its end and needs room beside the run
+        internal const double FromEnd = 15 / 304.8; // and its rods stand this far from its ends
         private const double Tolerance = 1 / 304.8;
         private const double Loose = 20 / 304.8;
         private const double SameAlong = 50 / 304.8; // two hangers this near to each other on one run are one too many
@@ -65,6 +66,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>Its size square to the run.</summary>
         public double Wide => HasRing ? _body.Diameters[_body.Diameters.Count - 1] : Math.Max(_body.Size(0), _body.Size(1));
+
+        /// <summary>Its size in this level direction, however it stands in the model.</summary>
+        internal double Across(P3 side) => _body.Along(side);
 
         /// <summary>The part that holds the run is nearer to the top: the family is drawn to stand up from its face and must be turned over.</summary>
         public bool IsUpsideDown => Height < HoldsAt - _body.Box.Min.Z;
@@ -125,6 +129,10 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
                 : HasRing ? "its ring is " + unit.Text(has) + " wide inside and the run needs " + unit.Text(needs) + ": pass a type for this size, or name the parameter of the ring in rule.params.diameter"
                 : "it is " + unit.Text(has) + " wide and the run needs " + unit.Text(needs) + ": pass a wider type, or name the parameter of its width in rule.params.width";
         }
+
+        /// <summary>It is a bar that has room for runs over this width and for its rods beside them.</summary>
+        /// <param name="width">From the outside of the first run to that of the last one.</param>
+        public bool IsWideFor(double width) => !HasRing && Wide >= width + (2 * LeastMargin) - Tolerance;
 
         /// <summary>It can carry the run, but not as it should: something to look at; else null.</summary>
         public string? Doubt(RunBody run, CheckUnit unit)
@@ -194,6 +202,14 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         /// <summary>From the axis of the run straight down to its outside.</summary>
         public static double Below(RunBody run) => run.Round ? run.Width / 2 : ((Math.Abs(run.Across.Z) * run.Width) + (Math.Abs(run.Up.Z) * run.Height)) / 2;
+
+        /// <summary>The height of the underside of the run over or under <paramref name="p"/>, which lies beside its axis.</summary>
+        internal static double UnderAt(RunBody run, P3 p)
+        {
+            var level = new P3(run.Along.X, run.Along.Y, 0);
+            var share = level.Dot(level) < 1e-9 ? 0 : new P3(p.X - run.From.X, p.Y - run.From.Y, 0).Dot(level) / level.Dot(level);
+            return run.From.Z + (run.Along.Z * share) - Below(run);
+        }
 
         /// <summary>The width of the run seen from above.</summary>
         public static double Level(RunBody run) => run.Round ? run.Width : (Math.Sqrt(Math.Max(0, 1 - (run.Across.Z * run.Across.Z))) * run.Width) + (Math.Sqrt(Math.Max(0, 1 - (run.Up.Z * run.Up.Z))) * run.Height * Math.Abs(run.Across.Z));

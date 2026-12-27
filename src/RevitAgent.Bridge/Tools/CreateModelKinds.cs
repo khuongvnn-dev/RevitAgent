@@ -454,12 +454,21 @@ namespace RevitAgent.Bridge.Tools
                     item.Place.Normal = normal;
                 }
 
-                instance = Placed(
-                    item,
-                    count == 1
-                        ? create.NewFamilyInstance(face, hits[0].XYZPoint, item.Place.Turn != null || across.IsZeroLength() ? InstanceTurner.Direction(item, normal) : across.Normalize(), symbol)
-                        : create.NewFamilyInstance(face, Line.CreateBound(hits[0].XYZPoint, hits[1].XYZPoint), symbol),
-                    hits[0].XYZPoint);
+                FamilyInstance Make() => count == 1
+                    ? create.NewFamilyInstance(face, hits[0].XYZPoint, item.Place.Turn != null || across.IsZeroLength() ? InstanceTurner.Direction(item, normal) : across.Normalize(), symbol)
+                    : create.NewFamilyInstance(face, Line.CreateBound(hits[0].XYZPoint, hits[1].XYZPoint), symbol);
+                try
+                {
+                    instance = Make();
+                }
+                catch (Autodesk.Revit.Exceptions.ApplicationException) when (item.Faces.IsKept(host))
+                {
+                    item.Faces.Forget(); // an earlier item changed the host in a way its measures do not show
+                    (face, hits) = FaceAt(item, host, points);
+                    instance = Make();
+                }
+
+                instance = Placed(item, instance, hits[0].XYZPoint);
                 item.Place.Moved = InstanceHost.Moved(item, host, points, face, hits);
                 item.Place.Points = hits.Select(h => h.XYZPoint).ToList();
                 item.Notes.Add("placed on the nearest face of element " + Ids.Of(host.Id) + ", " + Num(item, hits[0].Distance) + " from points[0].");
@@ -774,8 +783,8 @@ namespace RevitAgent.Bridge.Tools
         internal static (Face Face, List<IntersectionResult> Hits)? NearestFace(HostFaces faces, Element host, List<XYZ> points, bool onlyLevel = false)
         {
             var nearest = faces.Of(host)
-                .Select(f => (Face: f, Hits: points.Select(p => f.Project(p)).ToList()))
-                .Where(x => x.Hits.All(h => h != null))
+                .Select(f => (f.Face, Hits: f.Hits(points)!))
+                .Where(x => x.Hits != null)
                 .Where(x => !onlyLevel || (x.Face.ComputeNormal(x.Hits[0].UVPoint).Z is var up && (up < -0.1 || (up > 0.1 && !(host is Ceiling))))) // sloping ones too; of a thin ceiling the underside
                 .Where(x => !(host is Wall) || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) < Parallel) // points without z lie at the foot of a wall, on its bottom face
                 .OrderBy(x => x.Hits.Max(h => h.Distance))
