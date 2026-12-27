@@ -397,9 +397,9 @@ namespace RevitAgent.Bridge.Tools
                 if (!other.IsLookedAt)
                 {
                     var e = item.Doc.GetElement(Ids.Make(other.Id));
-                    var also = !other.IsCertain || e.Pinned || e.GroupId != ElementId.InvalidElementId ? null : HangerObstacles.AlsoOn(scope, e, other.Shape, hung);
-                    (other.IsLookedAt, other.Stays) = (true, !other.IsCertain ? "its name does not say that it is a hanger" : e.Pinned ? "it is pinned" : e.GroupId != ElementId.InvalidElementId ? "it is part of a group"
-                        : also == null ? "what lies on it cannot be read" : also.Count > 0 ? HangerNames.AlsoHolds(also) : null);
+                    var held = HangerNames.Keeps(other.IsCertain, e.Pinned, e.GroupId != ElementId.InvalidElementId, e.AssemblyInstanceId != ElementId.InvalidElementId, e.DesignOption != null);
+                    var also = held != null ? null : HangerObstacles.AlsoOn(scope, e, other.Shape, hung);
+                    (other.IsLookedAt, other.Stays) = (true, held ?? (also == null ? "what lies on it cannot be read" : also.Count > 0 ? HangerNames.AlsoHolds(also) : null));
                 }
 
                 return other.Stays;

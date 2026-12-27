@@ -244,6 +244,16 @@ public class HangerPlacesTests
     public void OnlyASearchThatFailed_SaysThatThereIsNoOtherPlace(bool moved, bool searched, bool besideSame, bool chain, string text) =>
         Assert.StartsWith(text, HangerNames.WhyStill(moved, searched, besideSame, chain));
 
+    [Theory]
+    [InlineData(true, false, false, false, false, null)]
+    [InlineData(false, false, false, false, false, "its name does not say that it is a hanger")]
+    [InlineData(true, true, false, false, false, "it is pinned")]
+    [InlineData(true, false, true, false, false, "it is part of a group")]
+    [InlineData(true, false, false, true, false, "it is part of an assembly")]
+    [InlineData(true, false, false, false, true, "it belongs to a design option")]
+    public void AHangerThatSomebodyMadePartOfSomething_IsNotReplaced(bool certain, bool pinned, bool inGroup, bool inAssembly, bool inOption, string? why) =>
+        Assert.Equal(why, HangerNames.Keeps(certain, pinned, inGroup, inAssembly, inOption));
+
     [Fact] // a pipe on the lower bar, and something on the upper one that the shape of a hanger with one shelf does not know
     public void ARunOnTheSecondTier_LiesInTheHanger()
     {
