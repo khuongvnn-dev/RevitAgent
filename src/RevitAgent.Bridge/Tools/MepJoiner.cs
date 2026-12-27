@@ -90,11 +90,9 @@ namespace RevitAgent.Bridge.Tools
         public List<Element> Own(IReadOnlyCollection<Element> elements)
         {
             var ids = new HashSet<long>(elements.Select(e => Ids.Of(e.Id)));
+            long First(long id) => _cuts.Where(c => c.Value == id).Select(c => (long?)First(c.Key)).FirstOrDefault() ?? id;
             return elements.Where(e => ids.Contains(First(Ids.Of(e.Id)))).ToList();
         }
-
-        /// <summary>The run that a piece was a part of before this call; the id itself for everything else.</summary>
-        public long First(long id) => _cuts.Where(c => c.Value == id).Select(c => (long?)First(c.Key)).FirstOrDefault() ?? id;
     }
 
     /// <summary>
@@ -374,7 +372,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 var at = joint.At;
                 var first = V(Axis(runs[0].Item1).Evaluate(0.5, true)) - at;
-                return MepFit.Side(at, first, Toward(joint, at, first), () => NetworkSide(members), FlowOf(joint));
+                return MepFit.Side(at, first, Toward(joint, at, first), () => NetworkSide(members));
             }
 
             var tee = new MepSkewTee(_doc, _units, _item.Context.Runtime.Log);
@@ -583,7 +581,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 var run = Axis((MEPCurve)_doc.GetElement(members[0].Id));
                 var first = V(run.Evaluate(0.5, true) - members[0].At);
-                side = MepFit.Side(V(members[0].At), first, Toward(joint, V(members[0].At), first), () => NetworkSide(members), FlowOf(joint));
+                side = MepFit.Side(V(members[0].At), first, Toward(joint, V(members[0].At), first), () => NetworkSide(members));
                 if (MepFit.Turned(takes, lengths, CreateModelKinds.MinLength, side))
                 {
                     // Which end of the main gets the long side depends only on their order in the call to Revit.
@@ -669,15 +667,6 @@ namespace RevitAgent.Bridge.Tools
         private int? NetworkSide(List<(ElementId Id, XYZ At)> members) => (IsGravity(_doc.GetElement(members[0].Id))
             ? MepDownstream.Side(id => Step(_doc.GetElement(Ids.Make(id))), (Ids.Of(members[0].Id), V(members[0].At)), (Ids.Of(members[1].Id), V(members[1].At)))
             : null) ?? _item.Pieces.Network?.Side(_doc, members);
-
-        /// <summary>The flow that the branch of a tee follows, as Revit had calculated it before the call; null when that was not read. Never asked for here: see <see cref="MepFlowReader"/>.</summary>
-        private Vec? FlowOf(MepJoint joint)
-        {
-            Vec? Of(long id) => _item.Pieces.Network?.Direction(_item.Pieces.First(id));
-            var main = joint.Through.Concat(joint.Ends.Take(joint.Ends.Count - 1).Select(e => e.Element)).Select(Of).FirstOrDefault(f => f != null);
-            var branch = joint.Ends[joint.Ends.Count - 1];
-            return MepFit.Flow(main, Of(branch.Element), -branch.Out);
-        }
 
         /// <summary>Lets Revit make the fitting, the first one that fits in the types of these runs.</summary>
         private void Fit(MepJoint joint, List<(ElementId Id, XYZ At)> members, MEPCurve? main, Made made)

@@ -43,32 +43,22 @@ namespace RevitAgent.Contracts.Bridge.Mep
 
         /// <summary>
         /// The end of the main (0 or 1) to which the branch should bend, because the flow leaves there: where the caller says, else down, else
-        /// where the network leads down, else where the system says. Null when nothing tells.
+        /// where the network says. Null when nothing tells.
         /// </summary>
         /// <param name="at">Where the axes meet.</param>
         /// <param name="first">From there into run 0 of the main; run 1 lies opposite.</param>
         /// <param name="toward">A point on the side that the caller wants.</param>
-        /// <param name="network">From <see cref="MepDownstream.Side"/>; asked only for a level main.</param>
-        /// <param name="flow">From <see cref="Flow"/>.</param>
-        public static int? Side(Vec at, Vec first, Vec? toward, Func<int?> network, Vec? flow)
+        /// <param name="network">From <see cref="MepDownstream.Side"/> or <see cref="MepFlow.Side"/>; asked only for a level main.</param>
+        public static int? Side(Vec at, Vec first, Vec? toward, Func<int?> network)
         {
             var axis = first.Unit;
             return toward is { } point ? (point - at).Dot(axis) > 0 ? 0 : 1
                 : Math.Abs(axis.Z) > Level ? (axis.Z < 0 ? 0 : 1)
-                : network() is { } down ? down
-                : flow is { } way && Math.Abs(way.Unit.Dot(axis)) > 0.5 ? (way.Dot(axis) > 0 ? 0 : 1)
-                : default(int?);
+                : network();
         }
 
         /// <summary>Whether a point says nothing about the side: it is beside the meeting point, not along the main.</summary>
         public static bool Beside(Vec at, Vec first, Vec toward) => Math.Abs((toward - at).Dot(first.Unit)) < 10 * Millimeter;
-
-        /// <summary>
-        /// The direction that counts for the branch: that of the main when the branch flows into it; the opposite when the main feeds the
-        /// branch, because then it bends to where the flow comes from.
-        /// </summary>
-        /// <param name="away">From the main into the branch.</param>
-        public static Vec? Flow(Vec? main, Vec? branch, Vec away) => main is { } way && branch is { } fed && fed.Dot(away) > 0 ? -way : main;
 
         /// <summary>
         /// Whether the two ends of the main go to Revit in the other order, which turns the tee round: when its branch must bend to

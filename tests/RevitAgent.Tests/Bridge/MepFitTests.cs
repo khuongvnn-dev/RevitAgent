@@ -42,57 +42,41 @@ public class MepFitTests
         double[] takes = [Math.Abs(first - branch) * Mm, Math.Abs(second - branch) * Mm, 100 * Mm];
         var into = new Vec(0, 0, first - branch);
 
-        Assert.Equal(MepFit.Bends(takes), MepFit.Side(new Vec(0, 0, branch * Mm), into, null, Nothing, null));
-        Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, Nothing, null))); // as it is, it is right
-        Assert.True(MepFit.Turned([takes[1], takes[0], takes[2]], [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, Nothing, null))); // mirrored, as Revit made half of them
+        Assert.Equal(MepFit.Bends(takes), MepFit.Side(new Vec(0, 0, branch * Mm), into, null, Nothing));
+        Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, Nothing))); // as it is, it is right
+        Assert.True(MepFit.Turned([takes[1], takes[0], takes[2]], [10, 10], Rest * Mm, MepFit.Side(Origin, into, null, Nothing))); // mirrored, as Revit made half of them
     }
 
     [Fact]
-    public void ALevelMain_TellsNothing_UntilTheCallerOrTheSystemDoes()
+    public void ALevelMain_TellsNothing_UntilTheCallerDoes()
     {
         double[] takes = [37.3 * Mm, 60.7 * Mm, 60.7 * Mm]; // the branch bends to run 1, the original to run 0
         Assert.Equal(1, MepFit.Bends(takes));
-        Assert.Null(MepFit.Side(Origin, Along, null, Nothing, null));
+        Assert.Null(MepFit.Side(Origin, Along, null, Nothing));
         Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, null)); // Revit's choice stays
 
-        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(3, 5, 0), Nothing, null));
-        Assert.Equal(1, MepFit.Side(Origin, Along, new Vec(-3, 5, 0), Nothing, null));
+        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(3, 5, 0), Nothing));
+        Assert.Equal(1, MepFit.Side(Origin, Along, new Vec(-3, 5, 0), Nothing));
         Assert.True(MepFit.Turned(takes, [10, 10], Rest * Mm, 0));
         Assert.False(MepFit.Turned(takes, [10, 10], Rest * Mm, 1));
-
-        Assert.Equal(0, MepFit.Side(Origin, Along, null, Nothing, new Vec(2, 0, 0)));
-        Assert.Equal(1, MepFit.Side(Origin, Along, null, Nothing, new Vec(-2, 0, 0)));
-        Assert.Null(MepFit.Side(Origin, Along, null, Nothing, new Vec(0, 2, 0))); // the flow of something else
     }
 
     [Fact]
-    public void TheCallerComesFirst_ThenTheFall_ThenTheNetwork_ThenTheSystem()
+    public void TheCallerComesFirst_ThenTheFall()
     {
         var falling = new Vec(1, 0, -0.01); // 1 percent down into run 0
-        Assert.Equal(0, MepFit.Side(Origin, falling, null, Nothing, null));
-        Assert.Equal(1, MepFit.Side(Origin, -falling, null, Nothing, null));
-        Assert.Equal(0, MepFit.Side(Origin, falling, null, Nothing, new Vec(-1, 0, 0)));
-        Assert.Equal(1, MepFit.Side(Origin, falling, new Vec(-1, 0, 0), Nothing, new Vec(1, 0, 0)));
-        Assert.Null(MepFit.Side(Origin, new Vec(1, 0, -0.001), null, Nothing, null)); // 0.1 percent: not a fall that anybody drew
+        Assert.Equal(0, MepFit.Side(Origin, falling, null, Nothing));
+        Assert.Equal(1, MepFit.Side(Origin, -falling, null, Nothing));
+        Assert.Equal(1, MepFit.Side(Origin, falling, new Vec(-1, 0, 0), Nothing));
+        Assert.Null(MepFit.Side(Origin, new Vec(1, 0, -0.001), null, Nothing)); // 0.1 percent: not a fall that anybody drew
     }
 
     [Fact]
     public void TheNetworkIsAsked_OnlyForALevelMain()
     {
-        Assert.Equal(1, MepFit.Side(Origin, Along, null, () => 1, new Vec(1, 0, 0)));
-        Assert.Equal(0, MepFit.Side(Origin, new Vec(1, 0, -0.01), null, () => throw new InvalidOperationException(), null));
-        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(1, 0, 0), () => throw new InvalidOperationException(), null));
-    }
-
-    [Fact]
-    public void ABranchThatIsFed_BendsToWhereTheFlowComesFrom()
-    {
-        var main = new Vec(1, 0, 0);
-        var away = new Vec(0, 1, 0);
-        Assert.Equal(1, MepFit.Flow(main, new Vec(0, -1, 0), away)!.Value.X); // a drain: the branch flows into the main
-        Assert.Equal(-1, MepFit.Flow(main, new Vec(0, 1, 0), away)!.Value.X); // a supply
-        Assert.Equal(1, MepFit.Flow(main, null, away)!.Value.X);
-        Assert.Null(MepFit.Flow(null, new Vec(0, 1, 0), away));
+        Assert.Equal(1, MepFit.Side(Origin, Along, null, () => 1));
+        Assert.Equal(0, MepFit.Side(Origin, new Vec(1, 0, -0.01), null, () => throw new InvalidOperationException()));
+        Assert.Equal(0, MepFit.Side(Origin, Along, new Vec(1, 0, 0), () => throw new InvalidOperationException()));
     }
 
     [Fact]
