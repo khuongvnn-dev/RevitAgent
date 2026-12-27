@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Mechanical;
     using Autodesk.Revit.DB.Plumbing;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Mep;
     using static RevitAgent.Bridge.Tools.MepElements;
 
@@ -16,19 +17,27 @@ namespace RevitAgent.Bridge.Tools
     internal static class MepLeftoverSystems
     {
         private const int MostElements = 5000;
+        private const double MostSeconds = 10; // for the look through the whole document
 
         private static readonly string[] Joining = { "fitting", "pipe", "duct", "inline_part", "cap" };
 
         /// <summary>Inside the transaction, when all items are made. A try that does not help is undone.</summary>
         public static void Clear(Document doc, IReadOnlyList<CreateTools.Made> created)
         {
-            var carriers = new Lazy<Carriers>(() => new Carriers(doc));
+            Carriers? carriers = null; // read once, and only when the lists of a system itself name nothing
             foreach (var (item, network) in Networks(doc, created).ToList())
             {
                 item.Pieces.Taps |= network.Any(c => c.IsTap);
                 foreach (var left in MepLeftover.Find(network))
                 {
-                    if (!(doc.GetElement(Ids.Make(left.System)) is MEPSystem system) || Kept(doc, system, left.Elements, network, carriers) != null)
+                    if (!(doc.GetElement(Ids.Make(left.System)) is MEPSystem system))
+                    {
+                        continue;
+                    }
+
+                    var kept = Kept(doc, system, left.Elements, network, () => carriers ??= new Carriers(doc, item.Context.Clock));
+                    item.Pieces.KeptSystems[left.System] = kept;
+                    if (kept != null)
                     {
                         continue; // the note after the commit tells why
                     }
@@ -68,10 +77,9 @@ namespace RevitAgent.Bridge.Tools
 
             try
             {
-                var carriers = new Lazy<Carriers>(() => new Carriers(doc));
-                return Networks(doc, created).SelectMany(n => MepLeftover.Find(n.Connectors).Select(l => (Left: l, n.Connectors))).GroupBy(l => l.Left.System).Select(g => g.First())
+                return Networks(doc, created).SelectMany(n => MepLeftover.Find(n.Connectors).Select(l => (Left: l, n.Item.Pieces))).GroupBy(l => l.Left.System).Select(g => g.First())
                     .Select(l => MepLeftover.Note(NameOf(doc, l.Left.System), l.Left.System, NameOf(doc, l.Left.Now), l.Left.Elements,
-                        doc.GetElement(Ids.Make(l.Left.System)) is MEPSystem system ? Kept(doc, system, l.Left.Elements, l.Connectors, carriers) : null)).ToList();
+                        l.Pieces.KeptSystems.TryGetValue(l.Left.System, out var kept) ? kept : "it was found only after the elements were saved in the model")).ToList();
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
@@ -83,7 +91,7 @@ namespace RevitAgent.Bridge.Tools
         /// Why a system must stay, or null: anything but the two sides of the taps belongs to it, also in a network that is not connected with
         /// this one, or a person wrote on it. What cannot be read is a reason too.
         /// </summary>
-        private static string? Kept(Document doc, MEPSystem system, IReadOnlyList<long> taps, IReadOnlyList<(long Element, long? System, bool IsTap)> network, Lazy<Carriers> carriers)
+        private static string? Kept(Document doc, MEPSystem system, IReadOnlyList<long> taps, IReadOnlyList<(long Element, long? System, bool IsTap)> network, Func<Carriers> carriers)
         {
             try
             {
@@ -101,8 +109,10 @@ namespace RevitAgent.Bridge.Tools
                 // MEPSystem.Elements has the terminals only: neither the equipment nor the runs.
                 var own = system.Elements.Cast<Element>().Concat(runs.Cast<Element>()).Concat(new Element?[] { system.BaseEquipment }).Where(e => e != null).Select(e => Ids.Of(e!.Id));
                 var visible = system.GetDependentElements(null).Select(id => doc.GetElement(id)).Where(e => e?.Category != null && !(e is MEPSystem)).Select(e => Ids.Of(e.Id));
-                return MepLeftover.Kept(taps, network.Select(c => c.Element), own.Concat(visible).Concat(carriers.Value.Of(system)), carriers.Value.Named(system.Name))
-                    ?? (string.IsNullOrWhiteSpace(system.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString()) ? null : "it has a comment");
+                var inside = network.Select(c => c.Element).ToList();
+                return MepLeftover.Kept(taps, inside, own.Concat(visible), new long[0])
+                    ?? (string.IsNullOrWhiteSpace(system.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString()) ? null : "it has a comment")
+                    ?? MepLeftover.Kept(taps, inside, carriers().Of(system), carriers().Named(system.Name), carriers().Whole);
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
@@ -162,14 +172,29 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>Which elements of the whole document belong to which system. Read only when a system could be deleted.</summary>
         private sealed class Carriers
         {
+            /// <summary>What a model has most of and what no pipe or duct is connected to. A list of what to leave out, so that no odd category with a connector is missed.</summary>
+            private static readonly BuiltInCategory[] Without =
+            {
+                BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows, BuiltInCategory.OST_CurtainWallPanels, BuiltInCategory.OST_CurtainWallMullions, BuiltInCategory.OST_Columns,
+                BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_StructuralFoundation, BuiltInCategory.OST_Furniture, BuiltInCategory.OST_FurnitureSystems,
+                BuiltInCategory.OST_Planting, BuiltInCategory.OST_Entourage, BuiltInCategory.OST_Parking, BuiltInCategory.OST_TitleBlocks, BuiltInCategory.OST_DetailComponents,
+                BuiltInCategory.OST_GenericAnnotation, BuiltInCategory.OST_CableTray, BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_Conduit, BuiltInCategory.OST_ConduitFitting,
+            };
+
             private readonly Dictionary<ElementId, HashSet<long>> _systems = new Dictionary<ElementId, HashSet<long>>();
             private readonly List<(long Run, string Name)> _names = new List<(long Run, string Name)>();
 
-            public Carriers(Document doc)
+            public Carriers(Document doc, CheckClock call)
             {
+                var clock = new CheckClock(MostSeconds);
                 var kinds = new ElementMulticlassFilter(new List<Type> { typeof(MEPCurve), typeof(FamilyInstance), typeof(FabricationPart) });
-                foreach (var e in new FilteredElementCollector(doc).WherePasses(kinds).WhereElementIsNotElementType())
+                foreach (var e in new FilteredElementCollector(doc).WherePasses(kinds).WherePasses(new ElementMulticategoryFilter(Without, inverted: true)).WhereElementIsNotElementType())
                 {
+                    if (clock.IsOver || call.IsOver)
+                    {
+                        return;
+                    }
+
                     if (e is MEPCurve run)
                     {
                         Add(run.MEPSystem, e); // insulation and lining too, which have no connectors
@@ -184,7 +209,12 @@ namespace RevitAgent.Bridge.Tools
                         Add(c.MEPSystem, e);
                     }
                 }
+
+                Whole = true;
             }
+
+            /// <summary>Whether the time was enough for all elements; when not, no system may be deleted.</summary>
+            public bool Whole { get; }
 
             public IEnumerable<long> Of(MEPSystem system) => _systems.TryGetValue(system.Id, out var found) ? found : Enumerable.Empty<long>();
 

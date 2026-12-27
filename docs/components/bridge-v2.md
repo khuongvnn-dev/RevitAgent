@@ -157,7 +157,7 @@ right after Revit made the fitting: when sizes or shapes differ, the attempt is 
 then with the next fitting of the type; the first one stays only when none fits. `MepReadBack.Joints` asks it once more after the commit and writes `differs`.
 `MepNominal.cs` has the pairs of inch and metric pipe sizes that count as one size (1" and DN 25). `MepLeftoverSystems.cs` looks for systems that only the connection of a
 tap still has after two networks were joined. `MEPSystem.Elements` names terminals only, so it deletes one only when neither `PipingNetwork`/`DuctNetwork` nor any
-run, insulation, fitting or equipment connector of the document has that system; in doubt the system stays and a note says why.
+run, insulation, fitting or equipment connector of the document has that system; in doubt, and when 10 s are not enough to read them all, the system stays and a note says why.
 
 **What Revit calculates for a pipe or duct network.** `Connector.Direction`, `Flow` and `PressureDrop`, the flow of a system and parameters such as
 `RBS_DUCT_FLOW_PARAM` or `RBS_VELOCITY` are results (`Contracts/Bridge/Mep/MepCalculated.cs` has the list). Asked for one while it calculates, Revit 2024
