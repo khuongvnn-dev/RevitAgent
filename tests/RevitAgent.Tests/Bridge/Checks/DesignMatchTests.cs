@@ -109,6 +109,61 @@ public class DesignMatchTests
         Assert.All(doubled.Extras, e => Assert.Equal(parts[0], doubled.PlaceOf(e)));
     }
 
+    /// <summary>From a real model: a plinth of 450 x 430 mm, and 2.6 m above it, 7.5 mm off its line, a moulding of 6040 mm of another type.</summary>
+    [Fact]
+    public void AMouldingAboveAPlinth_IsNoSecondPieceOfIt()
+    {
+        var plinth = Asked(0, -12.5, 3650, -12.5, 4100, low: -130);
+        plinth.Type = "Plinth 25";
+        DesignThing Of(long id, double x, double y0, double y1, string type, double low, double height) => Built(id, x, y0, x, y1, type, low: low, height: height);
+        var built = Of(11, -12.5, 3650, 4100, "Plinth 25", -130, 430);
+        var moulding = Of(12, -20, -20, 6020, "Moulding 40", 2600, 280);
+
+        var match = DesignMatcher.Run([plinth], [built, moulding]);
+        Assert.Equal([11], match.Of(plinth).Select(t => t.Id));
+        Assert.Equal([12], match.Extras.Select(t => t.Id)); // on the same level, and not in the list
+        Assert.Null(match.PlaceOf(match.Extras.Single())); // but not doubled: it stands somewhere else
+
+        Assert.Empty(DesignMatcher.Run([plinth], [moulding]).Of(plinth)); // without the plinth the item is missing, not 2.7 m too high
+        moulding.Type = "Plinth 25";
+        Assert.Equal([11], DesignMatcher.Run([plinth], [built, moulding]).Of(plinth).Select(t => t.Id)); // the same type up there is another one, too
+    }
+
+    [Fact]
+    public void APieceOfAnotherType_IsTakenOnlyWhereNoneOfTheRightTypeStands()
+    {
+        var wall = Asked(0, 0, 0, 8000, 0);
+        wall.Type = "200";
+        DesignThing left = Built(11, 0, 0, 3000, 0), right = Built(12, 3000, 0, 8000, 0), painted = Built(13, 3000, 0, 8000, 0, type: "150");
+        Assert.Equal([11, 12], DesignMatcher.Run([wall], [painted, left, right]).Of(wall).Select(t => t.Id));
+        Assert.Equal([11, 13], DesignMatcher.Run([wall], [painted, left]).Of(wall).Select(t => t.Id)); // better told as a wrong type than as a gap and an extra wall
+    }
+
+    [Theory]
+    [InlineData(0, 2700, true)]
+    [InlineData(-300, 2700, true)] // a step in the foundation
+    [InlineData(2100, 600, true)] // over an opening
+    [InlineData(2700, 2700, false)] // the wall of the next storey
+    [InlineData(3300, 300, false)]
+    public void APieceOfAWall_StandsAtItsHeight(double low, double height, bool isPiece)
+    {
+        var wall = Asked(0, 0, 0, 8000, 0);
+        var match = DesignMatcher.Run([wall], [Built(11, 0, 0, 5000, 0), Built(12, 5000, 0, 8000, 0, low: low, height: height)]);
+        Assert.Equal(isPiece ? [11, 12] : [11], match.Of(wall).Select(t => t.Id));
+    }
+
+    [Theory]
+    [InlineData(-3000, 6000, true)] // one wall over two storeys: its base differs, it is there
+    [InlineData(-1500, 4200, true)]
+    [InlineData(-3000, 3050, false)] // the wall below, which only touches the floor
+    [InlineData(1500, 1200, false)]
+    [InlineData(1000, 1700, true)]
+    public void OfAWallWithoutATop_TheBaseDecides(double low, double height, bool answers)
+    {
+        var wall = Asked(0, 0, 0, 8000, 0);
+        Assert.Equal(answers ? 1 : 0, DesignMatcher.Run([wall], [Built(11, 0, 0, 8000, 0, low: low, height: height)]).Of(wall).Count);
+    }
+
     [Fact]
     public void OneWallBuiltForTwoItems_AnswersForOne_AndTheOtherIsToldWhereItIs()
     {
@@ -248,8 +303,11 @@ public class DesignMatchTests
 
     private static DesignPart Run(int item, P3 from, P3 to, int segment = 0) => Of(new DesignPart(item, segment, "pipe", DesignForm.Line, from, to) { InPieces = true, Level = "Ground" }, Pipe);
 
-    private static DesignThing Built(long id, double x0, double y0, double x1, double y1, string type = "200", string level = "Ground", double low = 0) =>
-        new(id, Wall, DesignForm.Line, P(x0, y0, low), P(x1, y1, low)) { Family = "Basic Wall", Type = type, Level = () => level, High = (low + 2700) * Mm };
+    private static DesignThing Built(long id, double x0, double y0, double x1, double y1, string type = "200", string level = "Ground", double low = 0, double height = 2700) =>
+        new(id, Wall, DesignForm.Line, P(x0, y0, level == "Upper" ? 3000 : 0), P(x1, y1, level == "Upper" ? 3000 : 0)) // Revit's line of a wall lies on its level
+        {
+            Family = "Basic Wall", Type = type, Level = () => level, Low = low * Mm, High = (low + height) * Mm,
+        };
 
     private static DesignThing At(long id, string category, double x, double y, double z = 0, string? type = null) =>
         new(id, category, DesignForm.Point, P(x, y, z), P(x, y, z)) { Family = "Single", Type = type, Level = () => "Ground", High = (z + 2000) * Mm };

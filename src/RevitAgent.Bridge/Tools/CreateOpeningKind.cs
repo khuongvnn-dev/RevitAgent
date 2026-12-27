@@ -276,10 +276,14 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("element " + Ids.Of(host.Id) + " has no material inside the outline.");
             }
 
-            var before = probe.SolidAround(faces);
+            var (before, volumes) = (probe.SolidAround(faces), new CutMeasure(host, outline));
             var opening = item.Doc.Create.NewOpening(host, Curves(PlanOutline.CurveLoopOf(outline, z)), false);
             item.Doc.Regenerate();
-            var wrong = probe.Wrong(cutter.Read(host), before);
+            if (!volumes.TryJudge(out var wrong))
+            {
+                wrong = probe.Wrong(cutter.Read(host), before);
+            }
+
             if (wrong != null)
             {
                 throw new BridgeToolException(GatewayErrorCodes.Conflict, "the opening in element " + Ids.Of(host.Id) + " did not become what was asked: " + wrong + ".");

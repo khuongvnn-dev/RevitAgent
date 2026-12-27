@@ -101,6 +101,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>As <see cref="DesignPart.Path"/>.</summary>
         public IReadOnlyList<P3>? Path { get; set; }
 
+        /// <summary>The lower end of a slanted column: it lies in the model as a line, but an item gives the one point it stands on.</summary>
+        public P3? Foot { get; set; }
+
         public string? Family { get; set; }
 
         public string? Type { get; set; }
@@ -216,8 +219,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 var isRight = IsRight(part, thing);
                 if ((isRight || IsRelated(part, thing, relatedOf)) && Place(part, thing) is { } place && (isRight || place <= Instead) && Heights(part, thing) is { } height)
                 {
-                    var cost = place + height;
-                    (isRight ? right : related).Add(new Pair(part, thing, cost + (part.Type != null && !DesignNames.Answers(part.Type, thing.Family, thing.Type, thing.TypeId) ? OtherType : 0)));
+                    var isType = part.Type == null || DesignNames.Answers(part.Type, thing.Family, thing.Type, thing.TypeId);
+                    var pair = new Pair(part, thing, place + height + (isType ? 0 : OtherType), isType, StandsThere(part, thing));
+                    if (isRight || pair.StandsThere)
+                    {
+                        (isRight ? right : related).Add(pair);
+                    }
                 }
 
                 return ++visited % 256 != 0 || stop?.Invoke() != true;
@@ -228,9 +235,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             var sorted = Sorted(right);
-            foreach (var pair in sorted.Where(p => match.Owner(p.Thing) == null && (match.Of(p.Part).Count == 0 || (p.Part.InPieces && Continues(p.Part, match.Of(p.Part), p.Thing)))))
+            foreach (var anyType in new[] { false, true }) // a further piece of another type only where none of the right type is
             {
-                match.Claim(pair.Part, pair.Thing, wrongKind: false);
+                foreach (var pair in sorted.Where(p => match.Owner(p.Thing) == null && (match.Of(p.Part).Count == 0 ? p.StandsThere
+                    : p.Part.InPieces && (anyType || p.IsType || IsSameType(match.Of(p.Part)[0], p.Thing)) && Continues(p.Part, match.Of(p.Part), p.Thing))))
+                {
+                    match.Claim(pair.Part, pair.Thing, wrongKind: false);
+                }
             }
 
             foreach (var pair in Sorted(related).Where(p => match.Of(p.Part).Count == 0 && match.Owner(p.Thing) == null))
@@ -239,7 +250,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             }
 
             Elsewhere(match, parts, things);
-            foreach (var pair in sorted)
+            foreach (var pair in sorted.Where(p => p.StandsThere))
             {
                 if (match.Of(pair.Part).Count == 0 && !match.Near.ContainsKey(pair.Part))
                 {
@@ -335,6 +346,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>How far the element is from where the part was asked, in feet; null when it is another one.</summary>
         private static double? Place(DesignPart part, DesignThing thing) =>
             part.Path != null && thing.Path != null ? DesignPath.Apart(part.Path, thing.Path)
+            : part.Form == DesignForm.Point && thing.Foot is { } foot ? Within(Flat(part.From).DistanceTo(Flat(foot)), 0)
             : part.Form != thing.Form ? ByBox(part, thing)
             : part.Form == DesignForm.Point ? Points(part, thing)
             : part.Form == DesignForm.Line ? Along(part, thing)
@@ -431,7 +443,22 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return apart <= part.HeightReach || (part.InPlan && share > Math.Min(high - low, thing.High - thing.Low) / 2) ? apart : null;
         }
 
-        /// <summary>A further piece of the same wall or run: on the line of the first one, and beside the others, not on them.</summary>
+        /// <summary>
+        /// Whether an element can answer for the part by itself. Of a wall whose item does not say how high it is only the base is known: one that
+        /// starts a storey above is another one, and one that starts below must reach up past the base. Such a one can still be a further piece.
+        /// </summary>
+        private static bool StandsThere(DesignPart part, DesignThing thing) =>
+            part.Low is not { } low || !part.InPlan || part.High != null || Math.Abs(low - thing.Low) <= part.HeightReach
+            || (thing.Low < low && thing.High - low > Math.Min(part.HeightReach, (thing.High - thing.Low) / 2));
+
+        /// <summary>Pieces of one wall stand beside each other: about as high at their base, or one beside the other for more than half of the lower one.</summary>
+        private static bool IsAsHigh(DesignPart part, DesignThing a, DesignThing b) =>
+            (part.Form == DesignForm.Line && !part.InPlan) || Math.Abs(a.Low - b.Low) <= Reach
+            || Math.Min(a.High, b.High) - Math.Max(a.Low, b.Low) > Math.Min(a.High - a.Low, b.High - b.Low) / 2;
+
+        private static bool IsSameType(DesignThing a, DesignThing b) => a.TypeId == b.TypeId && a.Type == b.Type && a.Family == b.Family;
+
+        /// <summary>A further piece of the same wall or run: on the line of the first one, as high as it, and beside the others, not on them.</summary>
         private static bool Continues(DesignPart part, IReadOnlyList<DesignThing> own, DesignThing thing)
         {
             if (part.Path != null)
@@ -439,13 +466,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 return thing.Path != null && own.All(o => o.Path != null) && DesignPath.Continues(part.Path, own.Select(o => o.Path!), thing.Path);
             }
 
-            if (own.Count == 0 || own[0].Form != DesignForm.Line || thing.Form != DesignForm.Line || Lie(part, thing) is not { } lie || Lie(part, own[0]) is not { } first)
+            if (own.Count == 0 || own[0].Form != DesignForm.Line || thing.Form != DesignForm.Line || !IsAsHigh(part, own[0], thing) || Lie(part, thing) is not { } lie || Lie(part, own[0]) is not { } first)
             {
                 return false;
             }
 
-            var most = Math.Max(50 * Millimeter, (lie.To - lie.From) / 10);
-            return (lie.Beside - first.Beside).Length <= SameLine && own.All(o => Lie(part, o) is { } other && Math.Min(lie.To, other.To) - Math.Max(lie.From, other.From) <= most);
+            // A tenth of the shorter one: a short piece that lies wholly beside a long one is on it, not next to it.
+            return (lie.Beside - first.Beside).Length <= SameLine && own.All(o => Lie(part, o) is { } other
+                && Math.Min(lie.To, other.To) - Math.Max(lie.From, other.From) <= Math.Max(50 * Millimeter, Math.Min(lie.To - lie.From, other.To - other.From) / 10));
         }
 
         private static P3 Flat(P3 p) => new P3(p.X, p.Y, 0);
@@ -463,13 +491,18 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private sealed class Pair
         {
-            public Pair(DesignPart part, DesignThing thing, double cost) => (Part, Thing, Cost) = (part, thing, cost);
+            public Pair(DesignPart part, DesignThing thing, double cost, bool isType, bool standsThere) => (Part, Thing, Cost, IsType, StandsThere) = (part, thing, cost, isType, standsThere);
 
             public DesignPart Part { get; }
 
             public DesignThing Thing { get; }
 
             public double Cost { get; }
+
+            /// <summary>It has the type that the item names, or the item names none.</summary>
+            public bool IsType { get; }
+
+            public bool StandsThere { get; }
         }
     }
 }

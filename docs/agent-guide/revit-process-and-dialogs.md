@@ -187,9 +187,11 @@ When a dialog blocks a gateway operation in progress — `revit_close`, the dial
   then `Close`, then `Cancel` (two hits in the same tier → nothing is pressed).
   `revit_close` never presses `Cancel` (on a closing question it would cancel the close).
 
-OK, Yes, No, Apply, Update or any other button is never pressed, with one exception: while `doc_open` waits, Revit's own warnings
+OK, Yes, No, Apply, Update or any other button is never pressed, with two exceptions: while `doc_open` waits, Revit's own warnings
 window (`Show` / `More Info` / `Expand >>`, "1 of 39") gets `OK`, which keeps the warnings and finishes the open; its `Cancel`
-would cancel the open. With an unresolved error (OK disabled, or a button that resolves it) `OK` is not pressed. Each press is listed in `handled[]` /
+would cancel the open. With an unresolved error (OK disabled, or a button that resolves it) `OK` is not pressed. The second exception: while a family is only read
+(`family_search` with `read_models`, kind `family` out of an .rvt file), a known warning about its constraints ("Constraints between geometry in the family can behave
+unpredictably ...") gets `OK` too; its `Remove Constraints` is never pressed. Each press is listed in `handled[]` /
 `handled_dialogs` (also in the error details when `doc_open` fails afterwards) as `{by: "safe_dismiss: <operation>",
 safe_dismiss: {operation, text, screenshot_path}}`, written to the audit log as tool `safe_dismiss`, saved as a screenshot
 under `captures\dialogs\` (or the run's `evidence\`), shown as a dashboard status event, and sent to the owner's Telegram
@@ -205,6 +207,8 @@ their timeout: after 20 s the call is given back with `MODAL_BLOCKED` and the ti
 
 Inside Revit, the edit tools of the Bridge answer three known dialogs of their own transactions, in any Revit they may change: "rename
 corresponding views?" after a level or a plan got a new name (No) and "Failed to open document." for a family file (Close). The result says so.
+While the Bridge opens a model file to read or take out its families, Revit's warnings about that file and its families are dismissed before a window opens, in any Revit: they are
+closed without saving. Errors, and every warning about a document that was open before, are shown.
 
 ## 5. Clicking precisely (`revit_handle_dialog`)
 

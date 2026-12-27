@@ -810,7 +810,7 @@ namespace RevitAgent.Bridge.Tools
         internal static List<XYZ> Ends(FamilyInstance instance) => instance.Location switch
         {
             LocationCurve line => new List<XYZ> { line.Curve.GetEndPoint(0), line.Curve.GetEndPoint(1) },
-            LocationPoint place => new List<XYZ> { place.Point },
+            LocationPoint place => new List<XYZ> { InstancePlace.Of(instance, place.Point) },
             _ => new List<XYZ>(),
         };
 

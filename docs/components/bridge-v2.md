@@ -189,6 +189,10 @@ the ones listed in `Contracts/Bridge/OwnDialogs.cs` and says so in `notes` (or i
 
 A new entry must be harmless and known by its id. Never answer by a part of a text, and never "everything".
 
+`family_read` opens a file and the editors of its families without a transaction of its own, so Revit's warnings about them would open a window. `Tools/BackgroundWarnings.cs`
+listens to `Application.FailuresProcessing` for that time and dismisses warnings (never errors, never a resolution) of documents that were not open before; the texts are in
+`warnings` of the result. `SafeDismissPolicy` of the gateway knows the same window, should it open all the same.
+
 Coordinates and lengths need `units` (mm, cm, m, in, ft): there is no default, because a wrong guess would put geometry
 at 1/304.8 of its place. Numbers in `set` are in the project's display unit, except lengths of kind `family_type`: these are in `units`. The words of the schema (kinds, actions, formats, units) are in `Contracts/Bridge/EditVocabulary.cs`,
 compiled into both sides.
@@ -235,7 +239,8 @@ it is not refused where they are missing: `TellCopy` adds `on_copy` when grant a
 * Sums are compensated (Neumaier), rounded once to six decimals and the same for every order of the elements. They are made while the
   elements are counted, so `limit` and `offset` cannot change them.
 * A name is looked up on the element, then on its type; without regard to case when there is no exact match; of several parameters
-  with one name a filled one wins, a built-in one first (`LookupParameter` returns any).
+  with one name a filled one wins, a built-in one first (`Contracts/Bridge/Namesakes.cs`; `LookupParameter` returns any). A text parameter
+  with "" says that it has a value, and counts as empty. `ParameterReader.Lookup`, which every other tool uses, reads the same one.
 * A member path that runs out of its time budget in a filter, group or total fails the call: a total of a part would look like the whole.
 
 ## Installation

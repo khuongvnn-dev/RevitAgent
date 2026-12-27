@@ -11,7 +11,7 @@ namespace RevitAgent.Bridge.Tools
 
     /// <summary>
     /// family_read: the loadable families of an open document, or of a model file. The file is opened in the background, never saved
-    /// and always closed; <c>export</c> writes families of it as .rfa files into <c>folder</c>. <c>values</c> adds what
+    /// and always closed, and Revit's warnings about it do not hold up the call (<see cref="BackgroundWarnings"/>); <c>export</c> writes families of it as .rfa files into <c>folder</c>. <c>values</c> adds what
     /// <see cref="FamilyDetails"/> knows, <c>ids</c> asks for these families only. Only the gateway calls it (family_search,
     /// family_load_online and the kind family of model_create_elements), and it passes a copy of the file, never an original.
     /// </summary>
@@ -19,6 +19,7 @@ namespace RevitAgent.Bridge.Tools
     {
         /// <summary>Against an endless answer only: steel sections have hundreds of types, and the wanted one can be the last. The gateway shortens the list for the agent.</summary>
         private const int MaxTypes = 5000;
+        private const int MaxWarnings = 20;
 
         public static object? Read(ToolContext ctx)
         {
@@ -32,20 +33,28 @@ namespace RevitAgent.Bridge.Tools
 
             var names = ctx.Args.List("export").Select(WireValues.AsString).OfType<string>().ToList();
             var folder = names.Count > 0 ? ctx.Args.ReqStr("folder") : null;
-            var doc = Open(ctx, file);
-            try
+            using (var warnings = new BackgroundWarnings(ctx.App.Application, ctx.Runtime.Log))
             {
-                var result = List(doc, ctx.Args);
-                if (folder != null)
+                var doc = Open(ctx, file);
+                try
                 {
-                    result["exported"] = Export(doc, names, folder);
-                }
+                    var result = List(doc, ctx.Args);
+                    if (folder != null)
+                    {
+                        result["exported"] = Export(doc, names, folder);
+                    }
 
-                return result;
-            }
-            finally
-            {
-                doc.Close(false);
+                    if (warnings.Texts.Count > 0)
+                    {
+                        result["warnings"] = warnings.Texts.Take(MaxWarnings).Cast<object?>().ToList();
+                    }
+
+                    return result;
+                }
+                finally
+                {
+                    doc.Close(false);
+                }
             }
         }
 

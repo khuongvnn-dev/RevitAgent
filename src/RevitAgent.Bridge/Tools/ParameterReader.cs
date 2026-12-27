@@ -248,9 +248,16 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        /// <summary>Looks a parameter up by display name, or by BuiltInParameter name (e.g. LEVEL_ELEV). Null also for one that must not be fetched now: <see cref="Late"/>.</summary>
+        /// <summary>Looks a parameter up by display name (of several the one that is filled), or by BuiltInParameter name (e.g. LEVEL_ELEV). Null also for one that must not be fetched now: <see cref="Late"/>.</summary>
         public static Parameter? Lookup(Element e, string name) =>
-            BuiltIn(e, name) ?? (NetworkCalculation.Avoids(e) ? Named(e, name).FirstOrDefault() : e.LookupParameter(name));
+            BuiltIn(e, name) ?? Best(Named(e, name));
+
+        /// <summary>Of parameters with one name the filled one (<see cref="Namesakes"/>): Revit's LookupParameter returns any of them.</summary>
+        public static Parameter? Best(IReadOnlyList<Parameter> found) =>
+            found.Count < 2 ? found.FirstOrDefault() : found[Namesakes.Best(found.Select(p => (Ids.Of(p.Id), Known(p))).ToList())];
+
+        /// <summary>The value of a parameter that has one, also when it is not calculated yet; else null.</summary>
+        public static object? Known(Parameter p) => NoValue(p) ?? (p.HasValue ? RawValue(p) : null);
 
         /// <summary>The parameter with the BuiltInParameter name <paramref name="name"/>; null when it is no such name, the element has none, or it must not be fetched now.</summary>
         public static Parameter? BuiltIn(Element e, string name) =>
