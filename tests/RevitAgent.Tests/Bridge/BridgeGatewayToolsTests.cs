@@ -24,6 +24,7 @@ public class BridgeGatewayToolsTests
         ["bridge_uninstall"] = ToolPermission.Admin,
         ["doc_info"] = ToolPermission.Read,
         ["doc_list_open"] = ToolPermission.Read,
+        ["doc_new"] = ToolPermission.Write,
         ["doc_open"] = ToolPermission.Write,
         ["doc_close"] = ToolPermission.Write,
         ["doc_save"] = ToolPermission.Write,

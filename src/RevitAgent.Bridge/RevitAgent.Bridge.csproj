@@ -94,6 +94,7 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\PlacementCheck.cs" Link="Shared\PlacementCheck.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\MemberDirection.cs" Link="Shared\MemberDirection.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\MemberPaths.cs" Link="Shared\MemberPaths.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ProjectTemplates.cs" Link="Shared\ProjectTemplates.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\QueryFilter.cs" Link="Shared\QueryFilter.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\QueryTable.cs" Link="Shared\QueryTable.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\QueryTotals.cs" Link="Shared\QueryTotals.cs" />

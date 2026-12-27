@@ -462,6 +462,7 @@
     <sys:String x:Key="Str_Act_doc_export">exported{0}|export{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_info">read the file information|read the file information</sys:String>
     <sys:String x:Key="Str_Act_doc_list_open">listed the open files|list the open files</sys:String>
+    <sys:String x:Key="Str_Act_doc_new">created a new project{0}|create a new project{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_open">opened{0}|open{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_save">saved{0}|save{0}</sys:String>
     <sys:String x:Key="Str_Act_family_load_online">used Autodesk’s online families|use Autodesk’s online families</sys:String>

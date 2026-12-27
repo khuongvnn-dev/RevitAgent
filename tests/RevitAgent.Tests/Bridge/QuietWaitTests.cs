@@ -320,11 +320,11 @@ public class QuietWaitTests
         // These neither change the model nor show, write or read calculated values. command_post hands over to Revit, which runs the command later.
         string[] none =
         [
-            BridgeToolNames.DocInfo, BridgeToolNames.DocListOpen, BridgeToolNames.DocOpen, BridgeToolNames.ModelListCategories, BridgeToolNames.ModelListViews, BridgeToolNames.ModelGetWarnings,
+            BridgeToolNames.DocInfo, BridgeToolNames.DocListOpen, BridgeToolNames.DocNew, BridgeToolNames.DocOpen, BridgeToolNames.ModelListCategories, BridgeToolNames.ModelListViews, BridgeToolNames.ModelGetWarnings,
             BridgeToolNames.ScheduleListSchedulableCategories, BridgeToolNames.RibbonListItems, BridgeToolNames.CommandListPostable, BridgeToolNames.CommandPost,
             BridgeToolNames.SelectionGet, BridgeToolNames.DialogListEvents,
         ];
-        Assert.Equal(none.Order(), BridgeToolNames.Forwarded.Append(BridgeToolNames.FamilyRead).Where(t => QuietRules.Of(t) == QuietNeed.None).Order());
+        Assert.Equal(none.Order(), BridgeToolNames.Forwarded.Append(BridgeToolNames.FamilyRead).Append(BridgeToolNames.DocNew).Where(t => QuietRules.Of(t) == QuietNeed.None).Order());
         Assert.Equal(["model_create_elements", "model_set_values", "model_transform_elements", "project_set_position", "schedule_create"], BridgeToolNames.Forwarded.Where(t => QuietRules.Of(t) == QuietNeed.Must).Order());
     }
 
