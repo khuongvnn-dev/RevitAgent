@@ -83,6 +83,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
             entry.Ids.Add(id);
         }
 
+        /// <summary>Whether <paramref name="id"/> was named as something that could not be looked at.</summary>
+        public bool IsNotChecked(object id) => _told.Any(t => Equals(t.Id, id));
+
         /// <summary>
         /// Does the work for one element or one pair. An error in it is told for this one only, and the check goes on with the next: a single broken
         /// element of a link must not take the answer about all others away.

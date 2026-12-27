@@ -280,6 +280,26 @@ namespace RevitAgent.Bridge.Tools.Checks
                 : inZone;
         }
 
+        /// <summary>How deep two elements reach into each other: 0 when they only touch or belong together, null when Revit could not compare them.</summary>
+        internal static double? Depth(CheckRun run, ModelSource one, Element first, ModelSource other, Element second)
+        {
+            if (!(Thing.Of(one, first) is { } a) || !(Thing.Of(other, second) is { } b))
+            {
+                return null;
+            }
+
+            if (Belong(run, a, b))
+            {
+                return 0;
+            }
+
+            var told = new CheckResult(CheckVocabulary.Clash);
+            var hit = Compare(a, b, 0, new List<Box>(), told);
+            return told.NotCheckedCount > 0 ? (double?)null
+                : hit == null || hit.FreeZone != null ? 0
+                : hit.Common is { } size ? Math.Min(size.X, Math.Min(size.Y, size.Z)) : null; // the surfaces meet, and nobody can tell how far
+        }
+
         /// <summary>
         /// The sleeves on both sides: named by the caller, or without a connector and close around a run of the model, in the scope or not; and all
         /// others of the same family, because many are made before their run is drawn.

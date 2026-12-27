@@ -227,7 +227,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             return behaves == true ? true : IsConcrete(beam.Document, beam.StructuralMaterialId) ?? behaves;
         }
 
-        private static bool? IsConcrete(Document doc, ElementId id) =>
+        internal static bool? IsConcrete(Document doc, ElementId id) =>
             doc.GetElement(id) is Material material
                 ? OuterFaces.IsConcrete(material.MaterialClass, (doc.GetElement(material.StructuralAssetId) as PropertySetElement)?.GetStructuralAsset()?.StructuralAssetClass.ToString(), material.Name) : null;
 

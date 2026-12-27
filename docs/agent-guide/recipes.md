@@ -527,6 +527,12 @@ Format details and checks: [scenarios.md](scenarios.md).
 | `as_designed`: it is not what was asked | Read its finding in `design`: `wrong_kind` = delete it and make the right one; `differs` = `model_set_values` or `model_transform_elements`. |
 | `connected`, `joints` (350) | `fitting` with the ids of the runs that meet, `cap` for real ends, `inline_part` for valves. |
 | `reaches_top` (350) | `top_level` on the wall, or attach it to the roof with `model_transform_elements`. |
+| `ends_bear`, `stands_on`, `carries`, `carried` (350) | Read `where`: it names the end, the nearest element and the gap. Move or lengthen the member until the solids touch. |
+| `suspension` (350) | Model the framing (`beam`) or hangers of the ceiling up to the slab. |
+| `openings`, `sleeve_fits` (350) | `sleeve` or `opening` along the runs; a hole in the slab above a stair. |
+| `holds_run`, `hangs_on` (350) | `hanger` again with the right run and reach; its rods must touch the slab or beam. |
+| `supported`, `in_room`, `clash_free` (350) | Put it on its floor, wall or ceiling; place the room; move it out of what it reaches into. |
+| `dowels`, `steel_connections`, `circuit`, `service_connector` (350) | Bars, structural connections and circuits must be in the model; a family without a connector needs another one. If no tool here makes them, say so in the report instead of claiming 350. |
 
 **Order of work**
 

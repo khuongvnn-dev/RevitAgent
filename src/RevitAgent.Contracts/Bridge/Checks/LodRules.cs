@@ -46,6 +46,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public bool HasMaterial { get; set; }
 
+        /// <summary>
+        /// Render content (RPC): the file it names carries its look, there is no solid that a material could be on, and Revit lists none. Asking it for a
+        /// material would be a question that no such element can ever answer.
+        /// </summary>
+        public bool CarriesItsOwnLook { get; set; }
+
         /// <summary>Of a run: its size is a row of its size table. Null: the table could not be read.</summary>
         public bool? SizeInTable { get; set; }
 
@@ -72,6 +78,12 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The element is as its item of the design asks (check design in the same call); NotForThis when it was not compared with one.</summary>
         public LodAnswer AsDesigned { get; set; }
+
+        /// <summary>The answers of the rules of <see cref="LodQuestions"/> that are asked of this kind. A rule that is not in here is not asked.</summary>
+        internal Dictionary<string, LodAnswer> Measured { get; } = new Dictionary<string, LodAnswer>();
+
+        /// <summary>This check defines no 350 for this kind (<see cref="LodQuestions.IsUndefined"/>).</summary>
+        public bool Has350Undefined { get; set; }
     }
 
     /// <summary>One row of the grading table.</summary>
@@ -103,8 +115,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// <summary>The grade of one element and why it is not higher.</summary>
     public sealed class LodGrade
     {
-        internal LodGrade(int level, List<LodRule> missing, List<LodRule> unknown, bool noHigherRule)
+        internal LodGrade(int level, List<LodRule> missing, List<LodRule> unknown, bool noHigherRule, bool isUndefined)
         {
+            IsUndefined = isUndefined;
             Level = level;
             Missing = missing;
             Unknown = unknown;
@@ -121,6 +134,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>The element passes everything, but no rule for 350 exists for its kind, so 350 is not claimed.</summary>
         public bool NoHigherRule { get; }
+
+        /// <summary>No 350 is defined for its kind (planting, people, cars, the ground): never passed, and no gap in the rules either.</summary>
+        public bool IsUndefined { get; }
     }
 
     /// <summary>
@@ -164,6 +180,26 @@ namespace RevitAgent.Contracts.Bridge.Checks
             new LodRule("joints", 350, "is joined to something of another shape, size, place or direction", f => f.JointsAgree == null ? LodAnswer.NotForThis : f.JointsAgree.Value ? LodAnswer.Yes : LodAnswer.No),
             new LodRule("in_wall", 350, "has no wall, or is not inside it", f => f.InWall),
             new LodRule("reaches_top", 350, "is not tied to a level or a roof at its top, or does not reach it", f => f.ReachesTop),
+            Asked(LodQuestions.EndsBear, "has an end that touches nothing that holds it (LOD 350: its interface with what it bears on)"),
+            Asked(LodQuestions.StandsOn, "touches nothing below its foot (LOD 350: its interface with what it stands on)"),
+            Asked(LodQuestions.Carries, "touches nothing that it carries (LOD 350: its interface with what it supports)"),
+            Asked(LodQuestions.Carried, "touches no wall, beam, column or slab below it (LOD 350: its interface with its supports)"),
+            Asked(LodQuestions.Suspension, "hangs on nothing: its framing, bracing or hangers are not modelled (LOD 350: framing and bracing elements of a ceiling)"),
+            Asked(LodQuestions.Openings, "a run goes through it without an opening, or through one that is too small (LOD 350: all penetrations at rough opening size)"),
+            Asked(LodQuestions.Dowels, "is concrete without a bar that ties it to its neighbours (LOD 350: dowels and embeds; the other reinforcement is LOD 400)"),
+            Asked(LodQuestions.SteelConnections, "is steel without a connection (LOD 350: base plates, gusset plates, anchor rods, stiffeners)"),
+            Asked(LodQuestions.StairEnds, "does not reach a floor at its foot or at its head (LOD 350: its interface with what holds it)"),
+            Asked(LodQuestions.StairOpening, "has a slab, roof or ceiling less than 1800 mm above its treads (LOD 350: openings in structural elements)"),
+            Asked(LodQuestions.StairRailing, "has an open side without a railing (LOD 350: railing support locations)"),
+            Asked(LodQuestions.HoldsRun, "touches no pipe, duct, tray or conduit (LOD 350: actual size and place of all hangers and supports)"),
+            Asked(LodQuestions.HangsOn, "does not reach a slab, roof, beam, wall or column (LOD 350: what holds the support)"),
+            Asked(LodQuestions.SleeveFits, "stands around no run inside a wall, slab or beam, does not fit it, or ends inside it (LOD 350: actual floor and wall penetration elements)"),
+            Asked(LodQuestions.Supported, "touches nothing that holds it, or stops just above the floor (LOD 350: its support and its interface with it)"),
+            Asked(LodQuestions.ServiceConnector, "has no connector, so nothing shows what it is connected to (LOD 350: location of service connections)"),
+            Asked(LodQuestions.Circuit, "is on no circuit with a panel (LOD 350: connections of equipment and devices)"),
+            Asked(LodQuestions.InRoom, "stands under a roof or slab but in no room (LOD 350: its place among its neighbours)"),
+            Asked(LodQuestions.ClashFree, "reaches into a neighbour (LOD 350: coordinated with its neighbours)"),
+            Asked(LodQuestions.BarInHost, "has no concrete host, or does not lie in it (LOD 350: its interface with its host)"),
             new LodRule("requirements", 350, "does not meet a requirement of the caller", f => f.RequirementsFailed.Count > 0 ? LodAnswer.No : f.RequirementsMet > 0 ? LodAnswer.Yes : LodAnswer.NotForThis, proves: false),
         };
 
@@ -193,15 +229,24 @@ namespace RevitAgent.Contracts.Bridge.Checks
             List<LodRule> Those(LodAnswer answer) => answers.Where(a => a.Answer == answer).Select(a => a.Rule).ToList();
             var (no, unknown) = (Those(LodAnswer.No), Those(LodAnswer.Unknown));
             bool Holds(int level) => no.Concat(unknown).All(r => r.Level != level);
-            var proven = answers.Any(a => a.Rule.Level == 350 && a.Rule.Proves && a.Answer == LodAnswer.Yes);
-            return new LodGrade(!Holds(300) ? 200 : Holds(350) && proven ? 350 : 300, no, unknown, Holds(300) && Holds(350) && !proven);
+            var proven = !facts.Has350Undefined && answers.Any(a => a.Rule.Level == 350 && a.Rule.Proves && a.Answer == LodAnswer.Yes);
+            return new LodGrade(!Holds(300) ? 200 : Holds(350) && proven ? 350 : 300, no, unknown, !facts.Has350Undefined && Holds(300) && Holds(350) && !proven, facts.Has350Undefined);
         }
+
+        /// <summary>A rule that only some kinds are asked; the Bridge measured its answer.</summary>
+        private static LodRule Asked(string id, string missing) =>
+            new LodRule(id, 350, missing, f => f.Measured.TryGetValue(id, out var answer) ? answer : LodAnswer.NotForThis);
 
         private static LodAnswer Material(LodFacts f)
         {
             if (f.Layers > 0)
             {
                 return f.LayersWithoutMaterial > 0 ? LodAnswer.No : LodAnswer.Yes;
+            }
+
+            if (f.CarriesItsOwnLook && !f.HasMaterial)
+            {
+                return LodAnswer.NotForThis;
             }
 
             // Pipes and ducts take theirs from the type, and Revit does not list it; a curtain wall is made of its panels.

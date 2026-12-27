@@ -16,7 +16,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     internal static class PenetrationCheck
     {
         /// <summary>A sleeve that ends this much inside the face is still as long as the host.</summary>
-        private const double ShortSleeve = 10 * Contracts.Bridge.Checks.Penetrations.Touch;
+        internal const double ShortSleeve = 10 * Contracts.Bridge.Checks.Penetrations.Touch;
 
         /// <summary>They enclose a run now and then, but are never its sleeve; fittings of the run itself are left out by their connection.</summary>
         private static readonly HashSet<long> NoSleeves = new HashSet<long>(CheckVocabulary.NeverSleeves.Select(c => (long)(BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c)));
@@ -82,10 +82,13 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// be looked at is told to <paramref name="result"/>.
         /// </summary>
         /// <param name="others">Hosts to look at instead of those the caller named.</param>
-        public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null)
+        /// <param name="of">Elements whose runs are followed instead of those of the scope; what the caller named in 'against' does not count then.</param>
+        /// <param name="clock">When it ends; null: with the check.</param>
+        public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null, IEnumerable<Element>? of = null, CheckClock? clock = null)
         {
+            clock ??= run.Clock;
             var (runs, bodies) = (new List<Element>(), new List<RunBody>());
-            foreach (var e in run.Elements.Where(e => MepReader.IsRun(e) || e is FabricationPart))
+            foreach (var e in (of ?? run.Elements).Where(e => MepReader.IsRun(e) || e is FabricationPart))
             {
                 result.InScope++;
                 if (MepReader.Body(e, out var why) is { } body)
@@ -115,10 +118,11 @@ namespace RevitAgent.Bridge.Tools.Checks
             var all = Box.Around(boxes.SelectMany(b => new[] { b.Min, b.Max }))!.Value;
             var categories = others ?? run.AgainstOr(UsualHosts());
             var own = run.Sources[0];
-            var hosts = run.AgainstElements(result).Select(h => (Source: own, Host: h, Box: own.BoxOf(h)!.Value)).ToList();
+            var named = of == null ? run.AgainstElements(result) : new List<Element>();
+            var hosts = named.Select(h => (Source: own, Host: h, Box: own.BoxOf(h)!.Value)).ToList();
             foreach (var source in categories.Count > 0 ? run.Sources : new List<ModelSource>())
             {
-                hosts.AddRange(source.Near(categories, all).Where(h => !(h is Wall { IsStackedWall: true }) && !(source == own && run.AgainstIds.Contains(Ids.Of(h.Id)))).Select(h => (source, h, source.BoxOf(h))).Where(h => h.Item3 != null).Select(h => (h.source, h.h, h.Item3!.Value)));
+                hosts.AddRange(source.Near(categories, all).Where(h => !(h is Wall { IsStackedWall: true }) && !(source == own && named.Count > 0 && run.AgainstIds.Contains(Ids.Of(h.Id)))).Select(h => (source, h, source.BoxOf(h))).Where(h => h.Item3 != null).Select(h => (h.source, h.h, h.Item3!.Value)));
             }
 
             if (hosts.Count == 0)
@@ -149,7 +153,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var lying = new Dictionary<RunCrossing, LyingRun>();
             foreach (var pair in pairs.OrderBy(p => p.Key).ToList())
             {
-                if (result.StopIfOver(run.Clock))
+                if (result.StopIfOver(clock))
                 {
                     break;
                 }
@@ -207,14 +211,14 @@ namespace RevitAgent.Bridge.Tools.Checks
                 Lying = lying.TryGetValue(c, out var along) ? along : null,
                 LengthInside = c.Runs.Sum(id => LyingRuns.LengthInside(lengths[id], c.Crossing)),
             }));
-            FindSleeves(run, places.Where(p => p.Lying == null).ToList(), result);
+            FindSleeves(run, places.Where(p => p.Lying == null).ToList(), result, clock);
             return places;
         }
 
         /// <summary>What a run goes through when nobody names other hosts: walls, floors, roofs and beams.</summary>
         public static List<ElementId> UsualHosts() => CheckVocabulary.HostCategories.Select(c => new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), c))).ToList();
 
-        private static void FindSleeves(CheckRun run, List<Place> places, CheckResult result)
+        private static void FindSleeves(CheckRun run, List<Place> places, CheckResult result, CheckClock clock)
         {
             if (places.Count == 0)
             {
@@ -246,7 +250,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 BoxPairs.Between(ways, bodies.Select(b => b.Box).ToList(), Penetrations.Touch, (w, b) =>
                 {
                     result.Try<RevitException>("comparing a family with a run, so it is not known whether it is its sleeve", source.IdOf(bodies[b].Body), () => Look(places[w], b));
-                    return !result.StopIfOver(run.Clock);
+                    return !result.StopIfOver(clock);
                 });
 
                 void Look(Place place, int b)

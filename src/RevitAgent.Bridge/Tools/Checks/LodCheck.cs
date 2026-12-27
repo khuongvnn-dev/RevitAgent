@@ -14,11 +14,13 @@ namespace RevitAgent.Bridge.Tools.Checks
     {
         private const int MaxIds = 20;
         private const int MaxTypes = 5;
+        private const int MaxPlaces = 10;
 
         public static CheckResult Run(CheckRun run)
         {
             var result = new CheckResult(CheckVocabulary.Lod);
             var groups = new Dictionary<string, Group>();
+            var measures = new LodMeasures(run, result);
             foreach (var e in run.Bodies)
             {
                 result.InScope++;
@@ -29,9 +31,10 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 LodGrade grade;
                 List<string> requirements;
+                var why = new List<string>();
                 try
                 {
-                    var facts = FactsOf(run, e);
+                    var facts = FactsOf(run, e, measures, why);
                     (grade, requirements) = (LodRules.Grade(facts), facts.RequirementsFailed);
                 }
                 catch (RevitException ex)
@@ -48,6 +51,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     groups[key] = group = new Group(e, grade, requirements);
                 }
 
+                group.Why.AddRange(why.Take(MaxPlaces - group.Why.Count));
                 group.Ids.Add(Ids.Of(e.Id));
                 group.Types.Add(e.Document.GetElement(e.GetTypeId())?.Name ?? string.Empty);
             }
@@ -87,6 +91,17 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 o["missing"] = missing.Count > 0 ? missing : null;
+                var unknown = new WireObject();
+                foreach (var rule in g.SelectMany(x => x.Grade.Unknown.Select(r => (r.Id, x.Ids.Count))).GroupBy(r => r.Id))
+                {
+                    unknown[rule.Key] = rule.Sum(r => r.Count);
+                }
+
+                if (unknown.Count > 0)
+                {
+                    o["not_measured"] = unknown;
+                }
+
                 return o;
             }).ToList();
 
@@ -107,12 +122,41 @@ namespace RevitAgent.Bridge.Tools.Checks
                 };
             }
 
+            var undefined = groups.Values.Where(g => g.Grade.IsUndefined).ToList();
+            if (undefined.Count > 0)
+            {
+                result.Summary["no_350_defined"] = new WireObject
+                {
+                    { "elements", undefined.Sum(g => g.Ids.Count) },
+                    { "categories", undefined.GroupBy(g => g.First.Category?.Name ?? string.Empty).OrderByDescending(g => g.Sum(x => x.Ids.Count)).ThenBy(g => g.Key, System.StringComparer.Ordinal).Select(g => g.Key + ": " + g.Sum(x => x.Ids.Count)).ToList() },
+                };
+                result.Notes.Add("no_350_defined: " + LodQuestions.Undefined);
+            }
+
+            if (measures.Clock.Used.Count > 0)
+            {
+                var seconds = new WireObject();
+                foreach (var rule in measures.Clock.Used.OrderByDescending(u => u.Value))
+                {
+                    seconds[rule.Key] = System.Math.Round(rule.Value, 2);
+                }
+
+                result.Summary["seconds_by_rule"] = seconds;
+            }
+
+            run.NameMissingLinks(result); // what is in them may be what an element stands on
+            if (run.Sources.Count > 1)
+            {
+                result.Notes.Add("Pipes, ducts, trays and conduits in links are not looked at by the rule openings.");
+            }
+
             result.Notes.Add(LodRules.Basis);
             return result;
         }
 
         /// <summary>Everything the grading table asks for. A new rule gets its fact here.</summary>
-        private static LodFacts FactsOf(CheckRun run, Element e)
+        /// <param name="why">Gets where a rule fails: the place and the nearest neighbour.</param>
+        private static LodFacts FactsOf(CheckRun run, Element e, LodMeasures measures, List<string> why)
         {
             var type = e.Document.GetElement(e.GetTypeId()) as ElementType;
             var category = e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id);
@@ -158,8 +202,19 @@ namespace RevitAgent.Bridge.Tools.Checks
                 facts.RequirementsMet = RuleCheck.Judge(run, e, facts.RequirementsFailed);
             }
 
+            facts.CarriesItsOwnLook = !facts.HasMaterial && IsRenderContent(e, type);
+            measures.Fill(e, category, facts, why);
             return facts;
         }
+
+        /// <summary>
+        /// RPC content: its type names a file for the render appearance and Revit has no solid of it. A plant or person with a body of its own can have that
+        /// parameter too, and then it is still asked for a material.
+        /// </summary>
+        private static bool IsRenderContent(Element e, ElementType? type) =>
+            e is FamilyInstance family && type?.get_Parameter(BuiltInParameter.RENDER_RPC_FILENAME) is { HasValue: true } file
+            && !string.IsNullOrWhiteSpace(file.StorageType == StorageType.String ? file.AsString() : file.AsValueString())
+            && HostSolids.Whole(family).All(part => HostSolids.Solids(part).Count == 0);
 
         private static WireObject ToWire(CheckRun run, Group group)
         {
@@ -179,6 +234,11 @@ namespace RevitAgent.Bridge.Tools.Checks
                 o["not_measured"] = group.Grade.Unknown.Select(r => r.Id).ToList();
             }
 
+            if (group.Why.Count > 0)
+            {
+                o["where"] = group.Why.Take(MaxPlaces).ToList();
+            }
+
             o["ids"] = group.Ids.Take(MaxIds).ToList();
             return o;
         }
@@ -194,6 +254,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             public List<string> Requirements { get; }
 
             public List<long> Ids { get; } = new List<long>();
+
+            /// <summary>Id, rule and place of the first ones that fail.</summary>
+            public List<string> Why { get; } = new List<string>();
 
             public SortedSet<string> Types { get; } = new SortedSet<string>(System.StringComparer.Ordinal);
 

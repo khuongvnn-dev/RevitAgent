@@ -1,0 +1,336 @@
+using RevitAgent.Contracts.Bridge.Checks;
+
+namespace RevitAgent.Tests.Bridge.Checks;
+
+/// <summary>The measured rules of 350 of model_check lod: what holds, carries, hangs and passes, and which kind is asked what.</summary>
+public class LodBearingTests
+{
+    private const double Mm = 1 / 304.8;
+
+    private static TriMesh Block(double x0, double y0, double z0, double x1, double y1, double z1) => CheckGeometryTests.Cube(new P3(x0, y0, z0) * Mm, new P3(x1, y1, z1) * Mm);
+
+    private static Neighbour Of(string category, TriMesh mesh, object? id = null) => new(id ?? category, category, mesh.Around!.Value, () => mesh);
+
+    private static Neighbour Of(string category, double x0, double y0, double z0, double x1, double y1, double z1, object? id = null) => Of(category, Block(x0, y0, z0, x1, y1, z1), id);
+
+    private static P3 P(double x, double y, double z) => new P3(x, y, z) * Mm;
+
+    /// <summary>A member with a rectangular section, square to its line, that rises from x 0 to <paramref name="run"/>.</summary>
+    private static TriMesh Rafter(double run, double rise, double width, double height)
+    {
+        var way = P(run, 0, rise).Unit();
+        var up = new P3(-way.Z, 0, way.X);
+        var (length, mesh) = (P(run, 0, rise).Length, new TriMesh());
+        P3 At(int i) => (way * ((i & 1) == 0 ? 0 : length)) + (new P3(0, 1, 0) * ((i & 2) == 0 ? 0 : width * Mm)) + (up * ((i & 4) == 0 ? 0 : height * Mm));
+        mesh.Add(Enumerable.Range(0, 8).Select(At), [(0, 1, 3), (0, 3, 2), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 3, 7), (1, 7, 5)]);
+        return mesh;
+    }
+
+    private static (LodAnswer Start, LodAnswer End) Ends(TriMesh beam, P3 from, P3 to, params Neighbour[] near)
+    {
+        var (start, end) = LodBearing.Ends(beam, from, to, near, Contacts.Touch);
+        return (start.Answer(Contacts.Touch), end.Answer(Contacts.Touch));
+    }
+
+    [Fact]
+    public void ABeam_NeedsAContactAtBothEnds()
+    {
+        var beam = Block(200, 0, 2700, 5800, 200, 3000);
+        var left = Of("OST_StructuralColumns", 0, 0, 0, 200, 200, 3000);
+        var right = Of("OST_StructuralColumns", 5820, 0, 0, 6020, 200, 3000, 77L);
+        Assert.Equal((LodAnswer.Yes, LodAnswer.No), Ends(beam, P(0, 100, 3000), P(6000, 100, 3000), left, right));
+
+        var (_, end) = LodBearing.Ends(beam, P(0, 100, 3000), P(6000, 100, 3000), [left, right], Contacts.Touch);
+        Assert.Equal((77L, 20.0), (end.By!.Id, Math.Round(end.Gap / Mm, 3))); // the gap is told
+        Assert.Equal(LodAnswer.Yes, end.Answer(Contacts.SteelTouch)); // the cutback of a steel beam
+        Assert.Equal((LodAnswer.Yes, LodAnswer.Yes), Ends(beam, P(0, 100, 3000), P(6000, 100, 3000), left, Of("OST_Walls", 5700, -2000, 0, 6065, 4000, 3500))); // it ends inside a wall
+    }
+
+    [Fact]
+    public void WhatLiesOnABeam_DoesNotHoldIt()
+    {
+        var beam = Block(0, 0, 2700, 6000, 200, 3000);
+        Neighbour[] onTop = [Of("OST_Walls", 0, 0, 3000, 6000, 200, 5000), Of("OST_StructuralFraming", 0, -500, 3000, 100, 700, 3200), Of("OST_StructuralFraming", 5900, -500, 3000, 6000, 700, 3200), Of("OST_Floors", 0, 0, 3000, 6000, 4000, 3200)];
+        Assert.Equal((LodAnswer.No, LodAnswer.No), Ends(beam, P(0, 100, 3000), P(6000, 100, 3000), onTop));
+        Assert.Equal((LodAnswer.Yes, LodAnswer.Yes), Ends(beam, P(0, 100, 3000), P(6000, 100, 3000), Of("OST_Walls", 0, 0, 0, 6000, 200, 2700))); // a ring beam on its wall
+    }
+
+    [Fact]
+    public void ARafter_MayRunPastItsWallButNotPastNothing()
+    {
+        var rafter = Rafter(4000, 3000, 80, 200); // 5 m long
+        var (from, to) = (P(0, 40, 0), P(4000, 40, 3000));
+        var ridge = Of("OST_StructuralFraming", 3900, -1000, 2700, 4050, 1000, 3300);
+        // The eaves reach 800 mm (in plan) past the wall plate.
+        var plate = Of("OST_StructuralFraming", 800, -1000, 500, 900, 1000, 640);
+        Assert.Equal((LodAnswer.Yes, LodAnswer.Yes), Ends(rafter, from, to, plate, ridge));
+        Assert.Equal((LodAnswer.No, LodAnswer.Yes), Ends(rafter, from, to, ridge));
+
+        // Purlins on the rafter lie on it, at its ends too.
+        var up = new P3(-0.6, 0, 0.8);
+        var top = (P(200, 0, 150) + (up * (200 * Mm))) * 304.8;
+        Assert.Equal(LodAnswer.No, Ends(rafter, from, to, Of("OST_StructuralFraming", Turned(top)), ridge).Start);
+
+        TriMesh Turned(P3 at)
+        {
+            var mesh = new TriMesh();
+            P3 Corner(int i) => (at * Mm) + (new P3(0.8, 0, 0.6) * ((i & 1) * 60 * Mm)) + (new P3(0, 1, 0) * ((((i & 2) / 2 * 2000) - 1000) * Mm)) + (up * ((i & 4) / 4 * 60 * Mm));
+            mesh.Add(Enumerable.Range(0, 8).Select(Corner), [(0, 1, 3), (0, 3, 2), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 3, 7), (1, 7, 5)]);
+            return mesh;
+        }
+    }
+
+    /// <summary>The box of a sloping member is far bigger than the member: a column in that box is only near.</summary>
+    [Fact]
+    public void ABoxThatOverlaps_IsNoContact()
+    {
+        var rafter = Rafter(4000, 3000, 80, 200);
+        var post = Of("OST_StructuralColumns", 200, 0, 1000, 300, 80, 2500);
+        Assert.True(post.Box.Overlaps(rafter.Around!.Value));
+        Assert.Equal(LodAnswer.No, Ends(rafter, P(0, 40, 0), P(4000, 40, 3000), post).Start);
+
+        // A small body in the box of a cut piece must not count as inside it, though the surface is open there.
+        var part = Contacts.Slice(rafter, new P3(0.8, 0, 0.6), 0, 300 * Mm);
+        Assert.True(part.Count > 0);
+        var below = Contacts.Nearest(part, [Of("OST_StructuralFraming", 92, 5, 44, 95, 8, 46)]);
+        Assert.InRange(below.Gap / Mm, 15, 21);
+        Assert.Equal(LodAnswer.No, below.Answer(Contacts.Touch));
+    }
+
+    [Fact]
+    public void AColumn_StandsOnSomethingAndCarriesSomething()
+    {
+        var column = Block(0, 0, 0, 300, 300, 3000);
+        LodAnswer Stands(params Neighbour[] near) => LodBearing.StandsOn(column, near, Contacts.Touch).Answer(Contacts.Touch);
+        LodAnswer Carries(params Neighbour[] near) => LodBearing.Carries(column, near, Contacts.Touch).Answer(Contacts.Touch);
+        Assert.Equal(LodAnswer.Yes, Stands(Of("OST_Floors", -1000, -1000, -200, 5000, 5000, 0)));
+        Assert.Equal(LodAnswer.No, Stands(Of("OST_Floors", -1000, -1000, -220, 5000, 5000, -20)));
+        Assert.Equal(LodAnswer.No, Stands(Of("OST_Walls", 300, 0, 0, 5000, 300, 3000))); // the wall beside it
+        Assert.Equal(LodAnswer.Yes, Carries(Of("OST_StructuralFraming", 300, 0, 2700, 5000, 300, 3000)));
+        Assert.Equal(LodAnswer.Yes, Carries(Of("OST_Floors", -1000, -1000, 3000, 5000, 5000, 3200)));
+        Assert.Equal(LodAnswer.No, Carries(Of("OST_Floors", -1000, -1000, -200, 5000, 5000, 0), Of("OST_Walls", 300, 0, 0, 5000, 300, 3000), Of("OST_StructuralFraming", 330, 0, 2700, 5000, 300, 3000)));
+    }
+
+    [Fact]
+    public void ASlab_IsCarriedFromBelow()
+    {
+        var slab = Block(0, 0, 3000, 5000, 4000, 3200);
+        LodAnswer Carried(params Neighbour[] near) => LodBearing.CarriedBy(slab, false, near).Answer(Contacts.Touch);
+        Assert.Equal(LodAnswer.Yes, Carried(Of("OST_Walls", 0, 0, 0, 5000, 200, 3000)));
+        Assert.Equal(LodAnswer.No, Carried(Of("OST_Walls", 0, 0, 0, 5000, 200, 2990)));
+        Assert.Equal(LodAnswer.No, Carried(Of("OST_Walls", 0, 0, 3200, 5000, 200, 6000), Of("OST_Furniture", 0, 0, 2000, 500, 500, 3000)));
+        Assert.Equal(LodAnswer.Unknown, Carried(new Neighbour("curtain wall", "OST_Walls", new Box(P(0, 0, 0), P(5000, 200, 3000)), () => new TriMesh()))); // no surface to measure
+    }
+
+    [Fact]
+    public void ACeiling_IsNotHeldByTheWallsAroundIt()
+    {
+        var ceiling = Block(0, 0, 2600, 4000, 3000, 2612);
+        LodAnswer Hangs(params Neighbour[] near) => LodBearing.HungFrom(ceiling, near, n => Equals(n.Id, "hanger")).Answer(Contacts.Touch);
+        Assert.Equal(LodAnswer.No, Hangs(Of("OST_Walls", -200, 0, 0, 0, 3000, 3000), Of("OST_Floors", 0, 0, 3000, 4000, 3000, 3200)));
+        Assert.Equal(LodAnswer.Yes, Hangs(Of("OST_StructuralFraming", 0, 1000, 2612, 4000, 1050, 2662)));
+        Assert.Equal(LodAnswer.Yes, Hangs(Of("OST_SpecialityEquipment", 1000, 1000, 2605, 1010, 1010, 3000, "hanger")));
+        Assert.Equal(LodAnswer.Yes, Hangs(Of("OST_Floors", 0, 0, 2612, 4000, 3000, 2800))); // boards right under the slab
+    }
+
+    [Fact]
+    public void Furniture_StandsOrHangsButDoesNotFloat()
+    {
+        var floor = Of("OST_Floors", 0, 0, -200, 5000, 4000, 0);
+        var wall = Of("OST_Walls", 0, -200, -200, 5000, 0, 3000);
+        LodAnswer Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near).Answer(Contacts.Touch);
+        Assert.Equal(LodAnswer.Yes, Held(Block(100, 500, 0, 700, 1100, 800), floor, wall));
+        Assert.Equal(LodAnswer.No, Held(Block(100, 0, 20, 700, 600, 870), floor, wall)); // against the wall, but 20 mm above the floor
+        Assert.Equal(LodAnswer.Yes, Held(Block(100, 0, 1400, 700, 350, 2100), floor, wall)); // a wall cupboard
+        Assert.Equal(LodAnswer.No, Held(Block(100, 50, 1400, 700, 400, 2100), floor, wall));
+        Assert.Equal(LodAnswer.Yes, Held(Block(300, 700, 800, 400, 800, 1200), floor, Of("OST_Furniture", 100, 500, 0, 700, 1100, 800))); // a lamp on a table
+    }
+
+    [Fact]
+    public void AStair_NeedsFloorsAnOpeningAndRailings()
+    {
+        // Ten treads of 270 x 180, one metre wide, along x.
+        var stair = LodStairsMesh(10, 270, 180, 1000);
+        P3[] path = [P(0, 500, 0), P(2700, 500, 0)];
+        var (ground, first) = (Of("OST_Floors", -2000, -1000, -200, 6000, 3000, 0), Of("OST_Floors", 2700, -1000, 1700, 6000, 3000, 1980));
+        var (foot, head) = LodStairs.Ends(stair, 180 * Mm, [ground, first]);
+        Assert.Equal((LodAnswer.Yes, LodAnswer.Yes), (foot.Answer(Contacts.Touch), head.Answer(Contacts.Touch)));
+        Assert.Equal(LodAnswer.No, LodStairs.Ends(stair, 180 * Mm, [ground, Of("OST_Floors", 2750, -1000, 1700, 6000, 3000, 1980)]).Head.Answer(Contacts.Touch));
+
+        Assert.Empty(LodStairs.Blocking(stair, path, [ground, first, Of("OST_Floors", -2000, -1000, 4000, 6000, 3000, 4200)], out var isMeasured));
+        Assert.True(isMeasured);
+        var closed = Assert.Single(LodStairs.Blocking(stair, path, [Of("OST_Floors", -2000, -1000, 2700, 6000, 3000, 2900, 5L)], out _));
+        Assert.Equal(5L, closed.Slab.Id);
+        Assert.InRange(closed.Free / Mm, 800, 1100); // above the last tread
+
+        LodAnswer Rail(params Neighbour[] near) =>
+            LodStairs.Railing(stair, path, 1000 * Mm, 0, near.Where(n => n.Category == "OST_Walls").ToList(), near.Where(n => n.Category == "OST_StairsRailing").ToList(), out _);
+        var (wallLeft, wallRight) = (Of("OST_Walls", -1000, -300, 0, 4000, 0, 4000), Of("OST_Walls", -1000, 1000, 0, 4000, 1300, 4000));
+        var rail = Of("OST_StairsRailing", 0, 950, 0, 2700, 1000, 2900);
+        Assert.Equal(LodAnswer.NotForThis, Rail(wallLeft, wallRight));
+        Assert.Equal(LodAnswer.No, Rail(wallLeft));
+        Assert.Equal(LodAnswer.Yes, Rail(wallLeft, rail));
+        Assert.Equal(LodAnswer.No, Rail(rail)); // the other side is open
+        Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, path, 0, 0, [], [], out _)); // a sketched run has no width
+    }
+
+    /// <summary>A line that meets no tread, or a slab or wall without a surface, must not read as "nothing is in the way" or "nothing is there".</summary>
+    [Fact]
+    public void AStairThatWasNotMeasured_HasNoAnswer()
+    {
+        var stair = LodStairsMesh(10, 270, 180, 1000);
+        P3[] path = [P(0, 500, 0), P(2700, 500, 0)];
+        P3[] beside = [P(0, 5000, 0), P(2700, 5000, 0)];
+        Neighbour Bare(string category, double z0, double z1) => new("bare", category, new Box(P(-1000, -300, z0), P(4000, 0, z1)), () => new TriMesh());
+        Assert.Empty(LodStairs.Blocking(stair, beside, [], out var isMeasured));
+        Assert.False(isMeasured);
+        Assert.Empty(LodStairs.Blocking(stair, path, [new("glass", "OST_Roofs", new Box(P(-1000, 0, 2500), P(4000, 1000, 2600)), () => new TriMesh())], out isMeasured));
+        Assert.False(isMeasured);
+        Assert.Empty(LodStairs.Blocking(stair, [], [], out isMeasured));
+        Assert.False(isMeasured);
+
+        Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, beside, 1000 * Mm, 0, [], [], out _));
+        var right = Of("OST_Walls", -1000, 1000, 0, 4000, 1300, 4000);
+        Assert.Equal(LodAnswer.No, LodStairs.Railing(stair, path, 1000 * Mm, 0, [right], [], out _));
+        Assert.Equal(LodAnswer.Unknown, LodStairs.Railing(stair, path, 1000 * Mm, 0, [right, Bare("OST_Walls", 0, 4000)], [], out _)); // a curtain wall
+    }
+
+    private static TriMesh LodStairsMesh(int treads, double going, double rise, double width)
+    {
+        var mesh = new TriMesh();
+        for (var i = 0; i < treads; i++)
+        {
+            var step = Block(i * going, 0, i * rise, (i + 1) * going, width, (i + 1) * rise);
+            mesh.Add(step.Points, Enumerable.Range(0, step.Count).Select(step.Corners));
+        }
+
+        return mesh;
+    }
+
+    [Theory]
+    [InlineData("OST_StructuralFraming", "Beam", "ends_bear,openings,dowels,steel_connections")]
+    [InlineData("OST_StructuralColumns", "Column", "stands_on,carries,dowels,steel_connections")]
+    [InlineData("OST_Ceilings", "Compound Ceiling", "suspension,openings")]
+    [InlineData("OST_Furniture", "Chair", "supported,clash_free,in_room")]
+    [InlineData("OST_LightingFixtures", "Downlight", "supported,service_connector,circuit")]
+    [InlineData("OST_SpecialityEquipment", "Trapeze Hanger", "holds_run,hangs_on")]
+    [InlineData("OST_PipeAccessory", "Giá treo ống", "holds_run,hangs_on")]
+    [InlineData("OST_SpecialityEquipment", "スリーブ", "sleeve_fits")]
+    [InlineData("OST_SpecialityEquipment", "Shelving", "supported,clash_free,in_room")]
+    [InlineData("OST_PipeCurves", "Pipe", "")]
+    [InlineData("OST_Planting", "Shrub", "")]
+    public void EachKind_IsAskedItsRules(string category, string family, string rules) =>
+        Assert.Equal(rules, string.Join(",", LodQuestions.Of(category, family, null, hasEnds: false, isHosted: false)));
+
+    [Fact]
+    public void AValveNamedLikeAHanger_StaysAPartOfItsRun() => Assert.Empty(LodQuestions.Of("OST_PipeAccessory", "Hanger Valve", null, hasEnds: true, isHosted: false));
+
+    [Fact]
+    public void ALooseGenericModel_IsNotDefined_ATrimOnAWallIs()
+    {
+        Assert.True(LodQuestions.IsUndefined("OST_GenericModel", LodQuestions.Of("OST_GenericModel", "Box", null, false, isHosted: false)));
+        Assert.Equal(["supported"], LodQuestions.Of("OST_GenericModel", "Trim", null, false, isHosted: true));
+        Assert.False(LodQuestions.IsUndefined("OST_PipeCurves", []));
+    }
+
+    [Fact]
+    public void EveryRuleThatIsAsked_IsInTheTable()
+    {
+        var ids = typeof(LodQuestions).GetFields().Where(f => f.IsLiteral && f.Name != nameof(LodQuestions.Undefined)).Select(f => (string)f.GetRawConstantValue()!).ToList();
+        Assert.Equal(20, ids.Count);
+        Assert.All(ids, id => Assert.Contains("LOD 350", Assert.Single(LodRules.Table, r => r.Id == id && r.Level == 350).Missing, StringComparison.Ordinal));
+    }
+
+    private static LodFacts Thing(params (string Rule, LodAnswer Answer)[] answers)
+    {
+        var facts = new LodFacts { Family = "Oak", Type = "80 x 200", HasMaterial = true, HasLevelOrHost = true };
+        foreach (var (rule, answer) in answers)
+        {
+            facts.Measured[rule] = answer;
+        }
+
+        return facts;
+    }
+
+    [Fact]
+    public void Lod350_NeedsEveryAskedRuleMeasured()
+    {
+        Assert.Equal(350, LodRules.Grade(Thing((LodQuestions.EndsBear, LodAnswer.Yes), (LodQuestions.Dowels, LodAnswer.NotForThis))).Level);
+        var concrete = LodRules.Grade(Thing((LodQuestions.EndsBear, LodAnswer.Yes), (LodQuestions.Dowels, LodAnswer.No)));
+        Assert.Equal((300, "dowels", false), (concrete.Level, Assert.Single(concrete.Missing).Id, concrete.NoHigherRule));
+        var late = LodRules.Grade(Thing((LodQuestions.EndsBear, LodAnswer.Yes), (LodQuestions.Openings, LodAnswer.Unknown)));
+        Assert.Equal((300, "openings"), (late.Level, Assert.Single(late.Unknown).Id));
+        Assert.Equal((300, true), (LodRules.Grade(Thing((LodQuestions.Openings, LodAnswer.NotForThis))).Level, LodRules.Grade(Thing()).NoHigherRule));
+    }
+
+    [Fact]
+    public void AKindWithout350_NeverPasses()
+    {
+        var tree = Thing((LodQuestions.Supported, LodAnswer.Yes));
+        tree.Has350Undefined = true;
+        var grade = LodRules.Grade(tree);
+        Assert.Equal((300, true, false), (grade.Level, grade.IsUndefined, grade.NoHigherRule));
+    }
+
+    /// <summary>An RPC tree has no solid and names no material to Revit: the rule can say nothing about it, and it still gets no 350.</summary>
+    [Fact]
+    public void RenderContent_IsNotAskedForAMaterial()
+    {
+        var tree = new LodFacts { Family = "RPC Tree", Type = "Beech", HasLevelOrHost = true, Has350Undefined = true };
+        Assert.Equal((200, "material"), (LodRules.Grade(tree).Level, Assert.Single(LodRules.Grade(tree).Missing).Id)); // one with a body and no material
+        tree.CarriesItsOwnLook = true;
+        var grade = LodRules.Grade(tree);
+        Assert.Equal((300, true), (grade.Level, grade.IsUndefined));
+        Assert.Empty(grade.Missing);
+    }
+
+    [Theory]
+    [InlineData(true, null, null, "Wood", "concrete")]
+    [InlineData(false, "Wood", "Wood", "Concrete", "other")] // a rafter drawn with a family for concrete
+    [InlineData(false, "Metal", null, null, "steel")]
+    [InlineData(null, null, "Metal", "Concrete", "steel")]
+    [InlineData(null, "", null, "Concrete", "concrete")]
+    [InlineData(null, null, null, "Steel", "steel")]
+    [InlineData(null, null, null, "Other", null)]
+    public void TheMaterialDecidesBeforeTheFamily(bool? isConcrete, string? materialClass, string? asset, string? behaves, string? expected) =>
+        Assert.Equal(expected, LodMaterials.Of(isConcrete, materialClass, asset, behaves));
+
+    [Fact]
+    public void OnlyABarThatLeavesAMember_TiesIt()
+    {
+        var beam = new Box(P(0, 0, 2700), P(6000, 300, 3000));
+        var inside = new Box(P(30, 30, 2730), P(5970, 60, 2750));
+        var anchored = new Box(P(-300, 30, 2730), P(5970, 60, 2750));
+        var starter = new Box(P(100, 100, 2000), P(110, 110, 2950)); // out of the column below
+        bool Tied(params (bool, Box)[] bars) => LodMaterials.IsTied(beam, TriMesh.Of(beam), bars);
+        Assert.False(Tied());
+        Assert.False(Tied((true, inside)));
+        Assert.True(Tied((true, inside), (true, anchored)));
+        Assert.True(Tied((false, starter)));
+        Assert.True(Tied((false, new Box(P(100, 30, 2000), P(110, 40, 2950))))); // near a face, with its cover
+        Assert.False(Tied((false, new Box(P(100, 30, 2000), P(110, 40, 2730))))); // only 30 mm in
+        Assert.False(Tied((false, new Box(P(-500, 300, 2800), P(7000, 310, 2810))))); // along its face, in the member beside it
+        Assert.False(Tied((false, new Box(P(0, 0, 0), P(10, 10, 2600))))); // of another member
+
+        var rafter = Rafter(4000, 3000, 80, 200);
+        var post = new Box(P(200, 30, 1000), P(210, 40, 4000)); // in the box of the rafter, far above it
+        Assert.True(post.Overlaps(rafter.Around!.Value));
+        Assert.False(LodMaterials.IsTied(rafter.Around.Value, rafter, [(false, post)]));
+        Assert.True(LodMaterials.IsTied(rafter.Around.Value, rafter, [(false, new Box(P(2000, 30, -500), P(2010, 40, 1700)))]));
+    }
+
+    [Fact]
+    public void ARule_StopsAtItsShareOfTheTime()
+    {
+        var now = 0.0;
+        var clock = new RuleClock(new CheckClock(100, () => now));
+        LodAnswer? Take(string rule, double seconds) => clock.Measure(rule, () => { now += seconds; return LodAnswer.Yes; });
+        Assert.Equal(LodAnswer.Yes, Take("openings", 39));
+        Assert.Equal(LodAnswer.Yes, Take("openings", 3)); // what has begun ends
+        Assert.Null(Take("openings", 1));
+        Assert.Equal(LodAnswer.Yes, Take("carried", 1));
+        Assert.Equal(42, clock.Used["openings"], 9);
+        now = 91;
+        Assert.Null(Take("supported", 1)); // the rest is for the rules that cost nothing
+    }
+}

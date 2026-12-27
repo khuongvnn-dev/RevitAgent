@@ -35,6 +35,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public (P3 A, P3 B, P3 C) Triangle(int i) => (_points[_triangles[i].A], _points[_triangles[i].B], _points[_triangles[i].C]);
 
+        public static TriMesh Of(Box box)
+        {
+            var mesh = new TriMesh();
+            mesh.Add(box.Corners(), new[] { (0, 1, 3), (0, 3, 2), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 3, 7), (1, 7, 5) });
+            return mesh;
+        }
+
         /// <summary>The same surface at another place.</summary>
         public TriMesh Moved(P3 by)
         {
@@ -125,7 +132,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// The smallest distance and the point where it is; 0 when the surfaces cut or one body is inside the other; null when they are
         /// farther apart than <paramref name="reach"/>.
         /// </summary>
-        public static (double Distance, P3 At)? Between(TriMesh first, TriMesh second, double reach)
+        /// <param name="firstIsOpen">The first is only a part of a surface, so nothing can be told to be inside it.</param>
+        public static (double Distance, P3 At)? Between(TriMesh first, TriMesh second, double reach, bool firstIsOpen = false)
         {
             (double Distance, P3 At)? best = null;
             BoxPairs.Between(first.Boxes(), second.Boxes(), reach, (i, j) =>
@@ -147,7 +155,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     return (0, p);
                 }
 
-                if (first.Around!.Value.Contains(q) && first.Contains(q))
+                if (!firstIsOpen && first.Around!.Value.Contains(q) && first.Contains(q))
                 {
                     return (0, q);
                 }
