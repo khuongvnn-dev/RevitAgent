@@ -21,8 +21,11 @@ public sealed class InsideWindow
     {
     }
 
-    /// <summary>What is directly in the window.</summary>
-    public List<UiNode> Children { get; private init; } = [];
+    /// <summary>The window, or the element that was asked for.</summary>
+    public UiNode Root { get; private init; } = null!;
+
+    /// <summary>What is directly in it.</summary>
+    public List<UiNode> Children => _inside[Root].Children;
 
     /// <summary>The children, or null when the Bridge did not read them.</summary>
     /// <param name="hosted">A window that is not WPF and stands in this element, or 0.</param>
@@ -39,7 +42,7 @@ public sealed class InsideWindow
     }
 
     /// <param name="box">The window as Windows tells it to this process: Revit may see its screen in another scale.</param>
-    /// <param name="find">Finds an element by the runtime ids from the first level of the window down to it, and its place on the screen.</param>
+    /// <param name="find">Finds an element by the runtime ids from the first level below <see cref="Root"/> down to it, and its place on the screen.</param>
     public static InsideWindow Parse(JsonElement answer, int processId, UiRect box, Func<IReadOnlyList<int[]>, UiRect?, IUIAutomationElement> find)
     {
         var scale = Scale(answer.GetProperty(WindowTreeWire.Box), box);
@@ -48,22 +51,18 @@ public sealed class InsideWindow
         var parents = new int[count];
         var runtimes = new int[]?[count];
         var lists = new List<UiNode>[count]; // of a node that is not in the control view: the list of the one around it
-        var tree = new InsideWindow();
-        lists[0] = tree.Children;
+        InsideWindow? tree = null;
         var i = -1;
         foreach (var t in told.EnumerateArray())
         {
-            if (++i == 0)
-            {
-                continue; // the window
-            }
-
-            var parent = parents[i] = t.GetProperty(WindowTreeWire.Parent).GetInt32();
+            i++;
+            var parent = parents[i] = i == 0 ? 0 : t.GetProperty(WindowTreeWire.Parent).GetInt32();
             var flags = (WindowTreeFlags)t.GetProperty(WindowTreeWire.Flags).GetInt32();
             var bounds = t.TryGetProperty(WindowTreeWire.Bounds, out var b) ? scale(Rect(b)) : (UiRect?)null;
             var index = i;
             var node = new UiNode(t, processId, bounds, () => find(PathTo(index), bounds));
             runtimes[i] = node.RuntimeId;
+            tree ??= new InsideWindow { Root = node };
             if ((flags & WindowTreeFlags.NotControl) != 0)
             {
                 lists[i] = lists[parent];
@@ -71,12 +70,16 @@ public sealed class InsideWindow
             }
 
             lists[i] = [];
-            lists[parent].Add(node);
+            if (i > 0)
+            {
+                lists[parent].Add(node);
+            }
+
             var hosted = t.TryGetProperty(WindowTreeWire.Hosted, out var h) ? h.GetInt64() : 0;
             tree._inside[node] = (lists[i], hosted == 0 && (flags & WindowTreeFlags.NotRead) == 0, hosted);
         }
 
-        return tree;
+        return tree ?? throw new JsonException("The Bridge told no element.");
 
         List<int[]> PathTo(int at)
         {
@@ -129,22 +132,46 @@ public sealed class InsideWindowReader
     /// <summary>Test seam: how the Bridge is asked; null = there is none.</summary>
     public InsideWindowReader(Func<int, JsonElement, CancellationToken, Task<JsonElement>?> ask) => _ask = ask;
 
-    /// <summary>Null when there is no Bridge, it is older than this tool, or Revit is busy.</summary>
-    public InsideWindow? Read(UiaCore core, TopLevelWindow window, bool everything, bool includeOffscreen, CancellationToken cancellationToken)
+    /// <summary>Only the elements of WPF have a number by which the Bridge finds them.</summary>
+    public static int? NumberOf(UiNode node, int processId) =>
+        node.RuntimeId is [WindowTreeWire.WpfRuntimeId, var process, var number] && process == processId ? number : null;
+
+    /// <summary>What is below an element is read whole, panes and lists too: somebody asked for it. In a root that is offscreen everything is.</summary>
+    public static WindowTreeRequest ForSnapshot(UiNode root, bool isWindow, bool interactive, bool includeOffscreen, bool raw) =>
+        new() { Everything = !isWindow || raw || !interactive, IncludeOffscreen = includeOffscreen || root.Offscreen, Raw = raw };
+
+    /// <summary>Null when there is no Bridge, it is older than this tool, the element is not known to it, or Revit is busy.</summary>
+    /// <param name="below">Only this element and what is in it; null: the window.</param>
+    public InsideWindow? Read(UiaCore core, TopLevelWindow window, WindowTreeRequest request, UiNode? below, CancellationToken cancellationToken)
     {
         try
         {
-            var args = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+            var from = below is null ? null : NumberOf(below, window.ProcessId);
+            if (below is not null && from is null)
+            {
+                return null;
+            }
+
+            var args = new Dictionary<string, object>
             {
                 [WindowTreeWire.Window] = window.Hwnd,
-                [WindowTreeWire.Everything] = everything,
-                [WindowTreeWire.IncludeOffscreen] = includeOffscreen,
+                [WindowTreeWire.Everything] = request.Everything,
+                [WindowTreeWire.IncludeOffscreen] = request.IncludeOffscreen,
+                [WindowTreeWire.Raw] = request.Raw,
                 [WindowTreeWire.WaitMs] = WaitMs,
-            });
-            var answer = _ask(window.ProcessId, args, cancellationToken)?.GetAwaiter().GetResult();
-            return answer is { } told
-                ? InsideWindow.Parse(told, window.ProcessId, Box(window.Hwnd), (path, bounds) => Find(core, window.Hwnd, path, bounds))
-                : null;
+            };
+            if (from is { } number)
+            {
+                args[WindowTreeWire.From] = number;
+            }
+
+            if (_ask(window.ProcessId, JsonSerializer.SerializeToElement(args), cancellationToken)?.GetAwaiter().GetResult() is not { } told)
+            {
+                return null;
+            }
+
+            var tree = InsideWindow.Parse(told, window.ProcessId, Box(window.Hwnd), (path, bounds) => Find(core, window.Hwnd, below, path, bounds));
+            return below is null || IsSame(tree.Root, below) ? tree : null; // a Bridge that does not know the argument tells the whole window
         }
         catch (GatewayException)
         {
@@ -153,6 +180,9 @@ public sealed class InsideWindowReader
         }
     }
 
+    private static bool IsSame(UiNode told, UiNode asked) =>
+        told.RuntimeId is { } id && id.AsSpan().SequenceEqual(asked.RuntimeId) && told.ControlTypeId == asked.ControlTypeId && told.AutomationId == asked.AutomationId;
+
     private static UiRect Box(long hwnd) =>
         NativeMethods.GetWindowRect(new IntPtr(hwnd), out var r) ? new UiRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : default;
 
@@ -160,14 +190,19 @@ public sealed class InsideWindowReader
     /// The element in UI Automation: by its place on the screen, which costs three questions to Revit, else level by level, which costs some
     /// hundred. Both compare the runtime id, so it is this element or none.
     /// </summary>
-    private static IUIAutomationElement Find(UiaCore core, long hwnd, IReadOnlyList<int[]> path, UiRect? bounds)
+    private static IUIAutomationElement Find(UiaCore core, long hwnd, UiNode? below, IReadOnlyList<int[]> path, UiRect? bounds)
     {
+        if (path.Count == 0)
+        {
+            return below?.Element ?? core.FromHandle(hwnd);
+        }
+
         if (bounds is { } b && AtPoint(core, hwnd, path[^1], b) is { } hit)
         {
             return hit;
         }
 
-        var element = core.FromHandle(hwnd);
+        var element = below?.Element ?? core.FromHandle(hwnd);
         foreach (var runtime in path)
         {
             element = element.FindFirst(TreeScope.TreeScope_Children, core.Native.CreatePropertyCondition(UIA_PropertyIds.UIA_RuntimeIdPropertyId, runtime)) ?? throw InsideWindow.Gone();
@@ -207,20 +242,24 @@ public sealed class InsideWindowReader
     }
 }
 
-/// <summary>Where the walk through Revit's main window (<see cref="RevitWindowWalk{T}"/>) gets its elements: from the Bridge what it told, the rest from UI Automation.</summary>
-internal sealed class RevitWindowSource
+/// <summary>Where a walk through a window, or through a part of it, gets its elements: from the Bridge what it told, the rest from UI Automation.</summary>
+internal sealed class WindowSource
 {
     private readonly UiaCore _core;
     private readonly IUIAutomationTreeWalker _walker;
     private readonly IUIAutomationCacheRequest _cr;
-    private readonly UiNode _window;
+    private readonly Func<IUIAutomationElement, UiNode> _read;
+    private readonly UiNode _root;
     private readonly InsideWindow? _inside;
     private readonly Func<bool> _mayWait;
 
     /// <param name="mayWait">Waits a little for a window that gave nothing; false when there is no time left.</param>
-    public RevitWindowSource(UiaCore core, UiNode window, InsideWindow? inside, Func<bool> mayWait)
+    /// <param name="inParts">UI Automation is asked only for <see cref="UiaCore.WalkProperties"/> first, and <see cref="Complete"/> gets the rest.</param>
+    public WindowSource(UiaCore core, UiNode root, InsideWindow? inside, Func<bool> mayWait, bool raw = false, bool inParts = true)
     {
-        (_core, _walker, _cr, _window, _inside, _mayWait) = (core, core.Walker(raw: false), core.NewCacheRequest(UiaCore.WalkProperties), window, inside, mayWait);
+        (_core, _walker, _root, _inside, _mayWait) = (core, core.Walker(raw), root, inside, mayWait);
+        _cr = core.NewCacheRequest(inParts ? UiaCore.WalkProperties : UiaCore.NodeProperties);
+        _read = inParts ? UiaCore.ReadPart : UiaCore.ReadCached;
     }
 
     /// <summary>Questions to UI Automation.</summary>
@@ -230,10 +269,8 @@ internal sealed class RevitWindowSource
 
     public (List<UiNode> Children, bool Answered) Children(UiNode n)
     {
-        var known = ReferenceEquals(n, _window) ? _inside?.Children : null;
         long hosted = 0;
-        known ??= _inside?.ChildrenOf(n, out hosted);
-        if (known is not null)
+        if (_inside?.ChildrenOf(ReferenceEquals(n, _root) ? _inside.Root : n, out hosted) is { } known)
         {
             return (known, true);
         }
@@ -257,7 +294,7 @@ internal sealed class RevitWindowSource
                 RoundTrips++;
                 return (ElementSearch.Children(_walker, n.Element, _cr, out var complete), complete);
             },
-            mustHaveSome: ReferenceEquals(n, _window),
+            mustHaveSome: ReferenceEquals(n, _root) && n.Type == "Window", // an element further down may well have nothing
             _mayWait,
             out var answered));
         return (children, answered);
@@ -306,14 +343,14 @@ internal sealed class RevitWindowSource
         return TreeSnapshot.TabTitle(_core, n.Element);
     }
 
-    private static List<UiNode> Read(List<IUIAutomationElement> elements)
+    private List<UiNode> Read(List<IUIAutomationElement> elements)
     {
         var nodes = new List<UiNode>(elements.Count);
         foreach (var e in elements)
         {
             try
             {
-                nodes.Add(UiaCore.ReadPart(e));
+                nodes.Add(_read(e));
             }
             catch (COMException)
             {
@@ -324,5 +361,5 @@ internal sealed class RevitWindowSource
         return nodes;
     }
 
-    private static WalkBranch<UiNode> Read(WalkBranch<IUIAutomationElement> branch) => new(UiaCore.ReadPart(branch.Item), branch.Children.ConvertAll(Read));
+    private WalkBranch<UiNode> Read(WalkBranch<IUIAutomationElement> branch) => new(_read(branch.Item), branch.Children.ConvertAll(Read));
 }

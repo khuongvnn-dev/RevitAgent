@@ -7,6 +7,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using RevitAgent.Bridge.Runtime;
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Bridge.Wire;
@@ -93,6 +94,12 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
 
         public Dispatcher Ui { get; }
 
+        /// <summary>On the thread of the window.</summary>
+        public static FrameworkElement ById(DependencyObject top, string id) =>
+            LogicalTreeHelper.GetChildren(top).OfType<DependencyObject>().Select(c => AutomationProperties.GetAutomationId(c) == id ? (FrameworkElement)c : ById(c, id)).FirstOrDefault(f => f is not null)!;
+
+        public UIElement Root => (UIElement)HwndSource.FromHwnd(Handle)!.RootVisual;
+
         public IntPtr Handle { get; }
 
         public void Dispose()
@@ -127,7 +134,7 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
             var rows = new ListBox { ItemsSource = Enumerable.Range(0, 5).Select(i => $"row {i}").ToArray() };
             AutomationProperties.SetAutomationId(rows, "rows");
             var hidden = new Part("Structure_PanelBarScrollViewer", "Structure", Command("ID_BEAM")).Fill();
-            hidden.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetIsOffscreenBehavior(hidden, IsOffscreenBehavior.Offscreen); // a collapsed one is not in the tree at all
             return new Part(
                 "root",
                 "Autodesk Revit",
@@ -141,11 +148,12 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
                 new PasswordBox { Password = "not to be told" },
                 new Expander { Header = "More", IsExpanded = false, Content = "nothing" },
                 new Slider { Minimum = 0, Maximum = 10, Value = 3 },
-                new NativeButton { Width = 80, Height = 20 }).Fill();
+                new Part("native", "Links", new NativeButton { Width = 80, Height = 20 }).Fill()).Fill();
         }
     }
 
-    private InsideWindow? Told(UiaCore core, bool everything = false, bool offscreen = false) => Reader().Read(core, Top(), everything, offscreen, CancellationToken.None);
+    private InsideWindow? Told(UiaCore core, bool everything = false, bool offscreen = false) =>
+        Reader().Read(core, Top(), new WindowTreeRequest { Everything = everything, IncludeOffscreen = offscreen }, null, CancellationToken.None);
 
     private InsideWindowReader Reader() => new((_, args, _) => Task.FromResult(Answer(args)));
 
@@ -153,8 +161,13 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
     private JsonElement Answer(JsonElement args) => JsonDocument.Parse(WireJson.Serialize(WindowTreeReader.Read(
         _window.Ui,
         new IntPtr(args.GetProperty(WindowTreeWire.Window).GetInt64()),
-        args.GetProperty(WindowTreeWire.Everything).GetBoolean(),
-        args.GetProperty(WindowTreeWire.IncludeOffscreen).GetBoolean(),
+        new WindowTreeRequest
+        {
+            Everything = args.GetProperty(WindowTreeWire.Everything).GetBoolean(),
+            IncludeOffscreen = args.GetProperty(WindowTreeWire.IncludeOffscreen).GetBoolean(),
+            Raw = args.GetProperty(WindowTreeWire.Raw).GetBoolean(),
+            From = args.TryGetProperty(WindowTreeWire.From, out var from) ? from.GetInt32() : null,
+        },
         TimeSpan.FromSeconds(10)))).RootElement;
 
     private TopLevelWindow Top() => TopLevelWindows.Describe(_window.Handle)!;
@@ -197,6 +210,187 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         Assert.InRange(inside.RoundTrips, 1, 4); // the window itself and the button that is not WPF
         Assert.True(outside.RoundTrips > inside.RoundTrips);
         Assert.DoesNotContain(inside.Lines, l => l.Contains("not to be told", StringComparison.Ordinal));
+    }
+
+    /// <summary>ui_snapshot with a ref or a selector: the element is found in UI Automation, what is in it is told by the Bridge.</summary>
+    private SnapshotResult SnapshotBelow(UiaCore core, UiNode root, bool inside, bool interactive = true, bool offscreen = false, bool raw = false, bool isWindow = false)
+    {
+        var n = 0;
+        return TreeSnapshot.Take(
+            core,
+            root.Element,
+            new SnapshotOptions
+            {
+                InteractiveOnly = interactive,
+                IncludeOffscreen = offscreen,
+                Raw = raw,
+                Bounds = true,
+                ReadInside = inside
+                    ? () => Reader().Read(core, Top(), InsideWindowReader.ForSnapshot(root, isWindow, interactive, offscreen, raw), isWindow ? null : root, CancellationToken.None)
+                    : null,
+            },
+            _ => $"e{++n}",
+            CancellationToken.None);
+    }
+
+    private UiNode ById(UiaCore core, string id) =>
+        core.ReadLive(ElementSearch.Find(core, core.FromHandle(_window.Handle), Selector.Parse("id=" + id), 1, TimeSpan.FromSeconds(20), CancellationToken.None, includeOffscreen: true).Matches[0]);
+
+    [Theory]
+    [InlineData("Architecture_PanelBarScrollViewer", true, false, false)]
+    [InlineData("Architecture_PanelBarScrollViewer", false, true, false)]
+    [InlineData("Architecture_PanelBarScrollViewer", false, false, true)]
+    [InlineData("build_rac", true, false, true)]
+    [InlineData("ID_OBJECTS_WALL", true, false, false)] // the picture in a button, which the snapshot of the window leaves away
+    [InlineData("rows", true, false, false)] // a list, which the snapshot of the window only names
+    [InlineData("inPane", true, false, false)]
+    [InlineData("types", true, false, false)]
+    [InlineData("Structure_PanelBarScrollViewer", true, false, false)] // offscreen itself
+    [InlineData("native", true, false, false)] // not WPF
+    public void ASnapshotBelowAnElement_IsTheSame_FromInsideAndFromOutside(string id, bool interactive, bool offscreen, bool raw)
+    {
+        using var core = new UiaCore();
+        var root = ById(core, id);
+        var outside = SnapshotBelow(core, root, false, interactive, offscreen, raw);
+        var inside = SnapshotBelow(core, root, true, interactive, offscreen, raw);
+
+        Assert.Equal(outside.Lines.Select(WithoutTabLabel), inside.Lines.Select(WithoutTabLabel));
+        Assert.Equal(outside.Visited, inside.Visited);
+        Assert.True(inside.Inside);
+        Assert.False(outside.Inside);
+        Assert.InRange(inside.RoundTrips, 1, id == "native" ? 3 : 1); // the element itself; the button that is not WPF, and what is in it
+        Assert.All(outside.RefNodes.Zip(inside.RefNodes), n => Assert.True(core.SameElement(n.First.Element, n.Second.Element), n.Second.Describe()));
+    }
+
+    /// <summary>From outside the label of a tab is the text of its whole page, from inside only what the tab shows.</summary>
+    private static string WithoutTabLabel(string line) => line.Contains("- TabItem", StringComparison.Ordinal) ? System.Text.RegularExpressions.Regex.Replace(line, " label=\"[^\"]*\"", string.Empty) : line;
+
+    [Fact]
+    public void TheRawViewOfTheWindow_IsTheSame_FromInsideAndFromOutside()
+    {
+        using var core = new UiaCore();
+        var window = core.ReadLive(core.FromHandle(_window.Handle));
+        var outside = SnapshotBelow(core, window, false, interactive: false, raw: true, isWindow: true);
+        var inside = SnapshotBelow(core, window, true, interactive: false, raw: true, isWindow: true);
+
+        Assert.Equal(outside.Lines.Select(WithoutTabLabel), inside.Lines.Select(WithoutTabLabel));
+        Assert.True(inside.Inside);
+        Assert.Contains(inside.Lines, l => l.Contains("- Text \"Wall\"", StringComparison.Ordinal)); // in the button
+    }
+
+    [Fact]
+    public void ADockedPane_ByItsRef_HasTheLabelOfItsTab()
+    {
+        using var core = new UiaCore();
+        var pane = Snapshot(core, true).RefNodes.Single(n => n.Label == "Properties");
+
+        var below = SnapshotBelow(core, core.ReadLive(pane.Element), true);
+
+        Assert.Contains("label=\"Properties\"", below.Lines[0], StringComparison.Ordinal);
+        Assert.Contains(below.Lines, l => l.Contains("id=apply", StringComparison.Ordinal));
+        Assert.Equal(1, below.RoundTrips);
+        Assert.Equal(0, below.LabelLookups);
+    }
+
+    [Fact]
+    public void ABridgeThatTellsTheWholeWindow_IsNotBelievedForAnElement()
+    {
+        using var core = new UiaCore();
+        var root = ById(core, "build_rac");
+        var whole = Answer(JsonSerializer.SerializeToElement(new { window = (long)_window.Handle, everything = true, include_offscreen = false, raw = false }));
+        Assert.Null(new InsideWindowReader((_, _, _) => Task.FromResult(whole)).Read(core, Top(), new WindowTreeRequest { Everything = true }, root, CancellationToken.None));
+    }
+
+    [Fact]
+    public void AnElementThatIsNotWpf_IsNotAskedFromTheBridge()
+    {
+        using var core = new UiaCore();
+        var native = core.ReadLive(ElementSearch.Find(core, core.FromHandle(_window.Handle), Selector.Parse("name=\"Select Links\""), 1, TimeSpan.FromSeconds(20), CancellationToken.None).Matches[0]);
+        Assert.Null(new InsideWindowReader((_, _, _) => throw new InvalidOperationException("asked")).Read(core, Top(), new WindowTreeRequest(), native, CancellationToken.None));
+    }
+
+    [Fact]
+    public void AnElementThatIsGone_IsNotFoundInside()
+    {
+        var ex = Assert.Throws<BridgeToolException>(() => WindowTreeReader.Read(_window.Ui, _window.Handle, new WindowTreeRequest { From = -1 }, TimeSpan.FromSeconds(10)));
+        Assert.Equal(GatewayErrorCodes.NotFound, ex.Code);
+    }
+
+    /// <summary>What ui_click and the other actions do first with a ref: what the Bridge told only leads to the element, and everything else is read again.</summary>
+    private async Task<UiTarget> ResolveForClick(string id, Action<FrameworkElement> meanwhile)
+    {
+        using var sp = TestGateway.BuildProvider(out _);
+        var ui = sp.GetRequiredService<UiAutomationService>();
+        return await ui.RunAsync("click", TimeSpan.FromSeconds(30), input: true, CancellationToken.None, op =>
+        {
+            var set = ui.Refs.Replace(op.Session, Top());
+            var told = Snapshot(op.Core, true).RefNodes.Single(n => n.AutomationId == id);
+            Assert.True(told.IsInside);
+            set.Add("e7", told);
+            _window.Ui.Invoke(() => meanwhile(RevitLikeWindow.ById(_window.Root, id)), DispatcherPriority.Send);
+            return ui.ResolveActionable(op, new WindowSpec { Hwnd = Top().Hwnd }, "e7", null, needEnabled: true, TimeSpan.FromMilliseconds(300));
+        });
+    }
+
+    [Fact]
+    public async Task AClickOnARefOfTheBridge_ReadsTheElementAgain()
+    {
+        var target = await ResolveForClick("Insert", _ => { });
+        Assert.False(target.Node.IsInside);
+        Assert.Equal("Insert", target.Node.AutomationId);
+
+        try
+        {
+            var ex = await Assert.ThrowsAsync<GatewayException>(() => ResolveForClick("Insert", b => b.IsEnabled = false)); // it was enabled when the Bridge told it
+            Assert.Equal(GatewayErrorCodes.TargetNotReady, ex.Code);
+            ex = await Assert.ThrowsAsync<GatewayException>(() => ResolveForClick("View", b => AutomationProperties.SetName(b, "Dynamo"))); // level Safe
+            Assert.Equal(GatewayErrorCodes.PermissionDenied, ex.Code);
+        }
+        finally
+        {
+            _window.Ui.Invoke(() =>
+            {
+                RevitLikeWindow.ById(_window.Root, "Insert").IsEnabled = true;
+                RevitLikeWindow.ById(_window.Root, "View").ClearValue(AutomationProperties.NameProperty);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task AClickOnARefOfTheBridge_WhoseElementIsGone_FindsItsOnlyLikenessOrNothing()
+    {
+        Panel tabs = null!;
+        UIElement old = null!;
+        var at = 0;
+        void Replace(FrameworkElement b, Button? by)
+        {
+            (tabs, old) = ((Panel)b.Parent, b);
+            at = tabs.Children.IndexOf(b);
+            tabs.Children.Remove(b);
+            if (by is not null)
+            {
+                AutomationProperties.SetAutomationId(by, "Structure");
+                tabs.Children.Insert(at, by);
+            }
+
+            tabs.UpdateLayout();
+        }
+
+        void PutBack() => _window.Ui.Invoke(() =>
+        {
+            tabs.Children.Remove(tabs.Children.OfType<FrameworkElement>().FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "Structure"));
+            tabs.Children.Insert(at, old);
+            tabs.UpdateLayout();
+        });
+
+        var target = await ResolveForClick("Structure", b => Replace(b, new Button { Content = "Structure" }));
+        PutBack();
+        Assert.Equal("Structure", target.Node.AutomationId);
+
+        var ex = await Assert.ThrowsAsync<GatewayException>(() => ResolveForClick("Structure", b => Replace(b, null)));
+        PutBack();
+        Assert.Equal(GatewayErrorCodes.NotFound, ex.Code);
+        Assert.Contains("stale", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -258,9 +452,9 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
     public void AnElementThatIsGone_IsNotAnother()
     {
         using var core = new UiaCore();
-        var answer = Answer(JsonSerializer.SerializeToElement(new { window = (long)_window.Handle, everything = false, include_offscreen = false }));
+        var answer = Answer(JsonSerializer.SerializeToElement(new { window = (long)_window.Handle, everything = false, include_offscreen = false, raw = false }));
         var other = JsonDocument.Parse(answer.GetRawText().Replace("\"r\":", "\"r\":1", StringComparison.Ordinal)).RootElement; // no element has these ids
-        var tree = new InsideWindowReader((_, _, _) => Task.FromResult(other)).Read(core, Top(), false, false, CancellationToken.None)!;
+        var tree = new InsideWindowReader((_, _, _) => Task.FromResult(other)).Read(core, Top(), new WindowTreeRequest(), null, CancellationToken.None)!;
 
         var gone = Assert.Throws<COMException>(() => tree.Children[0].Element);
         Assert.Equal(GatewayErrorCodes.NotFound, UiaCore.Translate(gone)!.Code);
@@ -273,11 +467,11 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
     {
         using var core = new UiaCore();
         var reader = new InsideWindowReader((_, _, _) => thereIsABridge ? Task.FromException<JsonElement>(GatewayException.NotFound("Unknown Bridge tool 'window_tree'.")) : null);
-        Assert.Null(reader.Read(core, Top(), false, false, CancellationToken.None));
+        Assert.Null(reader.Read(core, Top(), new WindowTreeRequest(), null, CancellationToken.None));
 
         var n = 0;
         var snap = TreeSnapshot.Take(
-            core, core.FromHandle(_window.Handle), new SnapshotOptions { RibbonFirst = true, ReadInside = () => reader.Read(core, Top(), false, false, CancellationToken.None) }, _ => $"e{++n}", CancellationToken.None);
+            core, core.FromHandle(_window.Handle), new SnapshotOptions { RibbonFirst = true, ReadInside = () => reader.Read(core, Top(), new WindowTreeRequest(), null, CancellationToken.None) }, _ => $"e{++n}", CancellationToken.None);
         Assert.False(snap.Inside);
         Assert.Contains(snap.Lines, l => l.Contains("id=Manage", StringComparison.Ordinal));
     }
@@ -317,7 +511,7 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         };
 
         public object? RunImmediate(string tool, WireObject args, BridgeServerCore server) => WindowTreeReader.Read(
-            Window.Ui, new IntPtr(Convert.ToInt64(args[WindowTreeWire.Window])), (bool)args[WindowTreeWire.Everything]!, (bool)args[WindowTreeWire.IncludeOffscreen]!, TimeSpan.FromSeconds(10));
+            Window.Ui, new IntPtr(Convert.ToInt64(args[WindowTreeWire.Window])), new WindowTreeRequest { Everything = (bool)args[WindowTreeWire.Everything]! }, TimeSpan.FromSeconds(10));
 
         public IBridgeWork Schedule(string tool, WireObject args, TimeSpan timeout)
         {
@@ -350,7 +544,7 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         var running = bridge.Client.CallAsync(Environment.ProcessId, BridgeToolNames.DocOpen, null, TimeSpan.FromSeconds(60), CancellationToken.None);
         Assert.True(bridge.Started.Wait(TimeSpan.FromSeconds(10)));
 
-        var told = await Task.Run(() => new InsideWindowReader(bridge.Client).Read(core, Top(), false, false, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(20));
+        var told = await Task.Run(() => new InsideWindowReader(bridge.Client).Read(core, Top(), new WindowTreeRequest(), null, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(20));
 
         Assert.False(running.IsCompleted);
         bridge.End.Set();
@@ -372,7 +566,7 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         _window.Ui.BeginInvoke(busy.Wait, DispatcherPriority.Send);
         try
         {
-            var ex = Assert.Throws<BridgeToolException>(() => WindowTreeReader.Read(_window.Ui, _window.Handle, false, false, TimeSpan.FromMilliseconds(200)));
+            var ex = Assert.Throws<BridgeToolException>(() => WindowTreeReader.Read(_window.Ui, _window.Handle, new WindowTreeRequest(), TimeSpan.FromMilliseconds(200)));
             Assert.Equal(GatewayErrorCodes.TargetNotReady, ex.Code);
         }
         finally

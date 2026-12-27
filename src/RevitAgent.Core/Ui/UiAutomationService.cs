@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using Interop.UIAutomationClient;
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Audit;
 using RevitAgent.Core.Tools;
@@ -412,7 +413,13 @@ public sealed class UiAutomationService : IDisposable
 
     /// <summary>How the elements of Revit's main window are asked from the Bridge; null when nobody can.</summary>
     public Func<InsideWindow?>? ReadInside(UiOp op, TopLevelWindow window, bool everything, bool includeOffscreen) =>
-        _inside is { } reader ? () => reader.Read(op.Core, window, everything, includeOffscreen, op.Token) : null;
+        _inside is { } reader ? () => reader.Read(op.Core, window, new WindowTreeRequest { Everything = everything, IncludeOffscreen = includeOffscreen }, null, op.Token) : null;
+
+    /// <summary>How the Bridge is asked for a snapshot of Revit's main window, or of an element in it; null for any other window.</summary>
+    public Func<InsideWindow?>? ReadInside(UiOp op, UiTarget root, bool interactive, bool includeOffscreen, bool raw) =>
+        _inside is { } reader && IsRevitMain(root.Window)
+            ? () => reader.Read(op.Core, root.Window, InsideWindowReader.ForSnapshot(root.Node, root.IsWindow, interactive, includeOffscreen, raw), root.IsWindow ? null : root.Node, op.Token)
+            : null;
 
     public bool IsRevitMain(TopLevelWindow w) => string.Equals(w.ProcessName, "Revit", StringComparison.OrdinalIgnoreCase) && !w.IsModalDialog && IsMainWindow(w);
 
