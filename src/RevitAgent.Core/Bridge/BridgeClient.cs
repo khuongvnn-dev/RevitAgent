@@ -310,7 +310,8 @@ public sealed class BridgeClient
         try
         {
             var state = await CallAsync(pid, BridgeToolNames.Cancel, JsonSerializer.SerializeToElement(new { id }), TakeBackTime, soon.Token).ConfigureAwait(false);
-            return state.GetProperty("cancelled").GetBoolean() ? false : state.GetProperty("started").GetBoolean() ? true : null;
+            bool Says(string field) => state.ValueKind == JsonValueKind.Object && state.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.True;
+            return Says("cancelled") ? false : Says("started") ? true : null;
         }
         catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
         {
