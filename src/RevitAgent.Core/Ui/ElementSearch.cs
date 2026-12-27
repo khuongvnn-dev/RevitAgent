@@ -271,7 +271,7 @@ public static class ElementSearch
             var all = cr.Clone();
             all.TreeScope = TreeScope.TreeScope_Subtree;
             all.TreeFilter = walker.condition;
-            return Branch(top.BuildUpdatedCache(all));
+            return Branch(LateAnswers.Shared.Ask(top, all));
         }
         catch (COMException)
         {
@@ -297,7 +297,7 @@ public static class ElementSearch
             var batch = cr.Clone();
             batch.TreeScope = TreeScope.TreeScope_Element | TreeScope.TreeScope_Children;
             batch.TreeFilter = walker.condition;
-            var cached = parent.BuildUpdatedCache(batch).GetCachedChildren();
+            var cached = LateAnswers.Shared.Ask(parent, batch).GetCachedChildren();
             var list = new List<IUIAutomationElement>();
             if (cached is not null)
             {

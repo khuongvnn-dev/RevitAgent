@@ -238,6 +238,22 @@ public sealed class InsideWindowTests : IClassFixture<InsideWindowTests.RevitLik
         Assert.Null(inside.Stopped);
     }
 
+    /// <summary>Without <see cref="LateAnswers"/> "Manage" is told to be "rows" here, and the next one to be "Manage".</summary>
+    [Fact]
+    public void AfterATimeLimit_EachElementGetsItsOwnAnswer()
+    {
+        using var core = new UiaCore();
+        var nodes = Snapshot(core, false).RefNodes.Where(n => n.AutomationId is "rows" or "Manage").ToList();
+        core.Automation.TransactionTimeout = TimeSpan.FromSeconds(1);
+        _window.Ui.BeginInvoke(() => Thread.Sleep(2500), DispatcherPriority.Send);
+
+        Assert.Equal(UiaCore.UiaTimeout, Assert.ThrowsAny<Exception>(() => core.ReadLive(nodes[0].Element)).HResult);
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.Equal(nodes[i % 2].AutomationId, core.ReadLive(nodes[i % 2].Element).AutomationId);
+        }
+    }
+
     [Fact]
     public void AnElementThatIsGone_IsNotAnother()
     {

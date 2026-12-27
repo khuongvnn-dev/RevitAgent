@@ -126,7 +126,7 @@ public static class TreeSnapshot
         var sw = Stopwatch.StartNew();
         var walker = core.Walker(options.Raw);
         var cr = core.NewCacheRequest(UiaCore.NodeProperties);
-        var root = start.BuildUpdatedCache(cr);
+        var root = LateAnswers.Shared.Ask(start, cr);
         result.RoundTrips++;
         var rootNode = UiaCore.ReadCached(root);
         var skipOffscreen = !options.IncludeOffscreen && !rootNode.Offscreen;

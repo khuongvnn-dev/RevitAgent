@@ -119,7 +119,7 @@ public sealed class UiaCore : IDisposable
     internal static UiNode ReadPart(IUIAutomationElement e) => new(e, cached: true, isPart: true);
 
     /// <summary>Fetches all node properties of an element in one round trip.</summary>
-    public UiNode ReadLive(IUIAutomationElement e) => new(e.BuildUpdatedCache(NewCacheRequest(NodeProperties)), cached: true);
+    public UiNode ReadLive(IUIAutomationElement e) => new(LateAnswers.Shared.Ask(e, NewCacheRequest(NodeProperties)), cached: true);
 
     public bool SameElement(IUIAutomationElement a, IUIAutomationElement b)
     {
