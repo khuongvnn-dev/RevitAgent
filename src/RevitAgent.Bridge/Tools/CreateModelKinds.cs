@@ -460,6 +460,7 @@ namespace RevitAgent.Bridge.Tools
                         ? create.NewFamilyInstance(face, hits[0].XYZPoint, item.Place.Turn != null || across.IsZeroLength() ? InstanceTurner.Direction(item, normal) : across.Normalize(), symbol)
                         : create.NewFamilyInstance(face, Line.CreateBound(hits[0].XYZPoint, hits[1].XYZPoint), symbol),
                     hits[0].XYZPoint);
+                item.Place.Moved = InstanceHost.Moved(item, host, points, face, hits);
                 item.Place.Points = hits.Select(h => h.XYZPoint).ToList();
                 item.Notes.Add("placed on the nearest face of element " + Ids.Of(host.Id) + ", " + Num(item, hits[0].Distance) + " from points[0].");
             }

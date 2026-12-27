@@ -58,6 +58,17 @@ public class FaceNearTests
     }
 
     [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(60, true, true)] // in front of the wall
+    [InlineData(-180, true, true)] // in the wall
+    [InlineData(254, true, false)]
+    [InlineData(254, false, false)] // the panel in the hole that another one cut into the wall
+    [InlineData(35, false, false)] // the same with a socket
+    [InlineData(-35, false, false)]
+    [InlineData(10, false, true)]
+    public void AFace_ExplainsOnlyTheWayOutOfItsBroadSide(double off, bool isBroad, bool explains) => Assert.Equal(explains, Wall(off).Explains(isBroad));
+
+    [Theory]
     [InlineData("OST_ElectricalFixtures", true)]
     [InlineData("OST_ElectricalEquipment", true)]
     [InlineData("OST_LightingDevices", true)]

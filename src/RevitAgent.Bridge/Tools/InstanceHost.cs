@@ -143,6 +143,37 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
+        /// The first point that the nearest face of its host moved farther than such a face explains: the point lies in a hole of the wall, past its
+        /// end, or far from it. Null when all are where they were asked.
+        /// </summary>
+        public static (XYZ Asked, XYZ Got, string Why)? Moved(CreateItem item, Element host, List<XYZ> points, Face face, List<IntersectionResult> hits)
+        {
+            var hasHeight = item.Has("elevation") || DesignReader.HasZ(item.Key("points"));
+            for (var i = 0; i < points.Count; i++)
+            {
+                var normal = face.ComputeNormal(hits[i].UVPoint);
+                var axis = (host.Location as LocationCurve)?.Curve;
+                var along = host is Wall && axis?.Project(CreateModelKinds.At(points[i], axis.GetEndPoint(0).Z)) is { } foot ? axis.ComputeDerivatives(foot.Parameter, false).BasisX.Normalize() : null;
+                var isBroad = host is Wall ? along == null || Math.Abs(normal.DotProduct(along)) < 0.5 : Math.Abs(normal.Z) > 0.1;
+                if (!(host is Wall) && isBroad && !hasHeight)
+                {
+                    continue; // the ceiling gives the height, nobody asked for another
+                }
+
+                var near = new FaceNear(host is Wall, (points[i] - hits[i].XYZPoint).DotProduct(normal), host is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0);
+                if (!near.Explains(isBroad))
+                {
+                    var by = CreateModelKinds.Num(item, hits[i].Distance);
+                    return (points[i], hits[i].XYZPoint, isBroad
+                        ? "the nearest face of its host is " + by + " from the point: pass a point on the face, or another 'element'."
+                        : "the face at the point is cut away or ends before it, so the family went " + by + " sideways onto the edge there: look for a hole or for another family at this place, or pass another point.");
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// The host as a caller knows it: Revit puts a family into a member of a stacked wall, which is told as the stacked wall itself unless the
         /// member is what was <paramref name="named"/>.
         /// </summary>
@@ -156,6 +187,12 @@ namespace RevitAgent.Bridge.Tools
             if (place.Found is { } found)
             {
                 check.Text("host", WireValues.AsString(Ids.Of(found)), HostId(f) is { } host ? WireValues.AsString(host) : null);
+            }
+
+            if (place.Moved is { } moved)
+            {
+                check.Point("point", new[] { moved.Asked.X, moved.Asked.Y, moved.Asked.Z }, new[] { moved.Got.X, moved.Got.Y, moved.Got.Z });
+                check.Because(moved.Why);
             }
 
             if (place.NoFace != null)

@@ -11,6 +11,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const double Reach = 100 / 304.8;
 
         private const double Same = 1 / 304.8; // two faces this close are as near
+        private const double Sideways = 10 / 304.8;
 
         /// <param name="off">How far the point lies in front of the face; negative when it is behind it, so inside the element.</param>
         /// <param name="thickness">Of a wall; 0 for something else. A point anywhere in a wall means that wall, as for a window.</param>
@@ -30,6 +31,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public double Thickness { get; }
 
         public bool IsNear => Off >= 0 ? Off <= Reach : -Off <= Math.Max(Reach, Thickness);
+
+        /// <summary>
+        /// Whether the way from the point to this face is explained by the face. Out of or into the broad side of a wall, or up and down to a floor,
+        /// a point may be as far off as <see cref="IsNear"/> says. The end of a wall, the side of a hole or the edge of a slab moves the
+        /// family sideways, away from its place: 10 mm.
+        /// </summary>
+        /// <param name="isBroad">The broad side of a wall, or the upper or lower side of a floor, ceiling or roof.</param>
+        public bool Explains(bool isBroad) => isBroad ? IsNear : Math.Abs(Off) <= Sideways;
 
         /// <summary>The point is in the middle of a wall, so it says nothing about the side.</summary>
         public bool HasNoSide => IsWall && Off < 0 && Math.Abs(-Off - (Thickness / 2)) < Same;

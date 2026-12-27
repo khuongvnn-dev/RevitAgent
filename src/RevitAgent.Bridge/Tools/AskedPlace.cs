@@ -76,6 +76,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The family lies on a level face of <see cref="Found"/>: the edge of a slab is not meant.</summary>
         public bool Flat { get; set; }
 
+        /// <summary>The point that was asked and the one on the face of its host, when the face does not explain how far they are from each other.</summary>
+        public (XYZ Asked, XYZ Got, string Why)? Moved { get; set; }
+
         /// <summary>The normal of the face a family was put on.</summary>
         public XYZ? Normal { get; set; }
 
