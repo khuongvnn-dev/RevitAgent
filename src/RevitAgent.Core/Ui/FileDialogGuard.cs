@@ -144,6 +144,25 @@ public static partial class FileDialogGuard
         Ensure(policy, paths, dialog, new UiInput { On = new UiElementId(ControlTypes.Button, id), Press = true });
     }
 
+    /// <summary>
+    /// True when <paramref name="on"/> is the file name box of a file dialog. A value that is only set there is shown, but the dialog keeps
+    /// the name it had: it takes over what is typed (live finding 2026-12-27, Save As of Revit).
+    /// </summary>
+    public static bool TakesOnlyKeys(FileDialogState? dialog, UiElementId? on, string text)
+    {
+        if (dialog is null || !IsFileNameBox(on))
+        {
+            return false;
+        }
+
+        if (text.Any(char.IsControl))
+        {
+            throw GatewayException.Validation("A file name is one line without tabs. Type only the path, then press the main button of the dialog (selector id=1 type=Button). Nothing was typed.");
+        }
+
+        return true;
+    }
+
     private static bool IsFileNameBox(UiElementId? e) => e is { ControlType: ControlTypes.Edit or ControlTypes.ComboBox } box && FileNameBoxes.Contains(box.AutomationId);
 
     private static void EnsureFile(GatewayPolicy policy, AgentPaths paths, FileDialogState dialog, string? file)

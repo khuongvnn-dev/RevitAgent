@@ -45,6 +45,31 @@ public sealed class FileDialogGuardTests
 
     private static UiInput Keys(string keys, UiElementId? on = null) => new() { On = on, Keys = InputSender.ParseSendKeys(keys) };
 
+    /// <summary>Live finding 2026-12-27: Save As showed the name that was set and saved under the old one.</summary>
+    [Theory]
+    [InlineData(ControlTypes.Edit, "1001", true)]
+    [InlineData(ControlTypes.ComboBox, "1148", true)]
+    [InlineData(ControlTypes.Edit, "FileNameControlHost", true)]
+    [InlineData(ControlTypes.ComboBox, "1136", false)] // the list of file types
+    [InlineData(ControlTypes.Button, "1001", false)]
+    [InlineData(ControlTypes.Edit, "SearchEditBox", false)]
+    public void TheFileNameBox_IsTypedInto_NotSet(int type, string id, bool keys)
+    {
+        var dialog = new FileDialogState("Save As", "Save", "Cancel", "Project1.rvt");
+        Assert.Equal(keys, FileDialogGuard.TakesOnlyKeys(dialog, new UiElementId(type, id), @"C:\runs\a.rvt"));
+        Assert.False(FileDialogGuard.TakesOnlyKeys(null, new UiElementId(type, id), "a\nb")); // any other window
+    }
+
+    [Theory]
+    [InlineData("C:\\runs\\a.rvt\n")] // Enter would press Save before anybody has read the name back
+    [InlineData("C:\\runs\\a.rvt\t")]
+    public void AFileName_HasNoKeysInIt(string text)
+    {
+        var dialog = new FileDialogState("Save As", "Save", "Cancel", "Project1.rvt");
+        var ex = Assert.Throws<GatewayException>(() => FileDialogGuard.TakesOnlyKeys(dialog, NameBox, text));
+        Assert.Equal(GatewayErrorCodes.ValidationFailed, ex.Code);
+    }
+
     [Fact]
     public void OnlyTheRunFolder_IsWrittenTo()
     {

@@ -273,6 +273,12 @@ public static class UiActions
             throw GatewayException.NotReady($"{d} is disabled.");
         }
 
+        if (!keyboard && FileDialogGuard.TakesOnlyKeys(FileDialogGuard.Read(t.Window), UiInput.Of(t.Node).On, text))
+        {
+            (keyboard, verify) = (true, true);
+            r["note"] = "Typed with keys: a file dialog ignores a file name that is only set.";
+        }
+
         if (!keyboard && t.Node.HasValue && !t.Node.ReadOnly && el.Patterns.Value.TryGetPattern(out var vp))
         {
             var want = append ? (SafeRead(() => vp.Value.Value, string.Empty) ?? string.Empty) + text : text;
