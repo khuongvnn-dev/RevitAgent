@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
 
@@ -112,11 +113,12 @@ namespace RevitAgent.Bridge.Tools.Checks
         private static void ReadCircuits(CheckRun run, CheckResult result)
         {
             int noCircuit = 0, noPanel = 0;
+            var unfed = new List<long>();
             foreach (var e in run.Elements.Where(e => e is FamilyInstance))
             {
                 result.Try<RevitException>("reading its electrical connectors, so they were not looked at", Ids.Of(e.Id), () =>
                 {
-                    var (ends, open) = ElectricReader.Ends(e);
+                    var (ends, open) = ElectricReader.Ends(e, run.WithoutFeed);
                     if (ends == 0)
                     {
                         return;
@@ -139,13 +141,18 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
 
                     var circuits = ElectricReader.CircuitsOf(e);
-                    var hasNone = circuits.All(c => c.BaseEquipment != null);
-                    noCircuit += hasNone ? 1 : 0;
-                    noPanel += hasNone ? 0 : 1;
-                    result.Add(2e9 + (hasNone ? 0 : 1), Ids.Of(e.Id) + "/circuit", () =>
+                    var problem = run.WithoutFeed.Contains(Ids.Of(e.Id)) ? "no_feed" : circuits.All(c => c.BaseEquipment != null) ? "no_circuit" : "no_panel";
+                    noCircuit += problem == "no_circuit" ? 1 : 0;
+                    noPanel += problem == "no_panel" ? 1 : 0;
+                    if (problem == "no_feed")
+                    {
+                        unfed.Add(Ids.Of(e.Id));
+                    }
+
+                    result.Add(2e9 + (problem == "no_feed" ? 0 : problem == "no_circuit" ? 1 : 2), Ids.Of(e.Id) + "/circuit", () =>
                     {
                         var o = run.Describe(e);
-                        o["problem"] = hasNone ? "no_circuit" : "no_panel";
+                        o["problem"] = problem;
                         o["system"] = string.Join(", ", ElectricReader.Systems(ElectricReader.Connectors(e)).Distinct());
                         if (circuits.Count > 0)
                         {
@@ -159,6 +166,11 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             result.Summary["no_circuit"] = noCircuit;
             result.Summary["circuit_without_panel"] = noPanel;
+            result.Summary["board_without_feed"] = unfed.Count;
+            if (unfed.Count > 0)
+            {
+                result.Notes.Add(CircuitRules.FeedNote(run.WithoutFeed) + ".");
+            }
         }
 
         public static CheckResult RunJoints(CheckRun run)

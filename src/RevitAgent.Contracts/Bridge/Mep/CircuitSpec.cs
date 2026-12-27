@@ -28,12 +28,21 @@ namespace RevitAgent.Contracts.Bridge.Mep
         /// <summary>The breaker, in amperes.</summary>
         public double? Rating { get; private set; }
 
+        private bool NamesSupply { get; set; }
+
+        /// <summary>
+        /// Whether the panel has to be looked at. A new name or rating for a circuit that is there does not depend on it, also when its elements
+        /// got another voltage since.
+        /// </summary>
+        /// <param name="added">The number of elements that go on the circuit now.</param>
+        public bool NeedsSupply(int added) => Circuit == null || added > 0 || NamesSupply;
+
         /// <param name="value">Gives the value of a property of the item.</param>
         /// <param name="problems">Gets what is wrong; the result must not be used then.</param>
         public static CircuitSpec Read(Func<string, object?> value, List<string> problems)
         {
-            var spec = new CircuitSpec();
             bool Has(string name) => !(value(name) is null or "" or List<object?> { Count: 0 });
+            var spec = new CircuitSpec { NamesSupply = Has("panel") || Has("distribution_system") };
             var loads = Has("element") || Has("element_items");
             if (Has("circuit"))
             {

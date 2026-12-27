@@ -43,6 +43,10 @@ namespace RevitAgent.Bridge.Tools
             if (there == null)
             {
                 doc.Regenerate();
+                if (spec.NotMade(ElectricReader.SupplyOf(type)) is { } wrong)
+                {
+                    throw new BridgeToolException(GatewayErrorCodes.Conflict, wrong + ".");
+                }
             }
             else
             {
@@ -65,6 +69,11 @@ namespace RevitAgent.Bridge.Tools
             if (before?.Id == wanted.Id)
             {
                 return;
+            }
+
+            if (CircuitRules.KeepsSupply(words, before?.Name, wanted.Name, ElectricReader.FedBy(panel).Select(s => Ids.Of(s.Id)).ToList()) is { } keeps)
+            {
+                throw ToolArgs.Invalid(keeps + ".");
             }
 
             if (!equipment.IsValidDistributionSystem(wanted))

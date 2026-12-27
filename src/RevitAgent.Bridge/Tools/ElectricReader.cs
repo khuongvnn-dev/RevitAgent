@@ -41,8 +41,33 @@ namespace RevitAgent.Bridge.Tools
         public static List<ElectricalSystem> FedBy(Element? board) => ((board as FamilyInstance)?.MEPModel?.GetAssignedElectricalSystems() ?? Enumerable.Empty<ElectricalSystem>())
             .Where(s => s != null).OrderBy(s => Ids.Of(s.Id)).ToList();
 
+        /// <summary>The boards of a model that <see cref="CircuitRules.WithoutFeed"/> tells of. It reads every board: ask once for a check.</summary>
+        public static HashSet<long> WithoutFeed(Document doc)
+        {
+            var boards = new List<(long Board, bool Feeds, bool IsFed)>();
+            foreach (var board in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_ElectricalEquipment).WhereElementIsNotElementType().OfType<FamilyInstance>())
+            {
+                try
+                {
+                    if (Systems(Connectors(board)).Contains(CircuitRules.Power))
+                    {
+                        boards.Add((Ids.Of(board.Id), FeedsPower(board), CircuitsOf(board).Any(s => s.BaseEquipment != null && SystemOf(s) == CircuitRules.Power)));
+                    }
+                }
+                catch (RevitException)
+                {
+                    // The check tells of this board itself: reading its own ends fails there too.
+                }
+            }
+
+            return new HashSet<long>(CircuitRules.WithoutFeed(boards));
+        }
+
+        private static bool FeedsPower(Element board) => FedBy(board).Any(s => SystemOf(s) == CircuitRules.Power);
+
         /// <summary>The electrical ends of an element whose category lives from a supply; zero for every other one.</summary>
-        public static (int Ends, int Open) Ends(Element e)
+        /// <param name="withoutFeed">The result of <see cref="WithoutFeed"/>.</param>
+        public static (int Ends, int Open) Ends(Element e, ICollection<long> withoutFeed)
         {
             if (!(e is FamilyInstance) || e.Category == null || !CircuitRules.IsElectric(Ids.BuiltInCategoryName(e.Category.Id)))
             {
@@ -50,7 +75,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var all = Systems(Connectors(e));
-            return all.Count == 0 ? (0, 0) : CircuitRules.Ends(all, CircuitsOf(e).Where(s => s.BaseEquipment != null).Select(SystemOf).OfType<string>().ToList(), FedBy(e).Count > 0);
+            return all.Count == 0 ? (0, 0) : CircuitRules.Ends(all, CircuitsOf(e).Where(s => s.BaseEquipment != null).Select(SystemOf).OfType<string>().ToList(), FeedsPower(e) && !withoutFeed.Contains(Ids.Of(e.Id)));
         }
 
         /// <summary>What the first connector for this system asks for.</summary>

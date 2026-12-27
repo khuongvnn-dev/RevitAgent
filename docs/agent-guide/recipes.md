@@ -330,6 +330,8 @@ Format details and checks: [scenarios.md](scenarios.md).
    - The kind `distribution_system` makes one that the document has not: many templates know only the voltages of one country. `volts` is [line to ground, line to line]: [230, 400] and [120, 208] are three phases with 4 wires, [120, 240] one phase with 3 wires, [230] one phase, [0, 400] three phases without a neutral. The name is "230/400 Wye" when `name` gives none. Voltages within 5 % count as the same net, so 220, 230 and 240 V lamps go on it. With `panel` it is given to that board at once. One with these voltages that is there already is used; a note says so.
    - Three things must have the same voltage: the board, its distribution system and the elements. Families of another country come with another one: a 120 V socket, a 230 V lamp and a 208 V board do not go together. Each refusal names who wants what, and the parameter to set, such as `'Voltage' of the type 55` to 400 V. Set it with `model_set_values` (`"400 V"`) when the real product is made for that. Many boards have it fixed: then the board needs another family. `Unterverteiler` in the German sample model of Revit (`family_search`, category Electrical Equipment) is one for 230/400 V, the panelboards of the American templates are for 208 V or 480 V. Do the board first, then `distribution_system`, then the sockets and lamps.
    - A board can come in the same call, before the items that name it: `family_instance` with `"set": {"Panel Name": "DB1"}`.
+   - A board that feeds circuits keeps its distribution system; another one is refused, because the circuits were made for its voltages. Delete them first, or take another board.
+   - A sub-board is an element like any other: `{"kind": "circuit", "element": [7201], "panel": "DB1", "name": "DB2", "rating": 25}`.
    - One circuit has one voltage and one number of poles.
    - `system` is power, data, communication, telephone, security, fire_alarm, nurse_call or controls; without it the connectors decide. `rating` (A) and `wire_type` are for power.
    - `circuit` (an id) adds to a circuit that is there, or gives it another `panel`, `name`, `rating` or `wire_type`. `model_transform_elements` with `delete` and the id of the circuit takes it away; its elements stay.
@@ -533,7 +535,8 @@ Format details and checks: [scenarios.md](scenarios.md).
 | `openings`, `sleeve_fits` (350) | `sleeve` or `opening` along the runs; a hole in the slab above a stair. |
 | `holds_run`, `hangs_on` (350) | `hanger` again with the right run and reach; its rods must touch the slab or beam. |
 | `supported`, `in_room`, `clash_free` (350) | Put it on its floor, wall or ceiling; place the room; move it out of what it reaches into. |
-| `dowels`, `steel_connections`, `circuit`, `service_connector` (350) | Bars, structural connections and circuits must be in the model; a family without a connector needs another one. If no tool here makes them, say so in the report instead of claiming 350. |
+| `circuit` (350); `no_circuit`, `no_panel`, `no_feed` in `open_ends` | Kind `circuit` with `element` and `panel`; first `distribution_system` when the board has none. `no_feed`: several boards feed circuits and nothing feeds them; put each sub-board as `element` on a circuit of the board before it. |
+| `dowels`, `steel_connections`, `service_connector` (350) | Bars and structural connections must be in the model; a family without a connector needs another one. If no tool here makes them, say so in the report instead of claiming 350. |
 
 **Order of work**
 

@@ -1,3 +1,4 @@
+using System.IO;
 using RevitAgent.Contracts.Bridge.Mep;
 
 namespace RevitAgent.Tests.Bridge;
@@ -207,6 +208,66 @@ public class CircuitTests
         Assert.Equal((2, 1), CircuitRules.Ends(["power", "data"], [], true));
         Assert.True(CircuitRules.IsElectric("OST_LightingFixtures"));
         Assert.False(CircuitRules.IsElectric("OST_MechanicalEquipment")); // a pump in a model of pipes is not less connected without a circuit
+    }
+
+    [Fact]
+    public void ASubBoardWithoutAFeed_IsNotTheFirstBoard()
+    {
+        Assert.Empty(CircuitRules.WithoutFeed([(1, true, false)])); // the only board of the building: its supply comes from outside the model
+        Assert.Empty(CircuitRules.WithoutFeed([(1, true, false), (2, true, true)])); // a main board and a sub-board on a circuit of it
+        Assert.Empty(CircuitRules.WithoutFeed([(1, true, false), (2, false, false)])); // the second one is an open end by itself: it feeds nothing
+        Assert.Equal([1L, 2L], CircuitRules.WithoutFeed([(1, true, false), (2, true, false), (3, true, true)])); // nobody can say which of the two is the first
+
+        Assert.Equal((1, 1), CircuitRules.Ends(["power"], [], false)); // so each of them has an open end
+        var note = CircuitRules.FeedNote([1, 2]);
+        Assert.Contains("boards 1, 2 feed circuits, but no circuit feeds them", note);
+        Assert.Contains("element = the sub-board, panel = that board", note);
+    }
+
+    [Theory]
+    [InlineData("""{"circuit":9001,"name":"Kitchen"}""", 0, false)] // renamed, also when a type got another voltage since
+    [InlineData("""{"circuit":9001,"rating":20}""", 0, false)]
+    [InlineData("""{"circuit":9001,"element":[7],"name":"Kitchen"}""", 0, false)] // 7 is on it already
+    [InlineData("""{"circuit":9001,"element":[8]}""", 1, true)]
+    [InlineData("""{"circuit":9001,"panel":"DB2"}""", 0, true)]
+    [InlineData("""{"circuit":9001,"distribution_system":"230/400 Wye"}""", 0, true)]
+    [InlineData("""{"element":[8],"panel":"DB1"}""", 1, true)]
+    public void AVoltage_IsLookedAtWhenSomethingIsConnected(string json, int added, bool expected)
+    {
+        var item = RevitAgent.Contracts.Bridge.Wire.WireJson.ParseObject(json);
+        Assert.Equal(expected, CircuitSpec.Read(k => item[k], []).NeedsSupply(added));
+    }
+
+    [Fact]
+    public void ABoardThatFeedsCircuits_KeepsItsVoltages()
+    {
+        Assert.Null(CircuitRules.KeepsSupply("panel 'DB1'", null, "230/400 Wye", [])); // it has none yet
+        Assert.Null(CircuitRules.KeepsSupply("panel 'DB1'", "120/208 Wye", "230/400 Wye", [])); // it feeds nothing yet
+        Assert.Null(CircuitRules.KeepsSupply("panel 'DB1'", "230/400 Wye", "230/400 Wye", [11]));
+        var refused = CircuitRules.KeepsSupply("panel 'DB1'", "120/208 Wye", "230/400 Wye", [11, 12]);
+        Assert.Contains("panel 'DB1' feeds 2 circuit(s) with distribution system '120/208 Wye' (11, 12)", refused);
+        Assert.Contains("delete these circuits first", refused);
+    }
+
+    [Fact]
+    public void VoltagesInAnotherUnit_AreNotKept()
+    {
+        var spec = DistributionSpec.Proposal(new CircuitLoad(1, 230, 1))!;
+        Assert.Null(spec.NotMade(Wye400));
+        const double Internal = 10.7639; // volts in the units that Revit works with inside
+        var small = new CircuitSupply("230/400 Wye", true, (218.5 / Internal, 241.5 / Internal, 230 / Internal), (380 / Internal, 420 / Internal, 400 / Internal));
+        var wrong = spec.NotMade(small);
+        Assert.Contains("asked for a distribution system of [230, 400] V", wrong);
+        Assert.Contains("21.4 V on 1 pole", wrong);
+    }
+
+    [Fact]
+    public void TheGuide_SendsAnElementWithoutACircuitToTheKindThatMakesIt()
+    {
+        var rows = File.ReadAllLines(Path.Combine(CoreHintTests.FindRepoRoot(), "docs", "agent-guide", "recipes.md")).Where(l => l.StartsWith('|') && l.Split('|')[1].Contains("`circuit`", StringComparison.Ordinal)).ToList();
+        var row = Assert.Single(rows);
+        Assert.Contains("`distribution_system`", row.Split('|')[2]);
+        Assert.DoesNotContain("no tool here makes", row);
     }
 
     [Theory]
