@@ -142,6 +142,12 @@ within `tolerance`. A difference: an open end elsewhere than asked, a run beside
 joining an end within the tolerance changed it), an end that was connected when its item was done and is open after the commit. Runs named in
 `element` are not in `also_changed`: `notes` and `connections` tell what became of them.
 
+A new fitting is compared with everything it is joined to by `Joints.Differences`, the comparison of `model_check` `joints`, so both always agree. `MepJoiner` asks it
+right after Revit made the fitting: when sizes or shapes differ, the attempt is undone and made again with the ends in another order (`Contracts/Bridge/Mep/MepTurn.cs`),
+then with the next fitting of the type; the first one stays only when none fits. `MepReadBack.Joints` asks it once more after the commit and writes `differs`.
+`MepNominal.cs` has the pairs of inch and metric pipe sizes that count as one size (1" and DN 25). `MepLeftoverSystems.cs` looks for systems that only the connection of a
+tap still has after two networks were joined.
+
 **What Revit calculates for a pipe or duct network.** `Connector.Direction`, `Flow` and `PressureDrop`, the flow of a system and parameters such as
 `RBS_DUCT_FLOW_PARAM` or `RBS_VELOCITY` are results (`Contracts/Bridge/Mep/MepCalculated.cs` has the list). Asked for one while it calculates, Revit 2024
 waited for itself for ever: no CPU, no answer, everything unsaved lost. It calculates in the background after a change, 22 s after 834 deleted fittings, while

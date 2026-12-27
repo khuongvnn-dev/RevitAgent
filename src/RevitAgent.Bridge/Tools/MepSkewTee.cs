@@ -46,7 +46,8 @@ namespace RevitAgent.Bridge.Tools
             var runs = members.Select(m => (m.Run, m.End, Far: new[] { 0, 1 }.Select(i => Axis(m.Run).GetEndPoint(i)).OrderByDescending(p => p.DistanceTo(m.End)).First())).ToList();
             var axes = runs.Select(r => new MepAxis(V(r.End), V(r.Far - r.End))).ToList();
             var (tee, connectors) = OnCopies(runs, axes, at, part, length);
-            var ways = Ways(tee, connectors, axes, V(at), turns: Nominal(runs[0].Run).Fits(Nominal(runs[1].Run)));
+            var orders = MepTurn.Ways(connectors.Select(c => Profile(Of(tee, c))).ToList(), runs.Select(r => Profile(EndAt(r.Run, r.End))).ToList());
+            var ways = Ways(tee, connectors, axes, V(at), orders);
             var side = ways.Any(w => w.Bends != null) ? MepSkew.Long(axes, downstream) : null;
             var way = MepSkew.Best(ways, w => w.Seat, w => w.Bends == null || side == null || w.Bends == side, kinks);
             Log("the longer side belongs to run " + (side == null ? "?" : Ids.Of(runs[side.Value].Run.Id).ToString(CultureInfo.InvariantCulture)) + (kinks ? ", small angles allowed" : string.Empty)
@@ -98,14 +99,14 @@ namespace RevitAgent.Bridge.Tools
 
         // ---- what turns the branch ----
 
-        /// <summary>Measures the tee as it is and with every angle of its family that turns the branch, both ways round.</summary>
-        private List<Way> Ways(FamilyInstance tee, int[] connectors, List<MepAxis> axes, Vec at, bool turns)
+        /// <summary>Measures the tee as it is and with every angle of its family that turns the branch, in every way round in which its sizes fit.</summary>
+        private List<Way> Ways(FamilyInstance tee, int[] connectors, List<MepAxis> axes, Vec at, IReadOnlyList<int[]> orders)
         {
             var ways = new List<Way>();
             double Measure(MepAngle? angle, double value)
             {
                 var now = Now(tee, connectors);
-                foreach (var order in turns ? new[] { new[] { 0, 1, 2 }, new[] { 1, 0, 2 } } : new[] { new[] { 0, 1, 2 } })
+                foreach (var order in orders)
                 {
                     var ordered = order.Select(i => now[i]).ToList();
                     if (MepSkew.Seat(ordered, axes, at) is { } seat)

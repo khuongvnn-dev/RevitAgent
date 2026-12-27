@@ -69,6 +69,7 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     MepReadBack.StayConnected(one);
+                    MepReadBack.Joints(one);
                     foreach (var (id, value) in m.Asked.Values)
                     {
                         if (one.Holder(id, value) is { } e)
