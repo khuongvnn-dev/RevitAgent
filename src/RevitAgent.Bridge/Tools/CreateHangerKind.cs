@@ -84,11 +84,12 @@ namespace RevitAgent.Bridge.Tools
                     var aside = new Aside(scope, rule, hosts, obstacles, lines);
                     foreach (var some in open.OrderByDescending(h => h.Shared != null).GroupBy(h => h.Maker ?? makers.Main))
                     {
-                        made.AddRange(some.Key.Placer == null ? StandIns(item, scope, some.ToList(), aside) : Families(item, scope, some.Key.Fit ?? FitFor(some.First().Run), some.Key.Placer, some.ToList(), aside));
+                        made.AddRange(some.Key.Placer == null ? StandIns(item, scope, hosts, some.ToList(), aside) : Families(item, scope, some.Key.Fit ?? FitFor(some.First().Run), some.Key.Placer, some.ToList(), aside));
                     }
                 }
 
                 NeedAllReplaced(item, rule, lines, scope.Unit);
+                LookAtRods(item, scope, hosts, lines);
                 FindHits(item, scope, rule, hosts, lines, obstacles, makers);
                 NoteNothingBelow(item, ground, lines);
             }
@@ -116,6 +117,12 @@ namespace RevitAgent.Bridge.Tools
                 {
                     c.Check(e).Value("clear of " + with, false, "clear", into + " inside it");
                     c.Check(e).Because(because);
+                }
+
+                foreach (var (_, why) in c.Place.LooseRods.Where(h => h.Hanger == e.Id))
+                {
+                    c.Check(e).Value("each rod ends at the structure", false, true, false);
+                    c.Check(e).Because(why);
                 }
 
                 foreach (var (_, asked, got) in c.Place.Carried.Where(h => h.Hanger == e.Id))
@@ -200,6 +207,7 @@ namespace RevitAgent.Bridge.Tools
                 scope.StopWhenLate();
                 line.Overhead = hosts.Over(geometry, onBar(geometry.Pieces[0]) ? geometry.Pieces.Max(p => HangerShape.RodsFor(p.Body)) : 0);
                 line.Overhead.Blocked.ForEach(b => geometry.Block(b.From, b.To));
+                line.Overhead.Bare.ForEach(b => geometry.NothingAbove(b.From, b.To));
                 line.LeftOut.AddRange(ground.Along(geometry).Concat(hosts.InFloors(line.Overhead)).OrderBy(o => o.From));
                 line.LeftOut.ForEach(o => geometry.LeaveOut(o.From, o.To));
                 if (line.LeftOut.Count > 0 && geometry.Hanging.All(h => h.To - h.From < 2 * rule.FromFitting))
@@ -209,14 +217,22 @@ namespace RevitAgent.Bridge.Tools
                 }
 
                 line.Row = geometry.Row(spacing, rule.FromEnd, rule.FromFitting);
-                line.InTheWay = line.Row.Why == null ? null : hosts.Text(line.Overhead.Behind(line.Row.Places));
+                line.InTheWay = InTheWay(scope, rule, hosts, line);
                 line.Spacing = spacing;
-                line.Hangers.AddRange(line.Row.Places.Select(p => new Hanger(geometry.PieceAt(p), geometry.Point(p))));
+                line.Hangers.AddRange(line.Row.Places.Select(p => new Hanger(geometry.PieceAt(p), geometry.Point(p)) { Shifted = geometry.HasBare ? line.Row.Shift(p) : 0 }));
             }
 
             HangChains(scope, rule, lines);
             return lines;
         }
+
+        /// <summary>What keeps hangers out of the longest part without one: a host, or that nothing is above it. Null when the rule is kept, or only fittings do.</summary>
+        private static string? InTheWay(RunScope scope, HangerRule rule, HostsAbove hosts, Line line) =>
+            line.Row!.Why == null ? null
+            : line.Overhead!.BareBehind(line.Row.Places) is { } bare ? "for " + scope.Unit.Text(bare) + " " + NothingAbove(scope, rule)
+            : hosts.Text(line.Overhead.Behind(line.Row.Places));
+
+        private static string NothingAbove(RunScope scope, HangerRule rule) => "no slab or beam within " + scope.Unit.Text(rule.Reach) + " above (rule.reach, hosts)";
 
         /// <summary>
         /// Lines that are too short for a hanger by the rule: right for one piece between two fittings, but a chain of them that is longer than
@@ -240,7 +256,7 @@ namespace RevitAgent.Bridge.Tools
                 if (chain.Holder is { } holder)
                 {
                     var hanger = new Hanger(holder.PieceAt(chain.At), holder.Point(chain.At));
-                    hanger.Notes.Add("closer to a fitting than rule.from_fitting: the pieces here are short, and without it " + scope.Unit.Text(chain.Length) + " would hang nowhere");
+                    hanger.Notes.Add("closer to a fitting than rule.from_fitting: " + (holder.HasBare ? "a beam is above it only here" : "the pieces here are short") + ", and without it " + scope.Unit.Text(chain.Length) + " would hang nowhere");
                     row.Hangers.Add(hanger);
                 }
 
@@ -487,7 +503,7 @@ namespace RevitAgent.Bridge.Tools
                     }
                     else
                     {
-                        hanger.Why = inside ? "the run is inside a slab or beam here" : "no slab or beam within " + scope.Unit.Text(rule.Reach) + " above (rule.reach, hosts)";
+                        hanger.Why = inside ? "the run is inside a slab or beam here" : NothingAbove(scope, rule);
                     }
                 }
             }
@@ -657,13 +673,22 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>A bar under the run on two rods up to the structure, each hanger one element of the kind solid.</summary>
-        private static List<Element> StandIns(CreateItem item, RunScope scope, List<Hanger> hangers, Aside aside)
+        private static List<Element> StandIns(CreateItem item, RunScope scope, HostsAbove hosts, List<Hanger> hangers, Aside aside)
         {
             List<(P3 Min, P3 Max)> Over(HangerRun run, List<CarriedRun>? carried) => carried == null ? new List<(P3 Min, P3 Max)>() : SharedRuns.Over(carried, HangerShape.RodsFor(run.Body), StandInDeep);
-            HangerBody Body(HangerRun run, List<CarriedRun>? carried, double up) => HangerBody.Bar(run.Body, StandInDeep, StandInThick, StandInThick, up, Over(run, carried));
+            HangerBody Body(HangerRun run, List<CarriedRun>? carried, P3 at, double up) => HangerBody.Bar(run.Body, StandInDeep, StandInThick, StandInThick, up, Over(run, carried), Slope(run, at, at.Z + up));
+
+            // Each rod goes up to what is above itself: under a rafter one is longer than the other one.
+            (double Across, double Other) Slope(HangerRun run, P3 middle, double underside)
+            {
+                var side = new P3(run.Body.Along.X, run.Body.Along.Y, 0).Unit().Cross(new P3(0, 0, 1)) * HangerShape.RodsFor(run.Body);
+                double Higher(P3 p) => hosts.Underside(p, out _) is { } above ? above.Z - underside : 0;
+                return (Higher(middle + side), Higher(middle - side));
+            }
+
             foreach (var hanger in hangers)
             {
-                hanger.Body = Body(hanger.Run, hanger.Carried, hanger.Underside - hanger.At.Z);
+                hanger.Body = Body(hanger.Run, hanger.Carried, hanger.At, hanger.Underside - hanger.At.Z);
             }
 
             aside.Step(hangers, rodsGrow: true, canGoAside: true, Body);
@@ -676,6 +701,7 @@ namespace RevitAgent.Bridge.Tools
                 category = HangerStandIn.CategoryFor(item.Doc, element);
                 var bottom = hanger.At.Z - HangerShape.Below(run);
                 var height = hanger.Underside - bottom;
+                var slope = Slope(hanger.Run, hanger.Middle, hanger.Underside);
                 double N(double feet) => item.Unit!.FromFeet(feet);
 
                 // The solid is turned with the run, and its second axis points the other way than that of a body.
@@ -685,7 +711,7 @@ namespace RevitAgent.Bridge.Tools
                 };
                 WireObject Rod(double side) => new WireObject
                 {
-                    { "shape", "cylinder" }, { "radius", N(StandInThick) }, { "height", N(height + StandInThick) }, { "base", new List<object?> { 0.0, N(side * HangerShape.RodsFor(run)), N(-StandInThick) } },
+                    { "shape", "cylinder" }, { "radius", N(StandInThick) }, { "height", N(height + StandInThick + (side < 0 ? slope.Across : slope.Other)) }, { "base", new List<object?> { 0.0, N(side * HangerShape.RodsFor(run)), N(-StandInThick) } },
                 };
                 var solid = new CreateItem(item.Context, item.Doc, new WireObject
                 {
@@ -716,6 +742,57 @@ namespace RevitAgent.Bridge.Tools
         // ---- what is around them ----
 
         /// <summary>
+        /// Looks above each rod of the new hangers. The place is right when the axis is under a beam, but a rod beside it can still miss a narrow one, or
+        /// end too low or too high under a slope.
+        /// </summary>
+        private static void LookAtRods(CreateItem item, RunScope scope, HostsAbove hosts, List<Line> lines)
+        {
+            var sloping = 0;
+            foreach (var hanger in lines.SelectMany(l => l.Hangers).Where(h => h.Why == null && h.Element != null))
+            {
+                scope.StopWhenLate();
+                if (HangerObstacles.BodyOf(hanger.Element!, hanger.At, hanger.Run.Body.Along) is not { } body || FamilyPlacer.MeasureHanger(hanger.Element!)?.HasRing != false)
+                {
+                    continue; // the rod of a ring stands over the axis, and that is measured already
+                }
+
+                var gaps = new List<double?>();
+                foreach (var (across, top) in body.RodEnds())
+                {
+                    if (hosts.Underside(hanger.At + (body.Across * across), out var inside) is { } above)
+                    {
+                        gaps.Add(above.Z - hanger.At.Z - top);
+                    }
+                    else if (!inside)
+                    {
+                        gaps.Add(null);
+                    }
+                }
+
+                if (HangerRods.Told(gaps, scope.Unit) is not { } told)
+                {
+                    continue;
+                }
+
+                hanger.Notes.Add(told);
+                if (HangerRods.AnyInAir(gaps))
+                {
+                    item.Place.LooseRods.Add((hanger.Element!.Id, told));
+                }
+                else
+                {
+                    sloping++;
+                }
+            }
+
+            if (sloping > 0)
+            {
+                item.Notes.Add(sloping + " hanger(s) hang under a slope across the run, and the rods of this family have one length: it is right for the middle, 'notes' in 'rows' say how far each side is off. Type '" + HangerRule.StandIn
+                    + "', or a family with a length for each rod, fits.");
+            }
+        }
+
+        /// <summary>
         /// What the finished hangers reach into: walls, structure, other runs and each other. Those that stood there before are looked at too:
         /// "has one already" must not read as "all is well".
         /// </summary>
@@ -727,7 +804,8 @@ namespace RevitAgent.Bridge.Tools
             foreach (var (line, hanger) in made)
             {
                 scope.StopWhenLate();
-                hanger.Hits = obstacles.Hits(hanger.Body!, hanger.At, line.Carried, hanger.HostKey, hanger.Underside);
+                hanger.Through = hosts.Linings(line.Overhead!, line.Geometry.At(hanger.At));
+                hanger.Hits = obstacles.Hits(hanger.Body!, hanger.At, line.Carried, hanger.HostKey, hanger.Underside, Keys(hanger.Through));
                 LookAtShared(item, scope, hanger);
             }
 
@@ -757,7 +835,7 @@ namespace RevitAgent.Bridge.Tools
                 if (!before.TryGetValue(stood, out var hits))
                 {
                     var over = hosts.Underside(line.Geometry.Point(line.Geometry.At(stood.Shape.Middle)), out _);
-                    before[stood] = hits = obstacles.HitsOf(e, body, stood.Shape, line.Carried, over is var (_, above, source) ? source.Key(above) : null, over?.Z);
+                    before[stood] = hits = obstacles.HitsOf(e, body, stood.Shape, line.Carried, over is var (_, above, source) ? source.Key(above) : null, over?.Z, Keys(hosts.Linings(line.Overhead!, line.Geometry.At(stood.Shape.Middle))));
                     hits.AddRange(RodHits(scope, body, stood.Shape.Middle, line.Shared?.At(line.Geometry.At(stood.Shape.Middle))));
                 }
 
@@ -787,6 +865,11 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
+            foreach (var lining in made.SelectMany(m => m.Hanger.Through).GroupBy(t => t.Id))
+            {
+                item.Notes.Add("the rods of " + lining.Count() + " hanger(s) go through " + scope.Unit.Text(lining.Max(t => t.Cover)) + " of " + lining.Key + " to the beams that lie in it, 'through' in 'rows'. Name its category in 'hosts' too when they are to hang from it instead.");
+            }
+
             var hitting = made.Count(m => m.Hanger.Hits.Count > 0);
             if (hitting > 0)
             {
@@ -795,6 +878,8 @@ namespace RevitAgent.Bridge.Tools
 
             item.Notes.AddRange(SharedHangers.Of(close).Select(s => s.Text(scope.Unit, makers.WhyNoneFor(rule, s.Runs))));
         }
+
+        private static List<string> Keys(IEnumerable<(string Key, long Id, double Cover)> linings) => linings.Select(l => l.Key).ToList();
 
         /// <summary>
         /// Without a ground in the model nobody can say that a run lies in it. That nothing is below a hanger, while there is a floor below others,
@@ -890,7 +975,13 @@ namespace RevitAgent.Bridge.Tools
                 item.Rows.Add(row);
             }
 
+            TellGaps(item, unit, lines);
             var all = lines.SelectMany(l => l.Hangers).ToList();
+            if (all.Count(h => h.Why == null && h.Shifted != 0) is var shifted && shifted > 0)
+            {
+                item.Notes.Add(shifted + " hanger(s) stand under a beam, joist or rafter instead of at their even place: 'shifted' in 'rows'.");
+            }
+
             int Lines(Func<Line, bool> which) => lines.Where(l => l.Shared == null && which(l)).Sum(l => l.Lines.Count());
             item.Notes.Add(all.Count(h => h.Why == null) + " hanger(s) along " + lines.Count(l => l.Shared == null && l.Hangers.Concat(l.SharedBy.SelectMany(s => s.Hangers)).Any(h => h.Why == null)) + " of " + Lines(_ => true) + " straight line(s); " + all.Count(h => h.HasOne) + " place(s) had one already; " + all.Count(h => h.Why != null && !h.HasOne)
                 + " got none; " + Lines(l => l.Geometry.IsRiser) + " line(s) rise and need supports instead; " + Lines(l => l.Between != null) + " are so short that they need none; "
@@ -916,6 +1007,30 @@ namespace RevitAgent.Bridge.Tools
             }
 
             scope.NoteNotChecked();
+        }
+
+        /// <summary>First of all what does not hang: the counts of what was made read as if all was well.</summary>
+        private static void TellGaps(CreateItem item, CheckUnit unit, List<Line> lines)
+        {
+            var spans = new List<HangerSpan>();
+            foreach (var line in lines.Where(l => l.Shared == null && l.Between == null && !l.Geometry.IsRiser && !(l.Why != null && l.LeftOut.Count > 0)))
+            {
+                var stand = line.Hangers.Where(h => h.Why == null || h.HasOne).Select(h => line.Geometry.At(h.At)).Concat(line.SharedPlaces).ToList();
+                var gap = line.Chain == null ? line.Geometry.LargestGap(stand) : line.NeedsMore ? line.Length : 0;
+                if (line.LeftOut.Count > 0 && stand.Count == 0 && gap <= line.Spacing)
+                {
+                    continue; // the short rest of a run that the ground or a floor carries
+                }
+
+                var why = line.Why ?? line.InTheWay ?? line.Hangers.Where(h => h.Why != null && !h.HasOne).Select(h => h.Why).FirstOrDefault() ?? line.Row?.Why;
+                spans.Add(new HangerSpan(line.Carried, line.Length, gap, line.Why == null ? line.Spacing : (double?)null, stand.Count, why));
+            }
+
+            if (HangerGaps.Note(spans, unit) is { } note)
+            {
+                item.Notes.Insert(0, note);
+                item.Place.NotHung = (spans.Count(s => s.IsOpen), spans.Count);
+            }
         }
 
         private static WireObject Wire(Hanger hanger, CheckUnit unit)
@@ -950,6 +1065,16 @@ namespace RevitAgent.Bridge.Tools
             if (hanger.Moved != 0)
             {
                 o["moved"] = unit.Length(hanger.Moved); // along the run, out of the way of something
+            }
+
+            if (hanger.Through.Count > 0)
+            {
+                o["through"] = hanger.Through.Select(t => (object?)t.Id).ToList();
+            }
+
+            if (hanger.Shifted != 0)
+            {
+                o["shifted"] = unit.Length(hanger.Shifted); // along the run from the even place, to where a beam is above
             }
 
             if (hanger.Beside != 0)
@@ -996,8 +1121,8 @@ namespace RevitAgent.Bridge.Tools
             /// <param name="some">The hangers to look at. Those of an earlier call stand where they are.</param>
             /// <param name="rodsGrow">The rods can reach a structure at another height.</param>
             /// <param name="canGoAside">The run lies on a bar between two rods, which need not stand evenly beside it.</param>
-            /// <param name="body">The body of a hanger that is not made yet: run, what lies on it, and the height of the structure over the axis.</param>
-            public List<Hanger> Step(ICollection<Hanger> some, bool rodsGrow, bool canGoAside, Func<HangerRun, List<CarriedRun>?, double, HangerBody>? body = null)
+            /// <param name="body">The body of a hanger that is not made yet: run, what lies on it, its place, and the height of the structure over the axis.</param>
+            public List<Hanger> Step(ICollection<Hanger> some, bool rodsGrow, bool canGoAside, Func<HangerRun, List<CarriedRun>?, P3, double, HangerBody>? body = null)
             {
                 var moved = new List<Hanger>();
                 foreach (var line in _lines.Where(l => l.Why == null && l.Between == null).OrderByDescending(l => l.Shared != null))
@@ -1022,7 +1147,7 @@ namespace RevitAgent.Bridge.Tools
             private static double Grown(Hanger hanger, P3 p, double underside) => underside - p.Z - (hanger.Underside - hanger.At.Z);
 
             /// <summary>True when the hanger has another place now.</summary>
-            private bool Look(Line line, Hanger hanger, HashSet<string> everywhere, bool rodsGrow, bool canGoAside, Func<HangerRun, List<CarriedRun>?, double, HangerBody>? body)
+            private bool Look(Line line, Hanger hanger, HashSet<string> everywhere, bool rodsGrow, bool canGoAside, Func<HangerRun, List<CarriedRun>?, P3, double, HangerBody>? body)
             {
                 TriMesh? mesh = null;
                 TriMesh Mesh() => mesh ??= _obstacles.MeshNow(hanger.Element!);
@@ -1066,7 +1191,7 @@ namespace RevitAgent.Bridge.Tools
                 var at = line.Geometry.At(hanger.At);
                 var others = line.Hangers.Where(h => h != hanger && (h.Why == null || h.HasOne)).Select(h => line.Geometry.At(h.At)).Concat(line.SharedPlaces);
                 HangerBody BodyAt(double x, P3 p, double z) =>
-                    (body?.Invoke(line.Geometry.PieceAt(x), line.Shared?.At(x), z - p.Z) ?? (rodsGrow ? hanger.Body!.Longer(Grown(hanger, p, z)) : hanger.Body!)).Sideways(beside);
+                    (body?.Invoke(line.Geometry.PieceAt(x), line.Shared?.At(x), p, z - p.Z) ?? (rodsGrow ? hanger.Body!.Longer(Grown(hanger, p, z)) : hanger.Body!)).Sideways(beside);
                 TriMesh MeshBeside() => beside == 0 ? Mesh() : Mesh().Moved(hanger.Body!.Across * beside);
                 if (!(HangerMove.Nearest(line.Geometry, at, others, line.Spacing, _rule.FromFitting, x => Free(line, hanger, x, rodsGrow, BodyAt, MeshBeside)) is { } place))
                 {
@@ -1110,7 +1235,7 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>What is around the hanger, and the new hangers that have their place already: the later one gives way.</summary>
             private List<HangerHit> Hits(Line line, Hanger hanger, HangerBody body, P3 at, string? host, double underside)
             {
-                var hits = _obstacles.Hits(body, at, line.Carried, host, underside);
+                var hits = _obstacles.Hits(body, at, line.Carried, host, underside, Keys(_hosts.Linings(line.Overhead!, line.Geometry.At(at))));
                 foreach (var other in _placedGrid.Near(body.BoxAt(at)).Select(i => _placed[i]).Where(o => o != hanger && o.Why == null))
                 {
                     if (body.Into(at, other.Body!, other.At) is { } into)
@@ -1271,6 +1396,9 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>Of the new one, or of the one that stood here before; null when there is none.</summary>
             public long? Id => Why == null && Element != null ? Ids.Of(Element.Id) : HasOne ? There!.Id : (long?)null;
 
+            /// <summary>How far its place is from the even one of the rule, on a run that hangs from single beams.</summary>
+            public double Shifted { get; set; }
+
             /// <summary>How far it was moved along the run, out of the way of something.</summary>
             public double Moved { get; set; }
 
@@ -1282,6 +1410,9 @@ namespace RevitAgent.Bridge.Tools
 
             /// <summary>Measured from <see cref="At"/>.</summary>
             public HangerBody? Body { get; set; }
+
+            /// <summary>The roof or floor around the beam it hangs from, whose thin cover its rods go through.</summary>
+            public List<(string Key, long Id, double Cover)> Through { get; set; } = new List<(string Key, long Id, double Cover)>();
 
             /// <summary>What it reaches into where it stands.</summary>
             public List<HangerHit> Hits { get; set; } = new List<HangerHit>();

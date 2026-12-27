@@ -64,6 +64,12 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>New hangers that several runs share: the ids of the runs, and of those that were measured to lie on it.</summary>
         public List<(ElementId Hanger, List<long> Runs, List<long> Held)> Carried { get; } = new List<(ElementId Hanger, List<long> Runs, List<long> Held)>();
 
+        /// <summary>New hangers with a rod that has nothing above it.</summary>
+        public List<(ElementId Hanger, string Why)> LooseRods { get; } = new List<(ElementId Hanger, string Why)>();
+
+        /// <summary>For the kind hanger: how many of its straight lines do not hang as the rule asks, and of how many; null when all do.</summary>
+        public (int Open, int Lines)? NotHung { get; set; }
+
         /// <summary>New hangers without a solid, so nobody knows what they reach into.</summary>
         public HashSet<ElementId> NotCompared { get; } = new HashSet<ElementId>();
 

@@ -23,6 +23,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private static readonly P3 Up = new P3(0, 0, 1);
 
         private readonly List<(P3 Min, P3 Max)> _parts;
+        private readonly List<P3> _corners = new List<P3>(); // of a body that was measured: they show the rods of a family of one solid
         private readonly P3[] _axes;
 
         /// <param name="parts">Each with its smallest and largest distance along, across and up.</param>
@@ -44,9 +45,11 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             var body = new HangerBody(new (P3 Min, P3 Max)[0], along);
             foreach (var points in solids)
             {
-                if (Box.Around(points.Select(p => body.Local(p - at))) is { } box)
+                var corners = points.Select(p => body.Local(p - at)).ToList();
+                if (Box.Around(corners) is { } box)
                 {
                     body._parts.Add((box.Min, box.Max));
+                    body._corners.AddRange(corners);
                 }
             }
 
@@ -56,15 +59,16 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>A bar under the run on two rods, as the stand-in is drawn.</summary>
         /// <param name="up">From the axis of the run up to the structure.</param>
         /// <param name="more">What else stands on the bar, measured from the middle of its upper face: along, across and up.</param>
-        public static HangerBody Bar(RunBody run, double deep, double thick, double rod, double up, IEnumerable<(P3 Min, P3 Max)>? more = null)
+        /// <param name="slope">How much higher the structure is over the two rods than over the axis: on the side of <see cref="Across"/> and on the other one.</param>
+        public static HangerBody Bar(RunBody run, double deep, double thick, double rod, double up, IEnumerable<(P3 Min, P3 Max)>? more = null, (double Across, double Other) slope = default)
         {
             var (bottom, wide, side) = (-HangerShape.Below(run), HangerShape.BarFor(run) / 2, HangerShape.RodsFor(run));
             return new HangerBody(
                 new[]
                 {
                     (new P3(-deep / 2, -wide, bottom - thick), new P3(deep / 2, wide, bottom)),
-                    (new P3(-rod, side - rod, bottom - thick), new P3(rod, side + rod, up)),
-                    (new P3(-rod, -side - rod, bottom - thick), new P3(rod, rod - side, up)),
+                    (new P3(-rod, side - rod, bottom - thick), new P3(rod, side + rod, up + slope.Across)),
+                    (new P3(-rod, -side - rod, bottom - thick), new P3(rod, rod - side, up + slope.Other)),
                 }.Concat((more ?? new (P3 Min, P3 Max)[0]).Select(m => (m.Min + new P3(0, 0, bottom), m.Max + new P3(0, 0, bottom)))),
                 run.Along);
         }
@@ -96,10 +100,42 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             return rods.Count == 0 ? null : new HangerBody(rods, _axes[0]).IntoRun(at, run);
         }
 
+        /// <summary>
+        /// Its rods: how far beside its place each stands, and how high over it each ends. In a family of one solid they are where its highest corners
+        /// are.
+        /// </summary>
+        public List<(double Across, double Top)> RodEnds()
+        {
+            var rods = Rods(_parts.Min(p => p.Min.Y), _parts.Max(p => p.Max.Y)).Select(r => ((r.Min.Y + r.Max.Y) / 2, r.Max.Z)).ToList();
+            var top = _parts.Max(p => p.Max.Z);
+            var highest = _corners.Where(c => c.Z > top - Contact).Select(c => c.Y).ToList();
+            if (rods.Count > 0 || highest.Count == 0)
+            {
+                return rods;
+            }
+
+            var middle = (highest.Min() + highest.Max()) / 2;
+            return highest.Max() - highest.Min() < Step ? new List<(double Across, double Top)> { (middle, top) }
+                : new List<(double Across, double Top)> { (highest.Where(y => y < middle).Average(), top), (highest.Where(y => y > middle).Average(), top) };
+        }
+
+        /// <summary>The narrow parts that go up to the top. Under a slope across the run one rod ends lower than the other one.</summary>
         private List<(P3 Min, P3 Max)> Rods(double low, double high)
         {
             var top = _parts.Max(p => p.Max.Z);
-            return _parts.Where(p => p.Max.Z > top - Contact && p.Max.Y - p.Min.Y < (high - low) / 4).ToList();
+            var narrow = _parts.Where(p => p.Max.Y - p.Min.Y < (high - low) / 4).ToList();
+            var rods = narrow.Where(p => p.Max.Z > top - Contact).ToList();
+            bool Slender((P3 Min, P3 Max) p) => p.Max.Z - p.Min.Z > 3 * (p.Max.Y - p.Min.Y);
+            if (rods.Count > 0 && rods.All(r => r.Min.Y > 0))
+            {
+                rods.AddRange(narrow.Where(p => p.Max.Y < 0 && Slender(p)).OrderBy(p => p.Min.Y).Take(1));
+            }
+            else if (rods.Count > 0 && rods.All(r => r.Max.Y < 0))
+            {
+                rods.AddRange(narrow.Where(p => p.Min.Y > 0 && Slender(p)).OrderByDescending(p => p.Max.Y).Take(1));
+            }
+
+            return rods;
         }
 
         /// <summary>The same hanger with rods that go up by <paramref name="by"/> more.</summary>
@@ -293,11 +329,12 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         {
             var stops = others.ToList();
             var (before, behind) = (stops.Where(o => o < at).Select(o => (double?)o).Max(), stops.Where(o => o > at).Select(o => (double?)o).Min());
+            var tried = new HashSet<double> { line.UnderStructure(at) }; // under single beams many steps lead to the same one
             for (var by = Step; at - by >= 0 || at + by <= line.Length; by += Step)
             {
-                foreach (var x in new[] { at - by, at + by })
+                foreach (var x in new[] { at - by, at + by }.Select(line.UnderStructure))
                 {
-                    if (Keeps(line, at, x, before, behind, spacing) && line.CanStand(x, fromFitting) && free(x))
+                    if (tried.Add(x) && Keeps(line, at, x, before, behind, spacing) && line.CanStand(x, fromFitting) && free(x))
                     {
                         return x;
                     }

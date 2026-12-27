@@ -144,9 +144,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>What a hanger that stood here before reaches into, without itself and the runs that it carries.</summary>
         /// <param name="host">The key of what it hangs from.</param>
         /// <param name="underside">Where that begins, in the model.</param>
-        public List<HangerHit> HitsOf(Element hanger, HangerBody body, HangerShape shape, ICollection<long> carried, string? host, double? underside)
+        public List<HangerHit> HitsOf(Element hanger, HangerBody body, HangerShape shape, ICollection<long> carried, string? host, double? underside, ICollection<string>? through = null)
         {
-            var hits = Hits(body, shape.Middle, carried, host, underside);
+            var hits = Hits(body, shape.Middle, carried, host, underside, through);
             hits.RemoveAll(h => h.Key == _own.Key(hanger) || (h.IsRun && Holds(shape, h.Run!)));
             Confirm(hanger, hits);
             return hits;
@@ -156,14 +156,15 @@ namespace RevitAgent.Bridge.Tools
         /// <param name="carried">The pieces of the line it carries.</param>
         /// <param name="host">The key of what it hangs from: the rods may go into that.</param>
         /// <param name="underside">Where that begins, in the model: other structure at the same height is no obstacle either.</param>
-        public List<HangerHit> Hits(HangerBody body, P3 at, ICollection<long> carried, string? host, double? underside)
+        /// <param name="through">The keys of what the rods go through to reach it, see <see cref="HostsAbove.Linings"/>.</param>
+        public List<HangerHit> Hits(HangerBody body, P3 at, ICollection<long> carried, string? host, double? underside, ICollection<string>? through = null)
         {
             var hits = new List<HangerHit>();
             var box = body.BoxAt(at);
             foreach (var (source, e, around, name) in _solidGrid.Near(box).Select(i => _solids[i]))
             {
                 var key = source.Key(e);
-                if (key != host && body.IntoHost(at, Faces(key, source, e), underside - at.Z) is { } into)
+                if (key != host && through?.Contains(key) != true && body.IntoHost(at, Faces(key, source, e), underside - at.Z) is { } into)
                 {
                     hits.Add(new HangerHit(key, name, into, null, () => Mesh(key, source, e)));
                 }
