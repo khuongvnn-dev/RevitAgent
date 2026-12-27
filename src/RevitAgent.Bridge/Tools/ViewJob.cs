@@ -33,7 +33,8 @@ namespace RevitAgent.Bridge.Tools
         private readonly WireObject _before = new WireObject();
         private readonly WireObject? _cropBefore;
         private readonly WireObject? _boxBefore;
-        private readonly List<AskedValue> _values = new List<AskedValue>();
+        private readonly List<(string Key, AskedValue Value)> _values = new List<(string Key, AskedValue Value)>();
+        private readonly HashSet<string> _overruled = new HashSet<string>(StringComparer.Ordinal);
         private readonly List<(ElementId Id, string Name, bool Hide)> _categories = new List<(ElementId Id, string Name, bool Hide)>();
         private readonly List<(string Word, bool Hide)> _classes = new List<(string Word, bool Hide)>();
         private readonly List<(ElementId Id, bool Hide)> _elements = new List<(ElementId Id, bool Hide)>();
@@ -55,6 +56,9 @@ namespace RevitAgent.Bridge.Tools
         }
 
         public View View { get; }
+
+        /// <summary>The caller named a view that does not exist, and a view template has that name.</summary>
+        public bool TakenForView { get; set; }
 
         public List<string> Problems { get; } = new List<string>();
 
@@ -82,7 +86,7 @@ namespace RevitAgent.Bridge.Tools
                         var stored = ParameterWriter.Set(_doc, View, name, written, _unit == null ? (Func<double, double>?)null : _unit.ToFeet);
                         if (AskedValue.Of(stored, View, name, written) is { } asked)
                         {
-                            _values.Add(asked);
+                            _values.Add((LastAsked.Setting(asked.BuiltIn, name), asked));
                         }
                     }
                     catch (BridgeToolException ex) when (ex.Message.StartsWith("'" + name + "': ", StringComparison.Ordinal))
@@ -204,7 +208,7 @@ namespace RevitAgent.Bridge.Tools
                 View.SetCategoryHidden(category.Id, hide);
             }
 
-            _categories.Add((category.Id, category.Name, hide));
+            _categories.Add((category.Id, category.Parent == null ? category.Name : category.Parent.Name + ": " + category.Name, hide)); // many categories have a part of one name
         }
 
         private void Elements(List<long> ids, bool hide)
@@ -464,10 +468,58 @@ namespace RevitAgent.Bridge.Tools
 
         // ---- after the commit ----
 
+        /// <summary>What this entry asked for, one key each, to find what a later entry for the same view asks again.</summary>
+        public IReadOnlyCollection<string> Asked
+        {
+            get
+            {
+                var keys = _values.Select(v => v.Key).Concat(_classes.Select(c => c.Word)).Concat(_categories.Select(KeyOf)).Concat(_elements.Select(KeyOf)).ToList();
+                void Add(bool asked, string key)
+                {
+                    if (asked)
+                    {
+                        keys.Add(key);
+                    }
+                }
+
+                Add(_change.Crop != null, "crop");
+                Add(_change.AnnotationCrop != null, "annotation_crop");
+                Add(_change.SectionBox != null, "section_box");
+                Add(_change.Datums != null, "datums");
+                Add(_change.Place?.At != null, "place at");
+                Add(_change.Place?.Title != null, "place title");
+                Add(_change.Place?.TitleAt != null, "place title_at");
+                Add(_change.Place?.TitleLength != null, "place title_length");
+                return keys;
+            }
+        }
+
+        /// <summary>Takes out what a later entry has changed again, before anything is told or compared.</summary>
+        public void Forget(List<string> overruled)
+        {
+            if (overruled.Count == 0)
+            {
+                return;
+            }
+
+            _overruled.UnionWith(overruled);
+            _values.RemoveAll(v => _overruled.Contains(v.Key));
+            _classes.RemoveAll(c => _overruled.Contains(c.Word));
+            _categories.RemoveAll(c => _overruled.Contains(KeyOf(c)));
+            _elements.RemoveAll(e => _overruled.Contains(KeyOf(e)));
+            Notes.Add(LastAsked.Note(overruled));
+        }
+
+        private static string KeyOf((ElementId Id, string Name, bool Hide) category) => "category '" + category.Name + "'";
+
+        private static string KeyOf((ElementId Id, bool Hide) element) => "element " + Ids.Of(element.Id);
+
+        private bool Counts(string key) => !_overruled.Contains(key);
+
         public void Compare(Comparison check)
         {
-            _values.ForEach(v => v.Compare(check, View));
-            if (_change.Crop is { } crop)
+            _values.ForEach(v => v.Value.Compare(check, View));
+            if (_change.Crop is { } crop && Counts("crop"))
             {
                 check.Value("crop", View.CropBoxActive == (crop.Mode != BoxMode.Off), crop.Mode == BoxMode.Off ? "off" : "on", View.CropBoxActive ? "on" : "off");
                 if (_crop is { } asked)
@@ -485,7 +537,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            if (_change.AnnotationCrop is { } annotation)
+            if (_change.AnnotationCrop is { } annotation && Counts("annotation_crop"))
             {
                 var active = View.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.AsInteger() == 1;
                 check.Value("annotation_crop", active == annotation, annotation ? "on" : "off", active ? "on" : "off");
@@ -498,7 +550,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            if (_change.SectionBox is { } box && View is View3D space)
+            if (_change.SectionBox is { } box && View is View3D space && Counts("section_box"))
             {
                 check.Value("section_box", space.IsSectionBoxActive == (box.Mode != BoxMode.Off), box.Mode == BoxMode.Off ? "off" : "on", space.IsSectionBoxActive ? "on" : "off");
                 if (_sectionBox is { } asked)
@@ -510,7 +562,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             CompareVisibility(check);
-            foreach (var (id, ends) in _lines)
+            foreach (var (id, ends) in Counts("datums") ? _lines : new List<(ElementId Id, double[][] Ends)>())
             {
                 if (_doc.GetElement(id) is DatumPlane datum)
                 {
@@ -587,6 +639,11 @@ namespace RevitAgent.Bridge.Tools
 
             if (View is ViewSchedule)
             {
+                if (!Counts("place at"))
+                {
+                    return;
+                }
+
                 check.Point("place, at", Flat(place.At!), Tables().FirstOrDefault() is { } table ? Flat(ViewBoxes.Numbers(table.Point)) : null);
                 return;
             }
@@ -596,22 +653,22 @@ namespace RevitAgent.Bridge.Tools
                 return;
             }
 
-            if (place.At is { } at)
+            if (place.At is { } at && Counts("place at"))
             {
                 check.Point("place, at", Flat(at), Flat(ViewBoxes.Numbers(port.GetBoxCenter())));
             }
 
-            if (place.TitleAt is { } titleAt)
+            if (place.TitleAt is { } titleAt && Counts("place title_at"))
             {
                 check.Point("place, title_at", Flat(titleAt), Flat(ViewBoxes.Numbers(port.GetBoxOutline().MinimumPoint + port.LabelOffset)));
             }
 
-            if (place.TitleLength is { } length)
+            if (place.TitleLength is { } length && Counts("place title_length"))
             {
                 check.Length("place, title_length", length, port.LabelLineLength);
             }
 
-            if (place.Title is "on" or "off")
+            if (place.Title is "on" or "off" && Counts("place title"))
             {
                 var shown = Shows(_doc.GetElement(port.GetTypeId()));
                 check.Value("place, title", shown == (place.Title == "on"), place.Title, shown ? "on" : "off");
@@ -623,6 +680,14 @@ namespace RevitAgent.Bridge.Tools
         {
             var template = Template;
             row["name"] = View.Name;
+            if (View.IsTemplate)
+            {
+                var users = new FilteredElementCollector(_doc).OfClass(typeof(View)).Cast<View>().Where(v => !v.IsTemplate && v.ViewTemplateId == View.Id).Select(v => v.Name).ToList();
+                row["is_template"] = true;
+                row["views_using"] = users.Count;
+                Notes.Add(ViewWords.TemplateNote(users, TakenForView));
+            }
+
             row["template"] = template?.Name;
             if (template != null)
             {

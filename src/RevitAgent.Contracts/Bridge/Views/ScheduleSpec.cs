@@ -8,7 +8,9 @@ namespace RevitAgent.Contracts.Bridge.Views
     /// <summary>One condition of a schedule, in the words of model_query_elements.</summary>
     internal sealed class ScheduleCondition
     {
-        public ScheduleCondition(string name, string op, object? value, string? unit) => (Name, Op, Value, Unit) = (name, op, value, unit);
+        private readonly QueryFilter _filter;
+
+        private ScheduleCondition(QueryFilter filter, object? value, string? unit) => (_filter, Name, Op, Value, Unit) = (filter, filter.Name, filter.Op, value, unit);
 
         public string Name { get; }
 
@@ -17,8 +19,15 @@ namespace RevitAgent.Contracts.Bridge.Views
 
         public object? Value { get; }
 
-        /// <summary>The unit of a number; null for the unit of the project.</summary>
+        /// <summary>The unit of a number; null for the unit of the project, or for the one in the text of the value.</summary>
         public string? Unit { get; }
+
+        /// <summary>Reads the value with the units and words of model_query_elements; the error says what is wrong with it.</summary>
+        public static ScheduleCondition Read(string name, string op, object? value, string? unit) =>
+            new ScheduleCondition(QueryFilter.ReadAll(new WireObject { { "name", name }, { "op", op }, { "value", value }, { "units", unit } })[0], value, string.IsNullOrEmpty(unit) ? null : unit);
+
+        /// <summary>The number in Revit's internal unit, for a field that measures something.</summary>
+        public double Raw(IQuantity quantity, string projectUnit) => _filter.Raw(quantity, projectUnit);
     }
 
     /// <summary>
@@ -139,7 +148,14 @@ namespace RevitAgent.Contracts.Bridge.Views
                 }
                 else
                 {
-                    Filters.Add(new ScheduleCondition(name, op, filter["value"], WireValues.AsString(filter["units"])?.Trim()));
+                    try
+                    {
+                        Filters.Add(ScheduleCondition.Read(name, op, filter["value"], WireValues.AsString(filter["units"])?.Trim()));
+                    }
+                    catch (BridgeToolException ex)
+                    {
+                        problems.Add(what + ": " + ex.Message.TrimEnd('.'));
+                    }
                 }
             }
         }

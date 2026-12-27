@@ -26,6 +26,9 @@ namespace RevitAgent.Contracts.Bridge.Views
             "OST_Topography", "OST_Toposolid", "OST_Site", "OST_SiteProperty", "OST_Planting", "OST_Entourage", "OST_Parking", "OST_Lines", "OST_SunPath", "OST_IOS_GeoSite",
         };
 
+        /// <summary>So many views are named in a note, the rest is counted.</summary>
+        private const int NamedViews = 5;
+
         private static readonly string[] DetailLevels = { "coarse", "medium", "fine" };
 
         private static readonly Dictionary<string, string> Parameters = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -58,6 +61,21 @@ namespace RevitAgent.Contracts.Bridge.Views
         {
             var plain = Plain(word);
             return Classes.FirstOrDefault(c => plain == c || plain + "s" == c);
+        }
+
+        /// <summary>
+        /// What a change of a view template means, in words: it reaches every view that uses it. Somebody who named it as a view, which it is
+        /// not, has to see that most of all.
+        /// </summary>
+        /// <param name="views">The names of the views that use it.</param>
+        /// <param name="takenForView">It was found by a name that no view has.</param>
+        public static string TemplateNote(IReadOnlyCollection<string> views, bool takenForView)
+        {
+            var names = string.Join(", ", views.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).Take(NamedViews).Select(v => "'" + v + "'")) + (views.Count > NamedViews ? ", ..." : string.Empty);
+            return (takenForView ? "no view has this name, it is a view template" : "it is a view template") +
+                (views.Count == 0 ? "; no view uses it, so no view has changed"
+                    : ", and what it controls has changed in " + (views.Count == 1 ? "the 1 view that uses it" : "all " + views.Count + " views that use it") + " (" + names + ")") +
+                (takenForView ? "; if a view was meant, change it back and pass its exact name or id" : string.Empty);
         }
 
         private static string Plain(string? word) => (word ?? string.Empty).Trim().Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();

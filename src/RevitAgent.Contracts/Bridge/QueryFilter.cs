@@ -349,6 +349,17 @@ namespace RevitAgent.Contracts.Bridge
             return (quantity.FromInternal(actual.Raw, unit), _number.Value);
         }
 
+        /// <summary>
+        /// The wanted number in Revit's internal unit, for a filter that Revit applies itself (a schedule). Read as for a comparison: the unit
+        /// is the one that the caller names, else that of the project.
+        /// </summary>
+        public double Raw(IQuantity quantity, string projectUnit)
+        {
+            (double Actual, double Wanted) At(double raw) => Numbers(QueryValue.OfNumber(raw, quantity.FromInternal(raw, projectUnit), projectUnit, quantity: quantity));
+            var (zero, wanted) = At(0);
+            return (wanted - zero) / (At(1).Actual - zero); // a temperature does not start at 0
+        }
+
         private double Plain() => _number != null && _unit == null
             ? _number.Value
             : throw Bad((_unclear ?? "got '" + _text + "', but it has no unit") + ": pass a plain number.");

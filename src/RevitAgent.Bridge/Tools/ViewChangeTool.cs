@@ -48,7 +48,8 @@ namespace RevitAgent.Bridge.Tools
                 {
                     try
                     {
-                        jobs.Add(new ViewJob(ViewNamed(doc, key), change, unit));
+                        var view = ViewNamed(doc, key);
+                        jobs.Add(new ViewJob(view, change, unit) { TakenForView = view.IsTemplate && WireValues.AsString(key)?.Trim() != WireValues.AsString(Ids.Of(view.Id)) });
                     }
                     catch (BridgeToolException ex)
                     {
@@ -120,6 +121,12 @@ namespace RevitAgent.Bridge.Tools
         {
             var (rows, checks) = (new Dictionary<long, WireObject>(), new Dictionary<long, Comparison>());
             var notes = new List<(string View, string Note)>();
+            var asked = jobs.Select(j => (Ids.Of(j.View.Id), j.Asked)).ToList();
+            for (var i = 0; i < jobs.Count; i++)
+            {
+                jobs[i].Forget(LastAsked.Overruled(asked, i));
+            }
+
             foreach (var job in jobs)
             {
                 var id = Ids.Of(job.View.Id);
