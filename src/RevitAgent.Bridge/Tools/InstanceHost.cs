@@ -18,27 +18,41 @@ namespace RevitAgent.Bridge.Tools
         private const double SideFrom = 0.25; // of the thickness of the wall: what is nearer to the axis stands in the wall and on no side of it
 
         private static readonly BuiltInCategory[] AnyHost = { BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Ceilings, BuiltInCategory.OST_Roofs };
+        private static readonly BuiltInCategory[] OnlyWalls = { BuiltInCategory.OST_Walls };
 
         public static bool IsOpening(FamilySymbol symbol) => CategoryOf(symbol) is "OST_Doors" or "OST_Windows";
 
-        /// <summary>A family made to lie on a face. One that is only based on a work plane lies on a level just as well, so it is no such family.</summary>
-        public static bool WantsFace(FamilySymbol symbol) =>
-            symbol.Family.FamilyPlacementType is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased
-            && (BehaviorOf(symbol) is { } behavior ? behavior == FamilyHostingBehavior.Face : IsDevice(symbol));
-
-        /// <summary>The element whose face is meant by the points; null, and why in the place of the item, when none is near.</summary>
+        /// <summary>
+        /// The element whose face is meant by the points of a work-plane-based family; null when it stays on its level. For a family made to lie on a
+        /// face that is told in the place of the item. One that is only based on a work plane lies on a level just as well: of these only
+        /// sockets, switches and the like look for a wall, because a lamp or a sprinkler of that kind hangs from its plane as it is.
+        /// </summary>
         public static Element? OfFace(CreateItem item, FamilySymbol symbol, List<XYZ> points)
         {
-            var found = Nearest(item.Doc, points, AnyHost, IsDevice(symbol), out var noSide);
-            if (found == null)
+            var isMadeForIt = BehaviorOf(symbol) == FamilyHostingBehavior.Face;
+            if (!isMadeForIt && !(points.Count == 1 && IsSocket(symbol)))
             {
-                item.Place.NoFace = "no wall, floor, ceiling or roof has a face within " + CreateModelKinds.Num(item, FaceNear.Reach)
-                    + " of the point, so it lies on a horizontal plane; pass a point on the face, or the wall as 'element'.";
                 return null;
             }
 
-            Tell(item, found, noSide);
-            return found;
+            var found = Nearest(item.Doc, points, isMadeForIt ? AnyHost : OnlyWalls, noFloor: IsSocket(symbol) || HangsOnWalls(symbol), out var noSide);
+            if (found != null)
+            {
+                Tell(item, found, noSide);
+                return found;
+            }
+
+            var near = "within " + CreateModelKinds.Num(item, FaceNear.Reach) + " of the point, so it lies on a horizontal plane";
+            if (isMadeForIt)
+            {
+                item.Place.NoFace = "no wall, floor, ceiling or roof has a face " + near + "; pass a point on the face, or the wall as 'element'.";
+            }
+            else
+            {
+                item.Notes.Add("no wall is " + near + ".");
+            }
+
+            return null;
         }
 
         /// <summary>The host of a family that is made for walls, floors, ceilings or roofs and is not cut in like a door; null when none is near.</summary>
@@ -217,9 +231,11 @@ namespace RevitAgent.Bridge.Tools
         private static FamilyHostingBehavior? BehaviorOf(FamilySymbol symbol) =>
             symbol.Family.get_Parameter(BuiltInParameter.FAMILY_HOSTING_BEHAVIOR) is { StorageType: StorageType.Integer } p ? (FamilyHostingBehavior)p.AsInteger() : (FamilyHostingBehavior?)null;
 
-        /// <summary>What people hang on a wall: a point near a wall and near the floor means the wall.</summary>
-        private static bool IsDevice(FamilySymbol symbol) => CategoryOf(symbol) is { } category && !IsOpening(symbol)
-            && (DesignKinds.HostDecidesHeight(category) || category is "OST_ElectricalEquipment" or "OST_NurseCallDevices" or "OST_TelephoneDevices");
+        private static bool IsSocket(FamilySymbol symbol) => CategoryOf(symbol) is "OST_ElectricalFixtures" or "OST_ElectricalEquipment" or "OST_LightingDevices" or "OST_DataDevices"
+            or "OST_CommunicationDevices" or "OST_FireAlarmDevices" or "OST_SecurityDevices" or "OST_NurseCallDevices" or "OST_TelephoneDevices";
+
+        /// <summary>Lamps, grilles and sprinklers: a point near a wall and near the floor means the wall.</summary>
+        private static bool HangsOnWalls(FamilySymbol symbol) => !IsOpening(symbol) && DesignKinds.HostDecidesHeight(CategoryOf(symbol));
 
         private static string? CategoryOf(Element e) => e.Category == null ? null : Ids.BuiltInCategoryName(e.Category.Id);
     }

@@ -34,6 +34,21 @@ public class LeftOutTests
         Assert.Null(LeftOut.Line(null, []));
     }
 
+    [Theory]
+    [InlineData("rotation", 270L, true)]
+    [InlineData("rotation", 0L, false)]
+    [InlineData("rotation", "north", true)]
+    [InlineData("color", "red", true)]
+    [InlineData("flip", true, true)]
+    [InlineData("flip", false, false)]
+    [InlineData("tolerance", 50L, false)] // a limit that was not needed
+    [InlineData("any_size", true, false)] // a permission that was not needed
+    [InlineData("name", null, false)]
+    public void OnlyAWish_IsMissed(string name, object? value, bool asks) => Assert.Equal(asks, LeftOut.Asks(name, value));
+
+    [Fact]
+    public void WhetherABeamIsJoined_IsHowItIsMade_SoADesignDoesNotMissIt() => Assert.Empty(DesignKinds.NotLookedAt("family_instance", ["kind", "type", "points", "join"]));
+
     [Fact]
     public void ALongValue_IsCut()
     {

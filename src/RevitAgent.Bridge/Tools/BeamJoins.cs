@@ -89,6 +89,7 @@ namespace RevitAgent.Bridge.Tools
                     past - slack,
                     joined.Select(e => Name(c, e)).ToList(),
                     wall == null ? null : Name(c, wall),
+                    c.Place.NoJoin,
                     feet => CheckUnit.Of(c.Item.Unit!.Name)!.Text(feet)));
             }
         }

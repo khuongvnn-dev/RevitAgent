@@ -72,10 +72,11 @@ public class BeamEndsTests
     {
         Assert.Equal(
             "Revit joined this end to wall 12; the end of its line moved by 167.5 mm outward; its body reaches 350 mm past the asked end. \"join\": false keeps the asked ends.",
-            BeamEnds.Why(167.5 * Mm, 350 * Mm, ["wall 12"], null, Text));
+            BeamEnds.Why(167.5 * Mm, 350 * Mm, ["wall 12"], null, false, Text));
         Assert.Equal(
             "this end lies in wall 12, and Revit joined it to that; its body reaches 350 mm past the asked end. \"join\": false keeps the asked ends.",
-            BeamEnds.Why(0, 350 * Mm, [], "wall 12", Text));
-        Assert.Null(BeamEnds.Why(0, 350 * Mm, [], null, Text)); // nothing known: nothing claimed
+            BeamEnds.Why(0, 350 * Mm, [], "wall 12", false, Text));
+        Assert.Equal("this end lies in wall 12; its body reaches 350 mm past the asked end, although its join is off.", BeamEnds.Why(0, 350 * Mm, [], "wall 12", true, Text));
+        Assert.Null(BeamEnds.Why(0, 350 * Mm, [], null, false, Text)); // nothing known: nothing claimed
     }
 }

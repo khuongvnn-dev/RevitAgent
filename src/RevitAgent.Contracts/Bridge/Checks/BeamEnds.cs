@@ -52,15 +52,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="past">How far the body reaches past the asked end.</param>
         /// <param name="joined">What Revit joined this end to: "wall 1234".</param>
         /// <param name="wall">The wall this end lies in, when Revit names nothing.</param>
+        /// <param name="isOff">The call asked for no join, so this cannot be the advice.</param>
         /// <param name="text">A length in the unit of the call.</param>
-        public static string? Why(double moved, double past, IReadOnlyCollection<string> joined, string? wall, Func<double, string> text)
+        public static string? Why(double moved, double past, IReadOnlyCollection<string> joined, string? wall, bool isOff, Func<double, string> text)
         {
             if (joined.Count == 0 && wall == null)
             {
                 return null;
             }
 
-            var told = joined.Count > 0 ? "Revit joined this end to " + string.Join(", ", joined) : "this end lies in " + wall + ", and Revit joined it to that";
+            var told = joined.Count > 0 ? "Revit joined this end to " + string.Join(", ", joined) : "this end lies in " + wall + (isOff ? string.Empty : ", and Revit joined it to that");
             if (Math.Abs(moved) > Comparison.LengthTolerance)
             {
                 told += "; the end of its line moved by " + text(Math.Abs(moved)) + (moved > 0 ? " outward" : " inward");
@@ -71,7 +72,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 told += "; its body reaches " + text(past) + " past the asked end";
             }
 
-            return told + ". \"join\": false keeps the asked ends.";
+            return told + (isOff ? ", although its join is off." : ". \"join\": false keeps the asked ends.");
         }
     }
 }

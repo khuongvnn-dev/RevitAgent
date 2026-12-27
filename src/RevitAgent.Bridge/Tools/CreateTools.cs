@@ -311,7 +311,7 @@ namespace RevitAgent.Bridge.Tools
                     if (unread.Count > 0)
                     {
                         item.Notes.Add("ignored, not used for this item: '" + string.Join("', '", unread) + "'.");
-                        item.LeftOut.AddRange(unread.Select(n => new LeftOut(n, raw[n], "ignored: this " + kind + " has no use for it")));
+                        item.LeftOut.AddRange(unread.Where(n => LeftOut.Asks(n, raw[n])).Select(n => new LeftOut(n, raw[n], "ignored: this " + kind + " has no use for it")));
                     }
 
                     DefaultNotes.Add(item, kind, elements);

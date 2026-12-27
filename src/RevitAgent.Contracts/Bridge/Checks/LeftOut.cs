@@ -1,5 +1,6 @@
 namespace RevitAgent.Contracts.Bridge.Checks
 {
+    using System;
     using System.Collections.Generic;
     using System.Linq;
     using RevitAgent.Contracts.Bridge.Wire;
@@ -19,6 +20,27 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public object? Asked { get; }
 
         public string Why { get; }
+
+        /// <summary>
+        /// Whether something is missing when nobody used this value. A permission or a limit that was not needed is no wish, and neither is
+        /// "false" or a turn by 0: without them the element would be the same.
+        /// </summary>
+        public static bool Asks(string name, object? value)
+        {
+            if (value == null || value is false || name is "tolerance" or "any_size")
+            {
+                return false;
+            }
+
+            try
+            {
+                return name != "rotation" || WireValues.AsDouble(value) != 0;
+            }
+            catch (FormatException)
+            {
+                return true;
+            }
+        }
 
         public static void Compare(Comparison check, IEnumerable<LeftOut> items)
         {

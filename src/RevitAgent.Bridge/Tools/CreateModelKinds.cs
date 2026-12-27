@@ -407,7 +407,7 @@ namespace RevitAgent.Bridge.Tools
         {
             var create = item.Doc.Create;
             var (level, points) = Place(item, count, count, host);
-            host ??= InstanceHost.WantsFace(symbol) ? InstanceHost.OfFace(item, symbol, points) : null;
+            host ??= InstanceHost.OfFace(item, symbol, points);
             FamilyInstance instance;
             if (host == null)
             {
