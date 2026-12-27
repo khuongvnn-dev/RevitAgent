@@ -34,10 +34,11 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). |
+| `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). With `activate_other` the last model closes too: a Revit that the gateway launched gets an empty helper project instead. |
 | `doc_export` | yes | Read | `pid`*, `document`, `format`*, `views`, `name`, `combine`, `setup`, `folder` | Export views and sheets to PDF or DWG, or a sandbox copy to IFC, as new files in the run folder. IFC needs a transaction (rolled back), so an original gives `SANDBOX_VIOLATION`, and a Revit the user started needs "Let AI act"; pdf and dwg work everywhere. `files[].view` says which sheet or view a file shows. |
 | `doc_info` |  | Read | `pid`*, `document` | Describe a document open in Revit pid: title, path, is_workshared, is_modifiable/modified, active view (name, id, type), project info, display units (length/area/volume/angle) and the Revit version/build. |
 | `doc_list_open` |  | Read | `pid`* | List the documents open in Revit pid (title, path, active, linked, family, workshared, modified). |
+| `doc_new` | yes | Write | `pid`*, `template`, `name`, `run_id` | New project from a template (.rte, only read) in Revit pid: saved in a sandbox run, opened and active. |
 | `doc_open` | yes | Write | `pid`*, `path`*, `detach_from_central`, `audit`, `activate`, `worksets` | Open a model COPY in Revit pid: the path must be in the sandbox (sandbox_copy_model); originals get SANDBOX_VIOLATION. |
 | `doc_save` | yes | Write | `pid`*, `document`, `save_as` | Save a sandbox copy in place, or as a new file (save_as). |
 
@@ -233,7 +234,7 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 | `ui_screenshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `save_path`, `max_width`, `include_image` | PNG of a window or element (ref/selector), scaled to max_width; for the model use view_export_image. |
 | `ui_scroll` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `direction`, `amount` | Scroll a list / grid / pane (the target or its nearest scrollable ancestor; Scroll pattern, mouse wheel as fallback): direction down\|up\|pagedown\|pageup\|left\|right with amount steps, or direction=into to scroll the t |
 | `ui_select` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `item`, `index` | Select an item: with 'item' (name, exact first then contains) or 'index' (0-based), picks it inside a combo box / list / tab control / tree (a combo is expanded and collapsed again); without them, selects the target itse |
-| `ui_snapshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `interactive_only`, `max_depth`, `max_nodes`, `bounds`, `include_offscreen`, `raw` | UI Automation tree of a window as text, one element per line with a ref (e12) for actions. |
+| `ui_snapshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `interactive_only`, `max_depth`, `max_nodes`, `bounds`, `include_offscreen`, `raw` | UI Automation tree of a window as text, one element per line with a ref (e12) for actions. Revit's main window: ribbon tabs and active panel first; docked panes are only named, read one by its ref. |
 | `ui_toggle` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `state` | Toggle a check box / toggle button (Toggle pattern). |
 | `ui_type` | yes | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `text`, `keyboard`, `clear`, `append`, `verify` | Type into an edit field (ref or selector; none = the focused element). |
 | `ui_wait` |  | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `state`, `timeout_s` | Wait until a window appears / is gone (no ref/selector: e.g. |

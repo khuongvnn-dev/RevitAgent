@@ -28,6 +28,7 @@ namespace RevitAgent.Bridge.Tools
 
             _revit[BridgeToolNames.DocInfo] = DocumentTools.Info;
             _revit[BridgeToolNames.DocListOpen] = DocumentTools.ListOpen;
+            _revit[BridgeToolNames.DocNew] = DocumentNewTools.New;
             _revit[BridgeToolNames.DocOpen] = DocumentTools.Open;
             _revit[BridgeToolNames.DocClose] = DocumentTools.Close;
             _revit[BridgeToolNames.DocSave] = DocumentSaveTools.Save;

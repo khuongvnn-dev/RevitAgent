@@ -49,7 +49,13 @@ public sealed record SandboxCopy
     public bool SourceUnchanged { get; init; }
 
     public DateTimeOffset CopiedAt { get; init; }
+
+    /// <summary>"new_project" when the file was made from the template <see cref="Source"/> (doc_new) and is no copy of it.</summary>
+    public string? Made { get; init; }
 }
+
+/// <summary>Where a new model goes: a file name in a run that nothing has yet.</summary>
+public sealed record SandboxNewModel(string RunId, string RunDir, bool RunCreated, string Path);
 
 public sealed record SandboxCopyResult
 {
@@ -119,6 +125,7 @@ public sealed class SandboxService
 
     private static readonly Regex RunIdPattern = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly object Gate = new();
+    private const int MaxModelName = 80;
 
     private readonly AgentPaths _paths;
     private readonly GatewayPolicy _policy;
@@ -251,6 +258,88 @@ public sealed class SandboxService
             copies.Add(CopyOne(file, dir, cancellationToken));
         }
 
+        AddToRunInfo(dir, id, copies);
+
+        return new SandboxCopyResult
+        {
+            RunId = id,
+            RunDir = dir,
+            RunCreated = created,
+            CopyPath = copies[0].CopyPath,
+            Copies = copies,
+            OriginalUnchanged = copies.All(c => c.SourceUnchanged),
+            NextStep = $"Open the copy (never the original): doc_open with path '{copies[0].CopyPath}'. Save evidence under '{System.IO.Path.Combine(dir, "evidence")}'.",
+        };
+    }
+
+    /// <summary>
+    /// The place for a model that Revit makes itself (doc_new): in the run <paramref name="runId"/>, or in a new one. Nothing is written
+    /// at that path; <see cref="NoteNewModel"/> records the file once it is there.
+    /// </summary>
+    /// <param name="name">Name of the file, and of a new run.</param>
+    public SandboxNewModel PlaceForNewModel(string? name, string? runId, string? sessionId)
+    {
+        var stem = (name ?? string.Empty).Trim();
+        if (stem.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
+        {
+            stem = stem[..^4].TrimEnd();
+        }
+
+        stem = stem.TrimEnd('.', ' ');
+        if (stem.Length > MaxModelName)
+        {
+            throw GatewayException.Validation($"'name' is the name of a file and has at most {MaxModelName} characters (got {stem.Length}).");
+        }
+
+        if (stem.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw GatewayException.Validation($"'name' is the name of a file, not a path, and '{stem}' has characters that a file name cannot have (such as \\ / : * ? \" < > |).");
+        }
+
+        stem = stem.Length == 0 ? "new-project" : FileNames.NoDevice(stem);
+        var created = string.IsNullOrWhiteSpace(runId);
+        string dir;
+        if (created)
+        {
+            dir = CreateRun(stem, "new project", sessionId).Path;
+        }
+        else
+        {
+            dir = ResolveRunDir(runId!);
+            Evidence.SetSessionRun(sessionId, dir);
+        }
+
+        var models = System.IO.Path.Combine(dir, "model");
+        lock (Gate)
+        {
+            var path = EnsureUnderRuns(UniqueDestination(Directory.Exists(models) ? models : dir, stem + ".rvt"), "New project");
+            return new SandboxNewModel(System.IO.Path.GetFileName(dir), dir, created, path);
+        }
+    }
+
+    /// <summary>Writes a model that Revit made from a template into the manifest of its run, as <see cref="CopyModel"/> does with a copy.</summary>
+    /// <param name="templateSha256">Of the template before Revit read it.</param>
+    public SandboxCopy NoteNewModel(SandboxNewModel place, string template, string templateSha256, CancellationToken cancellationToken)
+    {
+        var after = Sha256(template, cancellationToken);
+        var made = new SandboxCopy
+        {
+            Source = template,
+            CopyPath = place.Path,
+            Bytes = new FileInfo(place.Path).Length,
+            Sha256SourceBefore = templateSha256,
+            Sha256SourceAfter = after,
+            Sha256Copy = Sha256(place.Path, cancellationToken),
+            SourceUnchanged = after == templateSha256,
+            CopiedAt = DateTimeOffset.Now,
+            Made = "new_project",
+        };
+        AddToRunInfo(place.RunDir, place.RunId, [made]);
+        return made;
+    }
+
+    private void AddToRunInfo(string dir, string id, IReadOnlyList<SandboxCopy> copies)
+    {
         lock (Gate)
         {
             var info = ReadRunInfo(dir) ?? new JsonObject { ["run_id"] = id };
@@ -263,17 +352,6 @@ public sealed class SandboxService
             info["copies"] = arr;
             WriteRunInfo(dir, info);
         }
-
-        return new SandboxCopyResult
-        {
-            RunId = id,
-            RunDir = dir,
-            RunCreated = created,
-            CopyPath = copies[0].CopyPath,
-            Copies = copies,
-            OriginalUnchanged = copies.All(c => c.SourceUnchanged),
-            NextStep = $"Open the copy (never the original): doc_open with path '{copies[0].CopyPath}'. Save evidence under '{System.IO.Path.Combine(dir, "evidence")}'.",
-        };
     }
 
     /// <summary>Runs newest first.</summary>

@@ -462,6 +462,7 @@
     <sys:String x:Key="Str_Act_doc_export">xuất tệp{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_info">xem thông tin tệp</sys:String>
     <sys:String x:Key="Str_Act_doc_list_open">xem các tệp đang mở</sys:String>
+    <sys:String x:Key="Str_Act_doc_new">tạo dự án mới{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_open">mở tệp{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_save">lưu tệp{0}</sys:String>
     <sys:String x:Key="Str_Act_family_load_online">dùng family trên mạng của Autodesk</sys:String>
