@@ -10,10 +10,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// </summary>
     internal static class ClashKinds
     {
-        /// <summary>A body may reach this far into another one: a rounded number, plaster, a rebate.</summary>
-        public const double Into = 10 / 304.8;
+        /// <summary>A body may reach this far into another one: a rounded number, plaster, a rebate. The hundredth is for a 10 that is a hair more in feet.</summary>
+        public const double Into = 10.01 / 304.8;
 
-        /// <summary>From this share on a thickness is the whole one; round bodies are measured on the corners of their edges.</summary>
+        /// <summary>From this share on a thickness is the whole one: round bodies are measured on the corners of their edges.</summary>
         private const double Whole = 0.9;
 
         /// <summary>An anchor, or the plate it holds, goes this far into what a hanger hangs on.</summary>
@@ -76,36 +76,38 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>How thick a body is where it is thinnest: along the axes of the model and square to its own flat faces.</summary>
         /// <param name="points">They hold all of it.</param>
-        public static double Depth(IReadOnlyCollection<P3> points, IEnumerable<P3> normals) => points.Count == 0 ? 0 : Ways(normals).Min(w => Across(points, w));
+        public static double Depth(IReadOnlyCollection<P3> points, IEnumerable<P3> normals) => points.Count == 0 ? 0 : BodyShape.WaysOf(normals).Min(w => BodyShape.Across(points, w));
 
         /// <summary>
-        /// A rod or a sheet that is itself no thicker than <see cref="Into"/> and goes further than that into the other body: the shared space is thin
-        /// because the part is, not because it only grazes. A face plate that lies in the plaster with all of itself does not go in.
+        /// Whether a shared body that is no thicker than <see cref="Into"/> is thin only because a part of one of the two is: a rod, the foot plate of a
+        /// stove, the flange or the web of a beam, the side of a tray. When one of its faces comes from each of the two, they only graze: moved by
+        /// that little they are apart.
         /// </summary>
-        /// <param name="common">Points that hold all of the shared body.</param>
-        /// <param name="part">Points that hold all of the solid that may go in.</param>
-        /// <param name="normals">Of the flat faces of the shared body.</param>
-        public static bool GoesIn(IReadOnlyCollection<P3> common, IReadOnlyCollection<P3> part, IEnumerable<P3> normals)
+        /// <param name="common">What the two solids share.</param>
+        public static bool GoesIn(BodyShape common, BodyShape one, BodyShape other)
         {
-            var goesOn = false; // the part is longer than the piece of it that is in the other one
-            foreach (var way in common.Count == 0 || part.Count == 0 ? Enumerable.Empty<P3>() : Ways(normals))
+            bool IsThinThere(BodyShape part, P3 way, double shared)
             {
-                var (shared, own) = (Across(common, way), Across(part, way) * Whole);
-                if (shared <= Into && shared < own)
-                {
-                    return false; // moved by this little, the two are apart
-                }
-
-                goesOn |= shared > Into && shared < own;
+                var (to, back) = (way, way * -1);
+                var (far, near) = (common.Far(to), common.Far(back));
+                return common.HasFace(to, far) && common.HasFace(back, near)
+                    ? part.HasFace(to, far) && part.HasFace(back, near)
+                    : shared >= part.Across(way) * Whole; // round there: a rod with all of its thickness
             }
 
-            return goesOn;
+            return common.Points.Count > 0 && one.Points.Count > 0 && other.Points.Count > 0
+                && common.Ways.All(w => common.Across(w) is var shared && (shared > Into || IsThinThere(one, w, shared) || IsThinThere(other, w, shared)));
         }
 
-        private static IEnumerable<P3> Ways(IEnumerable<P3> normals) =>
-            new[] { new P3(1, 0, 0), new P3(0, 1, 0), new P3(0, 0, 1) }.Concat(normals.Select(n => n.Unit()).Where(n => n.Length > 0.5));
-
-        private static double Across(IReadOnlyCollection<P3> points, P3 way) => points.Max(p => p.Dot(way)) - points.Min(p => p.Dot(way));
+        /// <summary>Moved by no more than <see cref="Into"/>, all of the one is clear of all of the other: a face plate in the plaster, a cupboard with a thin back.</summary>
+        /// <param name="a">All solids of the one.</param>
+        /// <param name="b">All solids of the other.</param>
+        public static bool OnlyTouch(IReadOnlyCollection<BodyShape> a, IReadOnlyCollection<BodyShape> b, IEnumerable<P3> ways)
+        {
+            var (one, other) = (a.Where(s => s.Points.Count > 0).ToList(), b.Where(s => s.Points.Count > 0).ToList());
+            double Overlap(List<BodyShape> x, List<BodyShape> y, P3 way) => x.Max(s => s.Far(way)) + y.Max(s => s.Far(way * -1));
+            return one.Count > 0 && other.Count > 0 && ways.Any(w => Math.Min(Overlap(one, other, w), Overlap(other, one, w)) <= Into);
+        }
 
         /// <summary>Whether two things in these boxes can be a clash at all; for one that has no solid to compare. Boxes that only touch cannot.</summary>
         public static bool MayClash(Box a, Box b)

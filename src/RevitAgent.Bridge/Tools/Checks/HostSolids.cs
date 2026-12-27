@@ -144,7 +144,8 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>The solids with the name of their sub-category, null for what belongs to the category itself.</summary>
         /// <param name="read">Another geometry of the element than the one it has now.</param>
-        public static List<(Solid Solid, string? Part)> Parts(ModelSource source, Element e, Func<GeometryElement?>? read = null)
+        /// <param name="meshes">Gets the parts that are no solids but only triangles.</param>
+        public static List<(Solid Solid, string? Part)> Parts(ModelSource source, Element e, Func<GeometryElement?>? read = null, List<Mesh>? meshes = null)
         {
             var result = new List<(Solid Solid, string? Part)>();
             try
@@ -173,6 +174,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                         else if (part is GeometryInstance instance)
                         {
                             Collect(instance.GetInstanceGeometry());
+                        }
+                        else if (part is Mesh { NumTriangles: > 0 } mesh)
+                        {
+                            meshes?.Add(mesh);
                         }
                     }
                     catch (RevitException ex)

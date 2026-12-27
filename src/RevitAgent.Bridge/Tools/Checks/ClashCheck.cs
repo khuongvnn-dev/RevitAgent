@@ -368,6 +368,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             /// <summary>Near something that was asked, but without a body to compare.</summary>
             public SortedSet<long> WithoutSolid { get; } = new SortedSet<long>();
 
+            /// <summary>Part of it is a mesh that something enters, and only its solids were compared: the ids by key.</summary>
+            public SortedDictionary<string, object> WithMesh { get; } = new SortedDictionary<string, object>(StringComparer.Ordinal);
+
             /// <summary>Hosted elements that lie in the material of their host. That is right for a box in a wall and wrong for a light in a ceiling, so it is told and not judged.</summary>
             public SortedSet<long> HostNotCut { get; } = new SortedSet<long>();
 
@@ -384,8 +387,14 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 if (a.Bare.Count == 0 || b.Bare.Count == 0)
                 {
-                    if (!ClashKinds.MayClash(a.Box, b.Box) || HasItsBodyElsewhere(second) || Belong(_run, a, b))
+                    if (!ClashKinds.MayClash(a.Box, b.Box) || Belong(_run, a, b))
                     {
+                        return null;
+                    }
+
+                    if (HasItsBodyElsewhere(second) || ClashKinds.IsGround(b.Category)) // what stands on a ground of triangles is in its box
+                    {
+                        TellMesh(a, b);
                         return null;
                     }
 
@@ -402,6 +411,17 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return met == null ? null : new LodMeeting(b.Source.IdOf(b.Element), b.Category ?? string.Empty) { IsClash = met.IsClash, IsUnclear = met.IsUnclear, Text = met.Text };
             }
 
+            private void TellMesh(Thing a, Thing b)
+            {
+                foreach (var (thing, other) in new[] { (a, b), (b, a) })
+                {
+                    if (thing.MeshBox is { } mesh && ClashKinds.MayClash(mesh, other.Box))
+                    {
+                        WithMesh[thing.Key] = thing.Source.IdOf(thing.Element);
+                    }
+                }
+            }
+
             private LodMeeting? Look(Thing a, Thing b)
             {
                 if (Belong(_run, a, b))
@@ -411,6 +431,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 Tested++;
+                TellMesh(a, b);
                 var told = new CheckResult(CheckVocabulary.Clash);
                 var hit = Compare(a, b, 0, Nozzles(_run, a, b), told, keepsLumps: true);
                 if (told.NotCheckedCount > 0 || hit is { FreeZone: null, Common: null })
@@ -444,7 +465,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                         (depth, deep) = (own, (box.Max - box.Min, Common.MiddleOf(lump) ?? box.Middle));
                     }
 
-                    if (depth <= ClashKinds.Into && !goesIn && GoesIn(lump, one, other))
+                    if (depth <= ClashKinds.Into && !goesIn && GoesIn(a, b, hit, lump, one, other))
                     {
                         (goesIn, deep) = (true, (Common.BoxOf(lump) is { } thin ? thin.Max - thin.Min : common, Common.MiddleOf(lump) ?? hit.At));
                     }
@@ -472,18 +493,19 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
-            /// <summary>A rod or sheet of one of them goes into the other one.</summary>
-            private static bool GoesIn(Solid lump, Piece one, Piece other)
+            /// <summary>A thin part of one of them, a rod, a flange or a sheet, goes into the other one.</summary>
+            private static bool GoesIn(Thing a, Thing b, Hit hit, Solid lump, Piece one, Piece other)
             {
                 try
                 {
-                    var points = HostSolids.Corners(lump).Select(ModelSource.Of).ToList();
-                    var normals = lump.Faces.OfType<PlanarFace>().Select(f => ModelSource.Of(f.FaceNormal)).ToList();
-                    return ClashKinds.GoesIn(points, one.Points, normals) || ClashKinds.GoesIn(points, other.Points, normals);
+                    var common = Piece.ShapeOf(lump);
+                    return ClashKinds.GoesIn(common, one.Shape, other.Shape)
+                        && !ClashKinds.OnlyTouch(a.Bare.Concat(a.Insulation).Select(p => p.Shape).ToList(), b.Bare.Concat(b.Insulation).Select(p => p.Shape).ToList(), common.Ways);
                 }
                 catch (RevitException)
                 {
-                    return false; // judged by its box alone
+                    hit.IsPartial = true; // without another clash the answer is that nobody knows
+                    return false;
                 }
             }
 
@@ -648,7 +670,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             var (x, y) = (Top(a.Element), Top(b.Element));
-            if (x.Id == y.Id || IsHost(x, y) || IsHost(y, x))
+            if (x.Id == y.Id || IsHost(x, y) || IsHost(y, x) || Fastens(x, y) || Fastens(y, x))
             {
                 return true;
             }
@@ -679,6 +701,9 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         private static bool IsHost(Element e, Element of) => (of as FamilyInstance)?.Host?.Id == e.Id;
+
+        /// <summary>Bolts and welds go through what they connect.</summary>
+        private static bool Fastens(Element e, Element other) => e is StructuralConnectionHandler connection && connection.GetConnectedElementIds().Contains(other.Id);
 
         /// <summary>The family a nested part belongs to.</summary>
         private static Element Top(Element e)
@@ -781,7 +806,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>One solid of an element, or of its insulation.</summary>
         private sealed class Piece
         {
-            private List<P3>? _points;
+            private BodyShape? _shape;
 
             public Piece(Solid own, Solid placed, string? part, bool isCover) => (Own, Placed, Part, IsCover) = (own, placed, part, isCover);
 
@@ -790,8 +815,8 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             public Solid Placed { get; }
 
-            /// <summary>In the model; they hold all of it.</summary>
-            public List<P3> Points => _points ??= HostSolids.Corners(Placed).Select(ModelSource.Of).ToList();
+            /// <summary>In the model.</summary>
+            public BodyShape Shape => _shape ??= ShapeOf(Placed);
 
             /// <summary>The name of its sub-category.</summary>
             public string? Part { get; }
@@ -802,6 +827,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             public string? Zone { get; set; }
 
             public bool MayBeZone { get; set; }
+
+            public static BodyShape ShapeOf(Solid solid) =>
+                new BodyShape(HostSolids.Corners(solid).Select(ModelSource.Of).ToList(), solid.Faces.OfType<PlanarFace>().Select(f => (ModelSource.Of(f.FaceNormal), ModelSource.Of(f.Origin))));
         }
 
         /// <summary>What two elements fill together, added up over their solids.</summary>
@@ -908,6 +936,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             private TriMesh? _mesh;
             private string? _category;
             private double? _volume;
+            private List<P3> _meshPoints = new List<P3>();
 
             private Thing(ModelSource source, Element element, Box box, List<Element> covers, RunBody? body)
             {
@@ -936,6 +965,16 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             /// <summary>Without insulation.</summary>
             public double Volume => _volume ??= Bare.Sum(p => p.Placed.Volume);
+
+            /// <summary>Around its meshes, which cannot be cut; null when all of it is solid.</summary>
+            public Box? MeshBox
+            {
+                get
+                {
+                    _bare ??= Pieces(Element, isCover: false); // reads them too
+                    return Box.Around(_meshPoints);
+                }
+            }
 
             private List<Element> Covers { get; }
 
@@ -1056,7 +1095,8 @@ namespace RevitAgent.Bridge.Tools.Checks
             private List<Piece> Pieces(Element e, bool isCover)
             {
                 var pieces = new List<Piece>();
-                foreach (var (solid, part) in HostSolids.Parts(Source, e))
+                var meshes = new List<Mesh>();
+                foreach (var (solid, part) in HostSolids.Parts(Source, e, meshes: meshes))
                 {
                     try
                     {
@@ -1068,6 +1108,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     }
                 }
 
+                _meshPoints = isCover ? _meshPoints : meshes.SelectMany(m => m.Vertices).Select(Source.Point).ToList();
                 return pieces;
             }
         }

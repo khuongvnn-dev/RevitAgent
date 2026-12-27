@@ -185,16 +185,22 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (measures.Clock.Used.ContainsKey(LodQuestions.ClashFree))
             {
-                var (tested, bare, uncut) = measures.Compared;
+                var (tested, bare, meshed, uncut) = measures.Compared;
                 result.Summary["clash_free"] = new WireObject
                 {
                     { "pairs_tested", tested },
                     { "near_without_solid", bare.Count > 0 ? bare.Take(MaxIds).ToList() : null },
+                    { "near_with_mesh", meshed.Count > 0 ? new WireObject { { "elements", meshed.Count }, { "ids", meshed.Take(MaxIds).ToList() } } : null },
                     { "host_not_cut", uncut.Count > 0 ? new WireObject { { "elements", uncut.Count }, { "ids", uncut.Take(MaxIds).ToList() } } : null },
                 };
                 if (uncut.Count > 0)
                 {
                     result.Notes.Add("host_not_cut: these are hosted, and they lie in the material of their host, which has no hole there. That is usual for a box in a wall; a light or a diffuser in a ceiling needs its opening.");
+                }
+
+                if (meshed.Count > 0)
+                {
+                    result.Notes.Add("near_with_mesh: part of these is a mesh, and something comes into its box. Only their solids were compared, so a yes of clash_free says nothing about the mesh: look at them by eye.");
                 }
 
                 result.Notes.Add("clash_free compared each element with everything near it that has a body, but not with " + ClashKinds.LeftOut + ". Hosted, connected and joined elements were taken as right.");
