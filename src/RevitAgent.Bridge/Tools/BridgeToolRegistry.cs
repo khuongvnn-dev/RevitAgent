@@ -3,13 +3,14 @@ namespace RevitAgent.Bridge.Tools
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Windows.Threading;
     using RevitAgent.Bridge.Runtime;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// Name → handler table of the Bridge. Immediate tools run on the pipe thread (no Revit API);
+    /// Name → handler table of the Bridge. Immediate tools run on the pipe thread, or read the window through its dispatcher (no Revit API);
     /// Revit tools run on the UI thread through <see cref="RevitExecutor"/>.
     /// </summary>
     internal sealed class BridgeToolRegistry
@@ -17,7 +18,8 @@ namespace RevitAgent.Bridge.Tools
         private readonly Dictionary<string, Func<ToolContext, object?>> _revit = new Dictionary<string, Func<ToolContext, object?>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Func<ToolArgs, BridgeServerCore, object?>> _immediate = new Dictionary<string, Func<ToolArgs, BridgeServerCore, object?>>(StringComparer.Ordinal);
 
-        public BridgeToolRegistry(BridgeRuntimeInfo runtime, DialogEventRecorder dialogs)
+        /// <param name="ui">The dispatcher of Revit's thread.</param>
+        public BridgeToolRegistry(BridgeRuntimeInfo runtime, DialogEventRecorder dialogs, Dispatcher ui)
         {
             Runtime = runtime;
             Dialogs = dialogs;
@@ -25,6 +27,7 @@ namespace RevitAgent.Bridge.Tools
             _immediate[BridgeToolNames.Ping] = Ping;
             _immediate[BridgeToolNames.DialogListEvents] = (args, _) => ListDialogEvents(args);
             _immediate[BridgeToolNames.CommandListPostable] = (args, _) => UiTools.ListPostable(args);
+            _immediate[BridgeToolNames.WindowTree] = (args, _) => WindowTree(args, ui);
 
             _revit[BridgeToolNames.DocInfo] = DocumentTools.Info;
             _revit[BridgeToolNames.DocListOpen] = DocumentTools.ListOpen;
@@ -103,6 +106,13 @@ namespace RevitAgent.Bridge.Tools
                 { "tools", Names.Where(n => n != BridgeToolNames.Ping).Cast<object?>().ToList() },
             };
         }
+
+        private static object? WindowTree(ToolArgs args, Dispatcher ui) => WindowTreeReader.Read(
+            ui,
+            new IntPtr(args.Long(WindowTreeWire.Window) ?? throw ToolArgs.Invalid("Missing required argument '" + WindowTreeWire.Window + "' (integer).")),
+            args.Bool(WindowTreeWire.Everything, false),
+            args.Bool(WindowTreeWire.IncludeOffscreen, false),
+            TimeSpan.FromMilliseconds(args.Limit(WindowTreeWire.WaitMs, 2000, 10_000)));
 
         private object? ListDialogEvents(ToolArgs args)
         {

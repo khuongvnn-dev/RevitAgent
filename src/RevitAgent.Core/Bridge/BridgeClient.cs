@@ -71,7 +71,7 @@ public sealed class BridgeClient
 
     // Answered by the Bridge without the Revit API thread, so they never need to wait.
     private static bool BypassesQueue(string tool) =>
-        tool is BridgeToolNames.Ping or BridgeToolNames.Cancel or BridgeToolNames.DialogListEvents or BridgeToolNames.CommandListPostable;
+        tool is BridgeToolNames.Ping or BridgeToolNames.Cancel or BridgeToolNames.DialogListEvents or BridgeToolNames.CommandListPostable or BridgeToolNames.WindowTree;
 
     public BridgeClient(GatewayEvents events, IRevitProcessProbe processes, BridgeClientOptions options)
     {

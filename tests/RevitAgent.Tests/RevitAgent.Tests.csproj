@@ -23,6 +23,11 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
+  <!-- Needs WPF and nothing of Revit, so it is tested against a window of the tests. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\RevitAgent.Bridge\Runtime\WindowTreeReader.cs" Link="Shared\WindowTreeReader.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\RevitAgent.Contracts\RevitAgent.Contracts.csproj" />
     <ProjectReference Include="..\..\src\RevitAgent.Host\RevitAgent.Host.csproj" />

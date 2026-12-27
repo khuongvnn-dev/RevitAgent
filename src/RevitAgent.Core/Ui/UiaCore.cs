@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.UIA3;
 using Interop.UIAutomationClient;
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 
@@ -28,6 +30,22 @@ public sealed class UiaCore : IDisposable
         UIA_PropertyIds.UIA_ToggleToggleStatePropertyId, UIA_PropertyIds.UIA_ExpandCollapseExpandCollapseStatePropertyId,
         UIA_PropertyIds.UIA_SelectionItemIsSelectedPropertyId,
     };
+
+    /// <summary>
+    /// For the walk through Revit's main window from outside, where each of them is a message to Revit's thread for each element: without what
+    /// only some types have (<see cref="NeedsRest"/>).
+    /// </summary>
+    internal static readonly int[] WalkProperties = NodeProperties.Except(
+    [
+        UIA_PropertyIds.UIA_NativeWindowHandlePropertyId, UIA_PropertyIds.UIA_IsPasswordPropertyId, UIA_PropertyIds.UIA_IsValuePatternAvailablePropertyId,
+        UIA_PropertyIds.UIA_ValueValuePropertyId, UIA_PropertyIds.UIA_ValueIsReadOnlyPropertyId, UIA_PropertyIds.UIA_IsSelectionItemPatternAvailablePropertyId,
+        UIA_PropertyIds.UIA_SelectionItemIsSelectedPropertyId, UIA_PropertyIds.UIA_IsScrollPatternAvailablePropertyId, UIA_PropertyIds.UIA_IsTextPatternAvailablePropertyId,
+        UIA_PropertyIds.UIA_IsRangeValuePatternAvailablePropertyId,
+    ]).ToArray();
+
+    /// <summary>Its value, its selection or what it can do is not among <see cref="WalkProperties"/>.</summary>
+    internal static bool NeedsRest(UiNode n) =>
+        n.IsPart && n.Type is not ("Button" or "SplitButton" or "MenuItem" or "Image" or "Text" or "Custom" or "Pane" or "Group" or "Separator" or "Thumb" or "ToolBar" or "StatusBar" or "TitleBar" or "Tab" or "Window" or "Hyperlink");
 
     internal static readonly int[] SearchProperties =
     {
@@ -97,8 +115,11 @@ public sealed class UiaCore : IDisposable
     /// <summary>Reads the cached properties of an element obtained with a <see cref="NodeProperties"/> cache request.</summary>
     public static UiNode ReadCached(IUIAutomationElement e) => new(e, cached: true);
 
+    /// <summary>The same with a <see cref="WalkProperties"/> cache request.</summary>
+    internal static UiNode ReadPart(IUIAutomationElement e) => new(e, cached: true, isPart: true);
+
     /// <summary>Fetches all node properties of an element in one round trip.</summary>
-    public UiNode ReadLive(IUIAutomationElement e) => new(e.BuildUpdatedCache(NewCacheRequest(NodeProperties)), cached: true);
+    public UiNode ReadLive(IUIAutomationElement e) => new(LateAnswers.Shared.Ask(e, NewCacheRequest(NodeProperties)), cached: true);
 
     public bool SameElement(IUIAutomationElement a, IUIAutomationElement b)
     {
@@ -197,13 +218,54 @@ public sealed class UiaCore : IDisposable
     }
 }
 
-/// <summary>Properties of one element, read from the UIA cache (one round trip per element).</summary>
+/// <summary>Properties of one element, read from the UIA cache (one round trip per element), or told by the Bridge (<see cref="InsideWindow"/>).</summary>
 public sealed class UiNode
 {
-    internal UiNode(IUIAutomationElement e, bool cached)
+    private readonly Func<IUIAutomationElement>? _find;
+    private IUIAutomationElement? _element;
+
+    /// <param name="find">Asks UI Automation for the element, when something is to be done with it.</param>
+    internal UiNode(JsonElement told, int processId, UiRect? bounds, Func<IUIAutomationElement> find)
     {
-        Element = e;
-        object Get(int id) => cached ? e.GetCachedPropertyValue(id) : e.GetCurrentPropertyValue(id);
+        string S(string field) => told.TryGetProperty(field, out var v) ? v.GetString() ?? string.Empty : string.Empty;
+        int? N(string field) => told.TryGetProperty(field, out var v) ? v.GetInt32() : null;
+        var flags = (WindowTreeFlags)(N(WindowTreeWire.Flags) ?? 0);
+        bool F(WindowTreeFlags flag) => (flags & flag) != 0;
+
+        _find = find;
+        IsInside = true;
+        Name = S(WindowTreeWire.Name);
+        ControlTypeId = N(WindowTreeWire.Type) ?? 0;
+        AutomationId = S(WindowTreeWire.Id);
+        ClassName = S(WindowTreeWire.Class);
+        Bounds = bounds;
+        RuntimeId = N(WindowTreeWire.Runtime) is { } runtime ? [WindowTreeWire.WpfRuntimeId, processId, runtime] : null;
+        Offscreen = F(WindowTreeFlags.Offscreen);
+        Enabled = !F(WindowTreeFlags.Disabled);
+        Focused = F(WindowTreeFlags.Focused);
+        Focusable = F(WindowTreeFlags.Focusable);
+        IsPassword = F(WindowTreeFlags.Password);
+        CanInvoke = F(WindowTreeFlags.Invoke);
+        CanToggle = F(WindowTreeFlags.Toggle);
+        CanExpand = F(WindowTreeFlags.Expand);
+        CanSelect = F(WindowTreeFlags.Select);
+        CanScroll = F(WindowTreeFlags.Scroll);
+        HasText = F(WindowTreeFlags.Text);
+        HasRange = F(WindowTreeFlags.Range);
+        HasValue = F(WindowTreeFlags.Value);
+        ReadOnly = F(WindowTreeFlags.ReadOnly);
+        Selected = F(WindowTreeFlags.Selected);
+        Value = HasValue && !IsPassword ? S(WindowTreeWire.Value) : null;
+        Toggle = N(WindowTreeWire.ToggleState);
+        Expand = N(WindowTreeWire.ExpandState);
+        Label = TreeSnapshot.NeedsLabel(this) && S(WindowTreeWire.Label) is { Length: > 0 } label ? label : null;
+    }
+
+    internal UiNode(IUIAutomationElement e, bool cached, bool isPart = false)
+    {
+        _element = e;
+        IsPart = isPart;
+        object? Get(int id) => isPart && !UiaCore.WalkProperties.Contains(id) ? null : cached ? e.GetCachedPropertyValue(id) : e.GetCurrentPropertyValue(id);
         string S(int id) => Get(id) as string ?? string.Empty;
         bool B(int id) => Get(id) is bool b && b;
 
@@ -260,7 +322,14 @@ public sealed class UiNode
         }
     }
 
-    public IUIAutomationElement Element { get; }
+    /// <summary>Throws a COMException (element not available) when the Bridge told of it and it is gone by now.</summary>
+    public IUIAutomationElement Element => _element ??= _find!();
+
+    /// <summary>Only <see cref="UiaCore.WalkProperties"/> were read.</summary>
+    internal bool IsPart { get; }
+
+    /// <summary>Told by the Bridge: its label is known too, as far as there is one.</summary>
+    public bool IsInside { get; }
 
     public string Name { get; }
 

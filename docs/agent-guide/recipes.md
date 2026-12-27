@@ -49,7 +49,7 @@ If you only need the schedule, `macro_run create-schedule {category: "OST_Rooms"
    ```json
    { "tool": "revit_get_state", "args": { "pid": 12345 } }
    ```
-2. Open **Schedule/Quantities**. Finding ribbon buttons with UI Automation is very slow on the main window of a large model (a few elements per second); with the Bridge, post the command instead of searching the ribbon:
+2. Open **Schedule/Quantities**. With the Bridge, post the command instead of searching the ribbon:
    ```json
    { "tool": "command_list_postable", "args": { "pid": 12345, "name_contains": "Schedule" } }
    { "tool": "command_post", "args": { "pid": 12345, "command": "ScheduleOrQuantities" } }

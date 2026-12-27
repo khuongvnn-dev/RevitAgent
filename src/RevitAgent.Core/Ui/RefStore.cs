@@ -4,7 +4,18 @@ using Interop.UIAutomationClient;
 namespace RevitAgent.Core.Ui;
 
 /// <summary>One element reference handed to the agent (e12).</summary>
-public sealed record RefEntry(string Ref, IUIAutomationElement Element, int[]? RuntimeId, string Type, string Name, string AutomationId);
+public sealed record RefEntry(string Ref, UiNode Node)
+{
+    public IUIAutomationElement Element => Node.Element;
+
+    public int[]? RuntimeId => Node.RuntimeId;
+
+    public string Type => Node.Type;
+
+    public string Name => Node.Name;
+
+    public string AutomationId => Node.AutomationId;
+}
 
 /// <summary>Refs of one window within one session. Replaced by the next ui_snapshot of that window; ui_find appends.</summary>
 public sealed class RefSet
@@ -52,7 +63,7 @@ public sealed class RefSet
     {
         lock (_gate)
         {
-            _refs[name] = new RefEntry(name, node.Element, node.RuntimeId, node.Type, node.Name, node.AutomationId);
+            _refs[name] = new RefEntry(name, node);
         }
     }
 

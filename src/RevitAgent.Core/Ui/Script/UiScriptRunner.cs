@@ -394,6 +394,8 @@ public sealed class UiScriptRunner
             MaxNodes = s.MaxNodes ?? 400,
             IncludeOffscreen = s.Flag("include_offscreen"),
             Raw = s.Flag("raw"),
+            RibbonFirst = t.IsWindow && _ui.IsRevitMain(t.Window),
+            ReadInside = _ui.ReadInside(_op, t.Window, everything: s.Has("interactive_only") && !s.Flag("interactive_only"), s.Flag("include_offscreen")),
             Budget = TimeSpan.FromSeconds(30),
         }, _ => { names.Add(_ui.Refs.NextRef()); return names[^1]; }, _op.Token);
         var set = _ui.Refs.Replace(_op.Session, t.Window);
@@ -960,7 +962,15 @@ public sealed class UiScriptRunner
         {
             var h = CurrentHwnd();
             var w = TopLevelWindows.Describe(new IntPtr(h));
-            var snap = TreeSnapshot.Take(_op.Core, _op.Core.FromHandle(h), new SnapshotOptions { InteractiveOnly = true, MaxNodes = 300, MaxDepth = 25, Budget = TimeSpan.FromSeconds(15) }, _ => _ui.Refs.NextRef(), _op.Token);
+            var snap = TreeSnapshot.Take(_op.Core, _op.Core.FromHandle(h), new SnapshotOptions
+            {
+                InteractiveOnly = true,
+                MaxNodes = 300,
+                MaxDepth = 25,
+                RibbonFirst = w is not null && _ui.IsRevitMain(w),
+                ReadInside = w is null ? null : _ui.ReadInside(_op, w, everything: false, includeOffscreen: false),
+                Budget = TimeSpan.FromSeconds(15),
+            }, _ => _ui.Refs.NextRef(), _op.Token);
             var sb = new StringBuilder();
             sb.AppendLine($"# window: {UiText.Hex(h)} \"{w?.Title}\" pid={_pid}");
             foreach (var o in TopLevelWindows.List(_pid).Where(o => o.Hwnd != h))
