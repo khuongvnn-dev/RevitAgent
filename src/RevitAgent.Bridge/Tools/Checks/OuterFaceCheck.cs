@@ -114,17 +114,20 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
 
             // Of walls on top of each other the one that the beam lies in.
+            var slabs = new Dictionary<ElementId, IReadOnlyList<HostFace>>(); // one slab lies around many ends
             foreach (var end in outer.GroupBy(e => (e.Beam, e.End.AtStart)).Select(g => g.OrderByDescending(e => e.End.Overlap).ThenBy(e => Ids.Of(walls[e.Wall].Wall.Id)).First()))
             {
-                var (beam, wall) = (beams[end.Beam].Beam, walls[end.Wall]);
-                if (OuterFaces.IsHidden(end.End, end.Outside, walls.Where(w => w != wall).Select(w => (w.Edges[0], w.Low, w.High))))
+                if (result.StopIfOver(run.Clock))
                 {
-                    Not(OuterFaces.Hidden);
-                    continue;
+                    break; // what was found until now stays true
                 }
 
+                var (beam, wall) = (beams[end.Beam].Beam, walls[end.Wall]);
                 string? why = null;
-                if (!result.Try<RevitException>("looking what is outside the wall", Ids.Of(beam.Id), () => why = Why(source, beam, wall.Wall, end.End, end.Outside)))
+                if (!result.Try<RevitException>("looking what is outside the wall", Ids.Of(beam.Id), () => why =
+                    IsBare(source, wall.Wall, end.End, end.Outside) ? OuterFaces.Bare
+                    : OuterFaces.IsHidden(end.End, end.Outside, walls.Where(w => w != wall).Select(w => (w.Edges[0], w.Low, w.High))) ? OuterFaces.Hidden
+                    : Why(source, beam, wall.Wall, end.End, end.Outside, slabs)))
                 {
                     continue;
                 }
@@ -180,15 +183,35 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>Why the end is no fault: a slab hides it, or it carries something outside; null when nothing speaks for it.</summary>
-        private static string? Why(ModelSource source, Element beam, Element wall, FaceEnd end, P3 outside)
+        private static string? Why(ModelSource source, Element beam, Element wall, FaceEnd end, P3 outside, Dictionary<ElementId, IReadOnlyList<HostFace>> known)
         {
+            IReadOnlyList<HostFace> FacesOf(Element slab) => known.TryGetValue(slab.Id, out var faces) ? faces : known[slab.Id] = HostSolids.Faces(source, slab);
             List<Element> Close(BuiltInCategory[] categories, Box box) =>
                 source.Near(categories.Select(c => new ElementId(c)).ToList(), box).Where(e => e.Id != beam.Id && e.Id != wall.Id && !(e is Wall { IsStackedWall: true })).ToList();
             var reach = new Box(end.Beyond.Min, end.Beyond.Max + new P3(0, 0, 1)).Grown(Near); // the slab above
-            var slabs = Close(Slabs, reach).Select(s => (IReadOnlyList<HostFace>)HostSolids.Faces(source, s)).ToList();
+            var slabs = Close(Slabs, reach).Select(FacesOf).ToList();
             return OuterFaces.IsCovered(end, outside, slabs) ? OuterFaces.Hidden
                 : end.IsFar && OuterFaces.CarriesSomething(end, Close(Members, end.Beyond.Grown(Near)).Select(source.BoxOf).Where(b => b != null).Select(b => b!.Value), slabs.SelectMany(s => s)) ? OuterFaces.Carries
                 : null;
+        }
+
+        /// <summary>Whether nothing lies outside the structure of the wall, by its layers at the height of the end.</summary>
+        private static bool IsBare(ModelSource source, Wall wall, FaceEnd end, P3 outside)
+        {
+            double Off(Wall part) => source.BoxOf(part) is { } box ? Math.Max(0, Math.Max(box.Min.Z - end.At.Z, end.At.Z - box.Max.Z)) : double.MaxValue;
+            var at = wall.IsStackedWall ? wall.GetStackedWallMemberIds().Select(id => wall.Document.GetElement(id)).OfType<Wall>().OrderBy(Off).FirstOrDefault() : wall;
+            var layers = new List<(double Width, bool IsStructure)>();
+            if (at?.WallType.GetCompoundStructure() is { } structure)
+            {
+                layers = structure.GetLayers().Select((l, i) => (l.Width, l.Function == MaterialFunctionAssignment.Structure && structure.IsCoreLayer(i))).ToList();
+            }
+
+            if (source.Vector(wall.Orientation).Dot(outside) < 0)
+            {
+                layers.Reverse(); // it stands inside out
+            }
+
+            return OuterFaces.IsBare(layers);
         }
 
         private static bool IsUpright(Wall wall)

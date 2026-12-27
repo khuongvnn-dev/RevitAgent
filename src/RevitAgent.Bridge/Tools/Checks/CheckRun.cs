@@ -6,6 +6,7 @@ namespace RevitAgent.Bridge.Tools.Checks
     using Autodesk.Revit.DB;
     using Autodesk.Revit.DB.Mechanical;
     using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.ShopDrawing;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -94,6 +95,9 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>The level of parts and fittings that have none of their own.</summary>
         public Belonging Belonging => _belonging ??= new Belonging(Doc);
+
+        /// <summary>The columns of the model and its links as they stand in the plan; null until all were read (<see cref="OuterSideCheck"/>).</summary>
+        public List<(double Low, double High, RoomEdge Edge)>? Columns { get; set; }
 
         /// <summary>What stands in the building: walls, floors, families, runs, solids; no rooms, lines or insulation (which belongs to its run), and no part of a family.</summary>
         public IEnumerable<Element> Bodies => Elements.Where(IsBody);

@@ -145,7 +145,11 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             var asked = new HashSet<long>(walls.Select(w => Ids.Of(w.Id)));
             var standing = run.Sources.SelectMany(StandingWall.Of).ToList();
-            var columns = run.Sources.SelectMany(Columns).ToList();
+            if (!(Columns(run, result) is { } columns))
+            {
+                return sides;
+            }
+
             var rooms = run.Sources.SelectMany(Rooms).ToList();
             foreach (var z in WallPlan.Cuts(levels))
             {
@@ -192,19 +196,38 @@ namespace RevitAgent.Bridge.Tools.Checks
             return sides;
         }
 
-        /// <summary>Columns close the outline between two walls; each counts as its box, drawn along the longer side.</summary>
-        private static IEnumerable<(double Low, double High, RoomEdge Edge)> Columns(ModelSource source)
+        /// <summary>
+        /// Columns close the outline between two walls; each counts as the box of its body, drawn along the longer side. Read once for the call;
+        /// null when the time was over before the last one.
+        /// </summary>
+        private static List<(double Low, double High, RoomEdge Edge)>? Columns(CheckRun run, CheckResult result)
         {
-            var categories = new List<BuiltInCategory> { BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns };
-            foreach (var column in new FilteredElementCollector(source.Doc).WherePasses(new ElementMulticategoryFilter(categories)).WhereElementIsNotElementType().Where(ModelSource.IsBuilt))
+            if (run.Columns != null)
             {
-                if (source.BodyOf(column) is { } b)
+                return run.Columns;
+            }
+
+            var columns = new List<(double Low, double High, RoomEdge Edge)>();
+            var categories = new List<BuiltInCategory> { BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns };
+            foreach (var source in run.Sources)
+            {
+                foreach (var column in new FilteredElementCollector(source.Doc).WherePasses(new ElementMulticategoryFilter(categories)).WhereElementIsNotElementType().Where(ModelSource.IsBuilt))
                 {
-                    var (x, y, m) = (b.Max.X - b.Min.X, b.Max.Y - b.Min.Y, b.Middle);
-                    var half = x >= y ? new P3(x / 2, 0, 0) : new P3(0, y / 2, 0);
-                    yield return (b.Min.Z, b.Max.Z, new RoomEdge(Ids.Of(column.Id), "column", m - half, m + half, Math.Min(x, y)));
+                    if (result.StopIfOver(run.Clock))
+                    {
+                        return null;
+                    }
+
+                    if (source.BodyOf(column) is { } b)
+                    {
+                        var (x, y, m) = (b.Max.X - b.Min.X, b.Max.Y - b.Min.Y, b.Middle);
+                        var half = x >= y ? new P3(x / 2, 0, 0) : new P3(0, y / 2, 0);
+                        columns.Add((b.Min.Z, b.Max.Z, new RoomEdge(Ids.Of(column.Id), "column", m - half, m + half, Math.Min(x, y))));
+                    }
                 }
             }
+
+            return run.Columns = columns;
         }
 
         /// <summary>The places of the rooms and spaces, each with the height it takes.</summary>

@@ -31,6 +31,20 @@ public class OuterFacesTests
         Assert.False(found?.IsFar ?? false);
     }
 
+    [Theory]
+    [InlineData("S200", true)] // a bare concrete wall
+    [InlineData("S200 F15", true)] // plaster on the inside only
+    [InlineData("M0 S200", true)] // a membrane has no thickness
+    [InlineData("S100 S150 F15", true)]
+    [InlineData("", true)] // nobody can tell
+    [InlineData("F15 I160 S175 F15", false)] // render and insulation before the structure
+    [InlineData("F15 S200", false)]
+    [InlineData("S80 I160 S175", false)] // an outer leaf
+    [InlineData("F115", false)] // cladding only
+    public void AWallWithoutALayerOutsideItsStructure_IsBare(string fromOutside, bool expected) =>
+        Assert.Equal(expected, OuterFaces.IsBare(fromOutside.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => (double.Parse(l[1..], System.Globalization.CultureInfo.InvariantCulture) * Mm, l[0] == 'S'))));
+
     [Fact]
     public void ThePlaceIsInTheFace_AtTheMiddleOfTheBeam()
     {
