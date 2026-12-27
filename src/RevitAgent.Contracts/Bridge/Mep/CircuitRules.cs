@@ -203,7 +203,7 @@ namespace RevitAgent.Contracts.Bridge.Mep
         private static string Remake(CircuitBoard panel, CircuitSupply supply) => panel.Own is not { } own || supply.Serves(own) ? string.Empty
             : "; the panel is made for " + Wants(own) + ", so " + (panel.Parameter != null && supply.For(own) is { } volts
                 ? "first set parameter " + panel.Parameter + " to " + Volts(volts) + " with model_set_values, or take a board of that voltage"
-                : "it needs another board");
+                : "it needs a board of another family: this one has its voltage fixed (family_search finds others)");
 
         /// <summary>
         /// Why an element cannot go on the circuit, or null.

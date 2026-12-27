@@ -138,7 +138,7 @@ public class CircuitTests
         Assert.Contains("does not take distribution system '230/400 Wye'", notTaken);
         Assert.Contains("'Voltage' of the type 55 to 400 V", notTaken);
         Assert.Contains("It takes '120/208 Wye'", notTaken);
-        Assert.Contains("it needs another board", CircuitRules.NotTaken(new("panel 7", new CircuitLoad(7, 208, 3)), Wye400, []));
+        Assert.Contains("it needs a board of another family: this one has its voltage fixed", CircuitRules.NotTaken(new("panel 7", new CircuitLoad(7, 208, 3)), Wye400, []));
     }
 
     [Theory]
