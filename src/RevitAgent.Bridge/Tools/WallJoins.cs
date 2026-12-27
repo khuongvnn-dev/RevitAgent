@@ -19,13 +19,15 @@ namespace RevitAgent.Bridge.Tools
     {
         private const string Join = "join";
         private const string Step = "wall joins";
+        private const double Storey = 0.1; // feet: 30 mm; a wall of the storey below ends where this one starts
 
         /// <summary>Whether a wall item gives the corners of one face, so that its joins are tried after the commit.</summary>
-        public static bool IsOutline(WireObject item)
+        /// <param name="unit">The unit of the call, as the handler reads the points; a call without one is refused there.</param>
+        public static bool IsOutline(WireObject item, LengthUnit? unit)
         {
             try
             {
-                return WallOutline.IsOne(Points.List(item["points"], LengthUnit.Feet, "points").Select(p => new[] { p.X, p.Y, p.Z }).ToList());
+                return WallOutline.IsOne(Points.List(item["points"], unit ?? LengthUnit.Feet, "points").Select(p => new[] { p.X, p.Y, p.Z }).ToList());
             }
             catch (BridgeToolException)
             {
@@ -96,27 +98,22 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>
         /// Lets Revit join the new walls with an outline, which it does when it commits. What moves an outline is undone, with all that it did to the walls
-        /// around, and those ends stay free. Runs outside a transaction, after everything else of the call is made.
+        /// around, and those ends stay free, as do those that a join would draw along later (<see cref="OutlineJoins"/> decides). Runs outside a
+        /// transaction, after everything else of the call is made.
         /// </summary>
         public static void Try(Document doc, IEnumerable<CreateTools.Made> made, ModelEdit.FailureCollector failures)
         {
             var walls = made.Where(m => m.Asked.Place.Outside != null && !m.Asked.Place.NoJoin && m.Ids.Count > 0)
                 .Select(m => (m.Asked, Id: m.Ids[0])).Where(w => doc.GetElement(w.Id) is Wall wall && IsFree(wall, 0) && IsFree(wall, 1))
                 .Where(w => IsThere(doc, w)).ToList(); // one that is off already is told by the comparison
-            if (walls.Count == 0 || Joined(doc, walls, failures))
+            if (walls.Count == 0)
             {
                 return;
             }
 
-            foreach (var one in walls)
+            foreach (var (wall, why) in OutlineJoins.Try(walls, w => Drawn(doc, w), (next, all) => Joined(doc, next, all, failures), walls[0].Asked.Context.Clock))
             {
-                if (walls.Count > 1 && Joined(doc, new[] { one }, failures))
-                {
-                    continue;
-                }
-
-                one.Asked.Notes.Add("the ends of this wall are not joined: Revit would draw them to the middle lines of the walls that stand there, and move the whole outline along with them. "
-                    + "Where it reaches into those walls now, end the outline at their faces; an outline that ends on their middle lines is joined.");
+                wall.Asked.Notes.Add("the ends of this wall are not joined: " + why);
             }
         }
 
@@ -166,13 +163,54 @@ namespace RevitAgent.Bridge.Tools
             doc.GetElement(made.Id) is Wall wall
             && Measure(wall, OutlineOf(made.Asked.Place.Loops![0]), made.Asked.Values.Any(v => Comparison.MovesUpOrDown(v.Value.BuiltIn)), Comparison.LengthTolerance) is { IsThere: true };
 
-        /// <summary>Joins the ends of these walls and commits; undone, with everything it did to other walls, when one of the outlines moved.</summary>
-        private static bool Joined(Document doc, IReadOnlyCollection<(CreateItem Asked, ElementId Id)> walls, ModelEdit.FailureCollector failures)
+        /// <summary>
+        /// Why the ends of a new wall must stay free: another wall stands there, and a join to it would draw the end and the outline along. Revit does not
+        /// always do that at once, but then it does when that wall changes. Null when nothing is there that could.
+        /// </summary>
+        private static string? Drawn(Document doc, (CreateItem Asked, ElementId Id) made)
+        {
+            var (wall, outline) = ((Wall)doc.GetElement(made.Id), OutlineOf(made.Asked.Place.Loops![0]));
+            if (!(wall.get_BoundingBox(null) is { } box))
+            {
+                return null;
+            }
+
+            var (half, low, corner) = ((wall.Width / 2) + Storey, box.Min.Z + Storey, outline.Corners[0]);
+            var others = new[] { outline.Face.Min(p => p[0]), outline.Face.Max(p => p[0]) }.SelectMany(along =>
+            {
+                var end = new[] { corner[0] + (along * outline.Way[0]), corner[1] + (along * outline.Way[1]) };
+                var place = new Outline(new XYZ(end[0] - half, end[1] - half, low), new XYZ(end[0] + half, end[1] + half, Math.Max(low + Storey, box.Max.Z - Storey)));
+                return new FilteredElementCollector(doc).OfClass(typeof(Wall)).WherePasses(new BoundingBoxIntersectsFilter(place)).Cast<Wall>()
+                    .Where(w => w.Id != wall.Id && !w.IsStackedWallMember && w.WallType.Kind != WallKind.Curtain && w.Location is LocationCurve)
+                    .Where(w => OutlineJoins.Draws(end, outline.Way, wall.Width, AxisAt(w, end))).Select(w => Ids.Of(w.Id)).ToList();
+            }).Distinct().OrderBy(id => id).ToList();
+            return others.Count == 0 ? null : OutlineJoins.Moves(string.Join(", ", others.Take(5)));
+        }
+
+        /// <summary>The middle line of a wall in plan, of a curved one the tangent beside the point, and its thickness.</summary>
+        private static (double[] From, double[] To, double Width) AxisAt(Wall wall, double[] point)
+        {
+            var curve = ((LocationCurve)wall.Location).Curve;
+            var (from, to) = (curve.GetEndPoint(0), curve.GetEndPoint(1));
+            if (!(curve is Line) && curve.Project(new XYZ(point[0], point[1], from.Z)) is { } near)
+            {
+                var way = curve.ComputeDerivatives(near.Parameter, false).BasisX.Normalize();
+                (from, to) = (near.XYZPoint - way, near.XYZPoint + way);
+            }
+
+            return (Numbers(from), Numbers(to), wall.Width);
+        }
+
+        /// <summary>
+        /// Joins the ends of these walls and commits. Undone, with everything it did to other walls, when one of the outlines that must stay moved; then it
+        /// says why.
+        /// </summary>
+        private static string? Joined(Document doc, IReadOnlyList<(CreateItem Asked, ElementId Id)> walls, IReadOnlyList<(CreateItem Asked, ElementId Id)> stay, ModelEdit.FailureCollector failures)
         {
             using (var group = new TransactionGroup(doc, "RevitAgent: " + Step))
             {
                 group.Start();
-                var stays = false;
+                string? why;
                 var own = new ModelEdit.FailureCollector();
                 try
                 {
@@ -188,22 +226,30 @@ namespace RevitAgent.Bridge.Tools
                             }
                         },
                         own);
-                    stays = walls.All(w => IsThere(doc, w));
+                    why = stay.All(w => IsThere(doc, w)) ? null : OutlineJoins.Moves();
                 }
-                catch (Exception ex) when (ex is RevitException || ex is BridgeToolException)
+                catch (RevitException ex)
                 {
-                    // Revit refuses the join: the walls stay as they are
+                    why = "Revit refused it: " + ModelEdit.Reason(ex);
+                }
+                catch (BridgeToolException)
+                {
+                    why = "Revit refused it: " + own.ErrorText();
                 }
 
-                if (!stays)
+                if (why != null)
                 {
                     ModelEdit.End(doc, group.RollBack);
-                    return false;
+                    return why;
                 }
 
-                ModelEdit.End(doc, group.Assimilate);
+                if (ModelEdit.End(doc, group.Assimilate) != TransactionStatus.Committed)
+                {
+                    return "Revit did not finish that step and rolled it back.";
+                }
+
                 failures.Add(own);
-                return true;
+                return null;
             }
         }
 

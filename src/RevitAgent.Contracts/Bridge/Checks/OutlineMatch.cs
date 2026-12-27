@@ -13,6 +13,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     {
         private const double Steep = 0.01; // of its length that an edge has to rise before it can tell where it is along the wall
         private const int MaxTries = 60;
+        private const int MaxNames = 5;
 
         private readonly double _tolerance;
         private int _placed; // edges found that hold the outline at its place along the wall
@@ -56,11 +57,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>Writes every difference; what something cut off the body of a wall that stands right is only told.</summary>
         /// <param name="points">The corners as the caller gave them, { x, y, z }.</param>
         /// <param name="way">The direction along the wall, { x, y }.</param>
-        /// <param name="cutBy">What cuts this wall; null when nothing is known that does.</param>
+        /// <param name="cuts">What cuts this wall. Only what reaches a missing piece explains it.</param>
         /// <param name="tell">Takes a note.</param>
         /// <param name="text">A length in the unit of the call.</param>
         /// <returns>True when the outline is where it was asked.</returns>
-        public bool Tell(Comparison check, IReadOnlyList<double[]> points, double[] way, string? because, string? cutBy, Action<string> tell, Func<double, string> text)
+        public bool Tell(Comparison check, IReadOnlyList<double[]> points, double[] way, string? because, IReadOnlyCollection<OutlineCut> cuts, Action<string> tell, Func<double, string> text)
         {
             if (Moved is { } by)
             {
@@ -77,24 +78,28 @@ namespace RevitAgent.Contracts.Bridge.Checks
             if (Past > _tolerance)
             {
                 check.Length("body past the asked outline", 0, Past);
-                check.Because(because ?? cutBy);
+                check.Because(because);
             }
 
+            var isRight = IsThere;
             foreach (var gap in Gaps)
             {
                 var edge = "points[" + gap.From + "] to points[" + gap.To + "]";
-                if (gap.IsWhole || cutBy == null)
+                var near = cuts.Where(gap.IsReachedBy).ToList();
+                var names = string.Join(", ", near.Take(MaxNames).Select(c => c.Name)) + (near.Count > MaxNames ? ", ... " + near.Count + " in all" : string.Empty);
+                var open = gap.Open(near);
+                if (gap.IsWhole || open > 4 * _tolerance)
                 {
-                    check.Length("missing at the edge " + edge, 0, gap.Length);
-                    check.Because(cutBy ?? because);
+                    isRight = false;
+                    check.Length("missing at the edge " + edge, 0, gap.IsWhole ? gap.Length : open);
+                    check.Because(gap.IsWhole && near.Count > 0 ? "cut away by " + names : because ?? "no opening and no joined element of this wall reaches there");
                 }
                 else
                 {
-                    tell("the outline is as asked, but over " + text(gap.Length) + " of the edge " + edge + " the body is cut away: " + cutBy + ".");
+                    tell("the outline is as asked, but over " + text(gap.Length) + " of the edge " + edge + " the body is cut away by " + names + ".");
                 }
             }
 
-            var isRight = IsThere && (cutBy != null || Gaps.Count == 0);
             return isRight ? check.Value("outline", true, null, null) : isRight;
         }
 
@@ -116,17 +121,19 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 var next = (i + 1) % asked.Count;
                 var (a, b) = (asked[i], asked[next]);
                 var length = PlanGeometry.Distance(a, b);
-                if (length <= least || !(Within(a[0], b[0], first, last) is { } part) || (part.To - part.From) * length <= least)
+                if (length <= least || !(PlanGeometry.Inside(a, b, new[] { first, double.NegativeInfinity }, new[] { last, double.PositiveInfinity }) is { } part) || (part.To - part.From) * length <= least)
                 {
                     continue;
                 }
 
                 var (from, to) = (part.From * length, part.To * length);
-                var covered = Covered(a, b, length, from, to, body, tolerance);
-                var isWhole = covered <= least;
-                if (to - from - covered > least)
+                double[] At(double on) => new[] { a[0] + (on / length * (b[0] - a[0])), a[1] + (on / length * (b[1] - a[1])) };
+                var missing = Missing(a, b, length, from, to, body, tolerance);
+                var gap = missing.Sum(m => m.To - m.From);
+                var isWhole = to - from - gap <= least;
+                if (gap > least)
                 {
-                    match.Gaps.Add(new OutlineGap(i, next, to - from - covered, isWhole));
+                    match.Gaps.Add(new OutlineGap(i, next, gap, isWhole, missing.Select(m => (At(m.From), At(m.To))).ToList()));
                 }
 
                 if (!isWhole && Places(a, b, length, low, high, tolerance))
@@ -138,34 +145,30 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return match;
         }
 
-        /// <summary>The part of an edge, from 0 to 1, that lies between two places along the wall; null when none does.</summary>
-        private static (double From, double To)? Within(double a, double b, double first, double last)
-        {
-            if (Math.Abs(b - a) < 1e-9)
-            {
-                return a >= first && a <= last ? (0, 1) : ((double, double)?)null;
-            }
-
-            var (p, q) = ((first - a) / (b - a), (last - a) / (b - a));
-            var (from, to) = (Math.Max(0, Math.Min(p, q)), Math.Min(1, Math.Max(p, q)));
-            return from < to ? (from, to) : ((double, double)?)null;
-        }
-
-        /// <summary>How much of the edge between two places on it the edges of the body lie on.</summary>
-        private static double Covered(double[] a, double[] b, double length, double from, double to, IReadOnlyCollection<(double[] From, double[] To)> body, double tolerance)
+        /// <summary>The stretches of the edge between two places on it where no edge of the body lies.</summary>
+        private static List<(double From, double To)> Missing(double[] a, double[] b, double length, double from, double to, IReadOnlyCollection<(double[] From, double[] To)> body, double tolerance)
         {
             var (x, z) = ((b[0] - a[0]) / length, (b[1] - a[1]) / length);
             double Beside(double[] p) => Math.Abs(((p[0] - a[0]) * z) - ((p[1] - a[1]) * x));
             double On(double[] p) => ((p[0] - a[0]) * x) + ((p[1] - a[1]) * z);
-            var (covered, reached) = (0.0, from);
+            var (missing, reached) = (new List<(double From, double To)>(), from);
             foreach (var (start, end) in body.Where(e => Beside(e.From) <= tolerance && Beside(e.To) <= tolerance).Select(e => (On(e.From), On(e.To)))
                 .Select(e => (Start: Math.Min(e.Item1, e.Item2), End: Math.Min(to, Math.Max(e.Item1, e.Item2)))).OrderBy(e => e.Start))
             {
-                covered += Math.Max(0, end - Math.Max(start, reached));
+                if (Math.Min(start, to) > reached)
+                {
+                    missing.Add((reached, Math.Min(start, to)));
+                }
+
                 reached = Math.Max(reached, end);
             }
 
-            return covered;
+            if (to > reached)
+            {
+                missing.Add((reached, to));
+            }
+
+            return missing;
         }
 
         /// <summary>An edge that rises and is no end of the wall: it cannot lie elsewhere along the wall without being seen.</summary>
@@ -209,7 +212,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// <summary>A stretch of an edge of an outline where the body of the wall does not end. From and To are the indexes of its corners.</summary>
     internal readonly struct OutlineGap
     {
-        public OutlineGap(int from, int to, double length, bool isWhole) => (From, To, Length, IsWhole) = (from, to, length, isWhole);
+        private readonly List<(double[] From, double[] To)> _missing;
+
+        public OutlineGap(int from, int to, double length, bool isWhole, List<(double[] From, double[] To)> missing) =>
+            (From, To, Length, IsWhole, _missing) = (from, to, length, isWhole, missing);
 
         public int From { get; }
 
@@ -220,5 +226,45 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Nothing of the edge is left, so nobody knows whether the wall stands right.</summary>
         public bool IsWhole { get; }
+
+        public bool IsReachedBy(OutlineCut cut) => _missing.Any(m => cut.On(m) != null);
+
+        /// <summary>How much of what is missing none of these can have taken away.</summary>
+        public double Open(IReadOnlyCollection<OutlineCut> cuts) => _missing.Sum(m =>
+        {
+            var (open, reached) = (0.0, 0.0);
+            foreach (var (from, to) in cuts.Select(c => c.On(m)).OfType<(double From, double To)>().OrderBy(part => part.From))
+            {
+                open += Math.Max(0, from - reached);
+                reached = Math.Max(reached, to);
+            }
+
+            return (open + 1 - reached) * PlanGeometry.Distance(m.From, m.To);
+        });
+    }
+
+    /// <summary>Something that can cut a piece off a wall: an opening in it or an element it is joined with.</summary>
+    internal sealed class OutlineCut
+    {
+        private const double Reach = 0.1; // feet, 30 mm: a hole can be a little wider than what stands in it
+
+        private readonly double[] _low = { double.NegativeInfinity, double.NegativeInfinity };
+        private readonly double[] _high = { double.PositiveInfinity, double.PositiveInfinity };
+
+        /// <param name="corners">The corners of its box in the plane of the wall, { along it, height }; empty when nobody knows how far it reaches.</param>
+        public OutlineCut(string name, IReadOnlyCollection<double[]> corners)
+        {
+            Name = name;
+            if (corners.Count > 0)
+            {
+                var (low, high) = PlanGeometry.Extents(corners);
+                (_low, _high) = (low.Select(v => v - Reach).ToArray(), high.Select(v => v + Reach).ToArray());
+            }
+        }
+
+        public string Name { get; }
+
+        /// <summary>The part of a stretch, from 0 to 1, that it reaches.</summary>
+        public (double From, double To)? On((double[] From, double[] To) stretch) => PlanGeometry.Inside(stretch.From, stretch.To, _low, _high);
     }
 }
