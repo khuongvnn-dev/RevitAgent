@@ -3,6 +3,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Text;
+    using System.Text.RegularExpressions;
+    using RevitAgent.Contracts.Bridge.AlongRuns;
     using RevitAgent.Contracts.Bridge.ShopDrawing;
 
     /// <summary>The end of a beam that shows in the outer face of a wall.</summary>
@@ -60,6 +63,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         private const double Cladding = 300 / 304.8;
         private const double Above = 300 / 304.8; // rafters or battens between a purlin and the roof
 
+        private static readonly Regex ConcreteWords = Words(HangerNames.ConcreteWords + "|be ?tong|hormig[oó]n|concreto|calcestruzzo|бетон|混凝土|コンクリート|콘크리트");
+        private static readonly Regex Blocks = Words(@"masonry|\bcmu\b|brick|block|\bgạch|mauer|betonstein|brique|parpaing|ladrillo|bloque");
+
         public static bool IsLevel(P3 from, P3 to) => Math.Abs((to - from).Unit().Z) <= Level;
 
         /// <summary>
@@ -76,15 +82,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 && (beamIsConcrete ?? thick.Count == 1);
         }
 
-        /// <summary>Whether a material is concrete; null when neither its class nor its structural asset tells.</summary>
-        /// <param name="materialClass">Free text, in the language of the one who made the material.</param>
+        /// <summary>Whether a material is concrete: by its class, its structural asset, else its name; null when none of them tells. Blocks of concrete are masonry.</summary>
+        /// <param name="materialClass">Free text, in the language of the one who made the material; often empty.</param>
         /// <param name="assetClass">StructuralAssetClass of Revit; the same in every language.</param>
-        public static bool? IsConcrete(string? materialClass, string? assetClass)
+        public static bool? IsConcrete(string? materialClass, string? assetClass, string? name)
         {
-            var text = materialClass?.Trim() ?? string.Empty;
-            bool Is(params string[] words) => words.Contains(text, StringComparer.OrdinalIgnoreCase);
-            return Is("Concrete") || (assetClass == "Concrete" && !Is("Masonry", "Brick", "Stone")) ? true
-                : Is(string.Empty, "Generic", "Unassigned", "Miscellaneous") && (assetClass is null or "Undefined" or "Basic" or "Generic") ? null : false;
+            var (kind, called) = ((materialClass ?? string.Empty).Trim().Normalize(NormalizationForm.FormC), (name ?? string.Empty).Normalize(NormalizationForm.FormC));
+            bool Is(params string[] words) => words.Contains(kind, StringComparer.OrdinalIgnoreCase);
+            if (Blocks.IsMatch(kind) || Blocks.IsMatch(called) || Is("Stone"))
+            {
+                return false;
+            }
+
+            if (ConcreteWords.IsMatch(kind) || assetClass == "Concrete")
+            {
+                return true;
+            }
+
+            var isOther = !(assetClass is null or "Undefined" or "Basic" or "Generic") || Is("Metal", "Steel", "Wood", "Glass", "Plastic", "Gypsum", "Insulation");
+            return isOther ? false : ConcreteWords.IsMatch(called) ? true : Is(string.Empty, "Generic", "Unassigned", "Miscellaneous") ? null : false;
         }
 
         /// <summary>The end that shows in the face of the wall on the side <paramref name="outside"/>; null when none does.</summary>
@@ -135,6 +151,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
             var beyond = Box.Around(new[] { start, far }.SelectMany(d => new[] { at + d + half, at + d - half }).SelectMany(p => new[] { new P3(p.X, p.Y, bottom), new P3(p.X, p.Y, top) }))!.Value;
             return new FaceEnd(towards < 0, outer <= Flush ? 0 : outer, Math.Max(0, overlap), at, beyond);
         }
+
+        private static Regex Words(string pattern) => new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>
         /// Whether a wall stands in the line of another one, above or below it: a gable, a low wall under the roof. The storey plan is cut 1200 mm above

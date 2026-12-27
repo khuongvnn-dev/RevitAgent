@@ -15,6 +15,9 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         /// <summary>DirectShape.ApplicationId of what the tool drew itself.</summary>
         public const string Application = "RevitAgent";
 
+        /// <summary>Concrete in the names of materials, for a regular expression.</summary>
+        internal const string ConcreteWords = "concrete|bê ?tông|beton|béton";
+
         private const string Data = "hanger";
         private const int ShownIds = 10;
 
@@ -29,7 +32,7 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
         private static readonly Regex SteelWords = Of(@"steel|galvani|\bthép|stahl|verzinkt|\bacier|\bacero");
         private static readonly Regex Coated = Of(@"galvani|verzinkt|mạ kẽm");
-        private static readonly Regex Concrete = Of(@"concrete|bê ?tông|beton|béton|reinforc|rebar|cốt|bewehr");
+        private static readonly Regex Concrete = Of(ConcreteWords + "|reinforc|rebar|cốt|bewehr");
 
         public static bool IsHanger(string? family, string? type)
         {
