@@ -40,6 +40,24 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <param name="isBroad">The broad side of a wall, or the upper or lower side of a floor, ceiling or roof.</param>
         public bool Explains(bool isBroad) => isBroad ? IsNear : Math.Abs(Off) <= Sideways;
 
+        /// <summary>
+        /// Whether an element of a finished model stands where the design has it, whatever face is there now: its own hole in the wall is no other place.
+        /// </summary>
+        /// <param name="hasHeight">False when the item names no height: only the place in plan counts.</param>
+        public static bool StandsThere(P3 asked, P3 got, bool hasHeight) => (hasHeight ? got - asked : new P3(got.X - asked.X, got.Y - asked.Y, 0)).Length <= Sideways;
+
+        /// <summary>
+        /// The point on the plane of a face, with its way in front of it, also where the face is cut away; null when it lies beside the outline of the face.
+        /// </summary>
+        /// <param name="x">The first axis of the face, a unit vector; <paramref name="y"/> is the second one.</param>
+        /// <param name="min">The outline of the face from its origin along both axes.</param>
+        public static (double Off, P3 Foot)? OnPlane(P3 point, P3 origin, P3 normal, P3 x, P3 y, (double X, double Y) min, (double X, double Y) max)
+        {
+            var way = point - origin;
+            var (off, alongX, alongY) = (way.Dot(normal), way.Dot(x), way.Dot(y));
+            return alongX < min.X - Same || alongX > max.X + Same || alongY < min.Y - Same || alongY > max.Y + Same ? ((double, P3)?)null : (off, point - (normal * off));
+        }
+
         /// <summary>The point is in the middle of a wall, so it says nothing about the side.</summary>
         public bool HasNoSide => IsWall && Off < 0 && Math.Abs(-Off - (Thickness / 2)) < Same;
 

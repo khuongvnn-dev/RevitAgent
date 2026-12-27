@@ -57,6 +57,30 @@ public class FaceNearTests
         Assert.Equal(1, FaceNear.Choose([Wall(80), Ceiling(0)], noFloor: true));
     }
 
+    /// <summary>The face y = 0 of a wall 5 m long and 2.4 m high; its hole does not matter, the plane goes on.</summary>
+    private static (double Off, P3 Foot)? OnWallFace(double x, double y, double z) => FaceNear.OnPlane(
+        new P3(x * Mm, y * Mm, z * Mm), new P3(0, 0, 0), new P3(0, -1, 0), new P3(1, 0, 0), new P3(0, 0, 1), (0, 0), (5000 * Mm, 2400 * Mm));
+
+    [Fact]
+    public void APanelInItsOwnHole_StandsOnThePlaneOfTheWall()
+    {
+        var at = OnWallFace(2000, -60, 1200)!.Value;
+        Assert.Equal(60, at.Off / Mm, 6); // in front of the face
+        Assert.Equal((2000, 0, 1200), (Math.Round(at.Foot.X / Mm, 6), Math.Round(at.Foot.Y / Mm, 6), Math.Round(at.Foot.Z / Mm, 6)));
+        Assert.Equal(-100, OnWallFace(2000, 100, 1200)!.Value.Off / Mm, 6); // in the wall
+        Assert.Null(OnWallFace(5200, 0, 1200)); // past its end
+        Assert.Null(OnWallFace(2000, 0, 2700)); // above it
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, true, true)]
+    [InlineData(6, 0, 8, true, true)]
+    [InlineData(254, 0, 0, true, false)] // on the side of the hole
+    [InlineData(0, 0, 300, true, false)]
+    [InlineData(0, 0, 300, false, true)] // nobody asked for a height
+    public void AnElementAtItsPoint_IsRight_WhateverFaceIsThere(double x, double y, double z, bool hasHeight, bool isThere) =>
+        Assert.Equal(isThere, FaceNear.StandsThere(new P3(1, 2, 3), new P3(1 + (x * Mm), 2 + (y * Mm), 3 + (z * Mm)), hasHeight));
+
     [Theory]
     [InlineData(0, true, true)]
     [InlineData(60, true, true)] // in front of the wall

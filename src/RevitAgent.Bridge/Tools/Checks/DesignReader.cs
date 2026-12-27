@@ -521,7 +521,8 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (host != null && kind is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased)
             {
-                points = item.Place.Points = CreateModelKinds.FaceAt(item, host!, points).Hits.Select(h => h.XYZPoint).ToList(); // create puts it on that face
+                item.Place.Given = points;
+                points = item.Place.Points = InstanceHost.OnFace(item, host!, points); // create puts it on that face
             }
 
             if (!design.HasHeight)
