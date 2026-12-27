@@ -22,6 +22,8 @@ public class ExtrasTests
         ["element"] = new(["77", "78"]),
         ["material"] = new(["Oak", "9", "Steel", "10"], "Oak, Steel"),
         ["thickness"] = new(200 * Mm),
+        ["height"] = new(3000 * Mm),
+        ["diameter"] = new(100 * Mm),
         ["elevation"] = new(-50 * Mm),
         ["view"] = new([null]),
     };
@@ -51,6 +53,8 @@ public class ExtrasTests
     [InlineData("element", 78L)] // the member of a stacked wall
     [InlineData("material", "Steel")]
     [InlineData("thickness", 200L)]
+    [InlineData("height", 3000L)]
+    [InlineData("diameter", 100L)]
     [InlineData("elevation", -50.0)] // beside a z in 'points'
     public void WhatIsTrueOfTheElement_IsNoDifference(string name, object asked) => Assert.Null(Judge(name, asked));
 
@@ -66,6 +70,7 @@ public class ExtrasTests
     [InlineData("element", 79L, "77")]
     [InlineData("material", "Glass", "Oak, Steel")]
     [InlineData("thickness", 240L, 200.0)]
+    [InlineData("height", 2800L, 3000.0)]
     [InlineData("elevation", 0L, -50.0)]
     public void WhatIsNotTrue_IsADifference_WithWhatTheElementHas(string name, object asked, object got)
     {
