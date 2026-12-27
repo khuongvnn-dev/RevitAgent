@@ -122,7 +122,27 @@ public class FaceNearTests
         Assert.Equal(0, FaceNear.ChooseLevel([Floor(-30)])); // the finish of the floor is above the level
         Assert.Equal(0, FaceNear.ChooseLevel([above])); // just below a ceiling
         Assert.Equal(-1, FaceNear.ChooseLevel([over, onCeiling])); // in it or on it
+
+        // An air terminal or a sprinkler belongs in the ceiling, on whichever side of its underside the point is.
+        Assert.Equal(1, FaceNear.ChooseLevel([onCeiling, over], hangs: true));
+        Assert.Equal(-1, FaceNear.ChooseLevel([new(false, -150 * Mm, isCeiling: true), new(false, 150 * Mm, isCeiling: true)], hangs: true));
     }
+
+    [Theory]
+    [InlineData("OST_DuctTerminal", true)]
+    [InlineData("OST_Sprinklers", true)]
+    [InlineData("OST_PlumbingFixtures", false)]
+    [InlineData(null, false)]
+    public void AirTerminalsAndSprinklers_NeedACeiling(string? category, bool hangs) => Assert.Equal(hangs, FaceNear.Hangs(category));
+
+    [Theory]
+    [InlineData(true, false, 0, 0, true)]
+    [InlineData(true, false, 0, 1, false)] // the end of a wall, the side of a hole
+    [InlineData(false, true, 1, 0, true)]
+    [InlineData(false, true, 0.7, 0, true)] // a pitched roof
+    [InlineData(false, true, 0, 0, false)] // the edge of a slab
+    [InlineData(false, false, 0, 0, true)] // the side of a column
+    public void OnlyWallsAndSlabs_HaveAnEdge(bool isWall, bool isSlab, double normalZ, double along, bool isBroad) => Assert.Equal(isBroad, FaceNear.IsBroad(isWall, isSlab, normalZ, along));
 
     [Fact]
     public void AWallBesideWhatLiesFlat_IsTold()

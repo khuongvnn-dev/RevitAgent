@@ -776,7 +776,7 @@ namespace RevitAgent.Bridge.Tools
             var nearest = faces.Of(host)
                 .Select(f => (Face: f, Hits: points.Select(p => f.Project(p)).ToList()))
                 .Where(x => x.Hits.All(h => h != null))
-                .Where(x => !onlyLevel || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) > 0.9999)
+                .Where(x => !onlyLevel || (x.Face.ComputeNormal(x.Hits[0].UVPoint).Z is var up && (up < -0.1 || (up > 0.1 && !(host is Ceiling))))) // sloping ones too; of a thin ceiling the underside
                 .Where(x => !(host is Wall) || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) < Parallel) // points without z lie at the foot of a wall, on its bottom face
                 .OrderBy(x => x.Hits.Max(h => h.Distance))
                 .FirstOrDefault();

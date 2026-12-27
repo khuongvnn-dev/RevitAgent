@@ -91,6 +91,10 @@ namespace RevitAgent.Bridge.Tools
                     return Feet((e as Wall)?.Width ?? (type as HostObjAttributes)?.GetCompoundStructure()?.GetWidth());
                 case "width":
                     return Feet((e as Wall)?.Width ?? Length(e, Widths) ?? (type == null ? null : Length(type, Widths)));
+                case "height":
+                    return Feet(Length(e, Heights) ?? (type == null ? null : Length(type, Heights)));
+                case "diameter":
+                    return Feet(Length(e, Diameters) ?? (type == null ? null : Length(type, Diameters)));
                 case "elevation":
                     return Lowest(e) is { } z && LevelOf(e) is { } level ? new ExtraFact(z - level.ProjectElevation) : null;
                 default:
@@ -99,6 +103,10 @@ namespace RevitAgent.Bridge.Tools
         }
 
         private static readonly BuiltInParameter[] Widths = { BuiltInParameter.FAMILY_WIDTH_PARAM, BuiltInParameter.RBS_CURVE_WIDTH_PARAM, BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM };
+
+        private static readonly BuiltInParameter[] Heights = { BuiltInParameter.WALL_USER_HEIGHT_PARAM, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM, BuiltInParameter.FAMILY_HEIGHT_PARAM };
+
+        private static readonly BuiltInParameter[] Diameters = { BuiltInParameter.RBS_PIPE_DIAMETER_PARAM, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM, BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM };
 
         private static IEnumerable<string?> TypeNames(ElementType? type) => type == null ? new string?[0] : new[] { Find.TypeName(type), type.Name, type.FamilyName, Id(type.Id) };
 

@@ -77,6 +77,18 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// </summary>
         public static bool SeeksWall(string? category) => IsSocket(category) || category == "OST_LightingFixtures";
 
+        /// <summary>Families that belong in a ceiling: one that finds none within reach is not where it was meant to be.</summary>
+        public static bool Hangs(string? category) => category is "OST_DuctTerminal" or "OST_Sprinklers";
+
+        /// <summary>
+        /// The broad side of a wall and not its end or the side of a hole; the upper or lower side of a floor, ceiling or roof and not its edge. A column
+        /// or a solid has no edge in this sense: each side is a place to stand.
+        /// </summary>
+        /// <param name="isSlab">A floor, a ceiling or a roof.</param>
+        /// <param name="normalAlong">The part of the normal that runs along the axis of the wall; 0 when it has none.</param>
+        public static bool IsBroad(bool isWall, bool isSlab, double normalZ, double normalAlong) =>
+            isWall ? Math.Abs(normalZ) < 0.5 && Math.Abs(normalAlong) < 0.5 : !isSlab || Math.Abs(normalZ) > 0.1;
+
         public static bool IsSocket(string? category) => category is "OST_ElectricalFixtures" or "OST_ElectricalEquipment" or "OST_LightingDevices" or "OST_DataDevices"
             or "OST_CommunicationDevices" or "OST_FireAlarmDevices" or "OST_SecurityDevices" or "OST_NurseCallDevices" or "OST_TelephoneDevices";
 
@@ -84,9 +96,10 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// The index of the level face on which a family that seeks no wall lies, or -1 for the plane of its level: the top of a floor or a roof in
         /// reach, or an underside when the point is just below it. The nearest one.
         /// </summary>
-        /// <param name="faces">Level faces only.</param>
-        public static int ChooseLevel(IReadOnlyList<FaceNear> faces) => Enumerable.Range(0, faces.Count)
-            .Where(i => Math.Abs(faces[i].Off) <= Reach && (faces[i].LooksUp ? !faces[i].IsCeiling : faces[i].Off >= -Same))
+        /// <param name="faces">Level or sloping faces only.</param>
+        /// <param name="hangs">For <see cref="Hangs"/>: an underside counts also when the point is above it, in the ceiling.</param>
+        public static int ChooseLevel(IReadOnlyList<FaceNear> faces, bool hangs = false) => Enumerable.Range(0, faces.Count)
+            .Where(i => Math.Abs(faces[i].Off) <= Reach && (faces[i].LooksUp ? !faces[i].IsCeiling : hangs || faces[i].Off >= -Same))
             .OrderBy(i => Math.Abs(faces[i].Off)).DefaultIfEmpty(-1).First();
 
         /// <summary>What is told when such a family lies beside a wall.</summary>

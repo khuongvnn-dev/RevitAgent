@@ -26,7 +26,7 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>
         /// The element whose face is meant by the points of a work-plane-based family; null when it stays on its level. Only sockets, switches and
         /// lamps look for a wall (<see cref="FaceNear.SeeksWall"/>); that a lamp or socket made for a face has none is told in the place of the
-        /// item. Everything else made for a face lies flat. What is only based on a work plane lies on a level just as well: of these only
+        /// item, and so it is for an air terminal without a ceiling. Everything else made for a face lies flat. What is only based on a work plane lies on a level just as well: of these only
         /// sockets and the like look for a wall, because a lamp or a sprinkler of that kind hangs from its plane as it is.
         /// </summary>
         public static Element? OfFace(CreateItem item, FamilySymbol symbol, List<XYZ> points)
@@ -39,7 +39,7 @@ namespace RevitAgent.Bridge.Tools
 
             if (!FaceNear.SeeksWall(CategoryOf(symbol)))
             {
-                return LevelFace(item, points);
+                return LevelFace(item, points, FaceNear.Hangs(CategoryOf(symbol)));
             }
 
             if (Nearest(item, points, isMadeForIt ? AnyHost : OnlyWalls, noFloor: true) is { } found)
@@ -62,14 +62,19 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The floor, roof or ceiling on whose level face a sink, a basin or the like lies; null for the plane of its level. A wall beside it is only told.</summary>
-        private static Element? LevelFace(CreateItem item, List<XYZ> points)
+        /// <param name="hangs">An air terminal or a sprinkler: without a face it is not as asked.</param>
+        private static Element? LevelFace(CreateItem item, List<XYZ> points, bool hangs)
         {
             var wall = Nearest(item, points, OnlyWalls, noFloor: false);
-            var found = Nearest(item, points, LevelHosts, noFloor: false, onlyLevel: true);
+            var found = Nearest(item, points, LevelHosts, noFloor: false, onlyLevel: true, hangs);
             if (found is { } level)
             {
                 item.Place.Flat = true;
                 Tell(item, level.Host, noSide: false);
+            }
+            else if (hangs)
+            {
+                item.Place.NoFace = "no ceiling, floor or roof has a face within " + CreateModelKinds.Num(item, FaceNear.Reach) + " of the point, so it lies on a horizontal plane; pass a point on the face, or its host as 'element'.";
             }
 
             if (wall is { } near)
@@ -153,7 +158,7 @@ namespace RevitAgent.Bridge.Tools
             {
                 var normal = face.ComputeNormal(hits[i].UVPoint);
                 var isBroad = IsBroad(host, points[i], normal);
-                if (!(host is Wall) && isBroad && !hasHeight)
+                if (Math.Abs(normal.Z) > 0.1 && isBroad && !hasHeight)
                 {
                     continue; // the ceiling gives the height, nobody asked for another
                 }
@@ -213,16 +218,15 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The broad side of a wall and not its end or the side of a hole; the upper or lower side of a floor, ceiling or roof and not its edge.</summary>
         private static bool IsBroad(Element host, XYZ point, XYZ normal)
         {
-            if (!(host is Wall))
-            {
-                return Math.Abs(normal.Z) > 0.1;
-            }
-
-            var axis = (host.Location as LocationCurve)?.Curve;
-            return Math.Abs(normal.Z) < 0.5 && (!(axis?.Project(CreateModelKinds.At(point, axis.GetEndPoint(0).Z)) is { } foot) || Math.Abs(normal.DotProduct(axis.ComputeDerivatives(foot.Parameter, false).BasisX.Normalize())) < 0.5);
+            var axis = host is Wall ? (host.Location as LocationCurve)?.Curve : null;
+            var along = axis?.Project(CreateModelKinds.At(point, axis.GetEndPoint(0).Z)) is { } foot ? normal.DotProduct(axis!.ComputeDerivatives(foot.Parameter, false).BasisX.Normalize()) : 0;
+            return FaceNear.IsBroad(host is Wall, IsSlab(host), normal.Z, along);
         }
 
-        private static double Thickness(Element host) => host is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0;
+        private static bool IsSlab(Element host) => host is Floor || host is Ceiling || host is RoofBase;
+
+        /// <summary>How deep in its host a point may lie: anywhere in a wall, a column or a solid.</summary>
+        private static double Thickness(Element host) => host is Wall wall ? (wall.WallType.Kind == WallKind.Curtain ? 0 : wall.Width) : IsSlab(host) ? 0 : double.PositiveInfinity;
 
         /// <summary>
         /// The host as a caller knows it: Revit puts a family into a member of a stacked wall, which is told as the stacked wall itself unless the
@@ -277,8 +281,8 @@ namespace RevitAgent.Bridge.Tools
                 + (noSide ? ". The point is in the middle of the wall, so it could not tell the side: put it on the face you mean." : "."));
         }
 
-        /// <param name="onlyLevel">Only faces that lie level count.</param>
-        private static (Element Host, FaceNear Face)? Nearest(CreateItem item, List<XYZ> points, BuiltInCategory[] categories, bool noFloor, bool onlyLevel = false)
+        /// <param name="onlyLevel">Only faces count on which something can lie or from which it can hang, level or sloping.</param>
+        private static (Element Host, FaceNear Face)? Nearest(CreateItem item, List<XYZ> points, BuiltInCategory[] categories, bool noFloor, bool onlyLevel = false, bool hangs = false)
         {
             var doc = item.Doc;
             if (doc.IsModifiable) // not in a check, which only reads
@@ -307,7 +311,7 @@ namespace RevitAgent.Bridge.Tools
                 faces.Add(new FaceNear(e is Wall, off, e is Wall { WallType: { Kind: not WallKind.Curtain } } wall ? wall.Width : 0, !(e is Wall) && normals[0].Z > 0.1, e is Ceiling));
             }
 
-            var index = onlyLevel ? FaceNear.ChooseLevel(faces) : FaceNear.Choose(faces, noFloor);
+            var index = onlyLevel ? FaceNear.ChooseLevel(faces, hangs) : FaceNear.Choose(faces, noFloor);
             return index < 0 ? ((Element, FaceNear)?)null : (hosts[index], faces[index]);
         }
 
