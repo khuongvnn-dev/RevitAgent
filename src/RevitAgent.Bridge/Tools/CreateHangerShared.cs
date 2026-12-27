@@ -15,7 +15,6 @@ namespace RevitAgent.Bridge.Tools
     internal static partial class CreateHangerKind
     {
         private const double BesideShared = 50 * Millimeter; // a hanger of one run keeps this far from the stretch with shared ones
-        private const int MostTypes = 12; // each has to be placed once to be measured
 
         private static readonly IReadOnlyDictionary<string, string> NoNames = new Dictionary<string, string>();
 
@@ -60,7 +59,8 @@ namespace RevitAgent.Bridge.Tools
                     continue; // no place, or nothing above the middle between the runs: each looks for itself
                 }
 
-                row.Maker = makers.For(shared.Width);
+                row.Maker = makers.For(shared.Width, out var why);
+                row.MakerNote = why;
                 row.InTheWay = row.Row.Why == null ? null : hosts.Text(row.Overhead.Behind(row.Row.Places));
                 row.Hangers.AddRange(row.Row.Places.Select(p => new Hanger(row.Geometry.PieceAt(p), row.Geometry.Point(p)) { Shared = shared, Carried = shared.At(p), Maker = row.Maker }));
                 there.ForEach(t => row.Old[t.Id] = row.Geometry.At(t.Shape.Middle));
@@ -179,6 +179,8 @@ namespace RevitAgent.Bridge.Tools
             private readonly HangerRun? _probed;
             private List<Maker>? _others;
             private Maker? _standIn;
+            private int _left; // hanger types that were not measured
+            private int _hosted; // and those that cannot be placed along a run
 
             public Makers(CreateItem item, RunScope scope, HangerRule rule, FamilyPlacer? placer, Func<HangerRun, Fit> fitFor, List<Line> lines)
             {
@@ -198,23 +200,20 @@ namespace RevitAgent.Bridge.Tools
             /// <summary>Runs side by side that keep hangers of their own, because these stood there.</summary>
             public HashSet<long> HaveTheirOwn { get; } = new HashSet<long>();
 
-            public Maker For(double width)
+            /// <param name="why">Why it is not what the item asks for; null when it is.</param>
+            public Maker For(double width, out string? why)
             {
+                why = null;
                 if (Main.Placer == null || CanBe(Main, width))
                 {
                     return Main;
                 }
 
                 var able = Others().Where(m => CanBe(m, width)).OrderBy(m => m.Fit!.Width != null).ThenBy(m => m.Fit!.Shape.Wide).FirstOrDefault();
-                var text = "the runs side by side need shared hangers at least " + _scope.Unit.Text(width + (2 * HangerShape.LeastMargin)) + " wide. '" + Main.Placer.TypeName + "' "
+                why = "the runs side by side need shared hangers at least " + _scope.Unit.Text(width + (2 * HangerShape.LeastMargin)) + " wide. '" + Main.Placer.TypeName + "' "
                     + (HasRing ? "holds one run" : "is " + _scope.Unit.Text(Main.Fit!.Shape.Wide) + " wide")
-                    + (able == null ? " and no hanger family of the model is wider, so stand-ins are there: load or make a wider type and send the item again with rule.replace true."
+                    + (able == null ? HangerTypes.NoneWider(_others!.Count, _left, _hosted)
                         : ", so '" + able.Placer!.TypeName + "' is there.");
-                if (!_item.Notes.Contains(text))
-                {
-                    _item.Notes.Add(text);
-                }
-
                 return able ?? (_standIn ??= new Maker(_item.Doc, null, null, Main.Placer.TypeId)); // one maker, so that they are made together
             }
 
@@ -235,24 +234,32 @@ namespace RevitAgent.Bridge.Tools
                     return _others;
                 }
 
-                _others = new List<Maker>();
-                foreach (var type in new FilteredElementCollector(_item.Doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>()
-                    .Where(t => !Main.Placer!.IsType(t) && HangerNames.IsHanger(t.FamilyName, t.Name) && t.Family.FamilyPlacementType is FamilyPlacementType.OneLevelBased or FamilyPlacementType.WorkPlaneBased)
-                    .OrderByDescending(Main.Placer!.IsOfFamily).ThenBy(t => t.FamilyName, StringComparer.Ordinal).ThenBy(t => t.Name, StringComparer.Ordinal).Take(MostTypes).ToList())
+                var others = _others = new List<Maker>();
+                var able = new FilteredElementCollector(_item.Doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().Where(t => !Main.Placer!.IsType(t) && HangerNames.IsHanger(t.FamilyName, t.Name))
+                    .ToLookup(t => t.Family.FamilyPlacementType is FamilyPlacementType.OneLevelBased or FamilyPlacementType.WorkPlaneBased);
+                var types = able[true].ToList();
+                _hosted = able[false].Count();
+                _left = HangerTypes.Try(types.Select(t => (t.FamilyName, t.Name)).ToList(), Main.Placer!.FamilyName, HasRing, Measure).Left;
+                return others;
+
+                // False when the other types of the family need no look.
+                bool Measure(int number)
                 {
                     _scope.StopWhenLate();
+                    var type = types[number];
                     try
                     {
                         var placer = new FamilyPlacer(_item, type);
-                        _others.Add(new Maker(_item.Doc, placer, FitOf(_scope, Main.Placer!.IsOfFamily(type) ? _rule.Names : NoNames, placer, _probed!)));
+                        var fit = FitOf(_scope, Main.Placer!.IsOfFamily(type) ? _rule.Names : NoNames, placer, _probed!);
+                        others.Add(new Maker(_item.Doc, placer, fit));
+                        return !fit.Shape.HasRing && fit.Width == null;
                     }
                     catch (BridgeToolException ex) when (ex.Code != Contracts.Protocol.GatewayErrorCodes.Timeout)
                     {
                         _item.Notes.Add("the hanger type '" + Find.TypeName(type) + "' could not be measured, so it was not used for shared hangers: " + ex.Message);
+                        return true;
                     }
                 }
-
-                return _others;
             }
         }
     }

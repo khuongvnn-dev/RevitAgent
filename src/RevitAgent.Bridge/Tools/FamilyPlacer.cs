@@ -62,6 +62,8 @@ namespace RevitAgent.Bridge.Tools
 
         public string TypeId => _symbol.UniqueId;
 
+        public string FamilyName => _symbol.FamilyName;
+
         /// <summary>An instance of the same family; each size may have a type of its own.</summary>
         public bool IsSame(Element e) => (e as FamilyInstance)?.Symbol.Family.Id == _symbol.Family.Id;
 

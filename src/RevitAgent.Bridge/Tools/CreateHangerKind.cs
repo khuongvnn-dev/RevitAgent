@@ -61,7 +61,8 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid(hangers.Count + " hangers are too many for one call (" + MaxHangers + "): take one 'level' or one size, or ids in 'element'.");
             }
 
-            MatchThere(item, scope, rule, placer, lines, standing);
+            MatchThere(item, scope, rule, placer, lines, standing, makers);
+            item.Notes.AddRange(lines.Where(l => l.MakerNote != null && l.Hangers.Any(h => h.Why == null || (h.There != null && l.Owns(h.There)))).Select(l => l.MakerNote!).Distinct());
             FindStructure(item, scope, rule, hosts, lines);
             var open = hangers.Where(h => h.Why == null).ToList();
             var made = new List<Element>();
@@ -314,11 +315,12 @@ namespace RevitAgent.Bridge.Tools
         private static List<Line> Hanging(List<Line> lines) => lines.Where(l => l.Why == null && l.Between == null && l.Hangers.Count > 0).ToList();
 
         /// <summary>Which places have a hanger already, and which of those that stand there are to go.</summary>
-        private static void MatchThere(CreateItem item, RunScope scope, HangerRule rule, FamilyPlacer? placer, List<Line> lines, Standing standing)
+        private static void MatchThere(CreateItem item, RunScope scope, HangerRule rule, FamilyPlacer? placer, List<Line> lines, Standing standing, Makers makers)
         {
             var (hanging, there) = (Hanging(lines), standing.All);
             var (others, beside, shared) = (new List<There>(), new HashSet<There>(), new HashSet<There>());
-            string? Stays(There other) => standing.Stays(other);
+            var holdAll = new HashSet<There>(); // better than what would be made for the type asked for
+            string? Stays(There other) => standing.Stays(other) ?? (holdAll.Contains(other) ? HangerNames.HoldsAll : null);
             foreach (var line in there.Count == 0 ? new List<Line>() : hanging.OrderByDescending(l => l.Shared != null).ToList())
             {
                 scope.StopWhenLate();
@@ -332,6 +334,11 @@ namespace RevitAgent.Bridge.Tools
                     }
 
                     beside.Add(other);
+                    if (line.Shared != null && !HangerNames.GivesWay(line.Maker == makers.Main, other.IsStandIn))
+                    {
+                        holdAll.Add(other);
+                    }
+
                     if (rule.Replace && Stays(other) == null)
                     {
                         line.Old[other.Id] = on!.Value;
@@ -361,7 +368,7 @@ namespace RevitAgent.Bridge.Tools
                     var misfit = found.Shape.Misfit(hanger.Run.Body, scope.Unit);
                     hanger.Why = !isOwn && rule.Replace ? HangerShape.TakenByOther(found.Id, found.Type, false, (Stays(found) ?? "it does not hold the run as a hanger does") + ", so it stays")
                         : isOwn || found.IsStandIn ? HangerShape.Taken(found.Id, found.IsStandIn, placer != null && !isOwn, misfit)
-                        : HangerShape.TakenByOther(found.Id, found.Type, placer != null && found.IsCertain, misfit);
+                        : HangerShape.TakenByOther(found.Id, found.Type, placer != null && found.IsCertain && !holdAll.Contains(found), misfit);
                     (hanger.HasOne, hanger.OneFits, hanger.OwnIsWrong) = (true, isOwn && misfit == null, isOwn && misfit != null);
                     if (!isOwn)
                     {
@@ -395,7 +402,7 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            if (HangerNames.LeftOutFor(others.Select(o => (o.Type, o.Id)), placer != null && !rule.Replace && others.All(o => o.IsCertain)) is { } note)
+            if (HangerNames.LeftOutFor(others.Select(o => (o.Type, o.Id)), placer != null && !rule.Replace && others.All(o => o.IsCertain && !holdAll.Contains(o))) is { } note)
             {
                 item.Notes.Add(note);
             }
@@ -1173,6 +1180,9 @@ namespace RevitAgent.Bridge.Tools
 
             /// <summary>What the shared hangers are made with; null for what the item asks for.</summary>
             public Maker? Maker { get; set; }
+
+            /// <summary>Why the shared hangers are not of the type asked for; null when they are.</summary>
+            public string? MakerNote { get; set; }
 
             /// <summary>Where no hanger of any kind may stand: fittings, taps and what the runs go through.</summary>
             public List<(double From, double To)> Blocked { get; set; } = new List<(double From, double To)>();
