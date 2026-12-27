@@ -233,6 +233,14 @@ namespace RevitAgent.Contracts.Bridge.Checks
             return new LodGrade(!Holds(300) ? 200 : Holds(350) && proven ? 350 : 300, no, unknown, !facts.Has350Undefined && Holds(300) && Holds(350) && !proven, facts.Has350Undefined);
         }
 
+        /// <summary>Why a rule has no answer, in words, when the measuring itself said nothing more.</summary>
+        public static string WhyNotMeasured(string rule) => rule switch
+        {
+            "size_in_table" => "its type has no size table that could be read",
+            "reaches_top" => "Revit gave no surface above it, or no height of its own, to measure this with",
+            _ => "it could not be measured; not_checked names what Revit said",
+        };
+
         /// <summary>A rule that only some kinds are asked; the Bridge measured its answer.</summary>
         private static LodRule Asked(string id, string missing) =>
             new LodRule(id, 350, missing, f => f.Measured.TryGetValue(id, out var answer) ? answer : LodAnswer.NotForThis);

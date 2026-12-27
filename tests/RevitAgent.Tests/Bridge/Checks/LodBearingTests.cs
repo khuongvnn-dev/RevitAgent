@@ -285,15 +285,49 @@ public class LodBearingTests
     }
 
     [Theory]
-    [InlineData(true, null, null, "Wood", "concrete")]
-    [InlineData(false, "Wood", "Wood", "Concrete", "other")] // a rafter drawn with a family for concrete
-    [InlineData(false, "Metal", null, null, "steel")]
-    [InlineData(null, null, "Metal", "Concrete", "steel")]
-    [InlineData(null, "", null, "Concrete", "concrete")]
+    [InlineData("Concrete", null, "C30/37", "Wood", "concrete")]
+    [InlineData("Wood", "Wood", "Beam finish", "Concrete", "other")] // a rafter drawn with a family for concrete
+    [InlineData("Metal", null, "Paint", null, "steel")]
+    [InlineData(null, "Metal", null, "Concrete", "steel")]
+    [InlineData("", null, null, "Concrete", "concrete")]
     [InlineData(null, null, null, "Steel", "steel")]
     [InlineData(null, null, null, "Other", null)]
-    public void TheMaterialDecidesBeforeTheFamily(bool? isConcrete, string? materialClass, string? asset, string? behaves, string? expected) =>
-        Assert.Equal(expected, LodMaterials.Of(isConcrete, materialClass, asset, behaves));
+    // A material that a script made has no class: its name decides, still before the family.
+    [InlineData("Unassigned", null, "Gỗ thông xẻ", "Concrete", "other")]
+    [InlineData("", null, "Kiefernholz sägerau", "Concrete", "other")]
+    [InlineData("Generic", "Generic", "Softwood, Lumber", "Concrete", "other")]
+    [InlineData("Unassigned", null, "Glulam GL24h", "Steel", "other")]
+    [InlineData("Unassigned", null, "木材", "Concrete", "other")]
+    [InlineData("Unassigned", null, "Stahl S235", "Concrete", "steel")]
+    [InlineData("Unassigned", null, "Bê tông cốt thép C25/30", "Wood", "concrete")]
+    [InlineData("Unassigned", null, "Stahlbeton C30/37", "Steel", "concrete")]
+    [InlineData("Unassigned", null, "Concrete, board formed (wood)", "Concrete", "concrete")]
+    [InlineData("Unassigned", null, "Cloak grey", "Concrete", "concrete")] // no word in it: the family is all there is
+    public void TheMaterialDecidesBeforeTheFamily(string? materialClass, string? asset, string? name, string? behaves, string? expected) =>
+        Assert.Equal(expected, LodMaterials.Of(name == null && materialClass == null && asset == null ? null : OuterFaces.IsConcrete(materialClass, asset, name), materialClass, asset, name, behaves));
+
+    /// <summary>A lintel that lies wholly inside its wall touches none of its faces, and the wall still holds both ends.</summary>
+    [Fact]
+    public void ALintelInsideAWall_IsHeldByIt()
+    {
+        var lintel = Block(1000, 100, 2400, 2300, 250, 2600);
+        Assert.Equal((LodAnswer.Yes, LodAnswer.Yes), Ends(lintel, P(1000, 175, 2600), P(2300, 175, 2600), Of("OST_Walls", 0, 0, 0, 6000, 350, 3000)));
+    }
+
+    [Fact]
+    public void AnUnknownContact_SaysWhy()
+    {
+        var slab = Block(0, 0, 3000, 5000, 4000, 3200);
+        var bare = LodBearing.CarriedBy(slab, false, [new Neighbour(42L, "OST_Walls", new Box(P(0, 0, 0), P(5000, 200, 3000)), () => new TriMesh())]);
+        Assert.StartsWith("42 beside it has no surface", bare.WhyUnclear, StringComparison.Ordinal);
+        slab.IsPartial = true;
+        Assert.StartsWith("its own body could not", LodBearing.CarriedBy(slab, false, []).WhyUnclear, StringComparison.Ordinal);
+
+        var told = new CheckResult(CheckVocabulary.Penetrations);
+        told.NotChecked("Revit cannot mesh its solid", 7L);
+        Assert.Equal(("Revit cannot mesh its solid", null), (told.WhyNotChecked(7L), told.WhyNotChecked(8L)));
+        Assert.All(LodRules.Table, r => Assert.NotEmpty(LodRules.WhyNotMeasured(r.Id)));
+    }
 
     [Fact]
     public void OnlyABarThatLeavesAMember_TiesIt()

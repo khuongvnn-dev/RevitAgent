@@ -26,6 +26,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// <summary>What is nearest to an element or to a part of it.</summary>
     internal sealed class Contact
     {
+        public const string OwnBody = "its own body";
+
         /// <summary>Null when nothing is within <see cref="Contacts.Look"/>.</summary>
         public Neighbour? By { get; set; }
 
@@ -35,6 +37,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>Something near has no surface that could be measured, so "touches nothing" is not known.</summary>
         public object? Unclear { get; set; }
+
+        /// <summary>In words, for an answer that is not known.</summary>
+        public string WhyUnclear => Equals(Unclear, OwnBody) ? OwnBody + " could not be turned into a whole surface" : Unclear + " beside it has no surface that can be measured, and nothing else touches it there";
 
         public LodAnswer Answer(double touch) => Gap <= touch ? LodAnswer.Yes : Unclear != null ? LodAnswer.Unknown : LodAnswer.No;
     }
@@ -118,7 +123,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
             if (part.IsPartial)
             {
-                best.Unclear ??= "its own body";
+                best.Unclear ??= Contact.OwnBody;
             }
 
             return best;

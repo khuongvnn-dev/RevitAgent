@@ -3,6 +3,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Text;
+    using System.Text.RegularExpressions;
     using RevitAgent.Contracts.Bridge.AlongRuns;
 
     /// <summary>
@@ -115,17 +117,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public const string Steel = "steel";
         public const string Other = "other";
 
+        private static readonly Regex WoodWords = new Regex(
+            @"wood|timber|lumber|glulam|plywood|\b(clt|lvl|osb|pine|spruce|larch|oak|bois|hout|legno|madera|madeira|trä|drewno|dřevo)\b|holz|(?<!\p{L})gỗ(?!\p{L})|дерев|древес|木|목재", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex SteelWords = new Regex(@"steel|stahl|acier|\bacero\b|acciaio|(?<!\p{L})thép(?!\p{L})|сталь|鋼|鉄骨|강재", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         /// <summary>The material decides before the family: rafters are often drawn with a family made for concrete.</summary>
+        /// <param name="name">Of its material: one that a script made has no class, and then only its name says what it is.</param>
         /// <param name="isConcrete">Of its material (<see cref="OuterFaces.IsConcrete"/>).</param>
         /// <param name="assetClass">StructuralAssetClass of the material.</param>
         /// <param name="behaves">StructuralMaterialType of the family.</param>
         /// <returns>Null when nothing tells it.</returns>
-        public static string? Of(bool? isConcrete, string? materialClass, string? assetClass, string? behaves)
+        public static string? Of(bool? isConcrete, string? materialClass, string? assetClass, string? name, string? behaves)
         {
+            var called = (name ?? string.Empty).Normalize(NormalizationForm.FormC);
             bool Is(string? a, params string[] words) => words.Contains((a ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase);
             return isConcrete == true ? Concrete
                 : Is(assetClass, "Metal") || Is(materialClass, "Metal", "Steel") ? Steel
-                : isConcrete == false ? Other
+                : isConcrete == false || WoodWords.IsMatch(called) ? Other
+                : SteelWords.IsMatch(called) ? Steel
                 : Is(behaves, "Concrete", "PrecastConcrete") ? Concrete
                 : Is(behaves, "Steel") ? Steel
                 : Is(behaves, "Wood", "Aluminum") ? Other : null;

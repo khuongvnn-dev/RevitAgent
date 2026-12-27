@@ -17,6 +17,9 @@ namespace RevitAgent.Bridge.Tools.Checks
     internal sealed class LodMeasures
     {
         private const double Into = 10 / 304.8;
+        private const string Late = "the time was over before all runs were followed through their hosts";
+        private const string NoMaterial = "neither its material (class, physical asset, name) nor its family says whether it is concrete, steel or timber";
+        private const string NoSolid = "it has no solid that could be measured";
 
         private static readonly HashSet<string> Holding = new HashSet<string>
         {
@@ -54,7 +57,8 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         /// <summary>Fills the answers of the element, and says where one is no.</summary>
         /// <param name="why">Rule and place, only for what fails.</param>
-        public void Fill(Element e, string? category, LodFacts facts, List<string> why)
+        /// <param name="unmeasured">Rule and reason, for each rule without an answer.</param>
+        public void Fill(Element e, string? category, LodFacts facts, List<string> why, Dictionary<string, string> unmeasured)
         {
             var hasEnds = MepReader.IsMep(e, _own);
             var asked = LodQuestions.Of(category, facts.Family, facts.Type, hasEnds, (e as FamilyInstance)?.Host != null);
@@ -71,22 +75,31 @@ namespace RevitAgent.Bridge.Tools.Checks
                 LodAnswer? answer = null;
                 if (!_result.Try<RevitException>("measuring " + rule, id, () => answer = Clock.Measure(rule, () => Ask(rule, subject))))
                 {
-                    answer = LodAnswer.Unknown;
+                    answer = subject.Unknown("Revit gave an error while measuring it, see not_checked");
                 }
                 else if (answer == null)
                 {
+                    subject.Unknown("no time was left for this rule");
                     _result.NotChecked("no time was left for the rule " + rule + ": narrow the scope (categories, level, ids) or raise max_seconds", id);
                 }
 
                 facts.Measured[rule] = answer ?? LodAnswer.Unknown;
+                if (facts.Measured[rule] == LodAnswer.Unknown && subject.Unmeasured.Length > 0)
+                {
+                    unmeasured[rule] = subject.Unmeasured;
+                }
+
                 if (answer == LodAnswer.No && subject.Why.Length > 0)
                 {
                     why.Add(id + " " + rule + ": " + subject.Why);
                 }
 
-                subject.Why = string.Empty;
+                (subject.Why, subject.Unmeasured) = (string.Empty, string.Empty);
             }
         }
+
+        /// <summary>Beams and columns whose whole volume a join gave to another element.</summary>
+        public SortedSet<long> Swallowed { get; } = new SortedSet<long>();
 
         private LodAnswer Ask(string rule, Subject s)
         {
@@ -105,10 +118,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                 case LodQuestions.Openings:
                     return Openings(s);
                 case LodQuestions.Dowels:
-                    return s.Material == null ? LodAnswer.Unknown : s.Material != LodMaterials.Concrete ? LodAnswer.NotForThis
+                    return s.Material == null ? s.Unknown(NoMaterial) : s.Material != LodMaterials.Concrete ? LodAnswer.NotForThis
                         : LodMaterials.IsTied(s.Box, s.Mesh, Bars.Select(b => (b.Host == s.Element.Id, b.Box))) ? LodAnswer.Yes : LodAnswer.No;
                 case LodQuestions.SteelConnections:
-                    return s.Material == null ? LodAnswer.Unknown : s.Material != LodMaterials.Steel ? LodAnswer.NotForThis
+                    return s.Material == null ? s.Unknown(NoMaterial) : s.Material != LodMaterials.Steel ? LodAnswer.NotForThis
                         : Connected.Contains(s.Element.Id) ? LodAnswer.Yes : s.Tell("connection", Contacts.Nearest(s.Mesh, s.Near.Where(n => n.Category == "OST_StructConnections")), Contacts.Touch);
                 case LodQuestions.StairEnds:
                 case LodQuestions.StairOpening:
@@ -142,9 +155,14 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static LodAnswer EndsBear(Subject s)
         {
-            if (!(s.Element.Location is LocationCurve { Curve: { IsBound: true } line }) || s.Mesh.Count == 0)
+            if (!(s.Element.Location is LocationCurve { Curve: { IsBound: true } line }))
             {
-                return LodAnswer.Unknown;
+                return s.Unknown("it has no location line with two ends");
+            }
+
+            if (s.Mesh.Count == 0)
+            {
+                return s.Unknown(NoSolid);
             }
 
             var (start, end) = LodBearing.Ends(s.Mesh, s.Source.Point(line.GetEndPoint(0)), s.Source.Point(line.GetEndPoint(1)), s.Near, s.Touch);
@@ -168,7 +186,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return LodAnswer.No;
             }
 
-            return passes.IsLate || passes.Told.IsNotChecked(id) ? LodAnswer.Unknown : passes.Open.Contains(id) ? LodAnswer.Yes : LodAnswer.NotForThis;
+            return passes.IsLate ? s.Unknown(Late) : passes.Told.WhyNotChecked(id) is { } reason ? s.Unknown("a way through it is not clear: " + reason) : passes.Open.Contains(id) ? LodAnswer.Yes : LodAnswer.NotForThis;
         }
 
         private LodAnswer SleeveFits(Subject s)
@@ -179,7 +197,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return why.Length == 0 ? LodAnswer.Yes : LodAnswer.No;
             }
 
-            return Through.IsLate || s.Mesh.Count == 0 || s.Mesh.IsPartial ? LodAnswer.Unknown : LodAnswer.No;
+            return Through.IsLate ? s.Unknown(Late) : s.Mesh.Count == 0 || s.Mesh.IsPartial ? s.Unknown(NoSolid) : LodAnswer.No;
         }
 
         private Passes Through => _passes ??= ReadPasses();
@@ -254,7 +272,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var stairs = s.Element as Stairs ?? _run.Belonging.WholeOf(s.Element) as Stairs;
             if (stairs == null || !(StairOf(stairs) is { } facts))
             {
-                return LodAnswer.Unknown; // one drawn as a sketch before 2013, or a family
+                return s.Unknown("it is no stair with runs that have a solid (a family, or one of an old version)");
             }
 
             switch (rule)
@@ -268,10 +286,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                         s.Why = slab.Id + " (" + slab.Category + ") is only " + _run.Unit.Text(free) + " above the tread at " + s.Text(at);
                     }
 
-                    return facts.Blocking.Count > 0 ? LodAnswer.No : facts.IsClear ? LodAnswer.Yes : LodAnswer.Unknown;
+                    return facts.Blocking.Count > 0 ? LodAnswer.No : facts.IsClear ? LodAnswer.Yes : s.Unknown("its walking line meets too few treads, or a slab above it has no surface");
                 default:
                     s.Why = facts.Railing == LodAnswer.No ? "open at " + s.Text(facts.OpenAt) : string.Empty;
-                    return facts.Railing;
+                    return facts.Railing == LodAnswer.Unknown ? s.Unknown("a run has no width of its own (a sketched run), its walking line meets too few treads, or what stands beside it has no surface") : facts.Railing;
             }
         }
 
@@ -364,7 +382,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             _hasRooms ??= new FilteredElementCollector(_run.Doc).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>().Any(r => r.Area > 0);
             if (_hasRooms == false)
             {
-                return LodAnswer.Unknown;
+                return s.Unknown("the model has no placed room");
             }
 
             var room = (s.Element as FamilyInstance)?.Room ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, s.Box.Min.Z + 0.5)) ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, middle.Z));
@@ -373,14 +391,18 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private LodAnswer ClashFree(Subject s)
         {
-            var unclear = false;
+            var unclear = new List<object>();
             var size = s.Box.Max - s.Box.Min;
             var deep = Math.Min(Into, Math.Min(size.X, Math.Min(size.Y, size.Z)) / 2); // a mirror can be wholly inside a wall and not reach 10 mm into it
             foreach (var n in s.Near.Where(n => n.Box.Overlaps(s.Box.Grown(-deep)) && !_near.IsHanger(n) && !(n.Category is "OST_PipeAccessory" or "OST_DuctAccessory" or "OST_Site")))
             {
                 var (source, other) = _near.Of(n);
                 var depth = ClashCheck.Depth(_run, _own, s.Element, source, other);
-                unclear |= depth == null;
+                if (depth == null)
+                {
+                    unclear.Add(n.Id);
+                }
+
                 if (depth > deep)
                 {
                     s.Why = "it reaches " + _run.Unit.Text(depth.Value) + " into " + n.Id + " (" + n.Category + ")";
@@ -388,7 +410,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
-            return unclear ? LodAnswer.Unknown : LodAnswer.Yes;
+            return unclear.Count > 0 ? s.Unknown("Revit could not compare its solids with those of " + string.Join(", ", unclear.Take(3))) : LodAnswer.Yes;
         }
 
         private List<(ElementId Host, Box Box)> Bars => _bars ??= new FilteredElementCollector(_run.Doc)
@@ -449,7 +471,10 @@ namespace RevitAgent.Bridge.Tools.Checks
             /// <summary>Why the last answer is no.</summary>
             public string Why { get; set; } = string.Empty;
 
-            public TriMesh Mesh => _mesh ??= LodNeighbours.MeshOf(Source, Element);
+            /// <summary>Why the last answer is not known.</summary>
+            public string Unmeasured { get; set; } = string.Empty;
+
+            public TriMesh Mesh => _mesh ??= ReadMesh();
 
             /// <summary>Around its body; around its box when it has no solid.</summary>
             public Box Box => _box ??= (Element is FamilyInstance ? Mesh.Around : null) ?? Source.BoxOf(Element) ?? new Box(default, default);
@@ -472,6 +497,12 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
             }
 
+            public LodAnswer Unknown(string why)
+            {
+                Unmeasured = why;
+                return LodAnswer.Unknown;
+            }
+
             /// <summary>Everything above a point.</summary>
             public IEnumerable<Neighbour> Under(P3 p) => _all._near.Near(Element, new Box(p, new P3(p.X, p.Y, p.Z + 1000)), 0);
 
@@ -482,10 +513,15 @@ namespace RevitAgent.Bridge.Tools.Checks
             {
                 if (Mesh.Count == 0)
                 {
-                    return LodAnswer.Unknown;
+                    return Unknown(NoSolid);
                 }
 
                 var answer = contact.Answer(touch);
+                if (answer == LodAnswer.Unknown)
+                {
+                    return Unknown(where + ": " + contact.WhyUnclear);
+                }
+
                 if (answer == LodAnswer.No)
                 {
                     Why += (Why.Length > 0 ? "; " : string.Empty) + where + (contact.By == null
@@ -494,6 +530,17 @@ namespace RevitAgent.Bridge.Tools.Checks
                 }
 
                 return answer;
+            }
+
+            private TriMesh ReadMesh()
+            {
+                var mesh = LodNeighbours.MeshOf(Source, Element, out var isSwallowed);
+                if (isSwallowed)
+                {
+                    _all.Swallowed.Add(Ids.Of(Element.Id));
+                }
+
+                return mesh;
             }
 
             private static string? MaterialOf(Element e)
@@ -514,7 +561,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
                 var material = e.Document.GetElement(id) as Material;
                 var asset = (e.Document.GetElement(material?.StructuralAssetId ?? ElementId.InvalidElementId) as PropertySetElement)?.GetStructuralAsset()?.StructuralAssetClass.ToString();
-                return LodMaterials.Of(material == null ? null : OuterFaceCheck.IsConcrete(e.Document, id), material?.MaterialClass, asset, member?.StructuralMaterialType.ToString());
+                return LodMaterials.Of(material == null ? null : OuterFaceCheck.IsConcrete(e.Document, id), material?.MaterialClass, asset, material?.Name, member?.StructuralMaterialType.ToString());
             }
         }
     }
