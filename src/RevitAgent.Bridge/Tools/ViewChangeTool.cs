@@ -69,6 +69,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             Refuse(problems);
+            for (var i = 0; i < jobs.Count; i++)
+            {
+                jobs[i].Later.AddRange(jobs.Skip(i + 1).Where(j => j.View.Id == jobs[i].View.Id));
+            }
+
             return jobs;
         }
 
