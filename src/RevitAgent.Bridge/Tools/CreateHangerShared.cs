@@ -53,6 +53,7 @@ namespace RevitAgent.Bridge.Tools
 
                 row.Overhead = hosts.Over(row.Geometry, (shared.Width / 2) + HangerShape.LeastMargin - HangerShape.FromEnd);
                 row.Overhead.Blocked.ForEach(b => row.Geometry.Block(b.From, b.To));
+                row.Overhead.Bare.ForEach(b => row.Geometry.NothingAbove(b.From, b.To));
                 row.Row = row.Geometry.Row(row.Spacing, rule.FromEnd, rule.FromFitting);
                 if (!row.Row.Places.Any(p => hosts.Underside(row.Geometry.Point(p), out _) != null))
                 {
@@ -61,8 +62,8 @@ namespace RevitAgent.Bridge.Tools
 
                 row.Maker = makers.For(shared.Width, out var why);
                 row.MakerNote = why;
-                row.InTheWay = row.Row.Why == null ? null : hosts.Text(row.Overhead.Behind(row.Row.Places));
-                row.Hangers.AddRange(row.Row.Places.Select(p => new Hanger(row.Geometry.PieceAt(p), row.Geometry.Point(p)) { Shared = shared, Carried = shared.At(p), Maker = row.Maker }));
+                row.InTheWay = InTheWay(scope, rule, hosts, row);
+                row.Hangers.AddRange(row.Row.Places.Select(p => new Hanger(row.Geometry.PieceAt(p), row.Geometry.Point(p)) { Shared = shared, Carried = shared.At(p), Maker = row.Maker, Shifted = row.Geometry.HasBare ? row.Row.Shift(p) : 0 }));
                 there.ForEach(t => row.Old[t.Id] = row.Geometry.At(t.Shape.Middle));
                 lines.Add(row);
                 members.ForEach(m => m.SharedBy.Add(row));
@@ -78,7 +79,7 @@ namespace RevitAgent.Bridge.Tools
                 line.Row = line.Geometry.RowBeside(line.SharedPlaces, line.Spacing, rule.FromEnd, rule.FromFitting);
                 line.InTheWay = line.Row.Why == null ? null : line.InTheWay;
                 line.Hangers.Clear();
-                line.Hangers.AddRange(line.Row.Places.Select(p => new Hanger(line.Geometry.PieceAt(p), line.Geometry.Point(p))));
+                line.Hangers.AddRange(line.Row.Places.Select(p => new Hanger(line.Geometry.PieceAt(p), line.Geometry.Point(p)) { Shifted = line.Geometry.HasBare ? line.Row.Shift(p) : 0 }));
             }
 
             if (alone.Count > 0)

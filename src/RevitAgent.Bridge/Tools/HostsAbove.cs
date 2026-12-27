@@ -79,6 +79,10 @@ namespace RevitAgent.Bridge.Tools
                 : ((double Z, Element Host, ModelSource Source)?)null;
         }
 
+        /// <summary>The floors and roofs that the rods at this place go through to the beam in them: the key of each, its id, and how thick it is there.</summary>
+        public List<(string Key, long Id, double Cover)> Linings(Overhead overhead, double at) =>
+            overhead.Linings(at).Select(l => (_hosts[l.Host].Source.Key(_hosts[l.Host].Element), Ids.Of(_hosts[l.Host].Element.Id), l.Cover)).ToList();
+
         /// <summary>An answer of <see cref="Overhead"/> in words.</summary>
         public string? Text((int Host, bool Inside)? found) => found is { } f
             ? Overhead.Text(Category(_hosts[f.Host].Element).ToString(), Ids.Of(_hosts[f.Host].Element.Id), f.Inside, _hosts[f.Host].Source.Link == null ? null : _hosts[f.Host].Source.Doc.Title)

@@ -18,6 +18,8 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
         private const double Same = 1e-6;
         private const double Level = 0.05; // faces steeper than this are met by no rod
         private const double Upright = 0.9;
+        private const double Cover = 100 / 304.8; // boards under the rafters that a rod goes through; what hangs lower is a slab of its own
+        private const double FromEdge = 50 / 304.8; // a rod goes into a beam at least this far from its side, or in the middle of a narrow one
 
         private readonly P3 _from;
         private readonly P3 _along; // seen from above, length 1
@@ -86,6 +88,65 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
         }
 
+        /// <summary>The parts of the line with something above the axis that a hanger may hang from, ascending and apart from each other.</summary>
+        public List<(double From, double To)> Carried
+        {
+            get
+            {
+                var cuts = _stands.Where(s => s.Carries && s.Track == 0).SelectMany(s => s.Cuts).ToList();
+                var stops = cuts.SelectMany(c => new[] { c.From, c.To }.Concat(c.Where(0, _from.Z, _rise)).Concat(c.Where(_reach, _from.Z, _rise))).Where(s => s > 0 && s < _length)
+                    .Concat(new[] { 0, _length }).Distinct().OrderBy(s => s).ToList();
+                var carried = new List<(double From, double To)>();
+                for (var i = 1; i < stops.Count; i++)
+                {
+                    if (stops[i] - stops[i - 1] <= Same || Carrier((stops[i - 1] + stops[i]) / 2) == null)
+                    {
+                        continue;
+                    }
+
+                    if (carried.Count > 0 && stops[i - 1] <= carried[carried.Count - 1].To + (2 * Same))
+                    {
+                        carried[carried.Count - 1] = (carried[carried.Count - 1].From, stops[i]);
+                    }
+                    else
+                    {
+                        carried.Add((stops[i - 1], stops[i]));
+                    }
+                }
+
+                return carried;
+            }
+        }
+
+        /// <summary>
+        /// The parts of the line where nothing is above to hang from, up to where a rod is well inside the beam beside it; of a narrow joist or rafter
+        /// only the middle is left. Empty when nothing is above the whole line: then no other place is better.
+        /// </summary>
+        public List<(double From, double To)> Bare
+        {
+            get
+            {
+                var (bare, carried, at) = (new List<(double From, double To)>(), Carried, 0.0);
+                foreach (var (from, to) in carried)
+                {
+                    var inside = Math.Min(FromEdge, (to - from) / 2);
+                    if (from > Same)
+                    {
+                        bare.Add((at, inside < FromEdge ? (from + to) / 2 : from + inside));
+                    }
+
+                    at = to >= _length - Same ? _length : inside < FromEdge ? (from + to) / 2 : to - inside; // the same number on both sides of a middle
+                }
+
+                if (carried.Count > 0 && at < _length)
+                {
+                    bare.Add((at, _length));
+                }
+
+                return bare;
+            }
+        }
+
         private List<Part> Parts => _parts ??= FindParts();
 
         /// <param name="host">A number for it; the answers name it.</param>
@@ -126,13 +187,23 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
 
                 // The slab that carries may slope, up to 45 degrees; a step in it is an obstacle like any other.
                 var slack = stand.Host == carrier?.Host ? Math.Max(Step, Math.Abs(stand.Track) + Beside) : Step;
-                if ((isTop || (below && stand.Whole) || over < (carrier?.Over ?? 0) - slack) && !(found?.Over <= (isTop ? 0 : over)))
+                if ((isTop || (below && stand.Whole) || over < (carrier?.Over ?? 0) - slack) && !(found?.Over <= (isTop ? 0 : over)) && CoverUnder(carrier, stand, at) == null)
                 {
                     found = (isTop ? 0 : over, stand.Host, isTop && stand.Track == 0);
                 }
             }
 
             return found is { } f ? (f.Host, f.Inside) : ((int Host, bool Inside)?)null;
+        }
+
+        /// <summary>
+        /// The floors and roofs that a rod at this place goes through, and how far: the beam it hangs from lies in them, with only a thin cover below, as
+        /// rafters do in a roof with boards under them.
+        /// </summary>
+        public List<(int Host, double Cover)> Linings(double at)
+        {
+            var carrier = Carrier(at);
+            return _stands.Where(s => s.Track == 0).Select(s => (s.Host, Cover: CoverUnder(carrier, s, at))).Where(s => s.Cover != null).Select(s => (s.Host, s.Cover!.Value)).ToList();
         }
 
         /// <summary>The host that takes up most of the longest part without a hanger; null when only fittings do.</summary>
@@ -143,6 +214,21 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             var (from, to) = stops.Skip(1).Zip(stops, (b, a) => (From: a, To: b)).OrderByDescending(g => g.To - g.From).First();
             return Parts.Select(p => (Part: p, Length: Math.Min(p.To, to) - Math.Max(p.From, from))).Where(p => p.Length > Same).GroupBy(p => p.Part.Host)
                 .OrderByDescending(g => g.Sum(p => p.Length)).Select(g => ((int Host, bool Inside)?)(g.Key, g.All(p => p.Part.Inside))).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// In the longest part without a hanger: how long the run goes there with nothing above it to hang from; null when a host takes up more of it.
+        /// </summary>
+        /// <param name="places">Where hangers stand, ascending.</param>
+        public double? BareBehind(IEnumerable<double> places)
+        {
+            var stops = new[] { 0.0 }.Concat(places).Concat(new[] { _length }).ToList();
+            var (from, to) = stops.Skip(1).Zip(stops, (b, a) => (From: a, To: b)).OrderByDescending(g => g.To - g.From).First();
+            double In(double a, double b) => Math.Max(0, Math.Min(b, to) - Math.Max(a, from));
+            var carried = Carried;
+            var ends = new[] { 0.0 }.Concat(carried.Select(c => c.To)).Zip(carried.Select(c => c.From).Concat(new[] { _length }), (a, b) => In(a, b)).ToList();
+            var longest = ends.Max();
+            return longest > Same && ends.Sum() > Blocked.Sum(b => In(b.From, b.To)) ? longest : (double?)null;
         }
 
         /// <summary>For an answer: "beam 123 stands between".</summary>
@@ -168,6 +254,24 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             }
 
             return parts;
+        }
+
+        /// <summary>How much of this host is below the underside of the beam that carries and lies in it; null when it does not, or when that is more than a cover.</summary>
+        private double? CoverUnder((double Over, int Host)? carrier, Stand stand, double at)
+        {
+            if (!(carrier is var (height, host)) || stand.Whole || stand.Carries || stand.Host == host)
+            {
+                return null;
+            }
+
+            if (_stands.FirstOrDefault(s => s.Host == host && s.Track == stand.Track) is { } same && Look(same, at, 0) is { IsTop: false, Over: < double.MaxValue } own)
+            {
+                height = own.Over; // under a slope the beam is lower at one rod than at the other one
+            }
+
+            var faces = stand.Cuts.Where(c => at >= c.From && at <= c.To).Select(c => (Over: c.Height(at) - (_from.Z + (_rise * at)), c.IsTop)).OrderBy(f => f.Over).ToList();
+            var (below, above) = (faces.Where(f => f.Over <= height).ToList(), faces.Where(f => f.Over > height).ToList());
+            return below.Count > 0 && above.Count > 0 && !below[below.Count - 1].IsTop && above[0].IsTop && height - below[below.Count - 1].Over <= Cover ? height - below[below.Count - 1].Over : (double?)null;
         }
 
         /// <summary>What a rod above the axis hangs from; null when there is nothing, or when the run is inside it.</summary>
@@ -287,6 +391,13 @@ namespace RevitAgent.Contracts.Bridge.AlongRuns
             public bool IsTop { get; }
 
             public double Height(double at) => _z + (_slope * (at - From));
+
+            /// <summary>Where the face is this far over a line that begins at <paramref name="z"/>; none for one that goes along with it.</summary>
+            public IEnumerable<double> Where(double over, double z, double rise)
+            {
+                var at = Math.Abs(_slope - rise) < Same ? double.NaN : (over + z - _z + (_slope * From)) / (_slope - rise);
+                return at > From && at < To ? new[] { at } : new double[0];
+            }
         }
 
         private readonly struct Part

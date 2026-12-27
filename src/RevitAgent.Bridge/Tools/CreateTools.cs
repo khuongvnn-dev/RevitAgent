@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.AlongRuns;
     using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.ShopDrawing;
@@ -428,6 +429,11 @@ namespace RevitAgent.Bridge.Tools
                 if (LeftOut.Line(result[ReadBackReport.Line] as string, created.Where(m => m.Ids.All(id => doc.GetElement(id) == null)).Select(m => (m.Item, (IReadOnlyCollection<LeftOut>)m.Asked.LeftOut))) is { } line)
                 {
                     result[ReadBackReport.Line] = line;
+                }
+
+                if (HangerGaps.Line(result[ReadBackReport.Line] as string, created.Where(m => m.Asked.Place.NotHung != null).Select(m => (m.Item, m.Asked.Place.NotHung!.Value.Open, m.Asked.Place.NotHung.Value.Lines))) is { } hung)
+                {
+                    result[ReadBackReport.Line] = hung;
                 }
 
                 ReadBackReport.AddOthers(result, neighbours.Changes(unit?.Name));
