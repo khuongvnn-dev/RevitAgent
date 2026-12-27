@@ -13,6 +13,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// <summary>A body may reach this far into another one: a rounded number, plaster, a rebate.</summary>
         public const double Into = 10 / 304.8;
 
+        /// <summary>From this share on a thickness is the whole one; round bodies are measured on the corners of their edges.</summary>
+        private const double Whole = 0.9;
+
         /// <summary>An anchor, or the plate it holds, goes this far into what a hanger hangs on.</summary>
         public const double Anchor = 150 / 304.8;
 
@@ -73,11 +76,36 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>How thick a body is where it is thinnest: along the axes of the model and square to its own flat faces.</summary>
         /// <param name="points">They hold all of it.</param>
-        public static double Depth(IReadOnlyCollection<P3> points, IEnumerable<P3> normals)
+        public static double Depth(IReadOnlyCollection<P3> points, IEnumerable<P3> normals) => points.Count == 0 ? 0 : Ways(normals).Min(w => Across(points, w));
+
+        /// <summary>
+        /// A rod or a sheet that is itself no thicker than <see cref="Into"/> and goes further than that into the other body: the shared space is thin
+        /// because the part is, not because it only grazes. A face plate that lies in the plaster with all of itself does not go in.
+        /// </summary>
+        /// <param name="common">Points that hold all of the shared body.</param>
+        /// <param name="part">Points that hold all of the solid that may go in.</param>
+        /// <param name="normals">Of the flat faces of the shared body.</param>
+        public static bool GoesIn(IReadOnlyCollection<P3> common, IReadOnlyCollection<P3> part, IEnumerable<P3> normals)
         {
-            double Across(P3 way) => points.Max(p => p.Dot(way)) - points.Min(p => p.Dot(way));
-            return points.Count == 0 ? 0 : new[] { new P3(1, 0, 0), new P3(0, 1, 0), new P3(0, 0, 1) }.Concat(normals.Select(n => n.Unit()).Where(n => n.Length > 0.5)).Min(Across);
+            var goesOn = false; // the part is longer than the piece of it that is in the other one
+            foreach (var way in common.Count == 0 || part.Count == 0 ? Enumerable.Empty<P3>() : Ways(normals))
+            {
+                var (shared, own) = (Across(common, way), Across(part, way) * Whole);
+                if (shared <= Into && shared < own)
+                {
+                    return false; // moved by this little, the two are apart
+                }
+
+                goesOn |= shared > Into && shared < own;
+            }
+
+            return goesOn;
         }
+
+        private static IEnumerable<P3> Ways(IEnumerable<P3> normals) =>
+            new[] { new P3(1, 0, 0), new P3(0, 1, 0), new P3(0, 0, 1) }.Concat(normals.Select(n => n.Unit()).Where(n => n.Length > 0.5));
+
+        private static double Across(IReadOnlyCollection<P3> points, P3 way) => points.Max(p => p.Dot(way)) - points.Min(p => p.Dot(way));
 
         /// <summary>Whether two things in these boxes can be a clash at all; for one that has no solid to compare. Boxes that only touch cannot.</summary>
         public static bool MayClash(Box a, Box b)

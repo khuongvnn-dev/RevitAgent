@@ -657,7 +657,9 @@ namespace RevitAgent.Bridge.Tools.Checks
                         corner.Add(course);
                         break;
                     case LodAnswer.No:
-                        s.Why = course.InAir >= LodBars.Least ? "a bar is in the air for " + _run.Unit.Text(course.InAir) + ", first at " + s.Text(course.AirAt)
+                        var length = course.Inside + course.InAir + course.Into.Values.Sum();
+                        s.Why = length < 2 * LodBars.Least && course.Into.Count == 0 ? "a bar is only " + _run.Unit.Text(length) + " long, a cut-off that ties nothing, " + _run.Unit.Text(course.Inside) + " of it in its host " + Ids.Of(host.Id)
+                            : course.InAir >= LodBars.Least ? "a bar is in the air for " + _run.Unit.Text(course.InAir) + ", first at " + s.Text(course.AirAt)
                             : "a bar lies neither in its host " + Ids.Of(host.Id) + " nor in concrete that touches it" + (course.Into.Count > 0 ? ", but in " + string.Join(", ", course.Into.Keys.Select(n => n.Id + " (" + n.Category + ")")) : string.Empty);
                         return LodAnswer.No;
                     default:
