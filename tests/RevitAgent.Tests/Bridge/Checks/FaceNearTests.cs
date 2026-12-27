@@ -21,6 +21,15 @@ public class FaceNearTests
     [InlineData(-180, true)]
     public void APointOnNearOrInAWall_MeansIt(double off, bool isNear) => Assert.Equal(isNear, Wall(off).IsNear);
 
+    [Theory]
+    [InlineData(0, true, 3000, 3000, true)] // a socket on a wall, at the level of the slab
+    [InlineData(0, true, 3000, 3300, true)]
+    [InlineData(0, true, 3000, 2790, false)] // under the slab: its underside can be meant
+    [InlineData(0, false, 3000, 3000, false)] // furniture beside a wall stands on the floor
+    [InlineData(900, true, 3000, 3000, false)] // the wall is out of reach: a floor box
+    public void AFloorUnderAPointOnAWall_IsNotRead(double offWall, bool noFloor, double top, double z, bool isNeedless) =>
+        Assert.Equal(isNeedless, FaceNear.IsNeedless([Wall(offWall)], noFloor, top * Mm, z * Mm));
+
     [Fact]
     public void Nothing_WhenNoFaceIsInReach()
     {

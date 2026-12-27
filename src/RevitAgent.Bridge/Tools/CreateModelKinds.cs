@@ -433,7 +433,7 @@ namespace RevitAgent.Bridge.Tools
             }
             else
             {
-                var (face, hits) = FaceAt(host, points);
+                var (face, hits) = FaceAt(item, host, points);
                 var normal = face.ComputeNormal(hits[0].UVPoint);
                 var across = XYZ.BasisZ.CrossProduct(normal); // horizontal, so the family stands upright on a wall
                 if (count == 1)
@@ -754,16 +754,15 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>The face of <paramref name="host"/> nearest to the points, with the points projected onto it.</summary>
-        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points) => NearestFace(host, points)
+        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(CreateItem item, Element host, List<XYZ> points) => NearestFace(item.Faces, host, points)
             ?? throw ToolArgs.Invalid("Element " + Ids.Of(host.Id) + " has no face opposite the point(s). Pass a wall, floor, ceiling or roof as 'element' and points beside it; on a wall also pass 'elevation' or z.");
 
         /// <summary>The same; null when no face lies opposite all points.</summary>
-        internal static (Face Face, List<IntersectionResult> Hits)? NearestFace(Element host, List<XYZ> points)
+        internal static (Face Face, List<IntersectionResult> Hits)? NearestFace(HostFaces faces, Element host, List<XYZ> points)
         {
-            var geometry = host.get_Geometry(new Options { ComputeReferences = true }) ?? Enumerable.Empty<GeometryObject>();
-            var nearest = geometry.OfType<Solid>().SelectMany(s => s.Faces.Cast<Face>())
+            var nearest = faces.Of(host)
                 .Select(f => (Face: f, Hits: points.Select(p => f.Project(p)).ToList()))
-                .Where(x => x.Face.Reference != null && x.Hits.All(h => h != null))
+                .Where(x => x.Hits.All(h => h != null))
                 .Where(x => !(host is Wall) || Math.Abs(x.Face.ComputeNormal(x.Hits[0].UVPoint).Z) < Parallel) // points without z lie at the foot of a wall, on its bottom face
                 .OrderBy(x => x.Hits.Max(h => h.Distance))
                 .FirstOrDefault();

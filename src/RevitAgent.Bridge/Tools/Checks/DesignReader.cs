@@ -84,6 +84,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private readonly List<object?> _raw;
         private readonly WallSides _amongItems;
         private readonly WallSides _amongAll;
+        private readonly HostFaces _faces = new HostFaces(); // nothing changes the model during a check
         private readonly Dictionary<string, ElementType?> _types = new Dictionary<string, ElementType?>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, (Level? Level, double Elevation)> _planned = new Dictionary<string, (Level? Level, double Elevation)>(StringComparer.OrdinalIgnoreCase);
 
@@ -193,6 +194,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private CreateItem New(WireObject raw) => new CreateItem(_run.Context, Doc, raw, _unit)
         {
             MadeBy = index => Answers.TryGetValue(index, out var ids) ? ids : Enumerable.Empty<long>(),
+            Faces = _faces,
         };
 
         private void ReadOne(DesignItem item)
@@ -519,7 +521,7 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             if (host != null && kind is FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased)
             {
-                points = item.Place.Points = CreateModelKinds.FaceAt(host!, points).Hits.Select(h => h.XYZPoint).ToList(); // create puts it on that face
+                points = item.Place.Points = CreateModelKinds.FaceAt(item, host!, points).Hits.Select(h => h.XYZPoint).ToList(); // create puts it on that face
             }
 
             if (!design.HasHeight)

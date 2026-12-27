@@ -460,7 +460,7 @@ namespace RevitAgent.Bridge.Tools
             var isNamed = c.Item.Has("element") || c.Item.Has("element_items");
             if (isNamed && kind is FamilyPlacementType.OneLevelBasedHosted or FamilyPlacementType.WorkPlaneBased or FamilyPlacementType.CurveBased && c.Item.IdList("element") is { Count: > 0 } hosts)
             {
-                var host = f.Host == null ? default(long?) : Ids.Of(f.Host.Id);
+                var host = InstanceHost.HostId(f, hosts);
                 check.Text("host", WireValues.AsString(host != null && hosts.Contains(host.Value) ? host.Value : hosts[0]), host == null ? null : WireValues.AsString(host.Value));
             }
             else if (isNamed)
@@ -471,6 +471,10 @@ namespace RevitAgent.Bridge.Tools
             if (c.Design == null)
             {
                 InstanceHost.Compare(c, check, f);
+            }
+            else
+            {
+                InstanceTurner.CompareDesign(c, check, f);
             }
 
             LevelOf(c, check, f);

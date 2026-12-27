@@ -43,6 +43,60 @@ public class BeamEndsTests
         Assert.Equal("body short of the asked end", Assert.Single(check.Differs)["what"]);
     }
 
+    /// <summary>A beam 240 wide along x whose axis goes through the end of the beam of this class: a corner without a column.</summary>
+    private static P3[] Crossing(double y) => [P(-120, y - 120, 4600), P(6000, y - 120, 5000), P(-120, y + 120, 4600), P(6000, y + 120, 5000)];
+
+    [Fact]
+    public void ACornerOfTwoBeams_MayBeAsLongAsTheOtherIsWide()
+    {
+        var wide = BeamEnds.Across(To - From, P(6000, 0) - P(0, 0), Crossing(5650));
+        Assert.Equal(240, wide / Mm, 6);
+
+        var check = new Comparison("mm");
+        Assert.True(BeamEnds.Body(check, "end", 120 * Mm, 0, isJoined: true, corner: wide));
+        Assert.Empty(check.Differs);
+        Assert.False(BeamEnds.Body(check, "end", 350 * Mm, 0, isJoined: true, corner: wide)); // more than the other beam: a wall drew it out
+        Assert.False(BeamEnds.Body(check, "end", 120 * Mm, 0, isJoined: true)); // a wall or a column is joined too
+        Assert.Equal(
+            "its end runs 120 mm past the asked point, over the width of structural framing 7, which it meets in a corner: no difference.",
+            BeamEnds.AtCorner("end", 120 * Mm, ["structural framing 7"], Text));
+    }
+
+    [Fact]
+    public void AnotherBeam_IsWiderAtAnAngle_AndHasNoWidthInTheSameLine()
+    {
+        var way = new P3(1, 1, 0).Unit();
+        var side = new P3(-1, 1, 0).Unit();
+        P3[] body = [side * (100 * Mm), side * (-100 * Mm), (way * 10) + (side * (100 * Mm)), (way * 10) + (side * (-100 * Mm))];
+        Assert.Equal(200 * Math.Sqrt(2), BeamEnds.Across(To - From, way, body) / Mm, 6);
+        Assert.Equal(0, BeamEnds.Across(To - From, From - To, Body(5650, 9000)));
+        Assert.Equal(0, BeamEnds.Across(To - From, way, []));
+    }
+
+    [Fact]
+    public void ASteelBeamCutBackAtTheFlangeOfAColumn_IsNoDifference_ButAShorterOneIs()
+    {
+        P3[] column = [P(-150, 5500, 0), P(150, 5500, 5000), P(-150, 5800, 0), P(150, 5800, 5000)]; // 300 x 300, its axis at the end of the beam
+        var held = BeamEnds.HeldByColumn(To, To - From, column);
+        Assert.Equal(150 + 25.4, held / Mm, 6);
+        Assert.Equal(0, BeamEnds.HeldByColumn(To, To - From, []));
+        Assert.Equal(0, BeamEnds.HeldByColumn(From, To - From, column)); // it stands past the end and holds nothing back
+
+        var check = new Comparison("mm");
+        Assert.True(BeamEnds.Body(check, "end", -162.7 * Mm, 0, isJoined: false, held: held));
+        Assert.Empty(check.Differs);
+        Assert.False(BeamEnds.Body(check, "end", -400 * Mm, 0, isJoined: false, held: held));
+    }
+
+    [Fact]
+    public void ABeamHoldsAnEnd_OnlyWhenTheEndLiesInIt()
+    {
+        var (beam, girder) = (To - From, P(6000, 0) - P(0, 0));
+        Assert.Equal(240 + 25.4, BeamEnds.HeldByBeam(To, beam, girder, Crossing(5650)) / Mm, 6);
+        Assert.Equal(0, BeamEnds.HeldByBeam(To, beam, girder, Crossing(5900))); // beside it
+        Assert.Equal(0, BeamEnds.HeldByBeam(P(7000, 5650), beam, girder, Crossing(5650))); // past its end
+    }
+
     [Fact]
     public void TheUprightCutOfASlopingBeam_IsNoDifference()
     {

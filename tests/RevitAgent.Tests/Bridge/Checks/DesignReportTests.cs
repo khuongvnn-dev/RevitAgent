@@ -112,7 +112,7 @@ public class DesignReportTests
         var width = Design();
         width.Length("Width", 650 * Mm, 700 * Mm);
         report.Item(0, "wall", "a", [Right(11)]);
-        report.Item(1, "door", "b", [DesignVerdict.Of(width, 0, [12])], new DesignGaps("family_instance", ["kind", "type", "points", "rotation"]));
+        report.Item(1, "door", "b", [DesignVerdict.Of(width, 0, [12])], new DesignGaps("family_instance", ["kind", "type", "points", "text"]));
         report.Item(2, "door", "c", [new DesignVerdict(DesignReport.WrongKind) { Design = "door", Model = "window", Ids = { 13 } }]);
         report.Item(3, "room", "d", [new DesignVerdict(DesignReport.Missing)], new DesignGaps("room", ["kind", "points", "rotation"])); // nobody misses it of a room that is not there
         report.Item(4, "pipe", "e", [Right(14), new DesignVerdict(DesignReport.Missing, 1), DesignVerdict.Of(width, 2, [15])]);
@@ -124,7 +124,7 @@ public class DesignReportTests
         Assert.Equal([11, 12, 13, 14, 15], report.Compared.Order());
         Assert.Equal([12, 13, 15], report.Differing.Order());
         Assert.False(result.Complete);
-        Assert.Contains("'rotation' (items 1)", result.Notes.Single());
+        Assert.Contains("'text' (items 1)", result.Notes.Single());
 
         var o = result.ToWire(new CheckClock(10), 0, 20);
         var items = ((IEnumerable<WireObject>)o["items"]!).ToList();
@@ -232,7 +232,8 @@ public class DesignReportTests
         Assert.Equal(rank, DesignNames.CopyRank(source, family, loadable, railing));
 
     [Theory]
-    [InlineData("family_instance", "kind,type,points,rotation", "rotation")] // nothing in this check looks at it
+    [InlineData("family_instance", "kind,type,points,text", "text")] // nothing in this check looks at it
+    [InlineData("family_instance", "kind,type,points,rotation", "")]
     [InlineData("room", "kind,points,level,type", "type")]
     [InlineData("inline_part", "kind,type,points,element,level", "level")]
     [InlineData("wall", "kind,points,level,location_line,flip,source,tolerance", "")]
@@ -314,7 +315,7 @@ public class DesignReportTests
             Assert.True(DesignKinds.Judged.ContainsKey(kind) != DesignKinds.NotCompared.ContainsKey(kind), kind);
         }
 
-        Assert.Equal(["rotation", "text"], DesignKinds.NotLookedAt("family_instance", ["kind", "type", "points", "source", "text", "rotation", "set"]));
+        Assert.Equal(["text"], DesignKinds.NotLookedAt("family_instance", ["kind", "type", "points", "source", "text", "rotation", "set"]));
         Assert.Empty(DesignKinds.NotLookedAt("wall", ["kind", "points", "location_line", "flip", "top_level", "set"]));
     }
 

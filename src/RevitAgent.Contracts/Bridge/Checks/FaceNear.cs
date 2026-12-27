@@ -31,6 +31,16 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public bool HasNoSide => IsWall && Off < 0 && Math.Abs(-Off - (Thickness / 2)) < Same;
 
         /// <summary>
+        /// True when a floor or roof need not be read at all: a wall is in reach, and it lies wholly under the points, so that only its upper side
+        /// could be meant, which <see cref="Choose"/> would leave out.
+        /// </summary>
+        /// <param name="faces">What was found up to now, the walls first.</param>
+        /// <param name="top">The highest point of the floor or roof.</param>
+        /// <param name="lowest">The lowest of the points.</param>
+        public static bool IsNeedless(IEnumerable<FaceNear> faces, bool noFloor, double top, double lowest) =>
+            noFloor && lowest >= top - Same && faces.Any(f => f.IsWall && f.IsNear);
+
+        /// <summary>
         /// The index of the face that is meant, or -1. The nearest one; of a wall and a floor that are as near the wall, because a point without
         /// a height lies on the level.
         /// </summary>

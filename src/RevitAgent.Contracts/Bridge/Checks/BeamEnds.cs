@@ -10,6 +10,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// </summary>
     internal static class BeamEnds
     {
+        /// <summary>What a steel beam leaves free before the flange or the web it is cut back at (1 inch).</summary>
+        public const double Gap = 1 / 12.0;
+
+        private const double Crosses = 0.26; // the sine of 15 degrees: below it two members run in one line and form no corner
+
         /// <summary>How far the body of a beam reaches past its asked start and end, along its line; negative when it ends before. Null without a body.</summary>
         /// <param name="corners">Points on the edges of the body.</param>
         /// <param name="slack">What the ends of a sloping beam that are cut upright reach past its line: no difference.</param>
@@ -37,14 +42,49 @@ namespace RevitAgent.Contracts.Bridge.Checks
         public static double Longer(P3 asked, P3 other, P3 got) => (got - asked).Dot((asked - other).Unit());
 
         /// <summary>
-        /// Compares one end of the body with the asked end. Too long is always a difference. Too short is one only at a free end: a beam that Revit
-        /// joined to a column or to another beam ends at its face, as it should.
+        /// Compares one end of the body with the asked end. Too long is a difference, except in a corner of two beams, where one of them runs to
+        /// the far side of the other. Too short is one only at a free end: a beam that Revit joined to a column or to another beam ends at its
+        /// face, as it should.
         /// </summary>
+        /// <param name="corner">The width of the beams this end is joined to (<see cref="Across"/>); 0 when it is joined to something else too.</param>
+        /// <param name="held">How far a column or beam that stands at this end, but that Revit does not name, reaches back along the beam; 0 without one.</param>
         /// <returns>True when the body is as asked.</returns>
-        public static bool Body(Comparison check, string end, double past, double slack, bool isJoined)
+        public static bool Body(Comparison check, string end, double past, double slack, bool isJoined, double corner = 0, double held = 0)
         {
-            var isSame = past > 0 ? past <= check.Places + slack : isJoined || -past <= check.Places + slack;
+            var isSame = past > 0 ? past <= check.Places + Math.Max(slack, corner) : isJoined || -past <= check.Places + Math.Max(slack, held);
             return isSame || check.Length(past > 0 ? "body past the asked " + end : "body short of the asked " + end, 0, Math.Abs(past));
+        }
+
+        /// <summary>The width of another beam, measured along this one: more than its own width when they meet at an angle, 0 when they run in one line.</summary>
+        /// <param name="corners">Points on the edges of the body of the other one.</param>
+        public static double Across(P3 beam, P3 other, IReadOnlyCollection<P3> corners) =>
+            Side(beam, other, out var sine) is { } side && corners.Count > 0 ? (corners.Max(p => p.Dot(side)) - corners.Min(p => p.Dot(side))) / sine : 0;
+
+        /// <summary>How far the body of a beam may stay short of an end that lies in the other beam; 0 when the end does not lie in it.</summary>
+        public static double HeldByBeam(P3 end, P3 beam, P3 other, IReadOnlyCollection<P3> corners)
+        {
+            bool Holds(P3 way) => corners.Min(p => p.Dot(way)) - Comparison.LengthTolerance <= end.Dot(way) && end.Dot(way) <= corners.Max(p => p.Dot(way)) + Comparison.LengthTolerance;
+            return corners.Count > 0 && Side(beam, other, out _) is { } side && Holds(side) && Holds(other.Unit()) ? Across(beam, other, corners) + Gap : 0;
+        }
+
+        /// <summary>The same for a column that stands at this end.</summary>
+        /// <param name="outward">The way of the beam, out of this end.</param>
+        public static double HeldByColumn(P3 end, P3 outward, IReadOnlyCollection<P3> corners)
+        {
+            var back = corners.Count == 0 ? 0 : corners.Max(p => (end - p).Dot(outward.Unit()));
+            return back > 0 ? back + Gap : 0;
+        }
+
+        /// <summary>What is told about a corner that is right, although the body is longer than asked.</summary>
+        public static string AtCorner(string end, double past, IEnumerable<string> joined, Func<double, string> text) =>
+            "its " + end + " runs " + text(past) + " past the asked point, over the width of " + string.Join(", ", joined) + ", which it meets in a corner: no difference.";
+
+        /// <summary>Across the other beam, in the plane of both; null when they run in one line.</summary>
+        private static P3? Side(P3 beam, P3 other, out double sine)
+        {
+            var normal = beam.Unit().Cross(other.Unit());
+            sine = normal.Length;
+            return sine < Crosses ? (P3?)null : other.Cross(normal).Unit();
         }
 
         /// <summary>Why this end is not where it was asked; null when nothing is known that Revit joined it to.</summary>
