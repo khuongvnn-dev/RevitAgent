@@ -99,21 +99,23 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var shape = FamilyPlacer.MeasureHanger(hanger.Element!);
-            var held = new List<long>();
-            foreach (var run in hanger.Carried.Select(c => c.Run))
+            var cut = RodHits(scope, hanger.Body!, hanger.At, hanger.Carried).ToList();
+            var held = hanger.Carried.Select(c => c.Run).Where(r => shape != null && cut.All(h => h.Run != r) && SharedRuns.Holds(shape, r)).Select(r => r.Id).ToList();
+            hanger.Hits.AddRange(cut);
+            item.Place.Carried.Add((hanger.Element!.Id, hanger.Carried.Select(c => c.Run.Id).ToList(), held));
+        }
+
+        /// <summary>The runs of a shared hanger that have a rod in them. They touch its bar, so the search for hits leaves them out.</summary>
+        private static IEnumerable<HangerHit> RodHits(RunScope scope, HangerBody body, P3 at, List<CarriedRun>? carried)
+        {
+            foreach (var run in (carried ?? new List<CarriedRun>()).Select(c => c.Run))
             {
                 scope.StopWhenLate();
-                if (hanger.Body!.RodInto(hanger.At, run.Body) is { } into)
+                if (body.RodInto(at, run.Body) is { } into)
                 {
-                    hanger.Hits.Add(new HangerHit("run:" + run.Id, "run " + run.Id, into, run, () => null, isRun: true));
-                }
-                else if (shape != null && SharedRuns.Holds(shape, run))
-                {
-                    held.Add(run.Id);
+                    yield return new HangerHit("run:" + run.Id, "run " + run.Id, into, run, () => null, isRun: true);
                 }
             }
-
-            item.Place.Carried.Add((hanger.Element!.Id, hanger.Carried.Select(c => c.Run.Id).ToList(), held));
         }
 
         /// <summary>The hangers that stood on the runs before the call.</summary>

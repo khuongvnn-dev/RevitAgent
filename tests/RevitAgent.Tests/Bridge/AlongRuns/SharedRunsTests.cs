@@ -151,6 +151,24 @@ public class SharedRunsTests
         return HangerShape.Of(FamilyShape.Of([], boxes.SelectMany(b => b.Corners()).ToList(), boxes.Select(b => new Shelf(b.Max.Z, (b.Max.X - b.Min.X) * (b.Max.Y - b.Min.Y))).ToList(), true))!;
     }
 
+    [Theory] // the family that is always 300 wide, on two pipes 175 over all: under the first pipe alone its rod is 16 deep in the second one
+    [InlineData(58, true)]
+    [InlineData(-58, true)]
+    [InlineData(0, false)]
+    [InlineData(30, false)] // it went aside
+    public void ABarUnderOneRun_WithARodInTheNext_IsNotShared(double beside, bool alone)
+    {
+        var shared = Assert.Single(Shared(tiers: false, wide: 300, lines: [(Line(1, Pipe(P(0, 0, 0), P(6000, 0, 0), 60)), 1500), (Line(2, Pipe(P(0, 120, 90), P(6000, 120, 90), 50)), 1500)]));
+        Assert.Equal(175, Round(shared.Width));
+        var run = shared.Geometry.PieceAt(3000 * Mm).Body;
+        var body = new HangerBody([(P(-20, -150, -51), P(20, 150, -30)), (P(-5, -140, -51), P(5, -130, 200)), (P(-5, 130, -51), P(5, 140, 200))], run.Along);
+        var at = shared.Geometry.Point(3000 * Mm) + new P3(0, beside * Mm, 0);
+        var shape = Shape(body, at);
+        Assert.Equal(alone, shared.PlaceOn(shape) == null);
+        Assert.Equal(alone, shared.IsAlone(shape));
+        Assert.Equal(alone, shared.At(3000 * Mm).Any(r => body.RodInto(at, r.Run.Body) != null));
+    }
+
     // ---- beside a wall ----
 
     private static readonly List<HostFace> Wall =

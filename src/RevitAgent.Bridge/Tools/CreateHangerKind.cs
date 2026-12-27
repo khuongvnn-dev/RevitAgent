@@ -322,7 +322,7 @@ namespace RevitAgent.Bridge.Tools
             foreach (var line in there.Count == 0 ? new List<Line>() : hanging.OrderByDescending(l => l.Shared != null).ToList())
             {
                 scope.StopWhenLate();
-                var here = there.Where(t => !shared.Contains(t)).Select(t => (There: t, At: t.Shape.PlaceOn(line.Geometry))).ToList();
+                var here = there.Where(t => !shared.Contains(t)).Select(t => (There: t, At: line.Shared != null ? line.Shared.PlaceOn(t.Shape) : t.Shape.PlaceOn(line.Geometry))).ToList();
                 foreach (var (other, on) in here.Where(t => t.At != null))
                 {
                     other.Run ??= line.Geometry.PieceAt(on!.Value);
@@ -751,6 +751,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var over = hosts.Underside(line.Geometry.Point(line.Geometry.At(stood.Shape.Middle)), out _);
                     before[stood] = hits = obstacles.HitsOf(e, body, stood.Shape, line.Carried, over is var (_, above, source) ? source.Key(above) : null, over?.Z);
+                    hits.AddRange(RodHits(scope, body, stood.Shape.Middle, line.Shared?.At(line.Geometry.At(stood.Shape.Middle))));
                 }
 
                 hanger.Hits = hits;
@@ -760,7 +761,7 @@ namespace RevitAgent.Bridge.Tools
             var wrong = before.Where(b => b.Value.Count > 0).Select(b => b.Key.Id).ToList();
             if (wrong.Count > 0)
             {
-                item.Notes.Add(wrong.Count + " hanger(s) that stood there already reach into something, " + HangerNames.Ids(wrong) + ": 'hits' in 'rows' names it.");
+                item.Notes.Add(wrong.Count + " hanger(s) that stood there already reach into something, " + HangerNames.Ids(wrong) + ": 'hits' in 'rows' names it. Delete them and send the item again: a new hanger looks for a free place.");
             }
 
             foreach (var (line, hanger) in made)
