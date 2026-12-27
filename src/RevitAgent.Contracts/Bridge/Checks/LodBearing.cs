@@ -37,8 +37,11 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         private static readonly HashSet<string> Ground = new HashSet<string> { "OST_Floors", "OST_StructuralFoundation", "OST_Toposolid", "OST_Topography", "OST_Stairs", "OST_Ramps", "OST_Roofs" };
 
-        /// <summary>What can be moved: it holds what stands on it, but nothing that only touches it from the side.</summary>
-        private static readonly HashSet<string> Loose = new HashSet<string> { "OST_Furniture", "OST_FurnitureSystems", "OST_Casework" };
+        /// <summary>What can be moved: it holds something only when it is held itself.</summary>
+        private static readonly HashSet<string> Loose = new HashSet<string>
+        {
+            "OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_SpecialityEquipment", "OST_FoodServiceEquipment", "OST_MedicalEquipment",
+        };
 
         /// <summary>
         /// The contacts that hold the start and the end of a beam or rafter. An end is held by what it touches there, except by what only lies on
@@ -101,9 +104,13 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         /// <summary>
         /// What holds a piece of furniture or equipment. A wall, a post or a floor that touches it holds it, wherever that is. Else one that ends just
-        /// above a floor was meant to stand on it and floats, also when it touches another piece of furniture beside it.
+        /// above a floor was meant to stand on it and floats. Else another piece of furniture or equipment that touches it holds it, when that one is held.
         /// </summary>
-        public static Contact StandsOrHangs(TriMesh body, IReadOnlyCollection<Neighbour> near)
+        /// <param name="around">What is near a neighbour, without the thing itself: two things that float side by side do not hold each other.</param>
+        public static Contact StandsOrHangs(TriMesh body, IReadOnlyCollection<Neighbour> near, Func<Neighbour, IReadOnlyCollection<Neighbour>> around) =>
+            Held(body, near, around, new HashSet<Neighbour>());
+
+        private static Contact Held(TriMesh body, IReadOnlyCollection<Neighbour> near, Func<Neighbour, IReadOnlyCollection<Neighbour>> around, HashSet<Neighbour> seen)
         {
             var firm = Contacts.Nearest(body, near.Where(n => !Loose.Contains(n.Category)));
             if (firm.Gap <= Contacts.Touch)
@@ -111,21 +118,57 @@ namespace RevitAgent.Contracts.Bridge.Checks
                 return firm;
             }
 
+            var floats = FloorBelow(body, near);
+            if (floats.By != null)
+            {
+                floats.Unclear = firm.Unclear;
+                return floats;
+            }
+
+            var (unclear, touched) = (firm.Unclear, (Neighbour?)null);
+            foreach (var n in near.Where(n => Loose.Contains(n.Category) && !seen.Contains(n)).ToList())
+            {
+                var contact = Contacts.Nearest(body, new[] { n });
+                if (contact.Gap > Contacts.Touch)
+                {
+                    unclear ??= contact.Unclear;
+                    continue;
+                }
+
+                seen.Add(n);
+                var holder = Held(n.Mesh, around(n).Where(x => !seen.Contains(x)).ToList(), around, seen);
+                if (holder.Gap <= Contacts.Touch)
+                {
+                    return contact;
+                }
+
+                unclear ??= holder.Unclear;
+                touched ??= n;
+            }
+
+            var nearest = Contacts.Nearest(body, near.Where(n => !seen.Contains(n)));
+            (nearest.Unclear, nearest.OnlyTouches) = (unclear, touched);
+            return nearest;
+        }
+
+        /// <summary>The floor that a body ends just above, straight below it: a floor beside a grate is no floor of the grate.</summary>
+        private static Contact FloorBelow(TriMesh body, IEnumerable<Neighbour> near)
+        {
             var (low, _) = Contacts.Extent(body, Up);
             var foot = Contacts.Slice(body, Up, low, low + Foot);
-            var floats = new Contact { Unclear = firm.Unclear };
+            var below = new Contact();
             foreach (var floor in near.Where(n => Ground.Contains(n.Category) && n.Box.Min.Z < low))
             {
                 foreach (var p in foot.Points.Concat(new[] { foot.Around?.Middle ?? default }).Select(p => new P3(p.X, p.Y, low)))
                 {
-                    if (Contacts.FirstBelow(floor.Mesh, p) is { } z && low - z <= Floating && low - z < floats.Gap)
+                    if (Contacts.FirstBelow(floor.Mesh, p) is { } z && low - z <= Floating && low - z < below.Gap)
                     {
-                        (floats.By, floats.Gap, floats.At) = (floor, low - z, new P3(p.X, p.Y, z)); // straight below it: a floor beside a grate is no floor of the grate
+                        (below.By, below.Gap, below.At) = (floor, low - z, new P3(p.X, p.Y, z));
                     }
                 }
             }
 
-            return floats.By != null ? floats : Contacts.Nearest(body, near);
+            return below;
         }
 
         /// <summary>Square to a member, in the upright plane through it; null for one that stands upright, which has no upper side.</summary>

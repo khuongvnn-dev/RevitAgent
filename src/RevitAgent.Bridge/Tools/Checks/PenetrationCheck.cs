@@ -84,7 +84,8 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <param name="others">Hosts to look at instead of those the caller named.</param>
         /// <param name="of">Elements whose runs are followed instead of those of the scope; what the caller named in 'against' does not count then.</param>
         /// <param name="clock">When it ends; null: with the check.</param>
-        public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null, IEnumerable<Element>? of = null, CheckClock? clock = null)
+        /// <param name="gaps">Gets the runs and the hosts for which it is not known what goes through where.</param>
+        public static List<Place> Places(CheckRun run, CheckResult result, ICollection<ElementId>? others = null, IEnumerable<Element>? of = null, CheckClock? clock = null, PenetrationGaps? gaps = null)
         {
             clock ??= run.Clock;
             var (runs, bodies) = (new List<Element>(), new List<RunBody>());
@@ -99,6 +100,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                 else
                 {
                     result.NotChecked(why, Ids.Of(e.Id));
+                    gaps?.Runs.Add(e);
                 }
             }
 
@@ -193,6 +195,10 @@ namespace RevitAgent.Bridge.Tools.Checks
                     if (unclear)
                     {
                         result.NotChecked("goes into a host whose faces are neither flat nor round, so the way through could not be followed", id);
+                        if (gaps != null && source == own)
+                        {
+                            gaps.Hosts[Ids.Of(host.Id)] = "run " + id + " goes into it, and one of its faces is neither flat nor round, so the way through could not be followed";
+                        }
                     }
                 }
             }
@@ -454,5 +460,15 @@ namespace RevitAgent.Bridge.Tools.Checks
                 return o;
             }
         }
+    }
+
+    /// <summary>What <see cref="PenetrationCheck.Places"/> could not follow, for a caller that asks host by host.</summary>
+    internal sealed class PenetrationGaps
+    {
+        /// <summary>The runs without a straight body.</summary>
+        public List<Element> Runs { get; } = new List<Element>();
+
+        /// <summary>Hosts of the model itself, with the reason.</summary>
+        public Dictionary<long, string> Hosts { get; } = new Dictionary<long, string>();
     }
 }

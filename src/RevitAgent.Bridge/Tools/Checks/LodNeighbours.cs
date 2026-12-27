@@ -42,6 +42,13 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         public (ModelSource Source, Element Element) Of(Neighbour n) => _of[n];
 
+        /// <summary>An element of the model itself as a neighbour of others; null when it has no box.</summary>
+        public Neighbour? OfOwn(Element e)
+        {
+            var own = _run.Sources[0];
+            return own.BoxOf(e) is { } box ? new Neighbour(Ids.Of(e.Id), e.Category == null ? string.Empty : Ids.BuiltInCategoryName(e.Category.Id) ?? string.Empty, box, () => MeshOf(own, e)) : null;
+        }
+
         /// <summary>What comes near the element, without itself and its own parts.</summary>
         public List<Neighbour> Near(Element e, Box box, double reach = Contacts.Look) => Near(All, e, box, reach);
 

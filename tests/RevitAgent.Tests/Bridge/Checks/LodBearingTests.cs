@@ -138,7 +138,7 @@ public class LodBearingTests
     {
         var floor = Of("OST_Floors", 0, 0, -200, 5000, 4000, 0);
         var wall = Of("OST_Walls", 0, -200, -200, 5000, 0, 3000);
-        LodAnswer Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near).Answer(Contacts.Touch);
+        LodAnswer Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near, Around(near)).Answer(Contacts.Touch);
         Assert.Equal(LodAnswer.Yes, Held(Block(100, 500, 0, 700, 1100, 800), floor, wall));
         Assert.Equal(LodAnswer.No, Held(Block(100, 10, 20, 700, 610, 870), floor, wall)); // 20 mm above the floor, 10 mm off the wall
         Assert.Equal(LodAnswer.No, Held(Block(100, 10, 20, 700, 610, 870), floor, wall, Of("OST_Furniture", 700, 10, 0, 1300, 610, 870))); // the cupboard beside it does not hold it
@@ -148,6 +148,30 @@ public class LodBearingTests
         Assert.Equal(LodAnswer.Yes, Held(Block(300, 700, 800, 400, 800, 1200), floor, Of("OST_Furniture", 100, 500, 0, 700, 1100, 800))); // a lamp on a table
     }
 
+    private static Func<Neighbour, IReadOnlyCollection<Neighbour>> Around(Neighbour[] all) => n => all.Where(x => x != n).ToList();
+
+    /// <summary>Two things that float side by side do not hold each other, whatever kind they are; a row that ends at a wall does.</summary>
+    [Theory]
+    [InlineData("OST_SpecialityEquipment")]
+    [InlineData("OST_FoodServiceEquipment")]
+    [InlineData("OST_MedicalEquipment")]
+    [InlineData("OST_Casework")]
+    public void ThingsThatFloatTogether_AreNotHeld(string category)
+    {
+        var floor = Of("OST_Floors", 0, 0, -200, 9000, 4000, 0);
+        var wall = Of("OST_Walls", 1900, 0, 0, 2100, 4000, 3000);
+        Contact Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near, Around(near));
+        var (fridge, oven) = (Block(100, 100, 60, 700, 700, 1800), Of(category, 700, 100, 60, 1300, 700, 900));
+        Assert.Equal(LodAnswer.No, Held(fridge, floor, oven).Answer(Contacts.Touch));
+
+        var (high, beside) = (Block(100, 100, 1400, 700, 700, 1800), Of(category, 700, 100, 1400, 1300, 700, 1800, 5L)); // far above the floor
+        var pair = Held(high, floor, beside);
+        Assert.Equal((LodAnswer.No, 5L), (pair.Answer(Contacts.Touch), pair.OnlyTouches!.Id));
+        Assert.Equal(LodAnswer.Yes, Held(high, floor, beside, Of(category, 1300, 100, 1400, 1900, 700, 1800), wall).Answer(Contacts.Touch)); // the third one hangs on the wall
+        Assert.Equal(LodAnswer.Yes, Held(Block(200, 200, 900, 400, 400, 1200), floor, Of(category, 100, 100, 0, 700, 700, 900)).Answer(Contacts.Touch)); // on one that stands
+        Assert.Equal(LodAnswer.No, Held(Block(800, 200, 900, 1000, 400, 1200), floor, oven).Answer(Contacts.Touch)); // on one that floats
+    }
+
     /// <summary>What touches wins over a floor that is only near: a grate on the walls of its shaft, a gate leaf on its post.</summary>
     [Fact]
     public void AFloorBesideAThing_IsNotWhatItFloatsAbove()
@@ -155,7 +179,7 @@ public class LodBearingTests
         var grate = Block(0, 0, -110, 1400, 600, -20);
         var paving = Of("OST_Floors", -3000, -2000, -200, -60, 2000, -30); // 60 mm beside it
         var shaft = Of("OST_Walls", 0, -100, -1500, 1400, 40, -110);
-        Contact Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near);
+        Contact Held(TriMesh body, params Neighbour[] near) => LodBearing.StandsOrHangs(body, near, Around(near));
         Assert.Equal(("OST_Walls", LodAnswer.Yes), (Held(grate, paving, shaft).By!.Category, Held(grate, paving, shaft).Answer(Contacts.Touch)));
         Assert.Equal(LodAnswer.No, Held(grate, paving).Answer(Contacts.Touch));
 
@@ -380,28 +404,110 @@ public class LodBearingTests
         Assert.All(LodRules.Table, r => Assert.NotEmpty(LodRules.WhyNotMeasured(r.Id)));
     }
 
-    [Fact]
-    public void OnlyABarThatLeavesAMember_TiesIt()
+    /// <summary>A beam of 6 m from a column at its start; its other end is free.</summary>
+    [Theory]
+    [InlineData(30, 5970, 100, true, false)] // reinforcement inside
+    [InlineData(30, 6300, 100, false, false)] // it sticks out of the free end: that leaves the box of the beam, and ties nothing
+    [InlineData(-300, 5970, 100, true, true)] // into the column
+    [InlineData(-30, 5970, 100, true, false)] // only 30 mm into it
+    [InlineData(-300, 6300, 100, false, true)] // tied at one end, in the air at the other
+    [InlineData(30, 5970, 360, false, false)] // the set stands 60 mm beside the beam
+    [InlineData(-700, -350, 100, false, false)] // wholly in and behind the column
+    public void ABar_TiesTwoThingsOnlyWhenItLiesInBoth(double from, double to, double y, bool lies, bool ties)
     {
-        var beam = new Box(P(0, 0, 2700), P(6000, 300, 3000));
-        var inside = new Box(P(30, 30, 2730), P(5970, 60, 2750));
-        var anchored = new Box(P(-300, 30, 2730), P(5970, 60, 2750));
-        var starter = new Box(P(100, 100, 2000), P(110, 110, 2950)); // out of the column below
-        bool Tied(params (bool, Box)[] bars) => LodMaterials.IsTied(beam, TriMesh.Of(beam), bars);
-        Assert.False(Tied());
-        Assert.False(Tied((true, inside)));
-        Assert.True(Tied((true, inside), (true, anchored)));
-        Assert.True(Tied((false, starter)));
-        Assert.True(Tied((false, new Box(P(100, 30, 2000), P(110, 40, 2950))))); // near a face, with its cover
-        Assert.False(Tied((false, new Box(P(100, 30, 2000), P(110, 40, 2730))))); // only 30 mm in
-        Assert.False(Tied((false, new Box(P(-500, 300, 2800), P(7000, 310, 2810))))); // along its face, in the member beside it
-        Assert.False(Tied((false, new Box(P(0, 0, 0), P(10, 10, 2600))))); // of another member
+        var beam = Block(0, 0, 2700, 6000, 300, 3000);
+        var course = LodBars.Follow([P(from, y, 2750), P(to, y, 2750)], beam, [Of("OST_StructuralColumns", -400, 0, 0, 0, 300, 3000)]);
+        Assert.Equal((lies, ties), (course.Lies, course.Ties));
+        Assert.Equal(to - from, (course.Inside + course.InAir + course.Into.Values.Sum()) / Mm, 3); // nothing of it is lost
+    }
 
+    [Fact]
+    public void ABarIsFollowedAlongItsBends_AndIntoMasonryToo()
+    {
+        var beam = Block(0, 0, 2700, 6000, 300, 3000);
+        var wall = Of("OST_Walls", 0, 0, 0, 6000, 300, 2700); // of brick: an anchor in it ties the beam as well
+        P3[] anchor = [P(100, 40, 2960), P(100, 40, 2400), P(300, 40, 2400)];
+        var course = LodBars.Follow(anchor, beam, [wall]);
+        Assert.True(course.Ties && course.Lies);
+        Assert.Equal((260.0, 500.0), (Math.Round(course.Inside / Mm, 3), Math.Round(course.Into[wall] / Mm, 3)));
+
+        var air = LodBars.Follow(anchor, beam, []);
+        Assert.False(air.Ties || air.Lies);
+        Assert.Equal(2700 - 150, air.AirAt.Z / Mm, 3); // the middle of the first piece that is in nothing
+
+        var bare = LodBars.Follow(anchor, beam, [new Neighbour(9L, "OST_Walls", wall.Box, () => new TriMesh())]);
+        Assert.Equal((false, 9L), (bare.Ties, bare.Unclear)); // the wall has no surface: not known
+        Assert.Empty(LodBars.Follow(anchor, new TriMesh(), [wall]).Into);
+    }
+
+    /// <summary>
+    /// A bent bar carries over its bends whether it is inside, so that is not asked again for each piece. Against asking for every point of a wave that
+    /// goes in and out of a slab with holes, also where a bend lies exactly in a face.
+    /// </summary>
+    [Fact]
+    public void ABentBar_IsFollowedAsIfEveryPieceWasAsked()
+    {
+        var slab = new TriMesh();
+        foreach (var part in new[] { Block(0, 0, 0, 900, 1000, 200), Block(1300, 0, 0, 3000, 1000, 200) })
+        {
+            slab.Add(part.Points, Enumerable.Range(0, part.Count).Select(part.Corners));
+        }
+
+        var random = new Random(5);
+        for (var round = 0; round < 50; round++)
+        {
+            double[] heights = [-60, 0, 40, 100, 160, 200, 260];
+            var bar = Enumerable.Range(0, 30).Select(i => P(-100 + (i * 110), 300 + random.Next(400), heights[random.Next(heights.Length)])).ToList();
+            double Asked(P3 a, P3 b) => Enumerable.Range(0, 400).Count(k => slab.Contains(a + ((b - a) * ((k + 0.5) / 400)))) / 400.0 * a.DistanceTo(b);
+            var expected = Enumerable.Range(1, bar.Count - 1).Sum(i => Asked(bar[i - 1], bar[i]));
+            var course = LodBars.Follow(bar, slab, []);
+            Assert.InRange((course.Inside - expected) / Mm, -12, 12);
+        }
+    }
+
+    /// <summary>The box of a sloping member holds bars that are nowhere near it.</summary>
+    [Fact]
+    public void ABarInTheBoxOfASlopingMember_IsNotInIt()
+    {
         var rafter = Rafter(4000, 3000, 80, 200);
-        var post = new Box(P(200, 30, 1000), P(210, 40, 4000)); // in the box of the rafter, far above it
-        Assert.True(post.Overlaps(rafter.Around!.Value));
-        Assert.False(LodMaterials.IsTied(rafter.Around.Value, rafter, [(false, post)]));
-        Assert.True(LodMaterials.IsTied(rafter.Around.Value, rafter, [(false, new Box(P(2000, 30, -500), P(2010, 40, 1700)))]));
+        Assert.True(rafter.Around!.Value.Contains(P(400, 40, 2000)));
+        var beside = LodBars.Follow([P(200, 40, 1500), P(800, 40, 2100)], rafter, []);
+        Assert.Equal((0.0, false), (beside.Inside, beside.Lies));
+        var along = LodBars.Follow([P(200 - 60, 40, 150 + 80), P(1800 - 60, 40, 1350 + 80)], rafter, []);
+        Assert.Equal((2000.0, true), (Math.Round(along.Inside / Mm, 3), along.Lies));
+    }
+
+    /// <summary>A flexible duct has no straight body, so no way through a wall is found for it. That must not read as "nothing goes through".</summary>
+    [Fact]
+    public void ARunThatWasNotFollowed_LeavesItsHostOpen()
+    {
+        var wall = Block(0, 0, 0, 5000, 200, 3000);
+        Assert.StartsWith("run 7 touches it or goes through it", LodOpenings.NotFollowed(wall, [Of("OST_FlexDuctCurves", 1000, -500, 2000, 1160, 700, 2160, 7L)]), StringComparison.Ordinal);
+        Assert.Null(LodOpenings.NotFollowed(wall, []));
+        Assert.Null(LodOpenings.NotFollowed(wall, [Of("OST_FlexDuctCurves", 1000, 250, 2000, 1160, 700, 2160, 7L)])); // it ends before the wall
+        var holed = new TriMesh();
+        foreach (var part in new[] { Block(0, 0, 0, 900, 200, 3000), Block(1300, 0, 0, 5000, 200, 3000), Block(900, 0, 0, 1300, 200, 1900), Block(900, 0, 2300, 1300, 200, 3000) })
+        {
+            holed.Add(part.Points, Enumerable.Range(0, part.Count).Select(part.Corners));
+        }
+
+        Assert.Null(LodOpenings.NotFollowed(holed, [Of("OST_FlexDuctCurves", 1000, -500, 2000, 1160, 700, 2160, 7L)])); // through a hole, free of its edge
+        Assert.Contains("has no surface", LodOpenings.NotFollowed(wall, [new Neighbour(8L, "OST_FlexDuctCurves", new Box(P(0, 0, 0), P(100, 100, 100)), () => new TriMesh())]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyOneBoard_CanBeTheFirst()
+    {
+        LodAnswer Of(bool isFed, bool feeds, params long[] others) => LodSupply.Circuit(isFed, feeds, false, isFed, others, out _);
+        Assert.Equal(LodAnswer.Yes, Of(isFed: false, feeds: true)); // the main board of a house
+        Assert.Equal(LodAnswer.Yes, Of(isFed: true, feeds: true, 5L)); // a sub-board on a circuit of the main one
+        Assert.Equal(LodAnswer.Unknown, Of(isFed: false, feeds: true, 5L)); // two boards, and no circuit from one to the other
+        Assert.Equal(LodAnswer.No, Of(isFed: false, feeds: false));
+        LodSupply.Circuit(false, true, false, false, [5L], out var why);
+        Assert.Contains("board 5", why, StringComparison.Ordinal);
+        LodSupply.Circuit(false, false, false, true, [], out why);
+        Assert.Equal("its circuit has no panel", why);
+        Assert.Equal(LodAnswer.Yes, LodSupply.Circuit(false, false, isSwitched: true, false, [], out _));
     }
 
     [Fact]
