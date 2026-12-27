@@ -99,7 +99,7 @@ public static class BridgeToolCatalog
                 .String("document", "Title or full path (alternative to path/title).")
                 .Boolean("activate_other", "If the target is the active document, first make another already-open document (saved to a local file) active.", defaultValue: false)
                 .String("activate_document", "With activate_other: title or path of the already-open document to make active (falls back to any other qualifying one).")
-                .Boolean("save", "Never true: documents are closed without saving. An explicit false also closes the last model with its unsaved changes.", defaultValue: false),
+                .Boolean("save", "Never true: documents are closed without saving. An explicit false also closes the last model with its unsaved changes."),
             TimeoutSeconds: 120,
             Prepare: PrepareDocClose,
             SandboxDocument: true),

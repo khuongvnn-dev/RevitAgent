@@ -132,6 +132,8 @@ public class ClosePlanTests
         var server = ScheduleCreateToolTests.RunScriptedBridge(
             pipe, 2, (tool, _) => tool == "doc_info" ? JsonSerializer.Serialize(new { title = "model", path = copy }) : """{"closed":true}""", requests);
 
+        Assert.True(sp.GetRequiredService<ToolRegistry>().TryGet("doc_close", out var close));
+        Assert.False(close!.InputSchema.GetProperty("properties").GetProperty("save").TryGetProperty("default", out _)); // a client that fills in defaults would say it for the caller
         Assert.Equal(GatewayErrorCodes.ValidationFailed, (await CloseAsync(sp, new { pid = Pid, activate_other = true, may_discard = true })).ErrorCode);
         var r = await CloseAsync(sp, new { pid = Pid, activate_other = true, save = false });
         await server.WaitAsync(Limit);
