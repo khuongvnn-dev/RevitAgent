@@ -141,6 +141,9 @@ namespace RevitAgent.Contracts.Bridge.Checks
 
         public bool IsOver => _elapsed() >= _end;
 
+        /// <summary>Seconds that this check still has.</summary>
+        public double Left => Math.Max(0, _end - _elapsed());
+
         /// <summary>Starts the next of <paramref name="left"/> checks.</summary>
         public void Next(int left)
         {

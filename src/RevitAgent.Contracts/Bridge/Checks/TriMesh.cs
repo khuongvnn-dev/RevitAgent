@@ -125,7 +125,8 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// The smallest distance and the point where it is; 0 when the surfaces cut or one body is inside the other; null when they are
         /// farther apart than <paramref name="reach"/>.
         /// </summary>
-        public static (double Distance, P3 At)? Between(TriMesh first, TriMesh second, double reach)
+        /// <param name="firstIsOpen">The first is only a part of a surface, so nothing can be told to be inside it.</param>
+        public static (double Distance, P3 At)? Between(TriMesh first, TriMesh second, double reach, bool firstIsOpen = false)
         {
             (double Distance, P3 At)? best = null;
             BoxPairs.Between(first.Boxes(), second.Boxes(), reach, (i, j) =>
@@ -147,7 +148,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
                     return (0, p);
                 }
 
-                if (first.Around!.Value.Contains(q) && first.Contains(q))
+                if (!firstIsOpen && first.Around!.Value.Contains(q) && first.Contains(q))
                 {
                     return (0, q);
                 }

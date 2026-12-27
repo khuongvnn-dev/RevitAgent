@@ -102,7 +102,7 @@ Every check answers with `result`: `problems`, `clean`, `nothing to check` or `i
 | `hosts_levels` | No level or host, far from the level, walls that do not reach the constraint they name, doors and windows outside their wall, rooms not placed or not enclosed. `outer_side_inside`: a wall with Function Exterior whose sides differ has its outer side (`outer_side`) on the closed side of the plan and not on the open one (`outside`); `flip_facing` turns it. Judged are only straight walls with the unbounded side of the plan on one hand and a closed face on the other, in every storey that they are cut in (1200 mm above its level; openings up to 300 mm count as closed; when the storey has rooms, there must be one behind the wall). `summary.outer_sides` counts the judged walls and those that are not, with the reason: a courtyard or a room on both sides, a wall that encloses nothing, a parapet, another wall within 1000 mm outside, a type with another Function (a lining turns its board to the room). `inside_out_but_same_layers` counts walls on which nobody can see it. A note names walls that only lack a room behind them. The balusters that Revit keeps for its railing types (no level, no host, nothing to see) are no elements of the building: every check leaves them out and counts them in `scope.left_out`. Runs and their fittings far from their level are no problem: one listed entry per level (`runs_far_from_level`). Heights of families are those of their visible solids, not of the bounding box, which also holds invisible lines and flow arrows. Runs, landings and supports of a stair, rails, curtain panels, mullions and other parts belong where their whole does; a fitting or accessory without a level has the one of the nearest run it is connected to. `structure_in_outer_face`: the end of a beam lies in the outer face of an outer wall (`by` 0) or comes out of it, with `wall`, `side`, `end` and `at`. Judged are only straight, about level members (up to 10 degrees) that come from inside and run towards the wall, by their measured body: no rafters, no columns, no slabs, no edge beam along the wall. An end more than 100 mm outside is told only when nothing rests on it or stands at it (a purlin under the verge, a balcony beam), and none that a wall within 300 mm or a slab outside hides. A concrete beam that ends flush in a wall of bare concrete is not judged: there that is right. In brick, timber or generic walls, and of steel or timber beams, it is told. `beam_ends_not_judged` counts the others with the reason. |
 | `rules` | `rules` = `[{category, filters, parameter, op, value, unit, name}]`: per rule passed, failed, not checked, and the failing elements with their value. Without `unit` numbers are in the project's unit. The number decides, never the rounded text: 374.5 is not 375. |
 | `design` | `items` = the list of `model_create_elements`: what is missing, of another kind, different, or extra beside that list. Details below. |
-| `lod` | A grade for every element by the table below; equal results of one family are one finding. Families for which no rule of 350 exists are named once in `no_rule_for_350`. |
+| `lod` | A grade for every element by the table below; equal results of one family are one finding. `where` names the first places of a finding ("1234 ends_bear: end: 5678 (OST_Walls) is 12 mm away at (x, y, z)"), `not_measured` the rules without an answer, `seconds_by_rule` what each measured rule cost. Families for which no rule of 350 exists are named once in `no_rule_for_350`; kinds that have no 350 here are counted in `no_350_defined`. |
 
 `against` takes categories (also in links) and ids of this model. With ids alone only these elements are looked at. An id that does not exist is `NOT_FOUND`; one without a body is in `not_checked`.
 
@@ -122,7 +122,15 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 - An end that Revit joined to another wall may lie inside that wall. A type that the model does not have, and a level that only the list has, are differences and not errors, so the list can be checked before the build. A hole of a floor or ceiling that touches the outline from inside counts as a notch: the outline without it is compared (a new floor needs the notch in `points`). A level that neither has is an error, as in `model_create_elements`.
 - With `lod` in the same call an element that differs from its item gets no 300 (`as_designed`; a difference of the constraint alone takes nothing away), one that was compared only in part keeps its grade and is told in `not_checked`, and `lod` says how many elements were compared.
 
-**Grading table.** This is the tool's own rule set, not a certificate, and it does not replace the LOD specification of a contract. An element has 300 when no rule of 300 fails, and 350 when besides that at least one rule of 350 is met and none fails. What could not be measured holds the grade back. Kinds without a rule of 350 (furniture) stay at 300.
+**Grading table.** This is the tool's own rule set, not a certificate, and it does not replace the LOD specification of a contract. An element has 300 when no rule of 300 fails, and 350 when besides that at least one rule of 350 is met and none fails. What could not be measured holds the grade back.
+
+The rules of 350 follow the fundamental definition of LOD 350 (300 plus the interfaces with adjacent or dependent elements) and the inclusions of the BIMForum LOD Specification 2024, part I, for each kind. They measure the solids: "touches" means a gap of at most 3 mm (a steel member 28.4 mm, the usual cutback that its connection fills), in the model and its loaded links. What to know about them:
+
+- **Each kind is asked only its own rules**, and a rule that is asked must be answered: one without an answer (`not_measured`: no solid, no room in the model, a material nobody can tell, no time left) keeps the element at 300. No rule may use more than 40 % of the time of the check; the elements after that are in `not_checked`.
+- **Concrete**: the specification puts dowels and embeds at 350 and all other reinforcement at 400. `dowels` asks for one bar that crosses into a neighbour; a cage that stays inside the member is no proof. Slabs, walls and foundations under floors are not asked for reinforcement, so a 350 says nothing about it.
+- **Not looked at**: anchor bolts, embeds, joints, chamfers, stiffeners, seismic bracing, clear zones for access, and the hangers that a pipe or duct needs. `suspension` of a ceiling is no until its framing or hangers are modelled.
+- **Furniture and casework**: the specification stops at 300 for them; the rules here are the fundamental definition only.
+- **`no_350_defined`** `{elements, categories}`: planting, entourage (people, cars), topography, parking, roads, masses and loose generic models. They stay at 300 and never pass. For plants the specification asks for clear zones and stakes, which nothing here measures.
 
 | Rule | LOD | Says no when |
 |---|---|---|
@@ -130,7 +138,7 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 | `category` | 300 | it is such a solid in Generic Models |
 | `real_type` | 300 | the family or type is a placeholder or named generic, default, dummy, temporary, tbd |
 | `layers` | 300 | a layer has no thickness and is no membrane |
-| `material` | 300 | it has no material, or a layer without one (runs, fittings and equipment are not asked) |
+| `material` | 300 | it has no material, or a layer without one. Not asked: runs, fittings and equipment, and render content (RPC trees, people, cars), which has no solid and carries its look in its own file |
 | `size_in_table` | 300 | the size of a run is not in its segment or size list |
 | `level` | 300 | it has neither level nor host, is no part of something that has (a stair, a railing, a curtain wall), and is not connected to a run that has a level |
 | `as_designed` | 300 | it differs from its item of the design (only with `design` in the same call; an element without an item is not asked) |
@@ -138,6 +146,26 @@ An element that Revit cannot read or mesh ("Faceting failed") does not end a che
 | `joints` | 350 | a joint does not agree in shape, size, position or direction |
 | `in_wall` | 350 | a door or window has no wall or is not inside it |
 | `reaches_top` | 350 | a wall is not tied to a level or roof at its top, or does not reach it |
+| `ends_bear` | 350 | an end of a beam, rafter or purlin touches nothing that holds it. What only lies on top does not hold it; an end past its support (eaves) is held by what is under the outer third |
+| `stands_on` | 350 | the foot of a column touches nothing that goes on below it |
+| `carries` | 350 | the upper half of a column or foundation touches nothing that it carries |
+| `carried` | 350 | a floor or roof touches no wall, beam, column, foundation, slab or ground that begins lower |
+| `suspension` | 350 | a ceiling touches no framing, hanger, slab or roof above it (the walls around it do not count) |
+| `openings` | 350 | a run goes through the wall, floor, roof, ceiling or beam without an opening or sleeve, or does not fit it; or a stair goes up into the slab |
+| `dowels` | 350 | a concrete beam, column or foundation has no bar that ties it to a neighbour |
+| `steel_connections` | 350 | a steel beam or column has no structural connection |
+| `stair_ends` | 350 | a stair does not touch a floor at its foot, or none at its head that is at most a riser higher |
+| `stair_opening` | 350 | a slab, roof or ceiling is less than 1800 mm above a tread |
+| `stair_railing` | 350 | a side of a run more than 500 mm above the foot has neither a wall within 150 mm nor a railing within 300 mm (landings are not looked at) |
+| `holds_run` | 350 | a hanger (known by its name) touches no pipe, duct, tray or conduit |
+| `hangs_on` | 350 | a hanger touches no slab, roof, beam, wall or column |
+| `sleeve_fits` | 350 | a sleeve (known by its name) stands around no run inside a host, is too small, or ends more than 10 mm inside the host |
+| `supported` | 350 | a fixture, equipment, railing, piece of furniture or hosted generic model touches nothing that holds it, or furniture stops up to 100 mm above the floor |
+| `service_connector` | 350 | a fixture or equipment has no connector at all |
+| `circuit` | 350 | a fixture or equipment with an electrical connector is on no circuit with a panel (a panel: feeds none and is on none; a switch: is in no switch system) |
+| `in_room` | 350 | furniture, casework or special equipment under a slab or roof is in no room |
+| `clash_free` | 350 | furniture, casework or special equipment reaches more than 10 mm into a building element, door, window, other furniture or equipment |
+| `bar_in_host` | 350 | a rebar has no host or does not lie in it |
 | `requirements` | 350 | it does not meet a rule given in `rules` (meeting one proves nothing by itself) |
 
 ## `notify_*`

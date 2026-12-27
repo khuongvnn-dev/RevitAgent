@@ -1,0 +1,535 @@
+namespace RevitAgent.Bridge.Tools.Checks
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using Autodesk.Revit.DB;
+    using Autodesk.Revit.DB.Architecture;
+    using Autodesk.Revit.DB.Electrical;
+    using Autodesk.Revit.DB.Structure;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitException = Autodesk.Revit.Exceptions.ApplicationException;
+
+    /// <summary>
+    /// Measures the answers to <see cref="LodQuestions"/> for the elements of one check. What is slow (the ways of runs through hosts, stairs) is
+    /// read once, when the first element asks for it; every rule has its own share of the time (<see cref="RuleClock"/>).
+    /// </summary>
+    internal sealed class LodMeasures
+    {
+        private const double Into = 10 / 304.8;
+
+        private static readonly HashSet<string> Holding = new HashSet<string>
+        {
+            "OST_Walls", "OST_Floors", "OST_Roofs", "OST_Ceilings", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFraming", "OST_StructuralTruss", "OST_StructuralFoundation", "OST_Stairs", "OST_Ramps",
+            "OST_Topography", "OST_Toposolid", "OST_BuildingPad", "OST_Hardscape", "OST_Roads",
+        };
+
+        private static readonly HashSet<string> Structure = new HashSet<string>
+        {
+            "OST_Walls", "OST_Floors", "OST_Roofs", "OST_StructuralColumns", "OST_Columns", "OST_StructuralFraming", "OST_StructuralTruss", "OST_StructuralFoundation", "OST_Stairs", "OST_StructConnections",
+        };
+
+        private static readonly HashSet<string> Slabs = new HashSet<string> { "OST_Floors", "OST_Roofs", "OST_Ceilings" };
+        private static readonly HashSet<string> Rails = new HashSet<string> { "OST_StairsRailing", "OST_RailingTopRail", "OST_RailingHandRail" };
+        private static readonly HashSet<string> Standing = new HashSet<string> { "OST_Furniture", "OST_FurnitureSystems", "OST_Casework", "OST_SpecialityEquipment", "OST_FoodServiceEquipment", "OST_MedicalEquipment", "OST_Site" };
+
+        private readonly CheckRun _run;
+        private readonly CheckResult _result;
+        private readonly LodNeighbours _near;
+        private readonly ModelSource _own;
+        private readonly Dictionary<ElementId, StairFacts?> _stairs = new Dictionary<ElementId, StairFacts?>();
+        private Passes? _passes;
+        private Dictionary<long, double>? _stairsThrough;
+        private List<(ElementId Host, Box Box)>? _bars;
+        private (HashSet<ElementId> Named, List<Box> Boxes)? _connections;
+        private bool? _hasRooms;
+
+        public LodMeasures(CheckRun run, CheckResult result)
+        {
+            (_run, _result, _own, _near) = (run, result, run.Sources[0], new LodNeighbours(run));
+            Clock = new RuleClock(run.Clock);
+        }
+
+        public RuleClock Clock { get; }
+
+        /// <summary>Fills the answers of the element, and says where one is no.</summary>
+        /// <param name="why">Rule and place, only for what fails.</param>
+        public void Fill(Element e, string? category, LodFacts facts, List<string> why)
+        {
+            var hasEnds = MepReader.IsMep(e, _own);
+            var asked = LodQuestions.Of(category, facts.Family, facts.Type, hasEnds, (e as FamilyInstance)?.Host != null);
+            facts.Has350Undefined = LodQuestions.IsUndefined(category, asked);
+            if (asked.Count == 0)
+            {
+                return;
+            }
+
+            var id = Ids.Of(e.Id);
+            var subject = new Subject(this, e, category!);
+            foreach (var rule in asked)
+            {
+                LodAnswer? answer = null;
+                if (!_result.Try<RevitException>("measuring " + rule, id, () => answer = Clock.Measure(rule, () => Ask(rule, subject))))
+                {
+                    answer = LodAnswer.Unknown;
+                }
+                else if (answer == null)
+                {
+                    _result.NotChecked("no time was left for the rule " + rule + ": narrow the scope (categories, level, ids) or raise max_seconds", id);
+                }
+
+                facts.Measured[rule] = answer ?? LodAnswer.Unknown;
+                if (answer == LodAnswer.No && subject.Why.Length > 0)
+                {
+                    why.Add(id + " " + rule + ": " + subject.Why);
+                }
+
+                subject.Why = string.Empty;
+            }
+        }
+
+        private LodAnswer Ask(string rule, Subject s)
+        {
+            switch (rule)
+            {
+                case LodQuestions.EndsBear:
+                    return EndsBear(s);
+                case LodQuestions.StandsOn:
+                    return s.Tell("foot", LodBearing.StandsOn(s.Mesh, s.Near, s.Touch), s.Touch);
+                case LodQuestions.Carries:
+                    return s.Tell("top", LodBearing.Carries(s.Mesh, s.Near, s.Touch), s.Touch);
+                case LodQuestions.Carried:
+                    return s.Tell("underside", LodBearing.CarriedBy(s.Mesh, s.Element is RoofBase, s.Near), Contacts.Touch);
+                case LodQuestions.Suspension:
+                    return s.Tell("top", LodBearing.HungFrom(s.Mesh, s.Near, _near.IsHanger), Contacts.Touch);
+                case LodQuestions.Openings:
+                    return Openings(s);
+                case LodQuestions.Dowels:
+                    return s.Material == null ? LodAnswer.Unknown : s.Material != LodMaterials.Concrete ? LodAnswer.NotForThis
+                        : LodMaterials.IsTied(s.Box, Bars.Select(b => (b.Host == s.Element.Id, b.Box))) ? LodAnswer.Yes : LodAnswer.No;
+                case LodQuestions.SteelConnections:
+                    return s.Material == null ? LodAnswer.Unknown : s.Material != LodMaterials.Steel ? LodAnswer.NotForThis
+                        : Connections.Named.Contains(s.Element.Id) || Connections.Boxes.Any(b => b.Overlaps(s.Box.Grown(Contacts.Touch))) ? LodAnswer.Yes : LodAnswer.No;
+                case LodQuestions.StairEnds:
+                case LodQuestions.StairOpening:
+                case LodQuestions.StairRailing:
+                    return Stair(rule, s);
+                case LodQuestions.HoldsRun:
+                    return s.Tell("run", Contacts.Nearest(s.Mesh, _near.RunsNear(s.Element, s.Box)), Contacts.Touch);
+                case LodQuestions.HangsOn:
+                    return s.Tell("structure", Contacts.Nearest(s.Mesh, s.Near.Where(n => Structure.Contains(n.Category))), Contacts.Touch);
+                case LodQuestions.SleeveFits:
+                    return SleeveFits(s);
+                case LodQuestions.Supported:
+                    return Supported(s);
+                case LodQuestions.ServiceConnector:
+                    return MepReader.IsMep(s.Element) || Electrical(s.Element).Count > 0 ? LodAnswer.Yes : LodAnswer.No;
+                case LodQuestions.Circuit:
+                    return Circuit(s);
+                case LodQuestions.InRoom:
+                    return InRoom(s);
+                case LodQuestions.ClashFree:
+                    return ClashFree(s);
+                case LodQuestions.BarInHost:
+                    return _run.Belonging.WholeOf(s.Element) is { } host && _own.BoxOf(host) is { } around && around.Overlaps(s.Box) ? LodAnswer.Yes : LodAnswer.No;
+                default:
+                    return LodAnswer.Unknown;
+            }
+        }
+
+        private static LodAnswer Both(LodAnswer a, LodAnswer b) =>
+            a == LodAnswer.No || b == LodAnswer.No ? LodAnswer.No : a == LodAnswer.Unknown || b == LodAnswer.Unknown ? LodAnswer.Unknown : a == LodAnswer.Yes ? a : b;
+
+        private static LodAnswer EndsBear(Subject s)
+        {
+            if (!(s.Element.Location is LocationCurve { Curve: { IsBound: true } line }) || s.Mesh.Count == 0)
+            {
+                return LodAnswer.Unknown;
+            }
+
+            var (start, end) = LodBearing.Ends(s.Mesh, s.Source.Point(line.GetEndPoint(0)), s.Source.Point(line.GetEndPoint(1)), s.Near, s.Touch);
+            return Both(s.Tell("start", start, s.Touch), s.Tell("end", end, s.Touch));
+        }
+
+        /// <summary>The runs of the whole model through this host, and the stairs.</summary>
+        private LodAnswer Openings(Subject s)
+        {
+            var id = Ids.Of(s.Element.Id);
+            var passes = Through;
+            if (StairsThrough.TryGetValue(id, out var free))
+            {
+                s.Why = "a stair goes up through it with only " + _run.Unit.Text(free) + " above a tread";
+                return LodAnswer.No;
+            }
+
+            if (passes.Blocked.TryGetValue(id, out var run))
+            {
+                s.Why = run;
+                return LodAnswer.No;
+            }
+
+            return passes.IsLate || passes.Told.IsNotChecked(id) ? LodAnswer.Unknown : passes.Open.Contains(id) ? LodAnswer.Yes : LodAnswer.NotForThis;
+        }
+
+        private LodAnswer SleeveFits(Subject s)
+        {
+            if (Through.Sleeves.TryGetValue(Ids.Of(s.Element.Id), out var why))
+            {
+                s.Why = why;
+                return why.Length == 0 ? LodAnswer.Yes : LodAnswer.No;
+            }
+
+            return Through.IsLate || s.Mesh.Count == 0 || s.Mesh.IsPartial ? LodAnswer.Unknown : LodAnswer.No;
+        }
+
+        private Passes Through => _passes ??= ReadPasses();
+
+        private Passes ReadPasses()
+        {
+            var told = new CheckResult(CheckVocabulary.Penetrations);
+            var passes = new Passes(told);
+            var hosts = PenetrationCheck.UsualHosts();
+            hosts.Add(new ElementId(BuiltInCategory.OST_Ceilings));
+            var clock = new CheckClock(Clock.Left(LodQuestions.Openings));
+            foreach (var place in PenetrationCheck.Places(_run, told, hosts, _run.MepElements, clock).Where(p => p.Lying == null))
+            {
+                var problem = place.Opening == "none" ? place.Passing.Through ? "run " + place.Passing.Runs[0] + " goes through the material" : null
+                    : place.Clearance is { } free && free < -Penetrations.Grazes ? "run " + place.Passing.Runs[0] + " is " + _run.Unit.Text(-free) + " too big for its opening" : string.Empty;
+                if (place.HostSource.Link == null && place.Opening != "door_or_window" && problem != null)
+                {
+                    var host = Ids.Of(place.Host.Id);
+                    if (problem.Length > 0)
+                    {
+                        passes.Blocked[host] = problem;
+                    }
+                    else
+                    {
+                        passes.Open.Add(host);
+                    }
+                }
+
+                if (place is { Sleeve: { } sleeve, SleeveBody: { } body } && place.SleeveSource?.Link == null)
+                {
+                    if (passes.Sleeves.TryGetValue(Ids.Of(body.Id), out var known) && known.Length == 0)
+                    {
+                        continue; // it is right in another host
+                    }
+
+                    passes.Sleeves[Ids.Of(body.Id)] = !sleeve.Encloses ? "it lies on the axis of run " + place.Passing.Runs[0] + " and not around it"
+                        : !string.IsNullOrEmpty(problem) ? problem!
+                        : sleeve.Missing > PenetrationCheck.ShortSleeve ? "it is " + _run.Unit.Text(sleeve.Missing) + " shorter than the way through " + place.HostSource.IdOf(place.Host) : string.Empty;
+                }
+            }
+
+            passes.IsLate = told.Stopped;
+            return passes;
+        }
+
+        /// <summary>The slabs that a stair goes up into, with the smallest free height above its treads.</summary>
+        private Dictionary<long, double> StairsThrough
+        {
+            get
+            {
+                if (_stairsThrough == null)
+                {
+                    _stairsThrough = new Dictionary<long, double>();
+                    foreach (var stairs in new FilteredElementCollector(_run.Doc).OfClass(typeof(Stairs)).Cast<Stairs>().Where(ModelSource.IsBuilt))
+                    {
+                        foreach (var (slab, free, _) in StairOf(stairs)?.Blocking ?? new List<(Neighbour Slab, double Free, P3 At)>())
+                        {
+                            if (_near.Of(slab) is { Source: { Link: null } } own)
+                            {
+                                _stairsThrough[Ids.Of(own.Element.Id)] = free;
+                            }
+                        }
+                    }
+                }
+
+                return _stairsThrough;
+            }
+        }
+
+        private LodAnswer Stair(string rule, Subject s)
+        {
+            var stairs = s.Element as Stairs ?? _run.Belonging.WholeOf(s.Element) as Stairs;
+            if (stairs == null || !(StairOf(stairs) is { } facts))
+            {
+                return LodAnswer.Unknown; // one drawn as a sketch before 2013, or a family
+            }
+
+            switch (rule)
+            {
+                case LodQuestions.StairEnds:
+                    return Both(s.Tell("foot", facts.Ends.Foot, Contacts.Touch), s.Tell("head", facts.Ends.Head, Contacts.Touch));
+                case LodQuestions.StairOpening:
+                    if (facts.Blocking.Count > 0)
+                    {
+                        var (slab, free, at) = facts.Blocking[0];
+                        s.Why = slab.Id + " (" + slab.Category + ") is only " + _run.Unit.Text(free) + " above the tread at " + s.Text(at);
+                    }
+
+                    return facts.Blocking.Count > 0 ? LodAnswer.No : facts.IsClear ? LodAnswer.Yes : LodAnswer.Unknown;
+                default:
+                    s.Why = facts.Railing == LodAnswer.No ? "open at " + s.Text(facts.OpenAt) : string.Empty;
+                    return facts.Railing;
+            }
+        }
+
+        private StairFacts? StairOf(Stairs stairs)
+        {
+            if (!_stairs.TryGetValue(stairs.Id, out var facts))
+            {
+                _stairs[stairs.Id] = facts = ReadStair(stairs);
+            }
+
+            return facts;
+        }
+
+        private StairFacts? ReadStair(Stairs stairs)
+        {
+            var runs = stairs.GetStairsRuns().Select(_run.Doc.GetElement).OfType<StairsRun>().Select(r => (Run: r, Mesh: LodNeighbours.MeshOf(_own, r))).ToList();
+            var whole = LodNeighbours.Together(runs.Select(r => r.Mesh).Concat(stairs.GetStairsLandings().Select(_run.Doc.GetElement).Where(l => l != null).Select(l => LodNeighbours.MeshOf(_own, l))));
+            if (runs.Count == 0 || !(whole.Around is { } box))
+            {
+                return null;
+            }
+
+            var near = _near.Near(stairs, new Box(box.Min, box.Max + new P3(0, 0, LodStairs.Head)));
+            var facts = new StairFacts { Ends = LodStairs.Ends(whole, stairs.ActualRiserHeight, near), IsClear = true };
+            var slabs = near.Where(n => Slabs.Contains(n.Category)).ToList();
+            var (walls, rails) = (near.Where(n => n.Category == "OST_Walls").ToList(), near.Where(n => Rails.Contains(n.Category)).ToList());
+            foreach (var (run, mesh) in runs)
+            {
+                var path = run.GetStairsPath().SelectMany(c => c.Tessellate()).Select(_own.Point).ToList();
+                facts.IsClear &= path.Count > 1 && mesh.Count > 0;
+                if (path.Count > 1)
+                {
+                    facts.Blocking.AddRange(LodStairs.Blocking(mesh, path, slabs));
+                    var side = LodStairs.Railing(mesh, path, run.ActualRunWidth, box.Min.Z, walls, rails, out var at);
+                    if (side == LodAnswer.No && facts.Railing != LodAnswer.No)
+                    {
+                        facts.OpenAt = at;
+                    }
+
+                    facts.Railing = Both(facts.Railing, side);
+                }
+            }
+
+            return facts;
+        }
+
+        private LodAnswer Supported(Subject s)
+        {
+            if (s.Category is "OST_DuctTerminal" or "OST_Sprinklers" && MepReader.Ends(s.Element).Any(c => c.IsConnected))
+            {
+                return LodAnswer.Yes; // a grille and a sprinkler are held by their duct or pipe
+            }
+
+            var host = (s.Element as FamilyInstance)?.Host?.Id;
+            if (s.Element is FamilyInstance && Standing.Contains(s.Category))
+            {
+                return s.Tell("support", LodBearing.StandsOrHangs(s.Mesh, s.Near.Where(n => Holding.Contains(n.Category) || Standing.Contains(n.Category)).ToList()), Contacts.Touch);
+            }
+
+            return s.Tell("support", Contacts.Nearest(s.Mesh, s.Near.Where(n => Holding.Contains(n.Category) || Standing.Contains(n.Category) || _near.Of(n).Element.Id == host || _near.IsHanger(n))), Contacts.Touch);
+        }
+
+        private static List<Connector> Electrical(Element e) =>
+            (e as FamilyInstance)?.MEPModel?.ConnectorManager?.Connectors.Cast<Connector>().Where(c => c.Domain == Domain.DomainElectrical).ToList() ?? new List<Connector>();
+
+        /// <summary>On a circuit that a panel feeds. A panel itself may be the first one: then it has to feed circuits. A switch counts as connected by its switch system.</summary>
+        private static LodAnswer Circuit(Subject s)
+        {
+            var connectors = Electrical(s.Element);
+            if (connectors.Count == 0)
+            {
+                return LodAnswer.NotForThis;
+            }
+
+            var model = ((FamilyInstance)s.Element).MEPModel;
+            var systems = model.GetElectricalSystems()?.ToList() ?? new List<ElectricalSystem>();
+            var isFed = systems.Any(c => c.BaseEquipment != null);
+            var feeds = model.GetAssignedElectricalSystems()?.Count > 0;
+            var isSwitched = s.Category == "OST_LightingDevices" && connectors.Any(c => c.MEPSystem != null);
+            s.Why = systems.Count > 0 ? "its circuit has no panel" : string.Empty;
+            return isFed || feeds || isSwitched ? LodAnswer.Yes : LodAnswer.No;
+        }
+
+        private LodAnswer InRoom(Subject s)
+        {
+            var middle = s.Box.Middle;
+            var isSheltered = s.Under(middle).Any(n => Slabs.Contains(n.Category));
+            if (!isSheltered)
+            {
+                return LodAnswer.NotForThis; // outdoors there is no room to be in
+            }
+
+            _hasRooms ??= new FilteredElementCollector(_run.Doc).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>().Any(r => r.Area > 0);
+            if (_hasRooms == false)
+            {
+                return LodAnswer.Unknown;
+            }
+
+            var room = (s.Element as FamilyInstance)?.Room ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, s.Box.Min.Z + 0.5)) ?? _run.Doc.GetRoomAtPoint(new XYZ(middle.X, middle.Y, middle.Z));
+            return room != null ? LodAnswer.Yes : LodAnswer.No;
+        }
+
+        private LodAnswer ClashFree(Subject s)
+        {
+            var unclear = false;
+            var size = s.Box.Max - s.Box.Min;
+            var deep = Math.Min(Into, Math.Min(size.X, Math.Min(size.Y, size.Z)) / 2); // a mirror can be wholly inside a wall and not reach 10 mm into it
+            foreach (var n in s.Near.Where(n => n.Box.Overlaps(s.Box.Grown(-deep)) && !_near.IsHanger(n) && !(n.Category is "OST_PipeAccessory" or "OST_DuctAccessory" or "OST_Site")))
+            {
+                var (source, other) = _near.Of(n);
+                var depth = ClashCheck.Depth(_run, _own, s.Element, source, other);
+                unclear |= depth == null;
+                if (depth > deep)
+                {
+                    s.Why = "it reaches " + _run.Unit.Text(depth.Value) + " into " + n.Id + " (" + n.Category + ")";
+                    return LodAnswer.No;
+                }
+            }
+
+            return unclear ? LodAnswer.Unknown : LodAnswer.Yes;
+        }
+
+        private List<(ElementId Host, Box Box)> Bars => _bars ??= new FilteredElementCollector(_run.Doc)
+            .WherePasses(new LogicalOrFilter(new List<ElementFilter> { new ElementClassFilter(typeof(Rebar)), new ElementClassFilter(typeof(RebarInSystem)), new ElementClassFilter(typeof(RebarContainer)) }))
+            .Where(ModelSource.IsBuilt).Select(b => (Host: _run.Belonging.WholeOf(b)?.Id ?? ElementId.InvalidElementId, Box: _own.BoxOf(b))).Where(b => b.Box != null).Select(b => (b.Host, b.Box!.Value)).ToList();
+
+        private (HashSet<ElementId> Named, List<Box> Boxes) Connections
+        {
+            get
+            {
+                if (_connections == null)
+                {
+                    var all = new FilteredElementCollector(_run.Doc).OfCategory(BuiltInCategory.OST_StructConnections).WhereElementIsNotElementType().Where(ModelSource.IsBuilt).ToList();
+                    _connections = (new HashSet<ElementId>(all.OfType<StructuralConnectionHandler>().SelectMany(c => c.GetConnectedElementIds())),
+                        all.Where(c => !(c is StructuralConnectionHandler)).Select(_own.BoxOf).Where(b => b != null).Select(b => b!.Value).ToList());
+                }
+
+                return _connections.Value;
+            }
+        }
+
+        /// <summary>What runs do to hosts and sleeves; an empty text means that nothing is wrong.</summary>
+        private sealed class Passes
+        {
+            public Passes(CheckResult told) => Told = told;
+
+            public CheckResult Told { get; }
+
+            public bool IsLate { get; set; }
+
+            public Dictionary<long, string> Blocked { get; } = new Dictionary<long, string>();
+
+            public HashSet<long> Open { get; } = new HashSet<long>();
+
+            public Dictionary<long, string> Sleeves { get; } = new Dictionary<long, string>();
+        }
+
+        private sealed class StairFacts
+        {
+            public (Contact Foot, Contact Head) Ends { get; set; }
+
+            public List<(Neighbour Slab, double Free, P3 At)> Blocking { get; } = new List<(Neighbour Slab, double Free, P3 At)>();
+
+            /// <summary>Every run was looked at.</summary>
+            public bool IsClear { get; set; }
+
+            public LodAnswer Railing { get; set; }
+
+            public P3 OpenAt { get; set; }
+        }
+
+        /// <summary>One element with what the rules need of it, read when the first rule asks.</summary>
+        private sealed class Subject
+        {
+            private readonly LodMeasures _all;
+            private TriMesh? _mesh;
+            private Box? _box;
+            private List<Neighbour>? _near;
+            private (bool Known, string? Is) _material;
+
+            public Subject(LodMeasures all, Element e, string category) => (_all, Element, Category) = (all, e, category);
+
+            public Element Element { get; }
+
+            public string Category { get; }
+
+            public ModelSource Source => _all._own;
+
+            /// <summary>Why the last answer is no.</summary>
+            public string Why { get; set; } = string.Empty;
+
+            public TriMesh Mesh => _mesh ??= LodNeighbours.MeshOf(Source, Element);
+
+            /// <summary>Around its body; around its box when it has no solid.</summary>
+            public Box Box => _box ??= (Element is FamilyInstance ? Mesh.Around : null) ?? Source.BoxOf(Element) ?? new Box(default, default);
+
+            public List<Neighbour> Near => _near ??= _all._near.Near(Element, Box);
+
+            /// <summary>What its nearest neighbour may be away and still touch it.</summary>
+            public double Touch => Material == LodMaterials.Steel ? Contacts.SteelTouch : Contacts.Touch;
+
+            public string? Material
+            {
+                get
+                {
+                    if (!_material.Known)
+                    {
+                        _material = (true, MaterialOf(Element));
+                    }
+
+                    return _material.Is;
+                }
+            }
+
+            /// <summary>Everything above a point.</summary>
+            public IEnumerable<Neighbour> Under(P3 p) => _all._near.Near(Element, new Box(p, new P3(p.X, p.Y, p.Z + 1000)), 0);
+
+            public string Text(P3 p) => "(" + string.Join(", ", _all._run.Unit.Point(p).Select(Contracts.Bridge.Wire.WireValues.AsString)) + ")";
+
+            /// <summary>The answer of a contact; when it is no, how far the nearest one is.</summary>
+            public LodAnswer Tell(string where, Contact contact, double touch)
+            {
+                if (Mesh.Count == 0)
+                {
+                    return LodAnswer.Unknown;
+                }
+
+                var answer = contact.Answer(touch);
+                if (answer == LodAnswer.No)
+                {
+                    Why += (Why.Length > 0 ? "; " : string.Empty) + where + (contact.By == null
+                        ? ": nothing within " + _all._run.Unit.Text(Contacts.Look)
+                        : ": " + contact.By.Id + " (" + contact.By.Category + ") is " + _all._run.Unit.Text(contact.Gap) + " away at " + Text(contact.At));
+                }
+
+                return answer;
+            }
+
+            private static string? MaterialOf(Element e)
+            {
+                var member = e as FamilyInstance;
+                var type = e.Document.GetElement(e.GetTypeId());
+                ElementId Named(Element? of) => of?.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM)?.AsElementId() ?? ElementId.InvalidElementId;
+                var id = new[] { member?.StructuralMaterialId ?? ElementId.InvalidElementId, Named(e), Named(type) }.FirstOrDefault(m => m != ElementId.InvalidElementId) ?? ElementId.InvalidElementId;
+                if (id == ElementId.InvalidElementId && (type as HostObjAttributes)?.GetCompoundStructure() is { StructuralMaterialIndex: >= 0 } layers)
+                {
+                    id = layers.GetMaterialId(layers.StructuralMaterialIndex);
+                }
+
+                if (id == ElementId.InvalidElementId && e.GetMaterialIds(false) is { Count: 1 } only)
+                {
+                    id = only.First();
+                }
+
+                var material = e.Document.GetElement(id) as Material;
+                var asset = (e.Document.GetElement(material?.StructuralAssetId ?? ElementId.InvalidElementId) as PropertySetElement)?.GetStructuralAsset()?.StructuralAssetClass.ToString();
+                return LodMaterials.Of(material == null ? null : OuterFaceCheck.IsConcrete(e.Document, id), material?.MaterialClass, asset, member?.StructuralMaterialType.ToString());
+            }
+        }
+    }
+}
