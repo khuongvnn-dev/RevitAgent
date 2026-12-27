@@ -231,6 +231,128 @@ public class OpeningPlanTests
         Assert.Equal("the hole measures 200 x 200 mm, asked diameter 200 mm", Check(Asked(200, 200, true), (100, 50, 200, 200, false)));
     }
 
+    // ---- round holes of every size ----
+
+    /// <summary>
+    /// A plate whose hole has two bent edges, as Revit makes a circle: <paramref name="pieces"/> of them drawn per half, and the true curve behind them.
+    /// Cut along <paramref name="cut"/>, so in a slope the edge is an ellipse.
+    /// </summary>
+    private static List<HostFace> Bent(P3 normal, HostFrame cut, P3 center, double width, double height, int pieces)
+    {
+        HostFace Face(double side)
+        {
+            var (u, v) = (normal.AnySquare(), normal.Cross(normal.AnySquare()));
+            var middle = normal * (side * 100 * Mm);
+            P3 OnFace(P3 p) => p + (cut.Cut * ((middle - p).Dot(normal) / cut.Cut.Dot(normal)));
+            P3 At(double angle) => OnFace(center + (cut.U * (width * Mm / 2 * Math.Cos(angle))) + (cut.V * (height * Mm / 2 * Math.Sin(angle))));
+            IEnumerable<P3> Half(double from) =>
+                EdgePoints.Of([.. Enumerable.Range(0, pieces + 1).Select(i => At(from + (Math.PI * i / pieces)))], Math.PI, part => At(from + (Math.PI * part)));
+            P3 Corner(double x, double y) => middle + (u * (x * Mm)) + (v * (y * Mm));
+            return HostFace.Flat(middle, normal * side, [new[] { Corner(-5000, -4000), Corner(5000, -4000), Corner(5000, 4000), Corner(-5000, 4000) }, [.. Half(0), .. Half(Math.PI)]]);
+        }
+
+        return [Face(-1), Face(1)];
+    }
+
+    /// <summary>Few pieces, and those that keep a chord within 1.6 mm of the arc, about what Revit does.</summary>
+    private static IEnumerable<int> PiecesOfHalf(double diameter) => [2, 3, 4, (int)Math.Ceiling(Math.PI / (2 * Math.Acos(1 - (1.6 / (diameter / 2)))))];
+
+    /// <summary>A wall, a floor or ceiling, and a roof of 40 degrees cut plumb and square to it.</summary>
+    private static IEnumerable<(P3 Normal, HostFrame Cut)> CutHosts()
+    {
+        var slope = new P3(0, -Math.Sin(40 * Math.PI / 180), Math.Cos(40 * Math.PI / 180));
+        return [(new P3(1, 0, 0), WallFrame), (new P3(0, 0, 1), HostFrame.Slab(new P3(0, 0, 1))), (slope, HostFrame.Slab(new P3(0, 0, 1))), (slope, HostFrame.Slab(slope))];
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(50)]
+    [InlineData(176)]
+    [InlineData(3000)]
+    public void ARoundHole_IsRound_HoweverFewPointsRevitDrawsItWith(double diameter)
+    {
+        foreach (var (normal, cut) in CutHosts())
+        {
+            foreach (var pieces in PiecesOfHalf(diameter))
+            {
+                var asked = new Hole("1", cut, default, true, diameter * Mm, diameter * Mm);
+                Assert.Null(HoleMeasure.Wrong(Bent(normal, cut, default, diameter, diameter, pieces), asked, Unit));
+                var seen = HoleMeasure.Of(Bent(normal, cut, cut.U * (0.3 * Mm), diameter, diameter, pieces), cut, default);
+                Assert.Equal((true, diameter, 0.3), (seen.Round, Math.Round(seen.Width / Mm, 4), Math.Round(seen.Off / Mm, 4)));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(10, 10.6)]
+    [InlineData(10, 11)]
+    [InlineData(10, 9)]
+    [InlineData(30, 31.2)]
+    [InlineData(30, 28)]
+    [InlineData(50, 48)]
+    [InlineData(176, 178)]
+    [InlineData(3000, 2998)]
+    public void ARoundHoleOfAnotherSize_OrShape_IsTold(double asked, double made)
+    {
+        foreach (var (normal, cut) in CutHosts())
+        {
+            foreach (var pieces in PiecesOfHalf(made))
+            {
+                string? Told(bool round, double width, double height, P3 center = default) =>
+                    HoleMeasure.Wrong(Bent(normal, cut, center, width, height, pieces), new Hole("1", cut, default, round, asked * Mm, asked * Mm), Unit);
+                Assert.StartsWith("the hole measures diameter ", Told(true, made, made));
+                Assert.StartsWith("the hole measures ", Told(true, asked, made + (made - asked))); // an oval
+                Assert.StartsWith("the hole measures diameter ", Told(false, asked, asked)); // a square was asked
+                Assert.StartsWith("its middle is 2 mm beside", Told(true, asked, asked, cut.V * (2 * Mm)));
+            }
+        }
+    }
+
+    [Fact]
+    public void ASmallOval_IsNoCircle() => // half a millimetre is much for a hole of 10 mm
+        Assert.Equal("the hole measures 10 x 11 mm, asked diameter 10 mm", HoleMeasure.Wrong(Bent(new P3(1, 0, 0), WallFrame, default, 10, 11, 2), new Hole("1", WallFrame, default, true, 10 * Mm, 10 * Mm), Unit));
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(50)]
+    [InlineData(176)]
+    [InlineData(3000)]
+    public void ASquareOrAPolygon_IsNoRoundHole_AtAnySize(double size)
+    {
+        var asked = new Hole("1", WallFrame, default, true, size * Mm, size * Mm);
+        Assert.Equal($"the hole measures {size} x {size} mm, asked diameter {size} mm", HoleMeasure.Wrong(Wall(300, (0, 0, size, size, false)), asked, Unit));
+        Assert.Null(HoleMeasure.Wrong(Wall(300, (0, 0, size, size, false)), new Hole("1", WallFrame, default, false, size * Mm, size * Mm), Unit));
+        foreach (var corners in new[] { 4, 6, 8 }) // on the circle, but with straight edges between them
+        {
+            HostFace Face(double side)
+            {
+                P3 At(int i) => P(side * 150, size / 2 * Math.Cos(2 * Math.PI * i / corners), size / 2 * Math.Sin(2 * Math.PI * i / corners));
+                return HostFace.Flat(P(side * 150, 0, 0), new P3(side, 0, 0), [
+                    new[] { P(side * 150, -5000, -3000), P(side * 150, 5000, -3000), P(side * 150, 5000, 3000), P(side * 150, -5000, 3000) },
+                    [.. Enumerable.Range(0, corners).SelectMany(i => EdgePoints.Of([At(i), At(i + 1)], 0, part => At(i) + ((At(i + 1) - At(i)) * part)))]]);
+            }
+
+            Assert.StartsWith("the hole measures ", HoleMeasure.Wrong([Face(-1), Face(1)], asked, Unit));
+        }
+    }
+
+    [Fact]
+    public void ABentEdge_GetsPiecesByItsTurn_AndKeepsWhatIsFineAlready()
+    {
+        static P3 At(double angle) => P(5 * Math.Cos(angle), 5 * Math.Sin(angle), 0);
+        List<P3> Of(int pieces, double turn, double? told) => [.. EdgePoints.Of([.. Enumerable.Range(0, pieces + 1).Select(i => At(turn * i / pieces))], told, part => At(turn * part))];
+        Assert.Equal(12, Of(2, Math.PI, Math.PI).Count);
+        Assert.Equal(6, Of(1, Math.PI / 2, Math.PI / 2).Count);
+        Assert.Equal(24, Of(4, 2 * Math.PI, 2 * Math.PI).Count);
+        Assert.Equal(24, Of(4, Math.PI, null).Count);
+        Assert.Equal(40, Of(40, Math.PI, Math.PI).Count);
+        Assert.Equal([P(0, 0, 0)], EdgePoints.Of([P(0, 0, 0), P(100, 0, 0)], 0, _ => throw new InvalidOperationException("a straight edge has no points between")));
+        Assert.Equal(0, Of(2, Math.PI, Math.PI)[0].DistanceTo(At(0)), 12); // the start stays, the end is left to the next edge
+        Assert.Equal(0, Of(2, Math.PI, Math.PI)[11].DistanceTo(At(Math.PI * 11 / 12)), 12);
+    }
+
     [Fact]
     public void AnOpeningOverTheEdgeOfItsHost_IsLookedAtInItsCorners()
     {

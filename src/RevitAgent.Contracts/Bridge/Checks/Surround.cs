@@ -13,6 +13,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     {
         private const int Rays = 24;
         private const double RoundEnough = 0.5 / 304.8; // a circle of straight pieces has its corners this close to the true circle
+        private const double RoundEnoughPart = 0.03; // of the radius: 0.5 mm would make a circle of an oval of 10 x 11 mm
 
         private readonly List<Edge> _edges;
         private readonly double[] _free = new double[Rays]; // from the middle to the first edge, in each direction
@@ -187,7 +188,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             var cv = (((vvv + vuu) / 2 * uu) - ((uuu + uvv) / 2 * uv)) / det;
             var radius = Math.Sqrt((cu * cu) + (cv * cv) + ((uu + vv) / points.Count));
             return points.Select(p => (int)Math.Round(p.X * 1e4) + ":" + (int)Math.Round(p.Y * 1e4)).Distinct().Count() >= 10
-                && points.All(p => Math.Abs(Math.Sqrt(((p.X - mx - cu) * (p.X - mx - cu)) + ((p.Y - my - cv) * (p.Y - my - cv))) - radius) < RoundEnough)
+                && points.All(p => Math.Abs(Math.Sqrt(((p.X - mx - cu) * (p.X - mx - cu)) + ((p.Y - my - cv) * (p.Y - my - cv))) - radius) < Math.Min(RoundEnough, radius * RoundEnoughPart))
                 ? (mx + cu, my + cv, radius)
                 : ((double X, double Y, double Radius)?)null;
         }
