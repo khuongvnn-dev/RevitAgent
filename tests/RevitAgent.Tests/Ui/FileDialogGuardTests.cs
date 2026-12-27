@@ -12,6 +12,7 @@ using RevitAgent.Core.Ui;
 namespace RevitAgent.Tests.Ui;
 
 /// <summary>Found with a real mouse in Revit on 2026-12-26: the Open dialog deleted a file outside the run folder and opened an original, and key tips opened the Macro Manager.</summary>
+[Collection(UiDesktopCollection.Name)] // a file name is typed with keys, so the dialog must be in front
 public sealed class FileDialogGuardTests
 {
     private static readonly UiElementId NameBox = new(ControlTypes.Edit, "1001"), Main = new(ControlTypes.Button, "1");
