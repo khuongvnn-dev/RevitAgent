@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.IO;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -33,7 +34,7 @@ namespace RevitAgent.Bridge.Tools
             { "membrane", MaterialFunctionAssignment.Membrane },
         };
 
-        private static readonly Type[] LayeredClasses =
+        internal static readonly Type[] LayeredClasses =
         {
             typeof(WallType),
             typeof(FloorType),
@@ -110,6 +111,16 @@ namespace RevitAgent.Bridge.Tools
         {
             var source = SourceType(item);
             var name = NewName(item, source.GetType());
+            if (!NamesLayers(item))
+            {
+                var own = source.GetCompoundStructure();
+                (item.Place.Width, item.Place.Count) = (own?.GetWidth(), own?.LayerCount);
+                var copy = source.Duplicate(name);
+                item.Doc.Regenerate(); // later items of the same call build with this type
+                item.Notes.Add(Copied(item, source));
+                return new[] { copy };
+            }
+
             var layers = Layers(item);
             var first = layers.FindIndex(l => l.Function == MaterialFunctionAssignment.Structure);
             var last = layers.FindLastIndex(l => l.Function == MaterialFunctionAssignment.Structure);
@@ -134,6 +145,12 @@ namespace RevitAgent.Bridge.Tools
             }
 
             NeedValid(item, structure);
+            if (LayerWords.Replaced(Find.TypeName(source), Words(item, source.GetCompoundStructure().GetLayers()), Words(item, layers)) is { } replaced)
+            {
+                item.Notes.Add(replaced);
+            }
+
+            (item.Place.Width, item.Place.Count) = (layers.Sum(l => l.Width), layers.Count);
             var type = (HostObjAttributes)source.Duplicate(name);
             type.SetCompoundStructure(structure);
             item.Doc.Regenerate(); // later items of the same call build with this type
@@ -147,7 +164,7 @@ namespace RevitAgent.Bridge.Tools
         {
             var types = LayeredClasses.SelectMany(c => Find.Types(item.Doc, typeClass: c)).ToList();
             var type = Find.OneType(types, item.ReqKey("type"), "layered type");
-            if (HasLayers(type))
+            if (HasLayers(type) || !NamesLayers(item))
             {
                 return (HostObjAttributes)type;
             }
@@ -163,6 +180,23 @@ namespace RevitAgent.Bridge.Tools
             throw ToolArgs.Invalid("'" + Find.TypeName(type) + "' is " + what + " and cannot get 'layers'. "
                 + (other == null ? "The model has no type of this category with layers." : "Pass a type with layers, e.g. '" + Find.TypeName(other) + "'."));
         }
+
+        private static string Copied(CreateItem item, ElementType source) => (source as HostObjAttributes)?.GetCompoundStructure() is { } structure
+            ? LayerWords.Copied(Find.TypeName(source), Words(item, structure.GetLayers()))
+            : "copied '" + Find.TypeName(source) + "'.";
+
+        /// <summary>"Cedar 18 mm" for every layer, in the unit of the call.</summary>
+        private static List<string> Words(CreateItem item, IEnumerable<CompoundStructureLayer> layers) => LayersOf(item.Doc, layers, item.Unit ?? LengthUnit.Millimeters);
+
+        internal static List<string> LayersOf(Document doc, IEnumerable<CompoundStructureLayer> layers, LengthUnit unit) =>
+            layers.Select(l => (doc.GetElement(l.MaterialId)?.Name ?? "by category") + " " + WireValues.AsString(unit.FromFeet(l.Width)) + " " + unit.Name).ToList();
+
+        internal static bool IsFunction(string word, MaterialFunctionAssignment function) => Functions.TryGetValue(Plain(word), out var known) && known == function;
+
+        private static string Plain(string word) => word.Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty);
+
+        /// <summary>Without layers of its own the new type gets those of the copied one.</summary>
+        private static bool NamesLayers(CreateItem item) => LayerWords.AreGiven(item.Key("layers"));
 
         private static bool HasLayers(ElementType type) =>
             !(type is WallType { Kind: WallKind.Curtain or WallKind.Stacked }) && ((HostObjAttributes)type).GetCompoundStructure() != null;
@@ -185,7 +219,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var word = new ToolArgs(raw).Str("function") ?? "structure";
-            if (!Functions.TryGetValue(word.Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty), out var function))
+            if (!Functions.TryGetValue(Plain(word), out var function))
             {
                 throw ToolArgs.Invalid("Unknown function '" + word + "' in " + what + ". Use one of: " + string.Join(", ", Functions.Keys) + ".");
             }
@@ -312,21 +346,23 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>
-        /// A copy of a type under a new name in the same family. The dispatcher then writes <c>set</c> to it. A type that has the name and
-        /// the values already is used as it is, so that a repeated call does no harm.
+        /// A copy of a type under a new name in the same family; types of system families (curtain walls, railings, top rails) are copied, too. The
+        /// dispatcher then writes <c>set</c> to it. A type that has the name and the values already is used as it is, so that a repeated call does no harm.
         /// </summary>
         private static IEnumerable<Element> MakeFamilyType(CreateItem item)
         {
             var doc = item.Doc;
-            var source = (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+            var source = TypeToCopy(item);
             var name = item.ReqStr("name");
             item.SetNeedsUnits = true;
-            var type = source.Family.GetFamilySymbolIds().Select(id => (FamilySymbol)doc.GetElement(id)).FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            var others = source is FamilySymbol symbol ? symbol.Family.GetFamilySymbolIds().Select(id => (ElementType)doc.GetElement(id)) 
+                : Find.Types(doc).Where(t => t.GetType() == source.GetType() && t.FamilyName == source.FamilyName && t.Category?.Id == source.Category?.Id);
+            var type = others.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             if (type == null)
             {
-                type = (FamilySymbol)source.Duplicate(name);
+                type = source.Duplicate(name);
                 doc.Regenerate(); // later items of the same call place this type
-                item.Notes.Add("copied '" + Find.TypeName(source) + "'.");
+                item.Notes.Add(Copied(item, source));
                 return new[] { type };
             }
 
@@ -340,6 +376,23 @@ namespace RevitAgent.Bridge.Tools
             item.Notes.Add("'" + Find.TypeName(type) + "' is already in the model with these values: it is used as it is.");
             return new[] { type };
         }
+
+        private static ElementType TypeToCopy(CreateItem item)
+        {
+            var key = item.ReqKey("type");
+            try
+            {
+                return Find.Type(item.Doc, key, "family type", typeClass: typeof(FamilySymbol));
+            }
+            catch (BridgeToolException ex) when (ex.Code == GatewayErrorCodes.NotFound)
+            {
+                return SystemType(item.Doc, key);
+            }
+        }
+
+        /// <summary>A type that belongs to no loadable family: of a curtain wall, a railing, a top rail, a stair. Railings come first, their names are often those of others.</summary>
+        internal static ElementType SystemType(Document doc, object? key) =>
+            CreateRailingKind.TypeNamed(doc, key) ?? Find.OneType(Find.Types(doc).Where(t => !(t is FamilySymbol) && t.CanBeCopied && !string.IsNullOrEmpty(t.Name)), key, "type");
 
         /// <summary>The item's <c>name</c>, which must be given and free.</summary>
         private static string NewName(CreateItem item, Type type) =>

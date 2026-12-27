@@ -51,6 +51,24 @@ public class NewElementsTests
     }
 
     [Fact]
+    public void Places_KeepTheirItem_AndTheFirstOfEachItem_WhenThereAreTooMany()
+    {
+        static List<object?> Places(int count) => Enumerable.Range(0, count).Select(i => (object?)new WireObject { { "n", i } }).ToList();
+
+        Assert.False(NewElements.WithRows([(0, Places(0))], Created(1)).ContainsKey("rows"));
+
+        var few = NewElements.WithRows([(0, Places(2)), (3, Places(1))], Created(1));
+        Assert.Equal([0, 0, 3], ((List<object?>)few["rows"]!).Select(r => ((WireObject)r!)["item"]));
+        Assert.False(few.ContainsKey("rows_left_out"));
+
+        var many = NewElements.WithRows([(0, Places(NewElements.MaxPlaces)), (1, Places(10))], Created(1));
+        var rows = ((List<object?>)many["rows"]!).Cast<WireObject>().ToList();
+        Assert.Equal(NewElements.MaxPlaces, rows.Count);
+        Assert.Equal(10, rows.Count(r => Equals(r["item"], 1)));
+        Assert.Equal(10, many["rows_left_out"]);
+    }
+
+    [Fact]
     public void Notes_ThatAreLeftOut_AreCounted()
     {
         Assert.Equal(100, Notes(Created(1, Enumerable.Range(0, 100).Select(i => "n" + i).ToList())).Count);

@@ -4,6 +4,8 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
 
     /// <summary>
@@ -139,13 +141,22 @@ namespace RevitAgent.Bridge.Tools
         /// The item's level and its checked loops: first the outline, with the real z of its points, then the holes, whose points keep
         /// <see cref="CreateModelKinds.NoZ"/> when they were given without z.
         /// </summary>
-        internal static (Level Level, List<List<XYZ>> Loops) ReadLoops(CreateItem item)
+        /// <param name="notches">A hole that touches the outline of a flat slab is cut out of it, for the check of a design: the slab may be right. It is an error for a new one.</param>
+        internal static (Level Level, List<List<XYZ>> Loops) ReadLoops(CreateItem item, bool notches = false)
         {
             var loops = new List<List<XYZ>> { PlanOutline.Open(item.Points(3, defaultZ: NoZ)) };
             loops.AddRange(Holes(item));
-            PlanOutline.Check(loops, item.Unit!);
+            var cut = notches ? PlanOutline.Notches(loops) : new List<int>();
+            PlanOutline.Check(loops, item.Unit!, cut);
             var (level, points) = CreateModelKinds.Place(item, 3);
             loops[0] = PlanOutline.Open(points);
+            if (cut.Count > 0)
+            {
+                _ = SameZ(item, loops);
+                loops = PlanOutline.WithoutNotches(loops, cut);
+            }
+
+            item.Place.Loops = loops;
             return (level, loops);
         }
 
@@ -170,7 +181,7 @@ namespace RevitAgent.Bridge.Tools
             value is WireObject || (value is List<object?> list && list.Count > 0 && !(list[0] is List<object?> || list[0] is WireObject));
 
         /// <summary>The one height of a floor or ceiling.</summary>
-        private static double SameZ(CreateItem item, List<List<XYZ>> loops)
+        internal static double SameZ(CreateItem item, List<List<XYZ>> loops)
         {
             var z = loops[0][0].Z;
             return loops.SelectMany(l => l).All(p => p.Z == NoZ || Math.Abs(p.Z - z) < Millimeter)
@@ -180,6 +191,7 @@ namespace RevitAgent.Bridge.Tools
 
         private static void SetOffset(CreateItem item, Element slab, BuiltInParameter name, double offset)
         {
+            item.Place.Z = item.Place.Level!.ProjectElevation + offset;
             if (!CreateModelKinds.TrySet(slab, name, offset))
             {
                 item.Notes.Add("Revit did not let the height above the level be set to " + CreateModelKinds.Num(item, offset) + "; check the height of this " + item.ReqStr("kind") + ".");
@@ -204,17 +216,43 @@ namespace RevitAgent.Bridge.Tools
             corners.Count > 1 && corners[0].DistanceTo(corners[corners.Count - 1]) < Touch ? corners.Take(corners.Count - 1).ToList() : corners;
 
         /// <summary>Refuses loops from which Revit cannot make a slab, and names the point or edge to correct.</summary>
-        internal static void Check(List<List<XYZ>> loops, LengthUnit unit)
+        /// <param name="notches">The holes that may touch the outline.</param>
+        internal static void Check(List<List<XYZ>> loops, LengthUnit unit, ICollection<int>? notches = null)
         {
             for (var i = 0; i < loops.Count; i++)
             {
                 CheckLoop(loops, i, unit);
-                for (var j = 0; j < i; j++)
+                for (var j = notches?.Contains(i) == true ? 1 : 0; j < i; j++)
                 {
                     CheckApart(loops, j, i, unit);
                 }
             }
         }
+
+        /// <summary>The numbers of the holes that lie in the outline and touch it.</summary>
+        internal static List<int> Notches(List<List<XYZ>> loops) =>
+            Enumerable.Range(1, loops.Count - 1).Where(i => Meeting(loops[0], loops[i]) != null && PlanNotch.Cut(InPlan(loops[0]), InPlan(loops[i])) != null).ToList();
+
+        /// <summary>The outline without these holes, then the other holes.</summary>
+        internal static List<List<XYZ>> WithoutNotches(List<List<XYZ>> loops, ICollection<int> notches)
+        {
+            var (z, outline, holes) = (loops[0][0].Z, InPlan(loops[0]), loops.Where((_, i) => i > 0 && !notches.Contains(i)).ToList());
+            foreach (var i in notches)
+            {
+                var left = PlanNotch.Cut(outline, InPlan(loops[i])) ?? new List<List<double[]>>();
+                if (left.Count(l => PlanGeometry.SignedArea(l) > 0) != 1)
+                {
+                    throw ToolArgs.Invalid("'" + Name(i) + "' cuts the outline 'points' in pieces or leaves nothing of it: pass one item for each piece.");
+                }
+
+                outline = left[0];
+                holes.AddRange(left.Skip(1).Select(l => l.Select(p => new XYZ(p[0], p[1], z)).ToList()));
+            }
+
+            return new[] { outline.Select(p => new XYZ(p[0], p[1], z)).ToList() }.Concat(holes).ToList();
+        }
+
+        private static List<double[]> InPlan(List<XYZ> loop) => loop.Select(p => new[] { p.X, p.Y }).ToList();
 
         /// <summary>The loops as horizontal curves at <paramref name="z"/>: the outline counter-clockwise seen from above, the holes clockwise.</summary>
         internal static List<CurveLoop> CurveLoops(List<List<XYZ>> loops, double z) => loops.Select((l, i) => CurveLoopOf(Turned(l, i == 0), z)).ToList();
@@ -292,13 +330,13 @@ namespace RevitAgent.Bridge.Tools
             if (Meeting(a, b) is { } edges)
             {
                 throw ToolArgs.Invalid("'" + Name(second) + "' crosses or touches '" + Name(first) + "': " + ShowEdge(loops, second, edges.B, unit) + " meets "
-                    + ShowEdge(loops, first, edges.A, unit) + ". A hole must lie inside the outline and clear of other holes.");
+                    + ShowEdge(loops, first, edges.A, unit) + ". A hole must lie inside the outline and clear of other holes; a notch in the edge belongs into 'points'.");
             }
 
             // No edges meet, so one corner stands for the whole loop.
             if (first == 0 && !Contains(a, b[0]))
             {
-                throw ToolArgs.Invalid(Show(loops, second, 0, unit) + " is outside the outline 'points'. A hole must lie inside it.");
+                throw ToolArgs.Invalid(Show(loops, second, 0, unit) + " is outside the outline 'points'. A hole must lie inside it; a notch in the edge belongs into 'points'.");
             }
 
             if (first > 0 && (Contains(a, b[0]) || Contains(b, a[0])))

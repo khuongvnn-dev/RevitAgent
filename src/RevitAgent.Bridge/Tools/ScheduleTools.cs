@@ -83,8 +83,9 @@ namespace RevitAgent.Bridge.Tools
             var limit = args.Limit("limit", 100, 1000);
             var offset = args.Offset();
             var schedule = Find(doc, args);
-            var table = schedule.GetTableData();
             var definition = schedule.Definition;
+            NeedsNoCalculation(schedule);
+            var table = schedule.GetTableData();
 
             var fields = new List<object?>();
             var headings = new List<string?>();
@@ -117,6 +118,29 @@ namespace RevitAgent.Bridge.Tools
             };
             return result;
         }
+
+        /// <summary>Ends the call when the table has values that Revit may be calculating: reading the schedule computes the table as a whole.</summary>
+        private static void NeedsNoCalculation(ViewSchedule schedule)
+        {
+            if (NetworkCalculation.IsLate(schedule.Document) && Calculated(schedule.Document, schedule.Definition) is { Count: > 0 } late)
+            {
+                throw NetworkCalculation.NotNow(schedule.Document, "The schedule '" + schedule.Name + "' has the column(s) '" + string.Join("', '", late) + "', and Revit gives a table only as a whole.");
+            }
+        }
+
+        /// <summary>
+        /// The fields that are results of Revit's calculation of a network: also hidden ones, those that combine several parameters, those of the
+        /// embedded schedule, and formulas in a schedule of a network, because the API does not say what they compute from.
+        /// </summary>
+        private static List<string> Calculated(Document doc, ScheduleDefinition definition)
+        {
+            var ofNetwork = definition.CategoryId == ElementId.InvalidElementId || NetworkCalculation.IsNetwork(Category.GetCategory(doc, definition.CategoryId));
+            var own = Enumerable.Range(0, definition.GetFieldCount()).Select(definition.GetField)
+                .Where(f => IsResult(f.ParameterId) || (f.IsCombinedParameterField && f.GetCombinedParameters().Any(c => IsResult(c.ParamId))) || (ofNetwork && f.IsCalculatedField)).Select(f => f.GetName());
+            return own.Concat(definition.HasEmbeddedSchedule ? Calculated(doc, definition.EmbeddedDefinition) : new List<string>()).ToList();
+        }
+
+        private static bool IsResult(ElementId? parameter) => parameter != null && Ids.Of(parameter) < 0 && NetworkCalculation.IsResult((BuiltInParameter)(int)Ids.Of(parameter));
 
         /// <summary>
         /// Creates a regular schedule of one category with the given fields and sort order, in one transaction (any error
@@ -257,7 +281,7 @@ namespace RevitAgent.Bridge.Tools
                         }
                     }
 
-                    var status = t.Commit();
+                    var status = ModelEdit.End(doc, t.Commit, onlyViews: true);
                     if (status != TransactionStatus.Committed)
                     {
                         throw new BridgeToolException(
@@ -269,7 +293,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     if (t.GetStatus() == TransactionStatus.Started)
                     {
-                        t.RollBack();
+                        ModelEdit.End(doc, t.RollBack, onlyViews: true);
                     }
 
                     throw;

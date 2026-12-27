@@ -473,6 +473,7 @@
     <sys:String x:Key="Str_Act_macro_run">chạy một macro</sys:String>
     <sys:String x:Key="Str_Act_model_create_elements">tạo đối tượng trong mô hình</sys:String>
     <sys:String x:Key="Str_Act_model_get_element">đọc một đối tượng</sys:String>
+    <sys:String x:Key="Str_Act_model_check">đo kiểm mô hình</sys:String>
     <sys:String x:Key="Str_Act_model_get_warnings">đọc cảnh báo của mô hình</sys:String>
     <sys:String x:Key="Str_Act_model_list_categories">xem các loại đối tượng</sys:String>
     <sys:String x:Key="Str_Act_model_list_views">đọc danh sách view</sys:String>

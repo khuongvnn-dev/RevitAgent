@@ -118,16 +118,24 @@ public class EditToolsTests
         { "model_set_values", """{"changes":[{"ids":["Wall"],"set":{"Comments":"A"}}]}""", "changes[0].ids" },
         { "model_set_values", """{"changes":[{"ids":[1],"set":{}}]}""", "changes[0].set" },
         { "model_set_values", """{"changes":[{"ids":[1],"set":{"A":1}},{"ids":[2],"parameters":{"A":1}}]}""", "changes[1] has unknown parameters; allowed: ids, set" },
+        { "model_set_values", """{"changes":[{"ids":[1],"source":" "}]}""", "changes[0]: source must be a text" },
+        { "model_set_values", """{"changes":[{"ids":[1],"set":"x","source":"row 4"}]}""", "changes[0].set must be an object" },
         { "model_create_elements", """{"items":[]}""", "'items' must be a list" },
         { "model_create_elements", """{"items":[{"points":[[0,0]]}]}""", "items[0].kind must be one of wall, pipe" },
         { "model_create_elements", """{"items":[{"kind":"carpet"}]}""", "(got 'carpet')" },
         { "model_create_elements", """{"items":[{"kind":"floor"},{"kind":"stair","points":[[0,0],[3000,0]]}]}""", "items[0] (floor) needs points; items[1] (stair) needs top_level" },
         { "model_create_elements", """{"items":[{"kind":"layered_type","name":"A","type":"B","layers":[{"material":"C","thickness":10}]}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"wall","start":[0,0],"end":[1,1]}]}""", "unknown start, end; allowed: kind, points" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"family_instance","category":"OST_Doors","points":[[0,0]]}]}""", "items[0] (family_instance) needs type (or category and sizes" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"family_instance","type":"Door","points":[[0,0]],"sizes":[[650]]}]}""", "items[0] (family_instance): sizes of a door, window or other family must be [[width, height]]" },
+        { "model_create_elements", """{"items":[{"kind":"family_instance","type":"Door","points":[[0,0]],"sizes":[[650,2000]]}]}""", "units must say" },
         { "model_create_elements", """{"items":[{"kind":"tag"},{"kind":"viewport","sheet":"A1"}]}""", "items[0] (tag) needs view, element; items[1] (viewport) needs view" },
         { "model_create_elements", """{"items":[{"kind":"pipe","points":[[0,0,0],[1,0,0]]}]}""", "units must say" },
         { "model_create_elements", """{"items":[{"kind":"level","elevation":3}]}""", "units must say" },
         { "model_create_elements", """{"units":"yard","items":[{"kind":"sheet"}]}""", "mm, cm, m, in, ft" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"wall","points":[[0,0],[1,0]],"location_line":"outside"}]}""", "items[0] (wall).location_line must be one of center, core_center, exterior, interior, core_exterior, core_interior" },
+        { "model_create_elements", """{"items":[{"kind":"sheet","source":["row 4"]}]}""", "items[0] (sheet): source must be a text" },
+        { "model_create_elements", """{"items":[{"kind":"sheet","opens_to":[0,1]}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"level","units":"m","elevation":3}]}""", "use one unit for all items" },
         { "model_create_elements", """{"items":[{"kind":"view","view_type":"axonometric"}]}""", "view_type must be one of floor_plan" },
         { "model_create_elements", """{"items":[{"kind":"sheet","set":"x"}]}""", "set must be an object" },
@@ -135,6 +143,39 @@ public class EditToolsTests
         { "model_create_elements", """{"items":[{"kind":"solid","parts":[{"shape":"box","size":[600,400,750]}]}]}""", "units must say" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"sheet"},{"kind":"solid","parts":[{"shape":"box","size":[600,400,750]},{"shape":"cylinder","radius":20}]}]}""", "items[1] (solid): parts[1] (cylinder): needs height" },
         { "model_create_elements", """{"units":"mm","items":[{"kind":"solid","parts":"none"}]}""", "items[0] (solid): 'parts' must list 1 to 200 shapes" },
+        { "model_create_elements", """{"items":[{"kind":"fitting"},{"kind":"inline_part","type":"Valve","element":7}]}""", "items[0] (fitting) needs element; items[1] (inline_part) needs points" },
+        { "model_create_elements", """{"items":[{"kind":"insulation","element":[7]},{"kind":"mep_type","type":"Standard"}]}""", "items[0] (insulation) needs thickness; items[1] (mep_type) needs name" },
+        { "model_create_elements", """{"items":[{"kind":"insulation","element":[7],"thickness":25}]}""", "units must say" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"tolerance":25}]}""", "units must say" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"junction":"wye"}]}""", "items[0] (fitting).junction must be one of tee, takeoff" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"toward":"east"}]}""", "items[0] (fitting).toward must be the id of one element, or a point [x, y, z]" },
+        { "model_create_elements", """{"items":[{"kind":"fitting","element":[7,8],"toward":[1000,0,3000]}]}""", "units must say" },
+        { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":{"bend":"Elbow: Standard"}}]}""", "routing has unknown bend; it is {part: type name or id} with the parts segment, elbow, tee" },
+        { "model_create_elements", """{"items":[{"kind":"mep_type","type":"Standard","name":"PVC","routing":"Elbow"}]}""", "items[0] (mep_type): routing must be an object" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","category":"OST_PipeCurves"},{"kind":"hanger","type":"Clevis","element":[1]}]}""", "items[0] (sleeve) needs type, rule; items[1] (hanger) needs rule" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","rule":{"clearance":25,"sizes":[100]}}]}""", "items[0] (sleeve): needs the runs: element [ids] or category" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","element":[1],"points":[[0,0]],"rule":{"clearance":25,"sizes":[100]}}]}""", "takes no points" },
+        { "model_create_elements", """{"items":[{"kind":"sleeve","type":"S","element":[1],"rule":{"clearance":25,"sizes":[100]}}]}""", "units must say" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"sleeve","type":"S","element":[1],"rule":{"clearance":25,"diameters":[100]}}]}""", "rule has unknown diameters; allowed: clearance, sizes" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"hanger","type":"stand-in","category":"OST_DuctCurves","rule":{"from_end":300}}]}""", "rule.spacing must be the largest distance" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7]},{"kind":"opening","points":[[0,0,0],[1,0,0],[1,1,0]]}]}""", "items[0] (opening): needs 1 point (the middle) and sizes" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","points":[[0,0],[900,0],[900,900]]}]}""", "needs element (the floor, roof or ceiling)" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","points":[[0,0]],"sizes":[[900,600]],"top_level":"L3"}]}""", "it needs level, where it starts" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","for":[7]}]}""", "for needs rule: {" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","for":[7],"sizes":[[300]],"rule":{"clearance":50,"shape":"oval"}}]}""", "leave out points and sizes; items[0] (opening): rule.shape must be one of rect, round" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[300]],"rule":{"clearance":50}}]}""", "rule goes with for" },
+        { "model_create_elements", """{"items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[300]]}]}""", "units must say" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","refs":[1,2]}]}""", "items[0] (dimension) needs view, points" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"dimension","view":"L1","refs":["1:outside",2],"points":[[0,0],[9,9]]}]}""", "the face must be one of exterior, interior, core_exterior, core_interior, core_center, center, left, right, front, back, top, bottom; items[0] (dimension): takes 1 point" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"room"},{"kind":"space","all":true}]}""", "items[0] (room): needs 1 point inside closed walls, or all: true with level; items[1] (space): with all needs level" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"room","all":true,"level":"L1","number":"101"}]}""", "with all takes no points and no number" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[900]],"rule":{"shape":"rect"}}]}""", "sizes [[diameter]] is a round hole; a rectangular one is [[width, height]]" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[900,900]],"rule":{"shape":"round"}}]}""", "sizes [[width, height]] is a rectangular hole; a round one is [[diameter]], also in a wall" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"opening","element":[7],"points":[[0,0,0]],"sizes":[[900]],"rule":{"shape":"oval"}}]}""", "rule.shape must be one of rect, round" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"railing","level":"L1"},{"kind":"railing","points":[[0,0]]}]}""", "items[0-1] (railing): needs points, the path (2 and more), or element: a stair or ramp without railings" },
+        { "model_create_elements", """{"items":[{"kind":"railing","element":[7]}]}""", "units must say" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"room_separation"},{"kind":"room_separation","points":[[0,0]]}]}""", "items[0] (room_separation) needs points; items[1] (room_separation): needs points, 2 and more" },
+        { "model_create_elements", """{"units":"mm","items":[{"kind":"wall","points":[[0,0],[6000,0]],"level":"L1","top_offset":3000}]}""", "items[0] (wall): top_offset counts from top_level, which is missing: pass top_level too, or for a height of its own leave out top_offset and pass set {" },
         { "model_transform_elements", """{"action":"scale","ids":[1]}""", "'action' must be one of move, copy, rotate, delete" },
         { "model_transform_elements", """{"action":"delete","ids":[]}""", "ids must list" },
         { "model_transform_elements", """{"action":"move","ids":[1]}""", "move needs vector" },
@@ -228,6 +269,64 @@ public class EditToolsTests
     }
 
     [Fact]
+    public async Task Create_ForwardsAPipeSystem_WithEarlierItemsByIndex_AndListsSentAsText()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"mep type","type":"Standard","name":"Steel","junction":"Takeoff","routing":"{\"elbow\":\"Elbow: Standard\",\"tee\":[11,12]}"},
+              {"kind":"pipe","type":"Steel","points":[[0,0,3000],[4000,0,3000],[8000,0,3000]],"sizes":"[[100],[80]]","slope":1,"any_size":true},
+              {"kind":"pipe","type":"Steel","points":[[2000,0,3000],[2000,3000,3000]],"element":"[77]"},
+              {"kind":"fitting","element_items":"[1,2]","tolerance":20},
+              {"kind":"inline_part","type":"Valve: 100","element_items":1,"points":[[1000,0]],"rotation":90},
+              {"kind":"insulation","element_items":[1,2],"thickness":25},
+              {"kind":"cap","element_items":[2]},
+              {"kind":"fitting","element":[5,6,7],"toward":"[9000,0,3000]"},
+              {"kind":"fitting","element":[5,6,7],"toward":6}]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal("mep_type", items[0].GetProperty("kind").GetString());
+        Assert.Equal("takeoff", items[0].GetProperty("junction").GetString());
+        Assert.Equal(12, items[0].GetProperty("routing").GetProperty("tee")[1].GetInt32());
+        Assert.Equal(80, items[1].GetProperty("sizes")[1][0].GetInt32());
+        Assert.Equal(77, items[2].GetProperty("element")[0].GetInt32());
+        Assert.Equal(2, items[3].GetProperty("element_items")[1].GetInt32());
+        Assert.Equal(1, items[4].GetProperty("element_items").GetInt32());
+        Assert.Equal(9000, items[7].GetProperty("toward")[0].GetInt32());
+        Assert.Equal(6, items[8].GetProperty("toward").GetInt32());
+    }
+
+    [Fact]
+    public async Task Create_ForwardsHowAWallLiesAndADoorOpens()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"wall","points":[[0,0],[5000,0]],"location_line":"Core-Exterior","top_level":"Level 2","top_offset":-250,"flip":true,"source":"plan A-101"},
+              {"kind":"family_instance","type":"Door","points":[[1000,0]],"opens_to":"[1000,900]","hinge_at":[600,0]}
+            ]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal("core_exterior", items[0].GetProperty("location_line").GetString());
+        Assert.Equal(-250, items[0].GetProperty("top_offset").GetDouble());
+        Assert.True(items[0].GetProperty("flip").GetBoolean());
+        Assert.Equal("plan A-101", items[0].GetProperty("source").GetString());
+        Assert.Equal(900, items[1].GetProperty("opens_to")[1].GetDouble());
+        Assert.Equal(600, items[1].GetProperty("hinge_at")[0].GetDouble());
+    }
+
+    [Fact]
+    public async Task SetValues_TakesASourceWithOrWithoutValues()
+    {
+        var (r, forwarded) = await Forward("model_set_values", """{"changes":[{"ids":[12],"source":"client, 26 Dec"},{"ids":[13],"set":{"Width":900},"source":"door schedule row 4"}]}""");
+        Assert.False(r.IsError, Text(r));
+        var changes = forwarded.GetProperty("changes");
+        Assert.Equal("client, 26 Dec", changes[0].GetProperty("source").GetString());
+        Assert.False(changes[0].TryGetProperty("set", out _));
+        Assert.Equal("door schedule row 4", changes[1].GetProperty("source").GetString());
+    }
+
+    [Fact]
     public async Task Create_AcceptsHolesLayersEdgesAndColorSentAsText()
     {
         var (r, forwarded) = await Forward("model_create_elements", """
@@ -264,6 +363,82 @@ public class EditToolsTests
             Assert.Equal("Steel", item.GetProperty("material").GetString());
             Assert.Equal(part, Assert.Single(item.GetProperty("parts").EnumerateArray()).GetRawText());
         }
+    }
+
+    [Fact]
+    public async Task Create_ForwardsSleevesAndHangers_WithTheirRule_AlsoWhenSentAsText()
+    {
+        const string rule = """{"clearance":25,"sizes":[[90,100],[130,150]],"params":{"diameter":"スリーブ径"}}""";
+        foreach (var sent in new[] { rule, JsonSerializer.Serialize(rule) })
+        {
+            var (r, forwarded) = await Forward("model_create_elements", $$"""
+                {"units":"mm","items":[
+                  {"kind":"Sleeve","type":"Sleeve: Round","element":"[11,12]","hosts":"[\"OST_Walls\"]","rule":{{sent}} },
+                  {"kind":"hanger","type":"stand-in","category":"OST_PipeCurves","level":"L1","rule":{"spacing":2000} }
+                ]}
+                """);
+            Assert.False(r.IsError, Text(r));
+            var items = forwarded.GetProperty("items");
+            Assert.Equal("sleeve", items[0].GetProperty("kind").GetString());
+            Assert.Equal(12, items[0].GetProperty("element")[1].GetInt32());
+            Assert.Equal("OST_Walls", items[0].GetProperty("hosts")[0].GetString());
+            Assert.Equal(130, items[0].GetProperty("rule").GetProperty("sizes")[1][0].GetInt32());
+            Assert.Equal("スリーブ径", items[0].GetProperty("rule").GetProperty("params").GetProperty("diameter").GetString());
+            Assert.Equal(2000, items[1].GetProperty("rule").GetProperty("spacing").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task Create_ForwardsTheKindsOfAShopDrawing_AlsoWhenListsComeAsText()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"opening","for":"[11,12]","rule":"{\"clearance\":50,\"step\":50}"},
+              {"kind":"opening","element":7,"points":[4000,0,1200],"sizes":[[400,200]]},
+              {"kind":"opening","level":"L1","top_level":"L3","points":[[0,0],[900,0],[900,900]]},
+              {"kind":"Dimension","view":"L1","refs":"[\"1:exterior\",2]","points":[[0,-1500]]},
+              {"kind":"room","points":[[1000,1000]],"level":"L1","name":"Office","number":"101","top_offset":2700},
+              {"kind":"space","all":true,"level":"L1"}
+            ]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal(12, items[0].GetProperty("for")[1].GetInt32());
+        Assert.Equal(50, items[0].GetProperty("rule").GetProperty("step").GetInt32());
+        Assert.Equal("dimension", items[3].GetProperty("kind").GetString());
+        Assert.Equal("1:exterior", items[3].GetProperty("refs")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Create_ForwardsRailings_SeparationLines_AndTheShapeOfAHoleAtAPoint()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """
+            {"units":"mm","items":[
+              {"kind":"railing","level":"L1","elevation":100,"points":[[0,0],[3000,0],[3000,2000]],"type":"Railing 1000"},
+              {"kind":"Railing","element":7},
+              {"kind":"Room Separation","level":"L1","points":[[0,0],[3000,0]]},
+              {"kind":"opening","element":7,"points":[4000,0,1200],"sizes":[[900]],"rule":{"shape":"Round"}},
+              {"kind":"opening","element":7,"points":[4000,0,1200],"sizes":[700,2000],"rule":"{\"shape\":\"rect\"}"},
+              {"kind":"wall","points":[[0,0],[6000,0]],"level":"L1","top_offset":0},
+              {"kind":"wall","points":[[0,0],[6000,0]],"level":"L1","top_level":"L2","top_offset":-300}
+            ]}
+            """);
+        Assert.False(r.IsError, Text(r));
+        var items = forwarded.GetProperty("items");
+        Assert.Equal("railing", items[1].GetProperty("kind").GetString());
+        Assert.Equal("room_separation", items[2].GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task TheSchema_SaysThatARoundHoleAtAPoint_IsADiameter()
+    {
+        // An agent read "shape: rect|round" of the rule, was refused, and took wall openings for rectangular only.
+        await using var sp = TestGateway.BuildProvider(out _);
+        Assert.True(sp.GetRequiredService<ToolRegistry>().TryGet("model_create_elements", out var tool));
+        var item = tool.InputSchema.GetProperty("properties").GetProperty("items").GetProperty("items").GetProperty("properties");
+        Assert.Contains("round", item.GetProperty("sizes").GetProperty("description").GetString());
+        Assert.Contains("wall", item.GetProperty("sizes").GetProperty("description").GetString());
+        Assert.Contains("middle", item.GetProperty("parts").GetProperty("description").GetString()!.Split("tilt")[1]);
     }
 
     [Fact]

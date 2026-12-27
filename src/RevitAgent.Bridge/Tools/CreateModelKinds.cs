@@ -9,12 +9,14 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.DB.Plumbing;
     using Autodesk.Revit.DB.Structure;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Mep;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// The kinds of model_create_elements that stand in the model: walls, pipe, duct, cable tray and conduit routes with their elbows,
-    /// levels, grids and family instances. All lengths and points in here are feet from the internal origin.
+    /// The kinds of model_create_elements that stand in the model: walls, pipe, duct, cable tray and conduit routes (drawn by
+    /// CreateMepRoutes), levels, grids and family instances. All lengths and points in here are feet from the internal origin.
     /// </summary>
     internal static class CreateModelKinds
     {
@@ -31,9 +33,9 @@ namespace RevitAgent.Bridge.Tools
         };
 
         internal const double Millimeter = 1 / 304.8;
-        private const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
-        private const double DefaultHeight = 3000 * Millimeter;
-        private const double MinStorey = 500 * Millimeter;
+        internal const double MinLength = 1 / 120.0; // Revit refuses an MEP curve shorter than 0.1 inch
+        internal const double DefaultHeight = 3000 * Millimeter;
+        private const double NearHeight = 1500 * Millimeter; // a wall this much over or under a point is told as near
         private const double GridMargin = 10; // feet above the highest and below the lowest level
         internal const double NoZ = -1e9; // marks a point that was given without z
         private const double Parallel = 1 - 1e-6; // cosine of the angle up to which two directions count as the same
@@ -43,23 +45,23 @@ namespace RevitAgent.Bridge.Tools
         {
             var doc = item.Doc;
             var type = TypeOf<WallType>(item, ElementTypeGroup.WallType);
-            var (level, points) = Place(item, 2);
-            var corners = points.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
-            if (WallOutline.IsOne(corners))
+            var outside = ReadWall(item, type);
+            var (level, points, placement) = (item.Place.Level!, item.Place.Points!, item.Place.Wall!);
+            if (outside != null)
             {
-                return new[] { MakeWallFace(item, type, level, new WallOutline(corners)) };
+                return new[] { MakeWallFace(item, type, level, outside, placement) };
             }
 
-            NeedSameZ(points, "The base of a wall is level, and the outline of its face needs 3 points");
             var z = points[0].Z;
             var heightIsSet = Sets(item, BuiltInParameter.WALL_USER_HEIGHT_PARAM); // read-only on a wall that ends at a level
-            var top = heightIsSet ? null : LevelAbove(doc, z);
-            var height = top == null ? DefaultHeight : top.ProjectElevation - z;
+            var (top, height) = placement.HeightFrom(z, () => LevelAbove(item, level, z), heightIsSet, DefaultHeight);
+            item.Place.Height = height;
+            var middle = placement.Centers(points);
             var walls = new List<Wall>();
-            for (var i = 1; i < points.Count; i++)
+            for (var i = 1; i < middle.Count; i++)
             {
-                var line = Line.CreateBound(At(points[i - 1], level.ProjectElevation), At(points[i], level.ProjectElevation));
-                var wall = Wall.Create(doc, line, type.Id, level.Id, height, z - level.ProjectElevation, false, false);
+                var line = Line.CreateBound(At(middle[i - 1], level.ProjectElevation), At(middle[i], level.ProjectElevation));
+                var wall = Wall.Create(doc, line, type.Id, level.Id, height, z - level.ProjectElevation, placement.Flip, false);
                 TrySet(wall, BuiltInParameter.WALL_HEIGHT_TYPE, top?.Id ?? ElementId.InvalidElementId);
                 walls.Add(wall);
             }
@@ -67,11 +69,12 @@ namespace RevitAgent.Bridge.Tools
             doc.Regenerate(); // the top constraint decides which of the two parameters below can be changed
             foreach (var wall in walls)
             {
-                TrySet(wall, BuiltInParameter.WALL_TOP_OFFSET, 0);
+                TrySet(wall, BuiltInParameter.WALL_TOP_OFFSET, placement.TopOffset);
                 TrySet(wall, BuiltInParameter.WALL_USER_HEIGHT_PARAM, height);
             }
 
-            if (!heightIsSet)
+            placement.Show(walls);
+            if (!heightIsSet && placement.Top == null)
             {
                 NoteHeight(item, top, height);
             }
@@ -79,9 +82,31 @@ namespace RevitAgent.Bridge.Tools
             return walls;
         }
 
-        /// <summary>One wall from the corners of its face: a gable, or a wall under a sloped roof or a stair.</summary>
-        private static Wall MakeWallFace(CreateItem item, WallType type, Level level, WallOutline outline)
+        /// <summary>
+        /// What an item says about its walls, without making them: level, points and location line are in its Place then. Returns the outer side of a
+        /// wall that is given by the corners of its face, which are in Place.Loops; null for a route.
+        /// </summary>
+        internal static XYZ? ReadWall(CreateItem item, WallType type)
         {
+            var (_, points) = Place(item, 2);
+            var corners = points.Select(p => new[] { p.X, p.Y, p.Z }).ToList();
+            item.Place.Wall = new WallPlacement(item, type);
+            if (WallOutline.IsOne(corners))
+            {
+                return ReadWallFace(item, new WallOutline(corners), item.Place.Wall);
+            }
+
+            NeedSameZ(points, "The base of a wall is level, and the outline of its face needs 3 points");
+            return null;
+        }
+
+        private static XYZ ReadWallFace(CreateItem item, WallOutline outline, WallPlacement placement)
+        {
+            if (item.Has("top_level") || item.Has("top_offset"))
+            {
+                throw ToolArgs.Invalid("'points' of different z are the face of the wall and give its height: leave out top_level and top_offset.");
+            }
+
             if (outline.Off >= 0)
             {
                 throw ToolArgs.Invalid("'points' of different z are the corners of the face of one wall, in one vertical plane, but points[" + outline.Off + "] is " + Num(item, outline.Distance)
@@ -97,8 +122,16 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid(ex.Message + " Here the two numbers of a point are the distance along the wall and z.");
             }
 
-            var corners = outline.Corners.Select(p => new XYZ(p[0], p[1], p[2])).ToList();
-            var outside = new XYZ(outline.Outside[0], outline.Outside[1], 0);
+            var outside = new XYZ(outline.Outside[0], outline.Outside[1], 0).Multiply(placement.Flip ? -1 : 1);
+            var corners = outline.Corners.Select(p => placement.CenterOf(new XYZ(p[0], p[1], p[2]), outside)).ToList();
+            (item.Place.Loops, item.Place.Outside) = (new List<List<XYZ>> { corners }, outside);
+            return outside;
+        }
+
+        /// <summary>One wall from the corners of its face: a gable, or a wall under a sloped roof or a stair.</summary>
+        private static Wall MakeWallFace(CreateItem item, WallType type, Level level, XYZ outside, WallPlacement placement)
+        {
+            var corners = item.Place.Loops![0];
             var wall = Wall.Create(item.Doc, corners.Select((p, i) => (Curve)Line.CreateBound(p, corners[(i + 1) % corners.Count])).ToList(), type.Id, level.Id, false, outside.Negate());
 
             // Revit keeps the shape but not its height: the wall starts at the base offset it has in store for this type, and may end at a level below its base.
@@ -110,6 +143,7 @@ namespace RevitAgent.Bridge.Tools
                 wall.Flip();
             }
 
+            placement.Show(new[] { wall });
             item.Notes.Add("'points' have different z: made one wall with them as the corners of its face.");
             var (low, high) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
             if (wall.get_BoundingBox(null) is { } box && (Math.Abs(box.Min.Z - low) > Millimeter || Math.Abs(box.Max.Z - high) > Millimeter))
@@ -124,37 +158,35 @@ namespace RevitAgent.Bridge.Tools
         {
             var type = TypeOf<PipeType>(item, ElementTypeGroup.PipeType);
             var system = SystemOf<PipingSystemType>(item, MEPSystemClassification.SupplyHydronic);
-            return Route(item, (level, a, b) => Pipe.Create(item.Doc, system, type.Id, level, a, b));
+            return CreateMepRoutes.Make(item, (level, a, b) => Pipe.Create(item.Doc, system, type.Id, level, a, b));
         }
 
         private static IEnumerable<Element> MakeDucts(CreateItem item)
         {
             // The default type must have the profile whose size is given: a round duct has no width.
-            var shape = Sets(item, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM) ? ConnectorProfileType.Round
-                : Sets(item, BuiltInParameter.RBS_CURVE_WIDTH_PARAM) || Sets(item, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM) ? ConnectorProfileType.Rectangular
-                : ConnectorProfileType.Invalid;
+            var shape = CreateMepRoutes.ShapeOf(item);
             var type = TypeOf<DuctType>(item, ElementTypeGroup.DuctType, t => shape == ConnectorProfileType.Invalid || t.Shape == shape);
             var system = SystemOf<MechanicalSystemType>(item, MEPSystemClassification.SupplyAir);
-            return Route(item, (level, a, b) => Duct.Create(item.Doc, system, type.Id, level, a, b));
+            return CreateMepRoutes.Make(item, (level, a, b) => Duct.Create(item.Doc, system, type.Id, level, a, b));
         }
 
         private static IEnumerable<Element> MakeCableTrays(CreateItem item)
         {
             NeedNoSystem(item);
             var type = TypeOf<CableTrayType>(item, ElementTypeGroup.CableTrayType);
-            return Route(item, (level, a, b) => CableTray.Create(item.Doc, type.Id, a, b, level));
+            return CreateMepRoutes.Make(item, (level, a, b) => CableTray.Create(item.Doc, type.Id, a, b, level));
         }
 
         private static IEnumerable<Element> MakeConduits(CreateItem item)
         {
             NeedNoSystem(item);
             var type = TypeOf<ConduitType>(item, ElementTypeGroup.ConduitType);
-            return Route(item, (level, a, b) => Conduit.Create(item.Doc, type.Id, a, b, level));
+            return CreateMepRoutes.Make(item, (level, a, b) => Conduit.Create(item.Doc, type.Id, a, b, level));
         }
 
         private static IEnumerable<Element> MakeLevel(CreateItem item)
         {
-            var z = item.Length("elevation") ?? throw ToolArgs.Invalid("Missing 'elevation' of the level.");
+            var z = ElevationOf(item);
             var name = FreeName(item, typeof(Level));
             var level = Level.Create(item.Doc, z);
             if (name != null)
@@ -173,10 +205,18 @@ namespace RevitAgent.Bridge.Tools
             return new[] { level };
         }
 
-        private static IEnumerable<Element> MakeGrid(CreateItem item)
+        internal static double ElevationOf(CreateItem item) => item.Length("elevation") ?? throw ToolArgs.Invalid("Missing 'elevation' of the level.");
+
+        internal static List<XYZ> GridLine(CreateItem item)
         {
             var ends = item.Points(2, 2).Select(p => At(p, 0)).ToList();
             NeedLength(ends);
+            return ends;
+        }
+
+        private static IEnumerable<Element> MakeGrid(CreateItem item)
+        {
+            var ends = GridLine(item);
             var name = FreeName(item, typeof(Grid));
             var grid = Grid.Create(item.Doc, Line.CreateBound(ends[0], ends[1]));
             if (name != null)
@@ -198,7 +238,8 @@ namespace RevitAgent.Bridge.Tools
         private static IEnumerable<Element> MakeInstance(CreateItem item)
         {
             var doc = item.Doc;
-            var symbol = (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
+            var sizer = OpeningSizer.For(item);
+            var symbol = sizer?.Type ?? (FamilySymbol)Find.Type(doc, item.ReqKey("type"), "family type", typeClass: typeof(FamilySymbol));
             var host = HostOf(item);
             if (!symbol.IsActive)
             {
@@ -244,6 +285,7 @@ namespace RevitAgent.Bridge.Tools
                 item.Notes.Add("element not used: this family stands without a host.");
             }
 
+            sizer?.Settle(instance);
             return new[] { instance };
         }
 
@@ -263,12 +305,14 @@ namespace RevitAgent.Bridge.Tools
             var (level, points) = Place(item, 1, 1);
             var z = points[0].Z;
             var offset = z - level.ProjectElevation;
-            var top = LevelAbove(item.Doc, z);
+            var top = LevelAbove(item, level, z);
             var instance = Placed(item, item.Doc.Create.NewFamilyInstance(At(points[0], offset), symbol, level, StructuralOf(symbol)), points[0]);
             TrySet(instance, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, (top ?? level).Id);
             TrySet(instance, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, top == null ? offset + DefaultHeight : 0);
             TrySet(instance, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM, offset);
-            NoteHeight(item, top, top == null ? DefaultHeight : top.ProjectElevation - z);
+            var height = top == null ? DefaultHeight : top.ProjectElevation - z;
+            item.Place.Height = height;
+            NoteHeight(item, top, height);
             return instance;
         }
 
@@ -282,7 +326,7 @@ namespace RevitAgent.Bridge.Tools
                 var inWall = IsCategory(symbol, BuiltInCategory.OST_Doors) || IsCategory(symbol, BuiltInCategory.OST_Windows)
                     || symbol.Family.get_Parameter(BuiltInParameter.FAMILY_HOSTING_BEHAVIOR)?.AsInteger() == (int)FamilyHostingBehavior.Wall;
                 host = (inWall ? WallAt(doc, points[0]) : null) ?? throw ToolArgs.Invalid(
-                    "'" + Find.TypeName(symbol) + "' needs a host" + (inWall ? " and no wall contains points[0]" : string.Empty) + ": pass the id of the host as 'element'.");
+                    "'" + Find.TypeName(symbol) + "' needs a host" + (inWall ? " and no wall contains points[0]" + OverOrUnder(item, points[0]) : string.Empty) + ": pass the id of the host as 'element'.");
                 item.Notes.Add("element not given: used the wall " + Ids.Of(host.Id) + " at the point.");
             }
 
@@ -293,6 +337,11 @@ namespace RevitAgent.Bridge.Tools
             var instance = Placed(item, doc.Create.NewFamilyInstance(points[0], symbol, host, level, StructuralType.NonStructural), place, reach);
             if (host is Wall)
             {
+                if (IsCategory(symbol, BuiltInCategory.OST_Doors) || IsCategory(symbol, BuiltInCategory.OST_Windows))
+                {
+                    item.Door = new DoorLeaf(item, instance, level, host as Wall);
+                }
+
                 var sill = points[0].Z - level.ProjectElevation;
                 if (!TrySet(instance, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM, sill))
                 {
@@ -349,6 +398,7 @@ namespace RevitAgent.Bridge.Tools
                         ? create.NewFamilyInstance(face, hits[0].XYZPoint, across.IsZeroLength() ? XYZ.BasisX : across.Normalize(), symbol)
                         : create.NewFamilyInstance(face, Line.CreateBound(hits[0].XYZPoint, hits[1].XYZPoint), symbol),
                     hits[0].XYZPoint);
+                item.Place.Points = hits.Select(h => h.XYZPoint).ToList();
                 item.Notes.Add("placed on the nearest face of element " + Ids.Of(host.Id) + ", " + Num(item, hits[0].Distance) + " from points[0].");
             }
 
@@ -432,6 +482,7 @@ namespace RevitAgent.Bridge.Tools
             var create = item.Doc.Create;
             var view = Find.View(item.Doc, item.Key("view"));
             var points = item.Points(count, count, NoZ).Select(p => InPlaneOf(view, p)).ToList();
+            item.Place.Points = points;
             return Placed(
                 item,
                 count == 1
@@ -440,7 +491,7 @@ namespace RevitAgent.Bridge.Tools
                 points[0]);
         }
 
-        private static XYZ InPlaneOf(View view, XYZ p)
+        internal static XYZ InPlaneOf(View view, XYZ p)
         {
             var normal = view.ViewDirection;
             if (Math.Abs(normal.Z) > Parallel)
@@ -452,145 +503,6 @@ namespace RevitAgent.Bridge.Tools
                 ? throw ToolArgs.Invalid("'points' in the section or elevation '" + view.Name + "' need a z.")
                 : p - normal.Multiply((p - view.Origin).DotProduct(normal));
         }
-
-        /// <summary>
-        /// One segment per straight run of <c>points</c>, then an elbow at every corner. A corner without an elbow stays open and is
-        /// noted; it does not fail the item.
-        /// </summary>
-        private static IEnumerable<Element> Route(CreateItem item, Func<ElementId, XYZ, XYZ, MEPCurve> create)
-        {
-            var doc = item.Doc;
-            var (level, points) = Place(item, 2);
-            var corners = Corners(points);
-            if (corners.Count < points.Count)
-            {
-                item.Notes.Add((points.Count - corners.Count) + " point(s) lie on a straight run; one segment goes through them.");
-            }
-
-            var curves = new List<MEPCurve>();
-            for (var i = 1; i < corners.Count; i++)
-            {
-                curves.Add(create(level.Id, corners[i - 1], corners[i]));
-            }
-
-            // Size first: an elbow takes the size its segments have when it is made, and has no size parameters of its own to set.
-            item.ApplySet(curves);
-            doc.Regenerate();
-            TurnRisers(doc, curves);
-            var ids = curves.Select(c => c.Id).ToList();
-            var joints = Enumerable.Range(1, ids.Count - 1).Select(i => (From: ids[i - 1], To: ids[i], At: corners[i])).ToList();
-            if (ids.Count > 2 && corners[0].DistanceTo(corners[ids.Count]) < Millimeter)
-            {
-                joints.Add((ids[ids.Count - 1], ids[0], corners[0]));
-            }
-
-            var elbows = joints.Select(j => Elbow(item, j.From, j.To, j.At)).OfType<ElementId>().ToList();
-            var size = doc.GetElement(ids[0]).get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString();
-            item.Notes.Add(ids.Count + " segment(s) of size " + size + ", " + elbows.Count + " elbow(s)."
-                + (elbows.Count > 0 && item.Has("set") ? " 'set' went to the segments only." : string.Empty)
-                + (elbows.Count < joints.Count
-                    ? " Usual causes of a missing elbow: the type has none for this size or angle, a segment is too short, or a profile that is not round would have to twist."
-                    : string.Empty));
-            return ids.Concat(elbows).Select(id => doc.GetElement(id)).ToList();
-        }
-
-        /// <summary>The points without those in the middle of a straight run, where Revit has no fitting to put.</summary>
-        private static List<XYZ> Corners(List<XYZ> points)
-        {
-            var corners = new List<XYZ> { points[0] };
-            var run = new List<XYZ>();
-            for (var i = 1; i < points.Count - 1; i++)
-            {
-                run.Add(points[i]);
-                if (!run.All(p => IsBetween(corners[corners.Count - 1], points[i + 1], p)))
-                {
-                    corners.Add(points[i]);
-                    run.Clear();
-                }
-            }
-
-            corners.Add(points[points.Count - 1]);
-            return corners;
-        }
-
-        private static bool IsBetween(XYZ a, XYZ b, XYZ p)
-        {
-            var ab = b - a;
-            var t = (p - a).DotProduct(ab) / ab.DotProduct(ab);
-            return t > 0 && t < 1 && p.DistanceTo(a + ab.Multiply(t)) < Millimeter;
-        }
-
-        /// <summary>
-        /// Turns vertical ducts and trays around their own axis until the profile fits the elbow to the neighbour. Revit creates all of them
-        /// with the same orientation, and an elbow bends a profile but cannot twist it.
-        /// </summary>
-        private static void TurnRisers(Document doc, List<MEPCurve> curves)
-        {
-            if (curves.Count < 2 || EndAt(curves[0], XYZ.Zero).Shape == ConnectorProfileType.Round)
-            {
-                return;
-            }
-
-            for (var i = 0; i < curves.Count; i++)
-            {
-                var riser = Direction(curves[i]);
-                var neighbour = curves[i > 0 ? i - 1 : 1];
-                var bend = Direction(neighbour).CrossProduct(riser);
-                if (Math.Abs(riser.Z) < Parallel || bend.IsZeroLength())
-                {
-                    continue;
-                }
-
-                var wanted = Transform.CreateRotation(bend.Normalize(), Direction(neighbour).AngleTo(riser)).OfVector(ProfileUp(neighbour));
-                var start = ((LocationCurve)curves[i].Location).Curve.GetEndPoint(0);
-                ElementTransformUtils.RotateElement(doc, curves[i].Id, Line.CreateBound(start, start + riser), ProfileUp(curves[i]).AngleOnPlaneTo(wanted, riser));
-            }
-
-            doc.Regenerate();
-        }
-
-        /// <summary>The direction in which the height of a duct or tray is measured; a tray is open to this side.</summary>
-        private static XYZ ProfileUp(MEPCurve curve) => curve is CableTray tray ? tray.CurveNormal : EndAt(curve, XYZ.Zero).CoordinateSystem.BasisY;
-
-        /// <summary>Joins two segments with an elbow; null and a note when Revit cannot do it, then both segments stay as they were.</summary>
-        private static ElementId? Elbow(CreateItem item, ElementId from, ElementId to, XYZ corner)
-        {
-            var doc = item.Doc;
-            var (a, b) = ((MEPCurve)doc.GetElement(from), (MEPCurve)doc.GetElement(to));
-            var (alongA, alongB) = (Direction(a), Direction(b));
-            string reason;
-            using (var attempt = new SubTransaction(doc))
-            {
-                attempt.Start();
-                try
-                {
-                    var elbow = doc.Create.NewElbowFitting(EndAt(a, corner), EndAt(b, corner));
-                    doc.Regenerate();
-                    if (a.IsValidObject && b.IsValidObject && Direction(a).DotProduct(alongA) > 0 && Direction(b).DotProduct(alongB) > 0)
-                    {
-                        attempt.Commit();
-                        return elbow.Id;
-                    }
-
-                    reason = "a segment is shorter than the elbow";
-                }
-                catch (Autodesk.Revit.Exceptions.ApplicationException ex)
-                {
-                    reason = ModelEdit.Reason(ex);
-                }
-
-                attempt.RollBack(); // a failed attempt may have cut the segments already
-            }
-
-            item.Notes.Add("no elbow at " + Text(item, corner) + " (turn of " + WireValues.AsString(Math.Round(alongA.AngleTo(alongB) * 180 / Math.PI, 1))
-                + " degrees), the segments are not connected there: " + reason.TrimEnd('.') + ".");
-            return null;
-        }
-
-        private static Connector EndAt(MEPCurve curve, XYZ point) =>
-            curve.ConnectorManager.Connectors.Cast<Connector>().Where(c => c.ConnectorType == ConnectorType.End).OrderBy(c => c.Origin.DistanceTo(point)).First();
-
-        private static XYZ Direction(MEPCurve curve) => ((Line)((LocationCurve)curve.Location).Curve).Direction;
 
         /// <summary>
         /// The item's level and points. Points without z lie at the level plus <c>elevation</c>; neighbouring points must differ.
@@ -621,6 +533,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             NeedLength(points);
+            (item.Place.Level, item.Place.Points) = (level, points);
             return (level, points);
         }
 
@@ -657,8 +570,19 @@ namespace RevitAgent.Bridge.Tools
         internal static List<Level> Levels(Document doc) =>
             new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
 
-        /// <summary>The next storey above <paramref name="z"/>. Levels closer than 500 mm are slab or finish levels of the same storey.</summary>
-        internal static Level? LevelAbove(Document doc, double z) => Levels(doc).FirstOrDefault(l => l.ProjectElevation > z + MinStorey);
+        /// <summary>The next storey above something that stands at <paramref name="z"/> on a level; the levels passed over are told.</summary>
+        internal static Level? LevelAbove(CreateItem item, Level own, double z)
+        {
+            var levels = Levels(item.Doc);
+            var next = Placing.NextStorey(levels.Select(l => l.ProjectElevation).ToList(), own.ProjectElevation, z, out var skipped);
+            if (skipped.Count > 0)
+            {
+                item.Notes.Add("no top given: passed over " + string.Join(", ", skipped.Select(i => "'" + levels[i].Name + "' (" + Num(item, levels[i].ProjectElevation - own.ProjectElevation) + " above '" + own.Name + "')"))
+                    + ", less than " + Num(item, Placing.SameStorey) + " is no storey. To end there pass its name as top_level.");
+            }
+
+            return next < 0 ? null : levels[next];
+        }
 
         /// <summary>The type named by <c>type</c>, else the project's default type of this kind, else the first that <paramref name="fits"/>.</summary>
         internal static T TypeOf<T>(CreateItem item, ElementTypeGroup group, Func<T, bool>? fits = null)
@@ -677,7 +601,8 @@ namespace RevitAgent.Bridge.Tools
             return type;
         }
 
-        /// <summary>The system type named by <c>system</c>, else the first of the <paramref name="usual"/> classification.</summary>
+        /// <summary>The system type named by <c>system</c>, else that of what the run is joined to, else the one that most runs have.</summary>
+        /// <param name="usual">The classification for a model without runs.</param>
         private static ElementId SystemOf<T>(CreateItem item, MEPSystemClassification usual)
             where T : MEPSystemType
         {
@@ -687,10 +612,18 @@ namespace RevitAgent.Bridge.Tools
                 return Find.Type(item.Doc, item.Key("system"), what, typeClass: typeof(T)).Id;
             }
 
-            var type = Find.Types(item.Doc, typeClass: typeof(T)).Cast<T>().OrderByDescending(t => t.SystemClassification == usual).FirstOrDefault()
-                ?? throw new BridgeToolException(GatewayErrorCodes.NotFound, "The model has no " + what + ".");
-            item.Notes.Add("system not given: used '" + type.Name + "'.");
-            return type.Id;
+            var types = item.Pieces.Systems(item.Doc, typeof(T) == typeof(PipingSystemType));
+            if (types.Count == 0)
+            {
+                throw new BridgeToolException(GatewayErrorCodes.NotFound, "The model has no " + what + ".");
+            }
+
+            var points = item.Points(2);
+            var joined = item.Pieces.With(item.IdList("element")).Select(id => item.Doc.GetElement(Ids.Make(id))).Where(e => e != null)
+                .Select(e => MepElements.AskedSystem(e, typeof(T) == typeof(PipingSystemType), points)).ToList();
+            var (type, why) = MepSystems.Choose(types, joined, usual.ToString());
+            item.Notes.Add("system not given: used '" + type.Name + "'" + why + ".");
+            return Ids.Make(type.Id);
         }
 
         private static void NeedNoSystem(CreateItem item)
@@ -731,7 +664,7 @@ namespace RevitAgent.Bridge.Tools
                 : throw new BridgeToolException(GatewayErrorCodes.Conflict, "The " + item.ReqStr("kind") + " name '" + name + "' is in use (id " + Ids.Of(owner.Id) + "). Pass another 'name'.");
         }
 
-        private static Element? HostOf(CreateItem item)
+        internal static Element? HostOf(CreateItem item)
         {
             var ids = item.IdList("element");
             return ids.Count > 1
@@ -742,22 +675,36 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The wall whose thickness contains the point, or null.</summary>
         private static Wall? WallAt(Document doc, XYZ point)
         {
+            doc.Regenerate(); // a wall made by an earlier item has no bounding box before
+            return WallsAt(doc, point, 0.1, 1).FirstOrDefault(); // from 30 mm up: not the wall of the storey below
+        }
+
+        /// <summary>The walls whose thickness contains the point in plan, between two heights over it; the nearest axis first.</summary>
+        private static IEnumerable<Wall> WallsAt(Document doc, XYZ point, double from, double to)
+        {
             double ToAxis(Wall w)
             {
                 var axis = ((LocationCurve)w.Location).Curve;
                 return axis.Distance(At(point, axis.GetEndPoint(0).Z));
             }
 
-            doc.Regenerate(); // a wall made by an earlier item has no bounding box before
-            var box = new Outline(point + new XYZ(-1, -1, 0.1), point + new XYZ(1, 1, 1)); // from 30 mm up: not the wall of the storey below
+            var box = new Outline(point + new XYZ(-1, -1, from), point + new XYZ(1, 1, to));
             return new FilteredElementCollector(doc).OfClass(typeof(Wall)).WherePasses(new BoundingBoxIntersectsFilter(box)).Cast<Wall>()
                 .Where(w => !w.IsStackedWallMember && w.WallType.Kind != WallKind.Curtain && ToAxis(w) < (w.Width / 2) + Millimeter)
-                .OrderBy(ToAxis)
-                .FirstOrDefault();
+                .OrderBy(ToAxis);
+        }
+
+        /// <summary>The wall that is there in plan, but higher or lower: a sill or a level that is off is found by this.</summary>
+        private static string OverOrUnder(CreateItem item, XYZ point)
+        {
+            var near = WallsAt(item.Doc, point, -NearHeight, NearHeight).Select(w => (Id: Ids.Of(w.Id), Box: w.get_BoundingBox(null)))
+                .Select(w => (w.Id, IsBelow: point.Z < w.Box.Min.Z, By: Math.Max(w.Box.Min.Z - point.Z, point.Z - w.Box.Max.Z))).Where(w => w.By > Millimeter).OrderBy(w => w.By).FirstOrDefault();
+            return near.Id == 0 ? string.Empty
+                : " (wall " + near.Id + " is at this place in plan, but the point lies " + Num(item, near.By) + (near.IsBelow ? " below its base" : " above its top") + ")";
         }
 
         /// <summary>The face of <paramref name="host"/> nearest to the points, with the points projected onto it.</summary>
-        private static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points)
+        internal static (Face Face, List<IntersectionResult> Hits) FaceAt(Element host, List<XYZ> points)
         {
             var geometry = host.get_Geometry(new Options { ComputeReferences = true }) ?? Enumerable.Empty<GeometryObject>();
             var nearest = geometry.OfType<Solid>().SelectMany(s => s.Faces.Cast<Face>())
@@ -860,7 +807,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Where an instance stands: one point, or both ends of a line-based one. Empty when Revit knows no place.</summary>
-        private static List<XYZ> Ends(FamilyInstance instance) => instance.Location switch
+        internal static List<XYZ> Ends(FamilyInstance instance) => instance.Location switch
         {
             LocationCurve line => new List<XYZ> { line.Curve.GetEndPoint(0), line.Curve.GetEndPoint(1) },
             LocationPoint place => new List<XYZ> { place.Point },

@@ -149,6 +149,11 @@ public sealed class UiSnapshotTool : UiToolBase
                     : $"# TRUNCATED at {snap.RefNodes.Count} nodes — use interactive_only, snapshot a subtree ref, or raise max_nodes");
             }
 
+            if (snap.NotAnswered > 0)
+            {
+                sb.AppendLine($"# NOT THE WHOLE WINDOW: {snap.NotAnswered} element(s) did not say what is in them");
+            }
+
             if (snap.LabelsSkipped > 0)
             {
                 sb.AppendLine($"# {snap.LabelsSkipped} unnamed buttons/items left without label= (label lookups used their share of the time budget)");
@@ -162,6 +167,7 @@ public sealed class UiSnapshotTool : UiToolBase
                 ["visited"] = snap.Visited,
                 ["truncated"] = snap.Truncated,
                 ["depth_limited"] = snap.DepthLimited ? true : null,
+                ["not_answered"] = snap.NotAnswered > 0 ? snap.NotAnswered : null,
                 ["elapsed_ms"] = snap.ElapsedMs,
                 ["perf"] = new
                 {
@@ -352,9 +358,9 @@ public sealed class UiScreenshotTool : UiToolBase
     public override string Name => "ui_screenshot";
 
     public override string Description =>
-        "PNG of a window or element (ref/selector), scaled to max_width: {path, scale, method, captured_window}. " +
-        "method: print_window (works covered); revit_api (black Revit canvas: Bridge-rendered active model view, no UI); " +
-        "screen (that window's rectangle only, if uncovered and the session renders). Else TARGET_NOT_READY. ui_click x/y = pixel / scale.";
+        "PNG of a window or element (ref/selector), scaled to max_width; for the model use view_export_image. " +
+        "method: print_window (works covered), revit_api (black canvas: the active view without UI) or " +
+        "screen (uncovered window only). ui_click x/y = pixel / scale.";
 
     public override ToolPermission Permission => ToolPermission.Read;
 
@@ -365,8 +371,8 @@ public sealed class UiScreenshotTool : UiToolBase
 
     protected override Schema BuildSchema() => ElementArgs(Targeting(Schema.Object()), "an element to crop to")
         .String("save_path", "PNG path in captures or runs.")
-        .Integer("max_width", "Max image width.", defaultValue: 1600, minimum: 100, maximum: 4000)
-        .Boolean("include_image", "Return the image (false: only save).", defaultValue: true);
+        .Raw("max_width", new System.Text.Json.Nodes.JsonObject { ["type"] = "integer", ["default"] = 1600, ["minimum"] = 100, ["maximum"] = 4000 })
+        .Boolean("include_image", "false: only save.", defaultValue: true);
 
     private sealed record Outcome(Dictionary<string, object?>? Info, byte[]? Png, int PendingPid, string? PendingTitle);
 

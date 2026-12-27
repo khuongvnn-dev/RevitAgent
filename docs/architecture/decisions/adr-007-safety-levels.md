@@ -27,13 +27,14 @@
 3. **Safe refuses known doors by name** (`ScriptDoors`, `ScriptCommands`): commands (`command_post` and the macros that use it), ribbon buttons and menu items (also a click at coordinates), and input to a window of a script tool or to a window that it owns. The window that counts is the one that holds the element, not the one the call names. The Bridge checks the command id that Revit resolved as well. Reading such a window stays allowed. F10 and Alt+letter are refused in the main window: key tips press ribbon buttons that no check has seen.
 4. **A closed gate is a setting.** Closing it is saved (`AppConfig.GateClosed`), and only the owner's button opens it again. If the settings file cannot be read, the dashboard starts with the default settings and a closed gate.
 5. **A gateway without the dashboard takes the owner's settings** (`OwnerSettings`): permission ceiling, copies only, applications that input may reach. It follows the file while it runs. A closed gate, an unreadable file or one that disappears ends it with exit code 3, also with `--headless`.
-6. **A right is checked when it is used, not only when the call begins.** A call can wait for minutes behind another one. Ceiling, level, grant and *Edit copies only* are checked again right before a request goes to Revit (`BridgeForwardingTool.StillAllowed`), before every click or key, and before a dialog rule presses a button.
+6. **A right is checked when it is used, not only when the call begins.** A call can wait for minutes behind another one. Ceiling, level, grant and *Edit copies only* are checked again right before a request goes to Revit (`BridgeForwardingTool.StillAllowed`), then four times a second until Revit begins with it (a command of the user or a calculation can keep it waiting for minutes; `BridgeClient` takes it back, the Bridge says for sure that it did not run; one from before that request cannot, so until Revit is restarted after an update such a call still runs and gives its result), before every click or key, and before a dialog rule presses a button.
 7. **Only copies may be edited** also holds for clicks, keys and posted commands, which name no document:
    - `command_post` needs a sandbox copy as the active model.
    - In a Revit that the user started, clicks and keys need one too, or no open model (`ActiveModelGuard`). *Let AI act* lets the agent into that Revit, not into the original.
    - In a Revit of the gateway they are refused while a known original is the active model. Its save guard keeps the file as it is, but an original can be opened by hand there, and in a central model other people see the work before anything is saved.
    - A file dialog takes a full path in its file name box, its main button, *Cancel*, file types and check boxes, nothing else (`FileDialogGuard`). Files are saved only in the run folder; Revit files outside it are not opened. The file list, address bar, *Delete*, *Tools* and keys are refused.
    - Recent files are not opened, by a click or by a command.
+   - A tool of permission Read that starts a transaction, also one that is always rolled back, needs what a changing tool needs: a sandbox copy, and *Let AI act* in a Revit that the user started. *Edit copies only* does not lift it: it is about changing originals, and a call that only looks has no reason to.
    - A Revit that was started without the save guard of the Bridge (in Auto with *Edit copies only* off, or without the Bridge) gets no input and no command as long as only copies may be edited.
 8. **Settings files in plain text carry a seal** (`OwnerSeal`): run folder, allowed add-ins, schedule and Telegram settings. A file that RevitAgent did not write, or that was changed by hand, is not used. The first start of this version accepts the files that are there, once.
 
@@ -52,7 +53,7 @@
 - When Auto ends, a script that is already running is not stopped.
 - In Auto a script can do what the user can: change original models, delete files, use the network. The rules for tools do not reach it. The box on the dashboard says so.
 - An AI program with a shell of its own can run scripts outside RevitAgent. That is up to the settings of that program.
-- A request that Revit already works on cannot be called back.
+- A request that Revit already works on cannot be called back. One that begins in the quarter of a second after the owner took the right back counts as that.
 - A file dialog is recognised by the controls of Windows and Revit. An add-in that draws its own file window is not, and an add-in that writes without asking for a path writes where it wants.
 - A Revit of the gateway that does not answer, because it runs a command, gets input without the check of the active model. The save guard still holds.
 - Files that are no Revit files may be opened from any folder, because add-ins need their settings and links.

@@ -1,6 +1,6 @@
 # RevitAgent tool catalog (generated from `tools/list`)
 
-75 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (27 tools); other tools need `--profile full` or a macro.
+76 tools. Regenerate: `tools\RevitAgent.E2E\bin\Debug\net10.0-windows\RevitAgent.E2E.exe catalog` (from the repo folder; calls `tools/list` + `gateway_get_info` through the Shim `--headless --profile full`). Permission: Read (observe only) · Interact (UI/commands) · Write (change models/files in the sandbox) · Admin (processes, installs). `*` = required. Core = listed in the default `core` profile (29 tools); other tools need `--profile full` or a macro.
 
 ## `addin_*`
 
@@ -35,7 +35,7 @@
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `doc_close` |  | Write | `pid`*, `path`, `title`, `document`, `activate_other`, `activate_document`, `save` | Close an open sandbox copy (else SANDBOX_VIOLATION) in Revit pid WITHOUT saving (unsaved changes are discarded; to keep them call doc_save first). |
-| `doc_export` | yes | Read | `pid`*, `document`, `format`*, `views`, `name`, `combine`, `setup`, `folder` | Export views and sheets to PDF or DWG, or the model to IFC, as new files in the run folder. `files[].view` says which sheet or view a file shows. |
+| `doc_export` | yes | Read | `pid`*, `document`, `format`*, `views`, `name`, `combine`, `setup`, `folder` | Export views and sheets to PDF or DWG, or a sandbox copy to IFC, as new files in the run folder. IFC needs a transaction (rolled back), so an original gives `SANDBOX_VIOLATION`, and a Revit the user started needs "Let AI act"; pdf and dwg work everywhere. `files[].view` says which sheet or view a file shows. |
 | `doc_info` |  | Read | `pid`*, `document` | Describe a document open in Revit pid: title, path, is_workshared, is_modifiable/modified, active view (name, id, type), project info, display units (length/area/volume/angle) and the Revit version/build. |
 | `doc_list_open` |  | Read | `pid`* | List the documents open in Revit pid (title, path, active, linked, family, workshared, modified). |
 | `doc_open` | yes | Write | `pid`*, `path`*, `detach_from_central`, `audit`, `activate`, `worksets` | Open a model COPY in Revit pid: the path must be in the sandbox (sandbox_copy_model); originals get SANDBOX_VIOLATION. |
@@ -46,7 +46,7 @@
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
 | `family_load_online` | yes | Write | `pid`*, `text`*, `pick` | Autodesk's online family library, if the owner allows it: without pick a numbered picture of what the search finds, with pick that family is loaded into the active sandbox copy. |
-| `family_search` | yes | Read | `pid`*, `words`, `category`, `places`, `read_models`, `limit` | Find families (doors, furniture, lamps, fittings...) in the open model, the family folders of this machine and the sample models of Revit. |
+| `family_search` | yes | Read | `pid`*, `words`, `category`, `part`, `needs`, `units`, `values`, `places`, `read_models`, `limit` | Find families (doors, furniture, lamps, fittings...) and their sizes in the open model, the family folders of this machine and the sample models of Revit. |
 
 ## `gateway_*`
 
@@ -77,14 +77,67 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
-| `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location and bounding box (feet) and all parameters (name, value, display, read_only, builtin...). |
+| `model_check` | yes | Read | `pid`*, `document`, `checks`*, `ids`, `categories`, `view_id`, `level`, `against`, `clearance`, `sleeves`, `rules`, `items`, `units`, `limit`, `offset`, `max_seconds` | Measure a model instead of judging by eye, links included: counts, worst findings first, what could not be checked. Details below. |
+| `model_create_elements` | yes | Write | `pid`*, `document`, `units`, `items`* | Create elements in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. Kinds `sleeve` and `hanger` find their places along runs by a rule, `opening` cuts holes at a point or around runs, `dimension` returns what Revit measures between elements, `room` and `space` fill closed regions, `room_separation` closes an open one, `railing` follows a path or a stair (recipes, (e) step 3). |
+| `model_get_element` | yes | Read | `pid`*, `document`, `id`, `unique_id`, `include_type_parameters` | Read one element: name, category, class, type, level, workset, location, bounding box (feet) and all parameters. |
 | `model_get_warnings` | yes | Read | `pid`*, `document`, `limit` | List the model's Revit warnings (Manage > Warnings): description, severity, failing and additional element ids. |
 | `model_list_categories` |  | Read | `pid`*, `document`, `name_contains`, `type`, `limit` | List the categories of a model: name (localized), id, builtin (OST_* name, use it in model_query_elements), type (model/annotation/...), schedulable, subcategory_count. |
 | `model_list_views` |  | Read | `pid`*, `document`, `type`, `name_contains`, `include_templates`, `limit` | List the views of a model (id, name, kind, view_type, level, sheet_number, is_active). |
-| `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `view_id`, `include_types`, `offset`, `limit` | Query model elements by category and/or class with parameter filters (name = parameter or BuiltInParameter; numbers in display units) and return fields: value (raw, lengths in feet), display, display_number/unit. |
+| `model_query_elements` | yes | Read | `pid`*, `document`, `category`, `class`, `filters`, `fields`, `format`, `group_by`, `totals`, `view_id`, `include_types`, `offset`, `limit` | Query elements by category and/or class with filters (parameter or BuiltInParameter name, of the element or its type). |
 | `model_set_values` | yes | Write | `pid`*, `document`, `changes`* | Change parameters, name, type or Pinned of elements in a sandbox copy (else SANDBOX_VIOLATION). |
 | `model_transform_elements` | yes | Write | `pid`*, `document`, `action`*, `ids`*, `vector`, `angle`, `center`, `target`, `units` | Move, copy, rotate, flip or delete elements, or attach walls to a roof or floor (Revit 2026+), in a sandbox copy (else SANDBOX_VIOLATION), all or nothing. |
+
+### `model_check`
+
+Every check answers with `result`: `problems`, `clean`, `nothing to check` or `incomplete` (something could not be read, a link is not loaded, or the time was over: `not_checked` and `stopped` say what). Lengths and points are in `units` (default mm), from the internal origin. `limit` (20, at most 500; 0 = only the counts) and `offset` page through the findings, worst first. The order is the same in every call.
+
+| Check | Finds |
+|---|---|
+| `open_ends` | Ends of runs, fittings and equipment that nothing is connected to, with the nearest other open end (`near_miss` up to 50 mm) and the run whose side they stop at. |
+| `joints` | Connected ends whose shape, size (0.5 mm), position (1 mm), direction or twist (1 degree) differ; sizes that their size table does not have, with the nearest one (a pipe without a segment is compared with every segment of its type); elbows that are not 90, 60, 45, 30, 22.5, 15 or 11.25 degrees (what only the fall of a drain up to 6.5 % makes odd, such as 88.8, is right). |
+| `duplicates` | The same type at the same place (10 mm); walls, runs and beams that lie on each other; pieces too short to be made (runs under 50 mm: one finding per type with `count`, `shortest` and the first 20 ids). |
+| `clash` | The scope (default: all MEP) against `against` (default: MEP, beams, columns, foundations, stairs), also in links. One finding per pair of runs, with volume, depth of round runs, points. `clearance` finds what is too close. Connected, joined and hosted elements are left out; a scope that only touches its own hosts (doors and their walls) has `nothing to check`, and when no pair was tested a note says why. A sleeve (a family without a connector that stands close around a run, and all others of that family; never a beam, wall, column or fitting) is not compared with its own run or with walls, floors, roofs and structure: `sleeves_in_structure` counts those that share material with them, and a note names the hosts that are not cut there. With other runs, equipment and other sleeves it can clash; two runs of the same equipment are compared, except within 300 mm of its nozzles when these stand side by side; insulation counts as part of its run. A solid that a family draws as free space (known by its sub-category, or by a clearance parameter that fits its place and thickness) is not the thing: something in it is `free_zone_blocked`, two such zones are only listed (`free_zone_overlap`). A clash with the `hint` "maybe a free zone" hits a sub-category that lies wholly beside the rest of its family: look at it before you call it a clash. `part` names the sub-category that is hit, `common_size` the extent of the common body along x, y, z. |
+| `penetrations` | Where runs go through walls, floors, roofs and beams (or `against`), also in links: point, angle, thickness, hole or sleeve and the free distance around the run with its insulation. A hole counts too when it is open at the edge of the face (it cuts into the flange of a beam). A sleeve is any family instance around the run, whatever its category or parameter names, but never the host itself or a full body more than 600 mm bigger than the run; `sleeves` limits it to families or categories of any size. `by_host` counts per kind of host (beam, structural_wall, ... wall) and link; missing openings in beams and structural walls come first, partitions last. |
+| `hosts_levels` | No level or host, far from the level, walls that do not reach the constraint they name, doors and windows outside their wall, rooms not placed or not enclosed. `outer_side_inside`: a wall with Function Exterior whose sides differ has its outer side (`outer_side`) on the closed side of the plan and not on the open one (`outside`); `flip_facing` turns it. Judged are only straight walls with the unbounded side of the plan on one hand and a closed face on the other, in every storey that they are cut in (1200 mm above its level; openings up to 300 mm count as closed; when the storey has rooms, there must be one behind the wall). `summary.outer_sides` counts the judged walls and those that are not, with the reason: a courtyard or a room on both sides, a wall that encloses nothing, a parapet, another wall within 1000 mm outside, a type with another Function (a lining turns its board to the room). `inside_out_but_same_layers` counts walls on which nobody can see it. A note names walls that only lack a room behind them. The balusters that Revit keeps for its railing types (no level, no host, nothing to see) are no elements of the building: every check leaves them out and counts them in `scope.left_out`. Runs and their fittings far from their level are no problem: one listed entry per level (`runs_far_from_level`). |
+| `rules` | `rules` = `[{category, filters, parameter, op, value, unit, name}]`: per rule passed, failed, not checked, and the failing elements with their value. Without `unit` numbers are in the project's unit. The number decides, never the rounded text: 374.5 is not 375. |
+| `design` | `items` = the list of `model_create_elements`: what is missing, of another kind, different, or extra beside that list. Details below. |
+| `lod` | A grade for every element by the table below; equal results of one family are one finding. Families for which no rule of 350 exists are named once in `no_rule_for_350`. |
+
+`against` takes categories (also in links) and ids of this model. With ids alone only these elements are looked at. An id that does not exist is `NOT_FOUND`; one without a body is in `not_checked`.
+
+An element that Revit cannot read or mesh ("Faceting failed") does not end a check: it is in `not_checked` with its id, and the name of its link when it is in one ("123456 (Architecture)"), and everything else is checked.
+
+**Before and after a change.** Ask twice with the same arguments. The second answer has `since_last_call` `{seconds_ago, new, gone}` for each check; new problems come first and have `new: true`. The Bridge remembers this until Revit is closed. Only equal questions are compared (same model, scope, `against`, `clearance`, `sleeves`, `rules`, `items`), and only calls that were not `stopped`. A connection that is made or broken can change which pieces count as one run, so such a finding may appear as gone and new.
+
+**`design`: is it what was asked?** The other checks know only what the model says about itself: a window where a door was drawn is a perfect window to them. `design` takes the list an agent builds from, in the words of `model_create_elements` (kind, type, level, points, sizes, set ...; a `family_instance` from a drawing needs no `type`, only its `category`), before, after or long after the build, also for a model that somebody else made. Nothing is changed.
+
+- **Which element is meant** is decided by kind and place, never by an id: category, level and height, then the point, line or outline. One element answers for one item, the nearest first; the order of the items does not matter. Two walls on one line (one split by another wall), the pieces of a pipe with a valve in it and those of a railing answer together. A door that is a panel of a curtain wall stands where the middle of its box is on the line of that wall. A `railing` with `points` is compared by its path, and by the measured height of its top rail when its type or `set` says one; one with `element` alone needs a railing on both sides of that stair or ramp. The railings that Revit builds with a stair are not `extra`. The scope (`ids`, `categories`, `level`) only limits which elements can be `extra`; an item is looked for in the whole model.
+- **Tolerances**: place 5 mm, sizes 1 mm, angles 0.1 degree. An element up to 500 mm away (or half its size, at most 1,500 mm) is the same one: `moved_by` says how far.
+- **`problem`** of an item: `missing`; `wrong_kind` (`design` "door", `model` "window": something of a related category or a plain solid stands there); `differs` with `differences` `[{what, design, model, by, unit}]`. `differs_only_in_constraint` is counted apart: the element stands and ends at the asked height, but on another level or on none (each such difference has `same_height: true`). A route has one result for each segment in `not_right`. Only what the item names is compared: a wall without `top_level` is not asked for its height, a door without `sizes` (or a `type`) not for its width. The one exception is the outer side of a wall without `flip`: when the walls of the list close an outline, it must be outside ("outer side"), unless both sides of the type look the same. With `sizes` the family of `type` counts and not the name of the type, because one may have been made for the size; the size is read from the instance, else from its type, and one that neither of them says is in `not_checked`. A parameter in `set` is read from the element, else from its type.
+- **`extra`**: an element of a category that the items have, on their levels (of runs: in the box around them), that no item asks for: doubled, forgotten, or missing in the list. `extra_by_category` counts them.
+- **`summary`**: `items`, `right`, `right_as_far_as_compared`, `differs`, `differs_only_in_constraint`, `wrong_kind`, `missing`, `extra`, `not_checked`. What cannot be compared (`opening`, `sleeve`, `hanger`, `fitting`, `cap`, rooms with `all`, everything on drawings) is in `not_checked` with the reason and never counts as right.
+- **`right` means that every property the item has was compared.** An item without a difference of which one was not (the model does not show it, or this check does not look at it) counts as `right_as_far_as_compared`; `result` is "incomplete" then and `complete` false, `not_checked` says which property and why, a note names the items. Properties that the item does not have are never told.
+- **How a door or window opens** (`opens_to`, `hinge_at`) is read from the swing it draws in a plan of its level, or as another one of its type draws it. When no plan shows one (many windows draw it at detail level Fine only), a sandbox copy gets a temporary plan as for the close look of `view_export_image`: detail Fine, cut above the sill, one per level, at most 8, always rolled back, told in `notes`. An element that is hidden there too (workset, phase, option) is judged by another one of its type on another level, else it counts as not compared. An original gets none, nor does a Revit the user started without "Let AI act"; the two values count as not compared there. `not_checked` says which it was: no grant, no copy, hidden in the temporary plan too, or a family that draws no swing.
+- An end that Revit joined to another wall may lie inside that wall. A type that the model does not have, and a level that only the list has, are differences and not errors, so the list can be checked before the build. A hole of a floor or ceiling that touches the outline from inside counts as a notch: the outline without it is compared (a new floor needs the notch in `points`). A level that neither has is an error, as in `model_create_elements`.
+- With `lod` in the same call an element that differs from its item gets no 300 (`as_designed`; a difference of the constraint alone takes nothing away), one that was compared only in part keeps its grade and is told in `not_checked`, and `lod` says how many elements were compared.
+
+**Grading table.** This is the tool's own rule set, not a certificate, and it does not replace the LOD specification of a contract. An element has 300 when no rule of 300 fails, and 350 when besides that at least one rule of 350 is met and none fails. What could not be measured holds the grade back. Kinds without a rule of 350 (furniture) stay at 300.
+
+| Rule | LOD | Says no when |
+|---|---|---|
+| `own_family` | 300 | it is a plain solid (kind `solid`, an imported shape) in place of a family or system type |
+| `category` | 300 | it is such a solid in Generic Models |
+| `real_type` | 300 | the family or type is a placeholder or named generic, default, dummy, temporary, tbd |
+| `layers` | 300 | a layer has no thickness and is no membrane |
+| `material` | 300 | it has no material, or a layer without one (runs, fittings and equipment are not asked) |
+| `size_in_table` | 300 | the size of a run is not in its segment or size list |
+| `level` | 300 | it has neither level nor host |
+| `as_designed` | 300 | it differs from its item of the design (only with `design` in the same call; an element without an item is not asked) |
+| `connected` | 350 | an end is not connected |
+| `joints` | 350 | a joint does not agree in shape, size, position or direction |
+| `in_wall` | 350 | a door or window has no wall or is not inside it |
+| `reaches_top` | 350 | a wall is not tied to a level or roof at its top, or does not reach it |
+| `requirements` | 350 | it does not meet a rule given in `rules` (meeting one proves nothing by itself) |
 
 ## `notify_*`
 
@@ -177,7 +230,7 @@
 | `ui_list_windows` |  | Read | `pid`, `title`, `include_untitled`, `limit` | List visible top-level windows (z-order, topmost first): hwnd, title, class, pid, owner, is_modal_dialog (#32770 or an owned window whose owner is disabled), enabled, bounds, is_main. |
 | `ui_read_table` |  | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `limit` | Read a grid/table/list element as headers + rows of cell text (GridPattern/TablePattern, else row-like children: DataItem/ListItem rows, WinForms DataGridView). |
 | `ui_run_script` |  | Interact | `pid`*, `script_path`, `script`, `out_dir`, `vars`, `screenshots`, `validate_only`, `timeout_s` | Run a UI script against one process: {name, timeout (s per step, default 10), screenshots: fail\|each\|none, vars, dialogs (rules file(s) or array), steps: [{action, name, optional, window, ref\|selector, timeout_s, ...t |
-| `ui_screenshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `save_path`, `max_width`, `include_image` | PNG of a window or element (ref/selector), scaled to max_width: {path, scale, method, captured_window}. |
+| `ui_screenshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `save_path`, `max_width`, `include_image` | PNG of a window or element (ref/selector), scaled to max_width; for the model use view_export_image. |
 | `ui_scroll` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `direction`, `amount` | Scroll a list / grid / pane (the target or its nearest scrollable ancestor; Scroll pattern, mouse wheel as fallback): direction down\|up\|pagedown\|pageup\|left\|right with amount steps, or direction=into to scroll the t |
 | `ui_select` |  | Interact | `pid`, `window`, `hwnd`, `ref`, `selector`, `timeout_s`, `item`, `index` | Select an item: with 'item' (name, exact first then contains) or 'index' (0-based), picks it inside a combo box / list / tab control / tree (a combo is expanded and collapsed again); without them, selects the target itse |
 | `ui_snapshot` | yes | Read | `pid`, `window`, `hwnd`, `ref`, `selector`, `interactive_only`, `max_depth`, `max_nodes`, `bounds`, `include_offscreen`, `raw` | UI Automation tree of a window as text, one element per line with a ref (e12) for actions. |
@@ -189,5 +242,69 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule of the active document the active view (view_id, or name plus optional type). |
-| `view_export_image` |  | Read | `pid`*, `document`, `view_id`, `name`, `pixel_width`, `save_path` | Render a view to PNG with the Revit API (ExportImage): independent of the screen, so it works when Revit is covered, minimized, or the session is locked or RDP-disconnected. |
+| `view_activate` | yes | Interact | `pid`*, `document`, `view_id`, `name`, `type` | Make a view, sheet or schedule the active view (view_id or name). |
+| `view_export_image` | yes | Read | `pid`*, `document`, `view_id`, `name`, `ids`, `points`, `from`, `look`, `margin`, `units`, `detail`, `style`, `links`, `highlight`, `annotations`, `pixel_width`, `save_path` | PNG of a view (default: active), or LOOK closely at what you made: ids, or points of an area, cropped, highlighted and to scale (sandbox copies only). See [Close look](#close-look-view_export_image). |
+
+<!-- Hand-written below this line: tools/RevitAgent.E2E/CatalogMode.cs keeps it when it regenerates the tables above. -->
+
+## Notes
+
+### Member paths (`@`)
+
+`model_query_elements` entries of `fields`, `group_by`, `totals` and the `name` of a filter that start with `@` read Revit API members of each element, read-only. Plain entries (parameter names, BuiltInParameter names, `Name`) work as before. Design and safety policy: [ADR-008](../architecture/decisions/adr-008-read-only-member-paths.md). Worked example: [recipe (f)](recipes.md#f-measure-viewport-and-view-placement-on-sheets).
+
+| Entry | Returns |
+|---|---|
+| `@*` | The element's readable members, no values: `{class, members:[{name, kind, type}], total, truncated}`; `kind` = `property`, `method` or `descriptor`; at most 200. |
+| `@A.B.C` | The value at that path, e.g. `@Location.Point`, `@Position` (base point), `@Curve` (grid), `@GetBoxCenter`, `@ViewId.CropBox`, `@ViewId.Scale`. At most 6 member segments. |
+| `@A.B.*` | The members of a nested object, e.g. `@ViewId.*`. |
+| `@BoundingBox` | `get_BoundingBox(null)`: model extents. |
+| `@BoundingBox(owner)` | The bounding box in the element's owner view, e.g. a titleblock or viewport on its sheet. |
+| `@BoundingBox(active)` | The bounding box in the active view (active document only). |
+
+- An ElementId inside a path resolves to its element (`@ViewId.CropBox` reads the placed view's crop box); at the end of a path it is returned as `{id, name}`. Names match case-insensitively (exact case preferred).
+- **Through a list**: a path that goes on behind a list of plain API objects gives the value of each item, in its order: `@GetTypeId.GetCompoundStructure.GetLayers.Width` → `value` is a list, and `mm` `[20,115,15]`. A place without a value is `null`, an item that cannot be read has its own `{error}`. At most the first 50 items (`count`, `truncated`). A member of the list itself comes first (`Connectors.Size`); `.*` behind a list names the members of its items. Not for lists of elements or ids: query those by category. In `group_by` such a list is one key; it is no number for `totals`. Example: [recipe (k)](recipes.md#k-check-the-layers-against-the-design).
+- Readable: public instance properties (getter, no index) and zero-argument methods named `Get…`, `Is…`, `Has…`, `Can…` on `Autodesk.Revit.DB` types. Always refused (`member_not_allowed`): names that start with a write verb such as Set, Delete, Create, Start, Close or Save (so `StartPoint` too), geometry (`Solid`, `Face`, `GeometryElement`, ...), members of `System.Object` and of non-DB types. Only the `BoundingBox` entries take an argument.
+- Each field returns `{value, type}` (`type` = .NET type name; a plain decimal number also has `unit: "internal (ft, ft2, ft3, rad)"`, because Revit gives no unit with it: `@Width` of a 200 mm wall is 0.656; widths of walls and layers and the diameters of `@GetSizes` of a pipe segment also have `mm`) or `{error: {code, message}}`; one failed field never fails the call. Codes: `invalid_path` (syntax), `not_found` (no such member, or id not in the document), `member_not_allowed`, `threw` (the Revit call threw; the message carries the exception), `null` (a value on the path is null, an invalid id, or not visible in that view), `budget_exceeded` (the 30 s per-call budget for member paths is used up), `calculating` (see *Flow and pressure* below).
+- Values: `XYZ` → `{x, y, z}` in feet plus `mm`; a direction (the last member is or ends in `Orientation`, `Direction`, `Normal`, `Axis`, `BasisX`, `XVec`...) → only `{x, y, z}` of the vector, no unit; `UV`, `Outline`, `BoundingBoxUV` and `BoundingBoxXYZ` (`min`, `max`, `enabled`, `transform`) likewise; `Transform` → `origin`, `basis_x/y/z`, `rotation_deg`, `scale`, `is_identity`; lines and arcs → `{class, start, end, length, length_mm}` (+ `center`, `radius` for arcs); Element → `{id, name, class, category}`; Category → `{id, name, builtin}`; Parameter → like a plain field; enums by name; Connector → `{id, kind, domain, connected, shape, diameter_mm | width_mm + height_mm, origin}`; collections → `{items (first 50), count, truncated}`; other objects → `{class, hint}` (append `.*` to list their members).
+- Units: the result includes `member_paths_note`. Viewport and sheet values (`GetBoxCenter`, `GetBoxOutline`, `GetLabelOutline`, `BoundingBox(owner)` of a titleblock) are sheet paper space, so `mm` is paper mm; a view `CropBox` is model space; `Scale` is an integer (`100` = 1:100).
+
+### Numbers, filters and totals
+
+What `model_query_elements` returns for a parameter, and which key to use:
+
+| Key | Meaning |
+|---|---|
+| `display_number` + `unit_id` | The number in the project's unit; `unit_id` (`millimeters`, `squareMeters`, `degrees`...) is the same in every language, `unit` is Revit's label for it. **Use this one.** |
+| `metric` + `metric_unit` | The same in a fixed unit (mm, m2, m3, deg, L/s, Pa, W...), when the project's unit is another one. A plain Number has none. |
+| `value` | Revit's internal number: feet, square feet, cubic feet, radians, kelvin. |
+| `display` | The text Revit shows: **rounded**, with the project's separators ("2.743" can be 2743 mm). Never compute with it. |
+| `yes_no` | `true` / `false` of a yes/no parameter (`value` is 1 / 0, `display` is in Revit's language). |
+| `has_value: false` | The parameter is empty. A 0 in `value` then means nothing. |
+| `from: "type"` | The element has no such parameter, its type has it (`Width` of a door). `null` instead of an object: neither has it. |
+
+- **`format: "table"`**, for many elements: `{columns, rows, errors}` instead of `elements`, about 85 characters for a pipe with both ends, diameter and system instead of 800. `columns` begins with `id`, `name`; each unit stands once, in the name of its column (`Diameter [mm]`). Numbers are metric, or in the unit a field asks for: `"Length [m]"`. Points are `[x,y,z]` in mm, rounded to 0.1; `@Location.Curve` is `[start,end]` (a third entry names a curve that is not straight); boxes `[min,max]`; connectors `[[x,y,z,size,connected],...]`, the size of a rectangular one `[width,height]`; other elements are their name; empty is `null`. A cell that could not be read is `"error: <code>"`, explained once in `errors`. When `truncated` is true, go on with `offset` + `returned`. `@*` needs the full answer.
+- **Filters** (`{name, op, value, units}`): a plain number is in the project's unit; `"300 mm"`, `"2,5 m"` or `300` with `units: "mm"` is compared in that unit. The number decides, never the rounded text, and 300 mm made of feet is 300 mm (tolerance 0.000001). A unit that does not fit, or a number that can be read in two ways (`"1,234"`), is refused. An empty parameter matches only `not_equals`, and `exists` with the value `false`, which finds the elements without a value. Yes/no takes `true`, `"Yes"` or `1`.
+- **`@source`** is no member path: in `fields`, `filters` and `group_by` it is the text that `source` of `model_create_elements` or `model_set_values` left on the element. `{"name": "@source", "op": "exists", "value": false}` needs no `category` or `class` and lists what stands in the building without one.
+- **`totals`** (numeric parameters or `@` members) and **`group_by`** (parameters, `@` members, or `type`, `level`, `category`, `system`) fill `summary`, always over **all** matching elements, whatever `limit` and `offset` are. Without `fields` and `limit` no elements are listed.
+- `summary`: `{elements, totals: {<name>: {sum, min, max, unit, metric: {sum, min, max, unit}, min_id, max_id, with_value, without_value}}, groups_total, groups_truncated, groups: [{key, elements, totals}]}`. At most 500 groups are listed; the totals above them count all.
+- Elements without the value are in `without_value` and never count as 0; texts are in `not_a_number` (with an example), also a room area that Revit shows as "Not Enclosed". Numbers of different units give `error` and one total each in `by_unit`. Temperatures and slopes have no `sum`. The sum of a yes/no parameter is the number of yes.
+- **Flow and pressure** (`RBS_*FLOW*`, `RBS_*VELOCITY*`, `RBS_*PRESSURE*`, friction, loss, fixture units; `@ConnectorManager.Connectors.Direction`, `.Flow`, `.PressureDrop`; `@GetFlow` of a system) are calculated by Revit in the background after each change of a network, some seconds to half a minute. A call that asks for one, an edit, a save, an export or a change of the view waits for the end by itself, at most 90 s (`waited` in the answer tells it when it took more than 3 s): just call, do not sleep between edits. When the calculation does not end in that time, an edit ends with `BUSY` and was not started; a read has `null` for these values, `notes` says so, and all other fields are there; parameters that only the family of a fitting or a piece of equipment has are `null` too, and `model_get_element` leaves them out (`parameters_note`). A filter, `group_by` or total on one, and `schedule_read` of a schedule with such a column, end with `BUSY` then: wait and ask again. A value that Revit could not calculate is `null` with a note, and in no total.
+- Read `notes`: names that no element has, parameters that share a name, elements of other design options, demolished elements and stacked walls inside a total.
+
+### Close look (`view_export_image`)
+
+It renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected. Without `ids` and `points` it exports a view as it is (`view_id`, `name`, default: the active view; 1600 pixels wide) and answers with the path. With them it is a **close look**: a temporary view around the elements, exported and rolled back; the picture comes with the answer. A close look works on **sandbox copies only** (else `SANDBOX_VIOLATION`): an original gets no transaction, not even one that is rolled back, and not in level Auto with *Edit copies only* off either. In a Revit the user started it needs "Let AI act" (else `PERMISSION_DENIED`). Use `sandbox_copy_model`, or export an existing view of the original.
+
+| Argument | Meaning |
+|---|---|
+| `ids` | Up to 200 elements of the open model. An element of a link has no id here: use `points`. |
+| `points` | Corners of an area, `[x,y,z]` with `units`. Without `ids` a z is needed: the floor of the storey; one height counts as 3 m. Together with `ids` the picture holds **both** (it is never cut down to the points): `area.at` = the pixels of the points' area, and `notes` say when the area is cut away or the ids need a wider picture anyway. |
+| `from` | `plan` (default): cut like a floor plan through doors, windows, walls and columns, just above everything else. `top`: from above, what lies higher is cut away. `front` looks north, `back` south, `left` east, `right` west; what stands before the elements is cut away. `3d`: from the south-east above. `section`: a vertical cut through the middle of the first id. |
+| `look` | Section only: `across` (default; square to the first element that has a direction, a door: its wall), `along`, or a direction as text, `"[0,1]"` = north. |
+| `margin` | Around the elements, with `units`; default a tenth of their size, at least 500 mm. |
+| `detail`, `style` | `coarse`, `medium`, `fine` (default); the visual styles of Revit's interface, default Hidden Line, for `3d` Shaded with Edges. |
+| `links`, `highlight`, `annotations` | Default true, true, false. Highlight: the asked elements in magenta, all others grey. |
+| `pixel_width` | The longer side of the picture; default 1200, at most 4096. |
+
+The answer: `frame` (`left_bottom` and `right_top` in model coordinates, the directions `right` and `up`, `width`, `height`, `mm_per_pixel`, and `pixels` `[x0,y0,x1,y1]` of the frame in the picture), `visible` (each asked element with `at` = its pixels), `not_visible` (`ids` with the `reason`), `model_unchanged`. A distance in the picture is pixels x `mm_per_pixel`, square to the look. Without `mm_per_pixel` the frame was not found in the picture: do not measure.

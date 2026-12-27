@@ -5,6 +5,9 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
+    using RevitAgent.Contracts.Bridge.Mep;
+    using RevitAgent.Contracts.Bridge.ShopDrawing;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -45,8 +48,41 @@ namespace RevitAgent.Bridge.Tools
         /// </summary>
         public Func<string?>? Check { get; set; }
 
+        /// <summary>What the handler understood, for the comparison at the end of the call.</summary>
+        public AskedPlace Place { get; } = new AskedPlace();
+
+        /// <summary>The values of <c>set</c> as they were written, with the element each went to.</summary>
+        public List<(ElementId Id, AskedValue Value)> Values { get; } = new List<(ElementId Id, AskedValue Value)>();
+
+        /// <summary>The numbers of the whole call that came without a unit.</summary>
+        public BareNumbers? Bare { get; set; }
+
+        /// <summary>Set for a new door or window in a wall: its opening side.</summary>
+        public DoorLeaf? Door { get; set; }
+
+        /// <summary>Where the caller says the sizes come from; stored on the new elements.</summary>
+        public string? Source => SourceStore.Asked(Key("source"));
+
+        /// <summary>What a handler that finds its places itself did at each of them; returned as <c>rows</c>.</summary>
+        public List<object?> Rows { get; } = new List<object?>();
+
         /// <summary>Set by a handler that takes no plain length in <c>set</c> from a call without <c>units</c>.</summary>
         public bool SetNeedsUnits { get; set; }
+
+        /// <summary>The elements that an earlier item of the call made, by its index; set by the dispatcher.</summary>
+        public Func<long, IEnumerable<long>>? MadeBy { get; set; }
+
+        /// <summary>Asked for a wall without "flip": where the outside is, seen along its points.</summary>
+        public Func<OuterSide>? Outside { get; set; }
+
+        /// <summary>What was cut off the runs that this call broke; shared by its items.</summary>
+        public MepPieces Pieces { get; set; } = new MepPieces();
+
+        /// <summary>Elements that the item did not make but joined: their open ends are in the report too.</summary>
+        public List<ElementId> Around { get; } = new List<ElementId>();
+
+        /// <summary>Pairs of elements that the item connected without a fitting.</summary>
+        public List<(ElementId A, ElementId B)> Direct { get; } = new List<(ElementId A, ElementId B)>();
 
         /// <summary>The properties with a value that nothing has read: misspelled, or without a meaning for this kind.</summary>
         public IEnumerable<string> Unread => _args.Raw.Keys.Where(k => _args.Raw[k] != null && !_read.Contains(k));
@@ -62,7 +98,26 @@ namespace RevitAgent.Bridge.Tools
 
         public object ReqKey(string name) => Key(name) ?? throw ToolArgs.Invalid("Missing '" + name + "'.");
 
-        public List<long> IdList(string name) => Args(name).IdList(name);
+        /// <summary>The ids in a property; for <c>element</c> also what the items in <c>element_items</c> made.</summary>
+        public List<long> IdList(string name)
+        {
+            var ids = Args(name).IdList(name);
+            return name != "element" || !Has("element_items") ? ids : ids.Concat(IdList("element_items").SelectMany(i => MadeBy!(i))).Distinct().ToList();
+        }
+
+        public bool Flag(string name) => Args(name).Bool(name, false);
+
+        public double? Number(string name)
+        {
+            try
+            {
+                return WireValues.AsDouble(Key(name));
+            }
+            catch (FormatException)
+            {
+                throw ToolArgs.Invalid("'" + name + "' must be a number.");
+            }
+        }
 
         /// <summary>A length in feet, or null when absent.</summary>
         public double? Length(string name)
@@ -112,11 +167,16 @@ namespace RevitAgent.Bridge.Tools
 
             _valuesSet = true;
             Doc.Regenerate();
+            Func<double, double>? toFeet = Unit != null || SetNeedsUnits ? SetToFeet : null;
             foreach (var e in elements)
             {
                 foreach (var v in set)
                 {
-                    ParameterWriter.Set(Doc, e, v.Key, v.Value, Unit != null || SetNeedsUnits ? SetToFeet : null);
+                    var stored = ParameterWriter.Set(Doc, e, v.Key, v.Value, toFeet, Unit == null ? Bare : null);
+                    if (AskedValue.Of(stored, e, v.Key, v.Value) is { } asked)
+                    {
+                        Values.Add((e.Id, asked));
+                    }
                 }
             }
         }
@@ -133,17 +193,20 @@ namespace RevitAgent.Bridge.Tools
 
     /// <summary>
     /// model_create_elements: creates building elements, MEP curves, levels, grids, family instances, drawings, materials and types in
-    /// one transaction. Each kind is one handler in one of the Create...Kinds classes. Stairs are checked in their turn but made after all
-    /// other items, in a transaction group around the whole call, which is still all or nothing and one undo step.
+    /// one transaction. Each kind is one handler in one of the Create...Kinds classes. Stairs and round holes in walls are checked in their
+    /// turn but made after all other items, in a transaction group around the whole call, which is still all or nothing and one undo step. In
+    /// such a group new walls and separation lines are committed before the rooms that follow them (<see cref="RoomSteps"/>).
     /// </summary>
     internal static class CreateTools
     {
         private const string Tool = "model_create_elements";
         private const int MaxItems = 500;
         private const int MaxErrors = 10;
+        private const string NativeError = " This is a native error inside Revit; the items after it were not tried. Leave this item out or change its lengths, and restart Revit before you go on: it can be unstable now.";
 
         private static readonly Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Kinds = Merge(
-            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers);
+            CreateModelKinds.Handlers, CreateViewKinds.Handlers, CreateSlabKinds.Handlers, CreateRoofStairKinds.Handlers, CreateResourceKinds.Handlers, CreateSolidKinds.Handlers, CreateMepKinds.Handlers,
+            CreateSleeveKind.Handlers, CreateHangerKind.Handlers, CreateOpeningKind.Handlers, CreateDimensionKind.Handlers, CreateRoomKind.Handlers, CreateRoomLineKind.Handlers, CreateRailingKind.Handlers);
 
         public static object? Create(ToolContext ctx)
         {
@@ -156,15 +219,33 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var created = new List<Made>();
-            void Change() => CreateAll(ctx, doc, unit, items, created);
-            WireObject ReadBack() => Result(doc, created);
-            return items.Any(IsStair)
-                ? ModelEdit.RunGroup(doc, Tool, Change, failures => CreateLater(created, failures), ReadBack)
-                : ModelEdit.Run(doc, Tool, Change, ReadBack);
+            var neighbours = Neighbours.OfItems(doc, items, unit);
+            var bare = new BareNumbers(takesUnits: true);
+            var (starts, pieces, sides) = (RoomSteps.Starts(items.Select(KindOf).ToList()), new MepPieces(MepFlowReader.Before(ctx, doc, items)), WallSides.OfCall(ctx, doc, unit, items));
+            void Step(int n) => CreateAll(ctx, doc, unit, items, starts[n], n + 1 < starts.Count ? starts[n + 1] : items.Count, created, bare, pieces, sides);
+            void Then(ModelEdit.FailureCollector failures)
+            {
+                for (var n = 1; n < starts.Count; n++)
+                {
+                    var step = n;
+                    ModelEdit.InTransaction(doc, Tool, () => Step(step), failures);
+                }
+
+                CreateLater(created, failures);
+            }
+
+            WireObject ReadBack() => Result(doc, created, neighbours, unit);
+            var result = ModelEdit.WithNote(ctx, Tool, () => bare.Note, () => starts.Count > 1 || items.Any(NeedsGroup)
+                ? ModelEdit.RunGroup(doc, Tool, () => Step(0), Then, ReadBack)
+                : ModelEdit.Run(doc, Tool, () => Step(0), ReadBack));
+            ReadBackReport.NameItems(result, id => created.FirstOrDefault(m => m.Ids.Contains(Ids.Make(id)))?.Item);
+            return result;
         }
 
-        private static bool IsStair(object? item) =>
-            item is WireObject raw && string.Equals(WireValues.AsString(raw["kind"])?.Trim(), CreateRoofStairKinds.Stair, StringComparison.OrdinalIgnoreCase);
+        /// <summary>A stair, or an opening: a round one in a wall has a step in an edit mode of its own, and a shaft is measured after the commit.</summary>
+        private static bool NeedsGroup(object? item) => KindOf(item) is CreateRoofStairKinds.Stair or CreateOpeningKind.Opening;
+
+        private static string? KindOf(object? item) => item is WireObject raw ? WireValues.AsString(raw["kind"])?.Trim().ToLowerInvariant() : null;
 
         private static void CreateLater(List<Made> created, ModelEdit.FailureCollector failures)
         {
@@ -185,16 +266,20 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
-        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, List<Made> created)
+        /// <summary>The items from <paramref name="from"/> up to but not including <paramref name="to"/>: all of them, or one of the <see cref="RoomSteps"/>.</summary>
+        private static void CreateAll(ToolContext ctx, Document doc, LengthUnit? unit, List<object?> items, int from, int to, List<Made> created, BareNumbers bare, MepPieces pieces, WallSides sides)
         {
             var errors = new List<string>();
-            for (var i = 0; i < items.Count; i++)
+            var hint = string.Empty;
+            IEnumerable<long> MadeBy(long index) => created.FirstOrDefault(m => m.Item == index)?.Ids.Select(Ids.Of)
+                ?? throw ToolArgs.Invalid("'element_items' has " + index + ": it takes the index of an earlier item of this call that was made (0 is the first).");
+            for (var i = from; i < to; i++)
             {
-                var kind = "?";
+                var (kind, index) = ("?", i);
                 try
                 {
                     var raw = items[i] as WireObject ?? throw ToolArgs.Invalid("must be an object with 'kind'.");
-                    var item = new CreateItem(ctx, doc, raw, unit);
+                    var item = new CreateItem(ctx, doc, raw, unit) { MadeBy = MadeBy, Pieces = pieces, Bare = bare, Outside = () => sides.Of(index) };
                     kind = item.ReqStr("kind").ToLowerInvariant();
                     if (!Kinds.TryGetValue(kind, out var handler))
                     {
@@ -207,26 +292,52 @@ namespace RevitAgent.Bridge.Tools
                         throw ToolArgs.Invalid("'set' must be an object {parameter: value}.");
                     }
 
+                    var source = item.Source;
                     var elements = handler(item).ToList();
                     item.ApplySet(elements);
+                    SourceStore.Write(pieces.Own(elements), source);
+                    item.Place.Connected = MepReadBack.Connected(elements);
                     var unread = item.Unread.ToList();
                     if (unread.Count > 0)
                     {
                         item.Notes.Add("ignored, not used for this item: '" + string.Join("', '", unread) + "'.");
                     }
 
+                    DefaultNotes.Add(item, kind, elements);
                     item.Notes.AddRange(OwnDialogs.TakeNotes());
-                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item.Notes, item.Later, item.Check));
+                    created.Add(new Made(i, kind, elements.Select(e => e.Id).ToList(), item));
                 }
                 catch (Exception ex)
                 {
                     var reason = string.Join(" ", new[] { ModelEdit.Reason(ex) }.Concat(OwnDialogs.TakeNotes()));
                     errors.Add("items[" + i + "] (" + kind + "): " + reason); // keep going: one answer names every bad item
+                    if (!(ex is BridgeToolException))
+                    {
+                        ctx.Runtime.Log?.Error(Tool + ", items[" + i + "] (" + kind + ")", ex); // the answer has no stack trace
+                    }
+
+                    if (ex is System.Runtime.InteropServices.SEHException)
+                    {
+                        hint = NativeError;
+                        break; // Revit's own code broke off: nothing more is made in this state
+                    }
+
+                    if ((kind == "family_instance" || kind == "family_type") && ex is BridgeToolException { Code: GatewayErrorCodes.NotFound })
+                    {
+                        hint = " " + FamilyFacts.SearchHint; // no such type or parameter
+                    }
+
                     if (errors.Count == MaxErrors)
                     {
                         break;
                     }
                 }
+            }
+
+            if (errors.Count == 0)
+            {
+                pieces.Finish();
+                errors.AddRange(DoorLeaf.Settle(doc, created.Where(m => m.Item >= from).ToList()).Take(MaxErrors));
             }
 
             if (errors.Count == 0 && created.Any(m => m.Check != null))
@@ -238,16 +349,18 @@ namespace RevitAgent.Bridge.Tools
 
             if (errors.Count > 0)
             {
+                hint += to < items.Count ? " The items from items[" + to + "] on were not tried: rooms come after the walls and lines before them." : string.Empty;
                 throw new BridgeToolException(
                     GatewayErrorCodes.ValidationFailed,
-                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", errors));
+                    "Nothing was created: " + errors.Count + (errors.Count == MaxErrors ? "+" : string.Empty) + " of " + items.Count + " items failed. " + string.Join(" | ", ItemErrors.Join(errors)) + hint);
             }
         }
 
-        private static WireObject Result(Document doc, List<Made> created)
+        private static WireObject Result(Document doc, List<Made> created, Neighbours neighbours, LengthUnit? unit)
         {
+            var checks = ReadBack.Created(doc, created);
             var list = new List<(Made Made, Element Element)>();
-            var notes = new List<string>();
+            var notes = new List<(int Item, string Note)>();
             foreach (var made in created)
             {
                 var kept = made.Ids.Select(id => doc.GetElement(id)).Where(e => e != null).ToList();
@@ -257,10 +370,12 @@ namespace RevitAgent.Bridge.Tools
                     made.Notes.Add("Revit removed " + (made.Ids.Count - kept.Count) + " of its " + made.Ids.Count + " new elements when it finished the call.");
                 }
 
-                notes.AddRange(made.Notes.Select(n => "items[" + made.Item + "]: " + n));
+                notes.AddRange(made.Notes.Select(n => (made.Item, n)));
             }
 
-            return NewElements.Created(
+            var told = WallSides.Notes(doc, created.Select(m => (m.Item, m.Asked, (IReadOnlyList<ElementId>)m.Ids))).Concat(ReadBackReport.Grouped(notes)).ToList();
+            var connections = Connections(doc, created, unit, told);
+            var result = NewElements.WithRows(created.Select(m => (m.Item, m.Asked.Rows)), NewElements.Created(
                 list,
                 x => new WireObject { { "item", x.Made.Item }, { "id", Ids.Of(x.Element.Id) } },
                 (x, row) =>
@@ -269,8 +384,41 @@ namespace RevitAgent.Bridge.Tools
                     row["category"] = x.Element.Category?.Name ?? x.Made.Kind;
                     row["name"] = Describe.SafeName(x.Element);
                     row["type"] = type == null ? null : Find.TypeName(type);
+                    x.Made.Asked.Door?.Describe(row);
+                    WallSides.Describe(x.Element, row);
                 },
-                notes);
+                told));
+            if (connections.Count > 0)
+            {
+                result[MepReport.Name] = connections;
+            }
+
+            RevitAgent.Bridge.Tools.ReadBack.Try(result, () =>
+            {
+                ReadBackReport.Attach(result, checks);
+                ReadBackReport.AddOthers(result, neighbours.Changes(unit?.Name));
+            });
+            return result;
+        }
+
+        /// <summary>What is connected and what is open now. The call is committed by then, so what cannot be read becomes a note and never an error.</summary>
+        private static List<object?> Connections(Document doc, List<Made> created, LengthUnit? unit, List<string> notes)
+        {
+            try
+            {
+                var rows = MepReport.Wire(created.Select(m => (m.Item, MepElements.Report(doc, m.Ids, m.Asked.Around, m.Asked.Direct))), new MepUnits(unit?.Name));
+                if (rows.Count > 0 && unit == null)
+                {
+                    notes.Add("'connections' is in ft: the call has no units.");
+                }
+
+                return rows;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                notes.Add("The elements are made, but what is connected could not be read: " + ModelEdit.Reason(ex));
+                return new List<object?>();
+            }
         }
 
         private static Dictionary<string, Func<CreateItem, IEnumerable<Element>>> Merge(params IReadOnlyDictionary<string, Func<CreateItem, IEnumerable<Element>>>[] sets)
@@ -284,16 +432,15 @@ namespace RevitAgent.Bridge.Tools
             return all;
         }
 
-        private sealed class Made
+        /// <summary>One item with the ids of its elements.</summary>
+        internal sealed class Made
         {
-            public Made(int item, string kind, List<ElementId> ids, List<string> notes, Func<ModelEdit.FailureCollector, List<ElementId>>? later, Func<string?>? check)
+            public Made(int item, string kind, List<ElementId> ids, CreateItem asked)
             {
                 Item = item;
                 Kind = kind;
                 Ids = ids;
-                Notes = notes;
-                Later = later;
-                Check = check;
+                Asked = asked;
             }
 
             public int Item { get; }
@@ -302,11 +449,13 @@ namespace RevitAgent.Bridge.Tools
 
             public List<ElementId> Ids { get; }
 
-            public List<string> Notes { get; }
+            public CreateItem Asked { get; }
 
-            public Func<ModelEdit.FailureCollector, List<ElementId>>? Later { get; }
+            public List<string> Notes => Asked.Notes;
 
-            public Func<string?>? Check { get; }
+            public Func<ModelEdit.FailureCollector, List<ElementId>>? Later => Asked.Later;
+
+            public Func<string?>? Check => Asked.Check;
         }
     }
 }

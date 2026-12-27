@@ -5,6 +5,7 @@ namespace RevitAgent.Bridge.Tools
     using System.Globalization;
     using System.Linq;
     using Autodesk.Revit.DB;
+    using RevitAgent.Bridge.Runtime;
     using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
@@ -66,11 +67,11 @@ namespace RevitAgent.Bridge.Tools
                 }
                 catch (Exception)
                 {
-                    group.RollBack();
+                    End(doc, group.RollBack);
                     throw;
                 }
 
-                if (group.Assimilate() != TransactionStatus.Committed)
+                if (End(doc, group.Assimilate) != TransactionStatus.Committed)
                 {
                     throw new BridgeToolException(GatewayErrorCodes.Conflict, "Revit did not finish the change and rolled it back; nothing was changed.");
                 }
@@ -86,9 +87,28 @@ namespace RevitAgent.Bridge.Tools
         public static void InTransaction(Document doc, string tool, Action change, FailureCollector failures)
         {
             using (new OwnDialogs())
+            using (NetworkCalculation.Writing())
             {
                 Transact(doc, tool, change, failures);
                 failures.Notes.AddRange(OwnDialogs.TakeNotes());
+            }
+        }
+
+        /// <summary>
+        /// The one place where a transaction or a group of the Bridge ends, committed or rolled back. Whatever has to happen before or after that goes
+        /// here: Revit calculates changed networks afterwards, also those that a rollback puts back.
+        /// </summary>
+        /// <param name="end">Commit, RollBack or Assimilate.</param>
+        /// <param name="onlyViews">Nothing but views and schedules was touched.</param>
+        public static TransactionStatus End(Document doc, Func<TransactionStatus> end, bool onlyViews = false)
+        {
+            try
+            {
+                return end();
+            }
+            finally
+            {
+                NetworkCalculation.Edited(doc, onlyViews);
             }
         }
 
@@ -109,13 +129,13 @@ namespace RevitAgent.Bridge.Tools
                 {
                     if (t.GetStatus() == TransactionStatus.Started)
                     {
-                        t.RollBack();
+                        End(doc, t.RollBack);
                     }
 
                     throw;
                 }
 
-                if (t.Commit() != TransactionStatus.Committed)
+                if (End(doc, t.Commit) != TransactionStatus.Committed)
                 {
                     throw new BridgeToolException(
                         GatewayErrorCodes.Conflict,
@@ -137,6 +157,39 @@ namespace RevitAgent.Bridge.Tools
             return attempt;
         }
 
+        /// <summary>
+        /// Runs a whole call and adds <paramref name="note"/>, when there is one by then, to its <c>notes</c> or to the message of its error:
+        /// what the caller has to know to understand either.
+        /// </summary>
+        public static WireObject WithNote(ToolContext ctx, string tool, Func<string?> note, Func<WireObject> run)
+        {
+            try
+            {
+                var result = run();
+                AddNotes(result, note() is { } text ? new[] { text } : new string[0]);
+                return result;
+            }
+            catch (Exception ex) when (note() != null)
+            {
+                if (!(ex is BridgeToolException))
+                {
+                    ctx.Runtime.Log?.Error(tool, ex); // the answer has no stack trace
+                }
+
+                var known = RevitErrors.Map(tool, ex, ctx.Runtime.LogFile);
+                throw new BridgeToolException(known.Code, known.Message + " " + note(), known.Details);
+            }
+        }
+
+        internal static void AddNotes(WireObject result, IReadOnlyCollection<string> notes)
+        {
+            if (notes.Count > 0)
+            {
+                var before = result["notes"] as System.Collections.IEnumerable ?? new List<object?>();
+                result["notes"] = before.Cast<object?>().Concat(notes).ToList();
+            }
+        }
+
         private static WireObject WithWarnings(WireObject result, FailureCollector failures)
         {
             if (failures.Warnings.Count > 0)
@@ -144,12 +197,7 @@ namespace RevitAgent.Bridge.Tools
                 result["warnings"] = failures.Warnings;
             }
 
-            if (failures.Notes.Count > 0)
-            {
-                var notes = result["notes"] as System.Collections.IEnumerable ?? new List<object?>();
-                result["notes"] = notes.Cast<object?>().Concat(failures.Notes.Distinct()).ToList();
-            }
-
+            AddNotes(result, failures.Notes.Distinct().ToList());
             return result;
         }
 
@@ -246,6 +294,8 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>Revit's internal unit: for results when the call named no unit.</summary>
         public static readonly LengthUnit Feet = new LengthUnit("ft", 1);
+
+        public static readonly LengthUnit Millimeters = new LengthUnit("mm", 1 / 304.8);
 
         private readonly double _feet;
 
@@ -467,19 +517,22 @@ namespace RevitAgent.Bridge.Tools
                     matches.Count + " " + what + "s match '" + text + "'; pass the id: " + string.Join(", ", matches.Take(MaxNames).Select(e => Ids.Of(e.Id) + " (" + show(e) + ")")) + ".");
             }
 
-            throw NoMatch(what, text!, all.Select(show));
+            throw NoMatch(what, text!, all.Select(show), typeof(ElementType).IsAssignableFrom(typeof(T)));
         }
 
         /// <summary>NOT_FOUND with the valid names; names that contain a word of <paramref name="key"/> come first.</summary>
-        public static BridgeToolException NoMatch(string what, string key, IEnumerable<string?> names)
+        /// <param name="ofTypes">Also says which type may be meant: who does not see it makes a new one, with values he has to invent.</param>
+        public static BridgeToolException NoMatch(string what, string key, IEnumerable<string?> names, bool ofTypes = false)
         {
             var words = key.Split(new[] { ' ', ':', '-', '_', ',', '\'' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length > 1).ToArray();
             var all = names.Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(n => words.Count(w => n.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             var shown = all.Take(MaxNames).ToList();
+            var near = ofTypes ? NearestNames.Of(key, all) : new List<string>();
             return new BridgeToolException(
                 GatewayErrorCodes.NotFound,
-                "No " + what + " '" + key + "'. " + (all.Count == 0
+                "No " + what + " '" + key + "'. " + (near.Count == 0 ? string.Empty
+                    : "Nearest by its words: '" + string.Join("', '", near) + "'. If " + (near.Count == 1 ? "it" : "one of them") + " is meant, use it and make no new type. ") + (all.Count == 0
                     ? "The model has none."
                     : "Valid: " + string.Join("; ", shown) + (all.Count > shown.Count ? " (+" + (all.Count - shown.Count) + " more)" : string.Empty) + "."));
         }

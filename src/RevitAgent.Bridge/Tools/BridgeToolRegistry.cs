@@ -41,6 +41,7 @@ namespace RevitAgent.Bridge.Tools
             _revit[BridgeToolNames.ModelCreateElements] = CreateTools.Create;
             _revit[BridgeToolNames.ModelTransformElements] = TransformTools.Transform;
             _revit[BridgeToolNames.ProjectSetPosition] = ProjectPositionTools.SetPosition;
+            _revit[BridgeToolNames.ModelCheck] = Checks.ModelCheckTool.Run;
             _revit[BridgeToolNames.ScheduleListSchedulableCategories] = ScheduleTools.ListSchedulableCategories;
             _revit[BridgeToolNames.ScheduleRead] = ScheduleTools.Read;
             _revit[BridgeToolNames.ScheduleCreate] = ScheduleTools.Create;

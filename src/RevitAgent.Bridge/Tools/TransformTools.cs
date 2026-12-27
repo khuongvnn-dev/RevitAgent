@@ -44,7 +44,7 @@ namespace RevitAgent.Bridge.Tools
                     return Copy(doc, ids, Vector(args, action, unit), unit!);
                 case "move":
                     var vector = Vector(args, action, unit);
-                    return Change(doc, ids, action, set => ElementTransformUtils.MoveElements(doc, set, vector), vector, unit!);
+                    return Change(doc, ids, action, set => ElementTransformUtils.MoveElements(doc, set, vector), vector, unit!, _ => Autodesk.Revit.DB.Transform.CreateTranslation(vector));
                 case "flip_facing":
                 case "flip_hand":
                     return Flip(doc, ids, action);
@@ -55,7 +55,7 @@ namespace RevitAgent.Bridge.Tools
                 default:
                     var radians = Degrees(args) * Math.PI / 180;
                     var center = args.Has("center") ? Points.Parse(args.Raw["center"], unit ?? throw LengthUnit.Missing("'center'"), "center") : null;
-                    return Change(doc, ids, action, set => Rotate(doc, set, radians, center), null, unit ?? LengthUnit.Feet);
+                    return Change(doc, ids, action, set => Rotate(doc, set, radians, center), null, unit ?? LengthUnit.Feet, e => Autodesk.Revit.DB.Transform.CreateRotationAtPoint(Up(doc, e), radians, center ?? Middle(doc, e)));
             }
         }
 
@@ -128,6 +128,7 @@ namespace RevitAgent.Bridge.Tools
             var elements = ids.Select(id => doc.GetElement(id)).ToList();
             var rehost = elements.All(e => !e.ViewSpecific) && elements.Any(e => NeedsHost(e) && !((e as FamilyInstance)?.Host is { } host && ids.Contains(host.Id)));
             ICollection<ElementId> copies = ids;
+            var check = new TransformCheck(doc, ids, _ => Autodesk.Revit.DB.Transform.CreateTranslation(vector), copy: true);
             return ModelEdit.Run(
                 doc,
                 Tool,
@@ -146,6 +147,7 @@ namespace RevitAgent.Bridge.Tools
                     var notes = new List<string>();
                     var result = Result(doc, "copy", made, unit, notes);
                     NewElements.AddCopies(result, notes, made.Select(Ids.Of).ToList());
+                    ReadBack.Try(result, () => check.AddTo(result, made, unit));
                     var loose = made.Where(id => doc.GetElement(id) is FamilyInstance { Host: null } f && NeedsHost(f)).Select(id => Label(doc, id)).ToList();
                     if (loose.Count > 0)
                     {
@@ -160,7 +162,7 @@ namespace RevitAgent.Bridge.Tools
         private static bool NeedsHost(Element e) => (e as FamilyInstance)?.Symbol?.Family?.FamilyPlacementType == FamilyPlacementType.OneLevelBasedHosted;
 
         /// <summary>Moves (by <paramref name="vector"/>) or rotates (<paramref name="vector"/> null) with <paramref name="call"/> and compares the positions before and after.</summary>
-        private static WireObject Change(Document doc, List<ElementId> ids, string action, Action<ICollection<ElementId>> call, XYZ? vector, LengthUnit unit)
+        private static WireObject Change(Document doc, List<ElementId> ids, string action, Action<ICollection<ElementId>> call, XYZ? vector, LengthUnit unit, Func<Element, Transform> asked)
         {
             var pinned = ids.Where(id => doc.GetElement(id).Pinned).ToList();
             if (pinned.Count > 0)
@@ -172,6 +174,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var before = ids.ToDictionary(id => id, id => Pose(doc, doc.GetElement(id)));
+            var check = new TransformCheck(doc, ids, asked);
             return ModelEdit.Run(
                 doc,
                 Tool,
@@ -180,6 +183,7 @@ namespace RevitAgent.Bridge.Tools
                 {
                     var notes = new List<string>();
                     var result = Result(doc, action, ids, unit, notes);
+                    ReadBack.Try(result, () => check.AddTo(result, unit));
                     var held = HeldBack(doc, before, vector, unit);
                     if (held.Count > 0)
                     {
@@ -221,6 +225,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var before = ids.ToDictionary(id => id, Side);
+            var walls = ids.Select(id => doc.GetElement(id)).OfType<Wall>().Select(w => (w.Id, Turn: new WallTurn(w))).ToList();
             return ModelEdit.Run(
                 doc,
                 Tool,
@@ -230,7 +235,7 @@ namespace RevitAgent.Bridge.Tools
                     {
                         if (e is Wall wall)
                         {
-                            wall.Flip();
+                            WallTurn.Turn(wall);
                         }
                         else if (facing)
                         {
@@ -252,15 +257,29 @@ namespace RevitAgent.Bridge.Tools
                         notes.Add("Revit gave no error but did not " + action.Replace('_', ' ') + ": " + Listed(held) + ".");
                     }
 
+                    notes.AddRange(walls.Select(w => (w.Id, Moved: w.Turn.Moved(doc))).Where(w => w.Moved != null).GroupBy(w => w.Moved, w => Label(doc, w.Id)).Select(g => "Wall " + Listed(g.ToList()) + ": " + g.Key + "."));
+                    var inserts = walls.SelectMany(w => w.Turn.Turned(doc)).Where(id => !ids.Contains(Ids.Make(id))).ToList();
+                    if (inserts.Count > 0)
+                    {
+                        notes.Add("Doors and windows that turned with their wall: " + string.Join(", ", inserts.Take(MaxShown)) + (inserts.Count > MaxShown ? " (+" + (inserts.Count - MaxShown) + " more)" : string.Empty) + ". Pass those that must open as before to " + action + ".");
+                    }
+
                     return NewElements.WithNotes(
                         new WireObject
                         {
                             { "action", action },
                             { "count", ids.Count },
-                            { "elements", ids.Take(MaxShown).Select(id => new WireObject { { "id", Ids.Of(id) }, { "name", Describe.SafeName(doc.GetElement(id)) }, { "flipped", Side(id) } }).ToList() },
+                            { "elements", ids.Take(MaxShown).Select(id => Row(doc.GetElement(id), Side(id))).ToList() },
                         },
                         notes);
                 });
+        }
+
+        private static WireObject Row(Element e, bool flipped)
+        {
+            var row = new WireObject { { "id", Ids.Of(e.Id) }, { "name", Describe.SafeName(e) }, { "flipped", flipped } };
+            WallSides.Describe(e, row);
+            return row;
         }
 
         private static Line Axis(XYZ at, XYZ up) => Line.CreateBound(at, at + up);

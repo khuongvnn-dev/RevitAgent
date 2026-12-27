@@ -1,6 +1,10 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.AlongRuns;
+using RevitAgent.Contracts.Bridge.Mep;
+using RevitAgent.Contracts.Bridge.ShopDrawing;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Tools;
 using RevitAgent.Core.Ui;
@@ -42,10 +46,23 @@ public static class EditToolSupport
         ["roof"] = ["points"],
         ["stair"] = ["points", "top_level"],
         ["material"] = ["name"],
-        ["layered_type"] = ["name", "type", "layers"],
+        ["layered_type"] = ["name", "type"],
         ["family"] = ["path"],
         ["family_type"] = ["name", "type"],
         ["solid"] = ["parts"],
+        ["fitting"] = ["element"],
+        ["inline_part"] = ["type", "element", "points"],
+        ["insulation"] = ["element", "thickness"],
+        ["cap"] = ["element"],
+        ["mep_type"] = ["type", "name"],
+        ["sleeve"] = ["type", "rule"],
+        ["hanger"] = ["type", "rule"],
+        ["opening"] = [],
+        ["dimension"] = ["view", "refs", "points"],
+        ["room"] = [],
+        ["space"] = [],
+        ["room_separation"] = ["points"],
+        ["railing"] = [],
     };
 
     // ---- schemas ----
@@ -71,9 +88,9 @@ public static class EditToolSupport
             ["ids"] = IdsSchema("Element or type ids."),
             ["set"] = Values("{key: value}. Key: parameter (name in Revit or BuiltInParameter), Name, Type, Pinned. Value: number in project units, text with unit (\"2.8 m\"), " +
                              "true/false, choice (\"True North\"), element name or id."),
+            ["source"] = Text("As in model_create_elements."),
         },
-        "ids",
-        "set");
+        "ids");
 
     internal static JsonObject ItemsSchema() => ListOf(
         "Later entries may use earlier ones by name.",
@@ -94,7 +111,16 @@ public static class EditToolSupport
             ["number"] = Text("Sheet number."),
             ["view"] = Text("Name or id of the view to draw in, place or duplicate."),
             ["sheet"] = Text("Number or id."),
-            ["element"] = IdsSchema("Ids to tag, or the host."),
+            ["element"] = IdsSchema("Ids to tag, join, insulate, cap; the host or runs; what the ends of a route connect to."),
+            ["element_items"] = IdsSchema("Same, by index of earlier items (from 0)."),
+            ["for"] = IdsSchema("Opening: runs it is made around."),
+            ["refs"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "Dimension: id or id:face, face: " + string.Join(", ", DimensionWords.Faces) + ".",
+                ["items"] = new JsonObject { ["type"] = "string" },
+            },
+            ["all"] = Flag("Room: every closed region of level."),
             ["view_type"] = Enum(EditVocabulary.CreateViewTypes),
             ["text"] = Text(null),
             ["holes"] = new JsonObject
@@ -103,10 +129,27 @@ public static class EditToolSupport
                 ["description"] = "Openings in a floor, ceiling, ground or roof, each like points.",
                 ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } } },
             },
-            ["slope"] = Number("Roof, degrees; default 30."),
+            ["slope"] = Number("Roof: degrees, default 30. Route: % fall, points[0] high (negative: low)."),
+            ["sizes"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "[diameter] or [width, height], per segment; for an opening [[diameter]] is round, also in a wall. Door, window: always pass [[width, height]]; a missing type is made.",
+                ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } },
+            },
+            ["any_size"] = new JsonObject { ["type"] = "boolean" }, // the error about a wrong size explains it
+            ["junction"] = Enum(EditVocabulary.Junctions),
+            ["tolerance"] = Number("Gap to close, default 10 mm."),
+            ["toward"] = new JsonObject { ["description"] = "Tee: id or [x,y,z] downstream." },
+            ["thickness"] = new JsonObject { ["type"] = "number" },
+            ["routing"] = Values("{segment|elbow|tee|takeoff|cross|transition|union|cap: type}."),
             ["slope_edges"] = NumbersSchema("Roof: 0 = points[0] to [1]; default all, [] = flat."),
             ["overhang"] = Number("Roof."),
-            ["top_level"] = Text("Stair."),
+            ["top_level"] = Text("Stair, wall, room, shaft."),
+            ["top_offset"] = Number("From top_level; not stair."),
+            ["location_line"] = Enum(EditVocabulary.LocationLines),
+            ["flip"] = Flag("Wall: outer face right of its route; default: outside of a closed outline."),
+            ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
+            ["hinge_at"] = NumbersSchema("[x,y] at its hinge."),
             ["width"] = Number("Stair."),
             ["risers"] = Number("Stair: count."),
             ["color"] = NumbersSchema("[r,g,b], 0-255."),
@@ -118,17 +161,26 @@ public static class EditToolSupport
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["path"] = Text("Full path of an .rfa file, or of an .rvt file with name = the family in it."),
-            ["category"] = Text("Solid: name or OST_*; default Generic Models."),
+            ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, with level, view. Door, window: instead of type."),
             ["material"] = Text("Solid: name or id."),
-            ["rotation"] = Number("Solid: degrees, counter-clockwise from above."),
+            ["rotation"] = Number("Degrees, counter-clockwise from above; inline_part: around the run."),
             ["parts"] = new JsonObject
             {
                 ["type"] = "array",
                 ["description"] = "Solid, from its point: {shape: box|cylinder|cone|sphere|extrusion, center or base (middle of the underside) or corner [x,y,z], size [x,y,z] or radius, " +
-                                  "top_radius, height, axis x|y|z, rotation, tilt (lifts +x), material}; extrusion: points [[x,y],...], z, height.",
+                                  "top_radius, height, axis x|y|z, rotation, tilt (lifts +x), both about its own middle, material}; extrusion: points [[x,y],...], z, height.",
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
+            ["hosts"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "Categories sleeves go through or hangers hang from, also in links.",
+                ["items"] = new JsonObject { ["type"] = "string" },
+            },
+            ["rule"] = Values("Sleeve: {clearance, sizes: [100,150] or [[run up to,sleeve],...], or step, lengths: [300,600]}; hanger: {spacing: 2000 or [[size up to,spacing],...], from_end, from_fitting}. " +
+                              "params: {diameter|width|height|length|rod: its name}, else found. Opening with for: {clearance, step or sizes, shape: rect|round, gap}."),
             ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
+            ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
         "kind");
 
@@ -150,6 +202,8 @@ public static class EditToolSupport
     private static JsonObject Text(string? description) => description is null ? new() { ["type"] = "string" } : new() { ["type"] = "string", ["description"] = description };
 
     private static JsonObject Number(string description) => new() { ["type"] = "number", ["description"] = description };
+
+    private static JsonObject Flag(string description) => new() { ["type"] = "boolean", ["description"] = description };
 
     private static JsonObject Values(string description) => new() { ["type"] = "object", ["description"] = description, ["additionalProperties"] = true };
 
@@ -174,9 +228,10 @@ public static class EditToolSupport
                 change.Remove("id");
             }
 
-            UnknownKeys(change, ["ids", "set"], $"changes[{i}]", problems);
+            UnknownKeys(change, ["ids", "set", "source"], $"changes[{i}]", problems);
             CheckIds(change, "ids", $"changes[{i}].ids", problems);
-            if (!NormalizeValues(change, "set") || change["set"] is not JsonObject { Count: > 0 })
+            CheckSource(change, $"changes[{i}]", problems);
+            if (!NormalizeValues(change, "set") || (change["set"] is not JsonObject { Count: > 0 } && change["source"] is null))
             {
                 problems.Add($"changes[{i}].set must be an object {{\"parameter\": value}}");
             }
@@ -185,7 +240,10 @@ public static class EditToolSupport
         return Checked(args, problems, ChangesExample);
     }
 
-    public static JsonObject PrepareCreate(ToolCall call, JsonObject args, BridgeToolServices services)
+    public static JsonObject PrepareCreate(ToolCall call, JsonObject args, BridgeToolServices services) => PrepareItems(args, design: false);
+
+    /// <param name="design">The items are only compared with a model: what a drawing does not say, such as the family of a door, may be left out.</param>
+    public static JsonObject PrepareItems(JsonObject args, bool design)
     {
         var problems = new List<string>();
         var allowed = ItemsSchema()["items"]!["properties"]!.AsObject().Select(p => p.Key).ToArray();
@@ -216,10 +274,15 @@ public static class EditToolSupport
             }
 
             UnknownKeys(item, allowed, what, problems);
-            var missing = required.Where(r => item[r] is null).ToArray();
+            var missing = required.Where(r => item[r] is null && (r != "element" || item["element_items"] is null) && !(r == "type" && NeedsNoType(kind, item, design))).ToArray();
             if (missing.Length > 0)
             {
-                problems.Add($"{what} needs {string.Join(", ", missing)}");
+                problems.Add($"{what} needs {string.Join(", ", missing.Select(m => m == "type" && kind == "family_instance" ? $"type (or category{(design ? string.Empty : " and sizes")}: OST_Doors, OST_Windows...)" : m))}");
+            }
+
+            if (kind == "family_instance" && item["sizes"] is { } size && OpeningSizes.Problem((Parsed(size) ?? size).ToJsonString()) is { } noSize)
+            {
+                problems.Add($"{what}: {noSize}");
             }
 
             if (kind == "family" && string.IsNullOrWhiteSpace((item["name"] as JsonValue)?.ToString()) && item["path"] is { } from && Families.FamilyFolders.IsModel(from.ToString().Trim()))
@@ -242,7 +305,7 @@ public static class EditToolSupport
                 item["points"] = Parsed(points)?.DeepClone();
             }
 
-            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts" })
+            foreach (var list in new[] { "holes", "layers", "slope_edges", "color", "parts", "sizes", "element", "element_items", "hosts", "rule", "opens_to", "hinge_at", "toward", "for", "refs" })
             {
                 if (item[list] is { } sent)
                 {
@@ -250,9 +313,44 @@ public static class EditToolSupport
                 }
             }
 
+            if (kind == "mep_type" && item["routing"] is not null && (!NormalizeValues(item, "routing") ? "routing must be an object" : MepRouting.Problem(item["routing"]!.AsObject().Select(p => p.Key))) is { } wrong)
+            {
+                problems.Add($"{what}: {wrong}");
+            }
+
+            if (item["junction"] is { } junction)
+            {
+                item["junction"] = Word(junction);
+                if (!EditVocabulary.Junctions.Contains(Word(junction)))
+                {
+                    problems.Add($"{what}.junction must be one of {string.Join(", ", EditVocabulary.Junctions)}");
+                }
+            }
+
+            if (item["toward"] is { } toward && !IsPlace(toward))
+            {
+                problems.Add($"{what}.toward must be the id of one element, or a point [x, y, z], on the side that the flow of the tee leaves to");
+            }
+
             if (kind == "solid" && item["parts"] is { } parts)
             {
                 problems.AddRange(SolidPart.Problems(parts.ToJsonString(), Word(args["units"])).Select(p => $"{what}: {p}"));
+            }
+
+            if (kind == "wall" && item["top_level"] is null && item["top_offset"] is { } offset && offset.ToString() is not ("0" or "0.0"))
+            {
+                problems.Add($"{what}: top_offset counts from top_level, which is missing: pass top_level too, or for a height of its own leave out top_offset and pass set {{\"WALL_USER_HEIGHT_PARAM\": {offset}}}");
+            }
+
+            if (kind is "sleeve" or "hanger")
+            {
+                problems.AddRange(RunKindProblems(kind, item, Word(args["units"])).Select(p => $"{what}: {p}"));
+            }
+
+            if (ShopDrawingItems.Has(kind))
+            {
+                problems.AddRange(ShopDrawingItems.Problems(kind, item, Word(args["units"])).Select(p => $"{what}: {p}"));
+                lengths = true; // the rows are in the units of the call
             }
 
             if (!NormalizeValues(item, "set"))
@@ -260,11 +358,56 @@ public static class EditToolSupport
                 problems.Add($"{what}.set must be an object {{\"parameter\": value}}");
             }
 
-            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts" }.Any(p => item[p] is not null);
+            CheckSource(item, what, problems);
+            if (item["location_line"] is { } line)
+            {
+                item["location_line"] = Word(line);
+                if (!EditVocabulary.LocationLines.Contains(Word(line)))
+                {
+                    problems.Add($"{what}.location_line must be one of {string.Join(", ", EditVocabulary.LocationLines)}");
+                }
+            }
+
+            lengths |= new[] { "points", "elevation", "holes", "overhang", "width", "layers", "parts", "sizes", "tolerance", "thickness", "top_offset", "rule", "opens_to", "hinge_at" }.Any(p => item[p] is not null) || item["toward"] is JsonArray { Count: > 1 };
         }
 
         CheckUnits(args, lengths, "points, elevation and other lengths", problems);
         return Checked(args, problems, ItemsExample);
+    }
+
+    /// <summary>A design can say a category instead of a family; for a door to make that is enough when the size decides which type it is.</summary>
+    private static bool NeedsNoType(string kind, JsonObject item, bool design) =>
+        kind == "family_instance" ? item["category"] is not null && (design || item["sizes"] is not null) : design;
+
+    /// <summary>An element id, also as text or alone in a list, or a point of two or three numbers.</summary>
+    private static bool IsPlace(JsonNode node) => node switch
+    {
+        JsonArray { Count: 1 } one => one[0] is JsonValue && IsPlace(one[0]!),
+        JsonArray { Count: 2 or 3 } point => point.All(c => c is JsonValue number && number.TryGetValue<double>(out _)),
+        JsonValue value => long.TryParse(value.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out _),
+        _ => false,
+    };
+
+    /// <summary>What is wrong with an item that finds its places along runs: which runs, and the rule.</summary>
+    private static IEnumerable<string> RunKindProblems(string kind, JsonObject item, string? units)
+    {
+        if (item["element"] is null or JsonArray { Count: 0 } && item["category"] is null)
+        {
+            yield return "needs the runs: element [ids] or category (OST_PipeCurves, OST_DuctCurves, OST_CableTray, OST_Conduit)";
+        }
+
+        if (item["points"] is not null)
+        {
+            yield return "takes no points, the rule finds the places; for one instance at a point use family_instance";
+        }
+
+        if (item["rule"] is { } rule)
+        {
+            foreach (var problem in kind == "sleeve" ? SleeveRule.Problems(rule.ToJsonString(), units) : HangerRule.Problems(rule.ToJsonString(), units))
+            {
+                yield return problem;
+            }
+        }
     }
 
     public static JsonObject PrepareTransform(ToolCall call, JsonObject args, BridgeToolServices services)
@@ -335,6 +478,7 @@ public static class EditToolSupport
         }
 
         var full = FullPath(target, "save_as");
+        UiPaths.RefuseDevice(full, target);
         if (Path.GetExtension(full).ToLowerInvariant() is not (".rvt" or ".rfa"))
         {
             throw GatewayException.Validation($"'save_as' must end in .rvt (or .rfa for a family): {target}");
@@ -349,6 +493,9 @@ public static class EditToolSupport
         args["save_as"] = full;
         return args;
     }
+
+    /// <summary>Whether the export starts a transaction (<see cref="EditVocabulary.Ifc"/>).</summary>
+    internal static bool IsIfc(JsonObject prepared) => prepared["format"]?.ToString() == EditVocabulary.Ifc;
 
     /// <summary>The export folder: <c>folder</c> inside the runs or captures folder, else <c>evidence\exports</c> of the current run, else <c>captures\exports</c>.</summary>
     public static JsonObject PrepareExport(ToolCall call, JsonObject args, BridgeToolServices services)
@@ -461,6 +608,14 @@ public static class EditToolSupport
         owner[name] = new JsonArray(ids.Select(i => i!.DeepClone()).ToArray());
     }
 
+    private static void CheckSource(JsonObject owner, string what, List<string> problems)
+    {
+        if (owner["source"] is { } source && ElementSource.Problem((source as JsonValue)?.TryGetValue<string>(out var text) == true ? text : null) is { } problem)
+        {
+            problems.Add($"{what}: {problem}");
+        }
+    }
+
     private static bool IsInteger(JsonNode? node) =>
         node is JsonValue v && (v.TryGetValue<long>(out _) || (v.TryGetValue<string>(out var s) && long.TryParse(s, out _)));
 
@@ -493,8 +648,9 @@ public static class EditToolSupport
             return args;
         }
 
-        var more = problems.Count > MaxReported ? $" (+{problems.Count - MaxReported} more)" : string.Empty;
-        throw GatewayException.Validation($"{string.Join("; ", problems.Take(MaxReported))}{more}. Example: {example}");
+        var told = ItemErrors.Join(problems);
+        var more = told.Count > MaxReported ? $" (+{told.Count - MaxReported} more)" : string.Empty;
+        throw GatewayException.Validation($"{string.Join("; ", told.Take(MaxReported))}{more}. Example: {example}");
     }
 
     /// <summary>A fixed word as the schema spells it: "Cable Tray" and "cable-tray" are cable_tray.</summary>

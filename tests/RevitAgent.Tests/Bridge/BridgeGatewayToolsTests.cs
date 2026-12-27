@@ -37,6 +37,7 @@ public class BridgeGatewayToolsTests
         ["model_create_elements"] = ToolPermission.Write,
         ["model_transform_elements"] = ToolPermission.Write,
         ["project_set_position"] = ToolPermission.Write,
+        ["model_check"] = ToolPermission.Read,
         ["schedule_list_schedulable_categories"] = ToolPermission.Read,
         ["schedule_read"] = ToolPermission.Read,
         ["schedule_create"] = ToolPermission.Write,

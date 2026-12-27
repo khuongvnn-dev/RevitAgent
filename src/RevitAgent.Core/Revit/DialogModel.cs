@@ -164,7 +164,10 @@ public sealed record HandledDialog
     /// <summary>Rule name, "revit_handle_dialog", or "revit_close(discard_changes)".</summary>
     public string By { get; init; } = string.Empty;
 
-    /// <summary>wm_command | tdm_click_button | bm_click | uia_invoke.</summary>
+    /// <summary>The <see cref="Method"/> of a dialog whose button was not found, so nothing was pressed.</summary>
+    public const string NotPressed = "none";
+
+    /// <summary>wm_command | tdm_click_button | bm_click | uia_invoke, or <see cref="NotPressed"/>.</summary>
     public string Method { get; init; } = string.Empty;
 
     public bool DialogClosed { get; init; }

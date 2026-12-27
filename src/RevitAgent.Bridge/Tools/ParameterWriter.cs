@@ -44,12 +44,14 @@ namespace RevitAgent.Bridge.Tools
 
         private readonly Document _doc;
         private readonly Func<double, double>? _toFeet;
+        private readonly BareNumbers? _bare;
         private readonly Dictionary<string, List<(int Value, string Text)>> _choices = new Dictionary<string, List<(int Value, string Text)>>();
         private readonly Dictionary<string, List<Element>> _named = new Dictionary<string, List<Element>>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<ElementId, int>? _typeUsers;
 
         /// <param name="toFeet">For a call with its own unit: makes feet of a plain number for a length, which else is in the project's display unit.</param>
-        public ParameterWriter(Document doc, Func<double, double>? toFeet = null) => (_doc, _toFeet) = (doc, toFeet);
+        /// <param name="bare">Gets the numbers without a unit that were read in the project's display unit.</param>
+        public ParameterWriter(Document doc, Func<double, double>? toFeet = null, BareNumbers? bare = null) => (_doc, _toFeet, _bare) = (doc, toFeet, bare);
 
         private enum Kind
         {
@@ -61,10 +63,13 @@ namespace RevitAgent.Bridge.Tools
             Parameter,
         }
 
-        /// <summary>Sets one value; the error names the key.</summary>
-        public static void Set(Document doc, Element e, string key, object? value, Func<double, double>? toFeet = null)
+        /// <summary>What the last <see cref="Write"/> stored. Revit does not show it at once: a placed family instance reads its old value until the model is regenerated.</summary>
+        public StoredValue? Stored { get; private set; }
+
+        /// <summary>Sets one value and returns what was stored; the error names the key.</summary>
+        public static StoredValue? Set(Document doc, Element e, string key, object? value, Func<double, double>? toFeet = null, BareNumbers? bare = null)
         {
-            var writer = new ParameterWriter(doc, toFeet);
+            var writer = new ParameterWriter(doc, toFeet, bare);
             try
             {
                 try
@@ -76,6 +81,8 @@ namespace RevitAgent.Bridge.Tools
                     doc.Regenerate(); // a value set just before can unlock this one: Top Constraint = none, then Unconnected Height
                     writer.Write(e, key, value);
                 }
+
+                return writer.Stored;
             }
             catch (BridgeToolException ex)
             {
@@ -103,7 +110,7 @@ namespace RevitAgent.Bridge.Tools
             return different;
         }
 
-        /// <summary>The text Revit shows for the key; null when the element has no such value.</summary>
+        /// <summary>The text Revit shows for the key, with the exact number beside a rounded one; null when the element has no such value.</summary>
         public static string? Read(Document doc, Element e, string key)
         {
             var (kind, p) = Resolve(e, key);
@@ -120,11 +127,61 @@ namespace RevitAgent.Bridge.Tools
                     return EditVocabulary.VisualStyles.FirstOrDefault(s => s.Style == style).Word ?? style;
                 case Kind.Parameter when ScaleParameters.Contains(BuiltIn(p)) && ScaledView(doc, e) is { } scaled:
                     return "1:" + scaled.Scale; // the parameter shows "Custom" for a scale that is not in Revit's list
+                case Kind.Parameter when ParameterReader.NoValue(p!) != null:
+                    return null;
                 case Kind.Parameter:
                     var shown = ParameterReader.Display(p!);
-                    return string.IsNullOrEmpty(shown) ? WireValues.AsString(ParameterReader.RawValue(p!)) : shown;
+                    return p!.StorageType == StorageType.Double && p.HasValue ? Exactly(doc, p, shown ?? string.Empty)
+                        : string.IsNullOrEmpty(shown) ? WireValues.AsString(ParameterReader.RawValue(p)) : shown;
                 default:
                     return null;
+            }
+        }
+
+        private static string Exactly(Document doc, Parameter p, string shown)
+        {
+            try
+            {
+                if (ParameterReader.Spec(p) is { } spec && Quantity.Of(doc, spec) is { MetricSymbol: { } symbol } quantity && quantity.InMetric(p.AsDouble()) is { } value)
+                {
+                    return ExactNumber.Beside(shown, value, shown.Length > 0 && quantity.Parse(shown) is { } read ? quantity.InMetric(read) : null, symbol).Trim();
+                }
+            }
+            catch (RevitException)
+            {
+                // the text alone: a change that is made must not end in an error
+            }
+
+            return shown.Length > 0 ? shown : WireValues.AsString(p.AsDouble())!;
+        }
+
+        /// <summary>The value the element has for the key now, as Revit stores it; null when it has no such value.</summary>
+        public static StoredValue? Now(Document doc, Element e, string key)
+        {
+            var (kind, p) = Resolve(e, key);
+            var shown = Read(doc, e, key);
+            switch (kind)
+            {
+                case Kind.Unknown:
+                    return null;
+                case Kind.Pinned:
+                    return StoredValue.YesNo(e.Pinned);
+                case Kind.Type:
+                    return StoredValue.Element(Ids.OrNull(e.GetTypeId()) as long?, shown);
+                case Kind.Parameter when ScaleParameters.Contains(BuiltIn(p)) && ScaledView(doc, e) is { } scaled:
+                    return StoredValue.Whole(scaled.Scale, shown);
+                case Kind.Parameter when ParameterReader.NoValue(p!) != null:
+                    return null;
+                case Kind.Parameter when ParameterReader.IsYesNo(p!):
+                    return StoredValue.YesNo(p!.AsInteger() != 0);
+                case Kind.Parameter when p!.StorageType == StorageType.Integer:
+                    return StoredValue.Whole(p.AsInteger(), shown);
+                case Kind.Parameter when p!.StorageType == StorageType.Double:
+                    return StoredValue.Number(p.AsDouble(), shown);
+                case Kind.Parameter when p!.StorageType == StorageType.ElementId:
+                    return StoredValue.Element(Ids.OrNull(p.AsElementId()) as long?, shown);
+                default:
+                    return StoredValue.Text(shown);
             }
         }
 
@@ -142,13 +199,16 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("pass one text, number, true/false or null, not an object or array.");
             }
 
+            Stored = null;
             try
             {
                 var (kind, p) = Resolve(e, key);
                 switch (kind)
                 {
                     case Kind.Pinned:
-                        e.Pinned = YesNo(value) ?? throw ToolArgs.Invalid("pass true or false.");
+                        var pinned = YesNo(value) ?? throw ToolArgs.Invalid("pass true or false.");
+                        e.Pinned = pinned;
+                        Stored = StoredValue.YesNo(pinned);
                         return e;
                     case Kind.Type:
                         return ChangeType(e, value);
@@ -159,6 +219,7 @@ namespace RevitAgent.Bridge.Tools
                         SetVisualStyle((View)e, value);
                         return e;
                     case Kind.Parameter:
+                        QuietParameters.Remember(e, key, p!);
                         SetParameter(e, p!, value);
                         return e;
                     default:
@@ -170,6 +231,9 @@ namespace RevitAgent.Bridge.Tools
                 throw Conflict("Revit refused it: " + ModelEdit.Reason(ex));
             }
         }
+
+        /// <summary>Whether the key gives this element another type.</summary>
+        public static bool IsType(Element e, string key) => Resolve(e, key).Kind == Kind.Type;
 
         /// <summary>What the key means on this element.</summary>
         private static (Kind Kind, Parameter? Parameter) Resolve(Element e, string key)
@@ -214,7 +278,7 @@ namespace RevitAgent.Bridge.Tools
         /// The parameter by BuiltInParameter or display name, else by a name that differs in case only. Several parameters can share a
         /// name and LookupParameter returns any of them: the writable one wins.
         /// </summary>
-        private static Parameter? Lookup(Element e, string key)
+        internal static Parameter? Lookup(Element e, string key)
         {
             var found = ParameterReader.Lookup(e, key) ?? ParameterReader.Lookup(e, key.ToUpperInvariant());
             if (found != null && !found.IsReadOnly)
@@ -222,15 +286,20 @@ namespace RevitAgent.Bridge.Tools
                 return found;
             }
 
-            var namesakes = e.Parameters.Cast<Parameter>().Where(p => Same(p.Definition?.Name, key)).ToList();
+            var namesakes = ParameterReader.All(e).Where(p => Same(p.Definition?.Name, key)).ToList();
             return namesakes.Find(p => !p.IsReadOnly) ?? found ?? namesakes.FirstOrDefault();
         }
+
+        /// <summary>Why the key could not be read now, for a key without a value; see <see cref="ParameterReader.Late"/>.</summary>
+        internal static string? Late(Element e, string key) => Resolve(e, key) is (Kind.Unknown, _) ? ParameterReader.Late(e, key.Trim()) : null;
 
         private void SetParameter(Element e, Parameter p, object? value)
         {
             if (e is View owner && (BuiltIn(p) == BuiltInParameter.VIEW_TEMPLATE || BuiltIn(p) == BuiltInParameter.VIEW_TEMPLATE_FOR_SCHEDULE))
             {
-                owner.ViewTemplateId = Reference(e, p, value);
+                var template = Reference(e, p, value);
+                owner.ViewTemplateId = template;
+                Stored = Refers(template);
                 return;
             }
 
@@ -249,7 +318,9 @@ namespace RevitAgent.Bridge.Tools
 
             if (isScale && e is View view)
             {
-                view.Scale = Scale(value);
+                var scale = Scale(value);
+                view.Scale = scale;
+                Stored = StoredValue.Whole(scale, "1:" + scale);
                 return;
             }
 
@@ -257,16 +328,24 @@ namespace RevitAgent.Bridge.Tools
             switch (p.StorageType)
             {
                 case StorageType.String:
-                    done = p.Set(WireValues.AsString(value) ?? string.Empty);
+                    var text = WireValues.AsString(value) ?? string.Empty;
+                    done = p.Set(text);
+                    Stored = StoredValue.Text(text);
                     break;
                 case StorageType.Integer:
-                    done = TrySet(p, Integer(e, p, value));
+                    var whole = Integer(e, p, value);
+                    done = TrySet(p, whole);
+                    Stored = ParameterReader.IsYesNo(p) ? StoredValue.YesNo(whole != 0) : StoredValue.Whole(whole);
                     break;
                 case StorageType.Double:
-                    done = p.Set(Number(p, value));
+                    var number = Number(p, value);
+                    done = p.Set(number);
+                    Stored = StoredValue.Number(number, WireValues.AsString(value));
                     break;
                 default:
-                    done = p.Set(Reference(e, p, value));
+                    var id = Reference(e, p, value);
+                    done = p.Set(id);
+                    Stored = Refers(id);
                     break;
             }
 
@@ -276,6 +355,8 @@ namespace RevitAgent.Bridge.Tools
                     (p.StorageType == StorageType.Integer ? ValidIntegers(e, p) : p.StorageType == StorageType.String ? "Another element may use it already." : string.Empty));
             }
         }
+
+        private StoredValue Refers(ElementId id) => StoredValue.Element(Ids.OrNull(id) as long?, _doc.GetElement(id) is { } target ? Label(target) : null);
 
         /// <summary>Through the view: its parameter is a number without a list of the styles this kind of view and version of Revit has.</summary>
         private void SetVisualStyle(View view, object? value)
@@ -294,6 +375,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             view.DisplayStyle = (DisplayStyle)Enum.Parse(typeof(DisplayStyle), style!);
+            Stored = StoredValue.Text(valid.First(s => s.Style == style).Word);
         }
 
         /// <summary>Why the parameter cannot change; null when it can.</summary>
@@ -351,6 +433,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var type = Find.OneType(types, value, "type");
+            Stored = StoredValue.Element(Ids.Of(type.Id), Find.TypeName(type));
             if (type.Id == e.GetTypeId())
             {
                 return e;
@@ -372,6 +455,7 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("a name cannot be empty.");
             }
 
+            Stored = StoredValue.Text(name);
             if (name == Describe.SafeName(e))
             {
                 return; // Revit would call it a name in use
@@ -443,7 +527,8 @@ namespace RevitAgent.Bridge.Tools
             }
 
             // Disciplines are bits: a sum such as 3 could show the text of a real entry.
-            var values = BuiltIn(p) == BuiltInParameter.VIEW_DISCIPLINE ? Enum.GetValues(typeof(ViewDiscipline)).Cast<int>() : ChoiceValues;
+            var isYesNo = ParameterReader.IsYesNo(p);
+            var values = isYesNo ? new[] { 0, 1 } : BuiltIn(p) == BuiltInParameter.VIEW_DISCIPLINE ? Enum.GetValues(typeof(ViewDiscipline)).Cast<int>() : ChoiceValues;
             var found = new List<(int Value, string Text)>();
             Undone(() =>
             {
@@ -451,7 +536,13 @@ namespace RevitAgent.Bridge.Tools
                 {
                     try
                     {
-                        if (TrySet(p, value) && p.AsInteger() == value && p.AsValueString() is { Length: > 0 } text &&
+                        var taken = TrySet(p, value);
+                        if (taken && isYesNo && p.AsInteger() != value)
+                        {
+                            _doc.Regenerate(); // a placed family instance shows it only then
+                        }
+
+                        if (taken && p.AsInteger() == value && p.AsValueString() is { Length: > 0 } text &&
                             text != value.ToString(CultureInfo.InvariantCulture) && found.All(c => c.Text != text))
                         {
                             found.Add((value, text));
@@ -493,7 +584,7 @@ namespace RevitAgent.Bridge.Tools
         }
 
         /// <summary>Internal units from a number in the project's display unit or a text with a unit ("2.8 m", 9' 2").</summary>
-        private double Number(Parameter p, object? value)
+        internal double Number(Parameter p, object? value)
         {
             if (_toFeet != null && IsLength(p) && double.TryParse(WireValues.AsString(value), NumberStyles.Float, CultureInfo.InvariantCulture, out var length))
             {
@@ -504,19 +595,27 @@ namespace RevitAgent.Bridge.Tools
             double Internal(double shown) => unit == null ? shown : UnitUtils.ConvertToInternalUnits(shown, unit);
             if (value is long || value is double)
             {
-                return Internal(Convert.ToDouble(value, CultureInfo.InvariantCulture));
+                var bare = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                TellUnit(p, WireValues.AsString(value)!, bare);
+                return Internal(bare);
             }
 
             var units = _doc.GetUnits();
             var usesComma = units.DecimalSymbol == DecimalSymbol.Comma;
             var given = WireValues.AsString(value)?.Trim() ?? string.Empty;
             var text = DecimalDot(given, usesComma);
+            var isBare = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number);
+            if (isBare)
+            {
+                TellUnit(p, given, number);
+            }
+
             if (unit != null && UnitFormatUtils.TryParse(units, p.Definition.GetDataType(), usesComma ? text.Replace('.', ',') : text, out var parsed))
             {
                 return parsed;
             }
 
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            if (isBare)
             {
                 return Internal(number);
             }
@@ -526,14 +625,22 @@ namespace RevitAgent.Bridge.Tools
                 throw ToolArgs.Invalid("'" + given + "' is not a number.");
             }
 
-            var now = WireValues.AsString(Describe.Round(UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit)));
+            var now = ParameterReader.NoValue(p) != null ? null : WireValues.AsString(Describe.Round(UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit)));
             var symbol = FormatOptions.GetValidSymbols(unit).FirstOrDefault(s => !s.Empty());
-            throw ToolArgs.Invalid("'" + given + "' is not a value for it. Pass a number in " + LabelUtils.GetLabelForUnit(unit) + " (it is " + now +
-                " now) or a text with a unit such as \"" + (symbol == null ? ParameterReader.Display(p) : now + " " + LabelUtils.GetLabelForSymbol(symbol)) + "\".");
+            throw ToolArgs.Invalid("'" + given + "' is not a value for it. Pass a number in " + LabelUtils.GetLabelForUnit(unit) + (now == null ? string.Empty : " (it is " + now + " now)") +
+                " or a text with a unit such as \"" + (symbol == null ? ParameterReader.Display(p) : (now ?? "100") + " " + LabelUtils.GetLabelForSymbol(symbol)) + "\".");
+        }
+
+        private void TellUnit(Parameter p, string written, double number)
+        {
+            if (_bare != null && ParameterReader.Spec(p) is { } spec && Quantity.Of(_doc, spec) is { } quantity)
+            {
+                _bare.Add(written, number, quantity.ProjectUnit, quantity.Units);
+            }
         }
 
         /// <summary>True for every kind of length: of a building, a pipe size, a bar diameter.</summary>
-        private static bool IsLength(Parameter p)
+        internal static bool IsLength(Parameter p)
         {
             var spec = p.Definition.GetDataType();
             return UnitUtils.IsMeasurableSpec(spec) && UnitUtils.IsValidUnit(spec, UnitTypeId.Millimeters);
@@ -682,7 +789,13 @@ namespace RevitAgent.Bridge.Tools
             {
                 try
                 {
-                    text = p.Set(ElementId.InvalidElementId) ? p.AsValueString() : null;
+                    var taken = p.Set(ElementId.InvalidElementId);
+                    if (taken && Ids.OrNull(p.AsElementId()) != null)
+                    {
+                        _doc.Regenerate(); // a placed family instance shows it only then
+                    }
+
+                    text = taken ? p.AsValueString() : null;
                 }
                 catch (RevitException)
                 {
@@ -704,7 +817,7 @@ namespace RevitAgent.Bridge.Tools
                     : " (" + users + " elements use it). Call model_set_values with ids:[" + Ids.Of(type.Id) + "] to change it for all of them, or set 'Type' to use another type."));
             }
 
-            return Find.NoMatch("parameter", key, e.Parameters.Cast<Parameter>().Where(x => !x.IsReadOnly).Select(x => x.Definition?.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+            return Find.NoMatch("parameter", key, ParameterReader.All(e).Where(x => !x.IsReadOnly).Select(x => x.Definition?.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
         }
 
         /// <summary>Runs an experiment on the model and undoes it.</summary>

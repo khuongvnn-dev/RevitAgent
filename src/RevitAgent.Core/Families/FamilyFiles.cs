@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Bridge;
@@ -11,7 +13,16 @@ using RevitAgent.Core.Tools;
 namespace RevitAgent.Core.Families;
 
 /// <summary>The families of an open model, and the journal file its Revit writes.</summary>
-public sealed record OpenModelFamilies(IReadOnlyList<FamilyEntry> Families, string? Journal);
+/// <param name="TellsValues">False for the Bridge of an older version, which knows only names.</param>
+public sealed record OpenModelFamilies(IReadOnlyList<FamilyEntry> Families, string? Journal, bool TellsValues = true);
+
+/// <summary>What is remembered of a model file.</summary>
+/// <param name="Version">Version of the file on disk. At first it was the bare list of the families, with names only.</param>
+/// <param name="Detailed">With part types, values, lookup tables and connectors.</param>
+public sealed record FamilyIndex(int Version, bool Detailed, IReadOnlyList<FamilyEntry> Families)
+{
+    public const int Current = 4;
+}
 
 /// <summary>
 /// Reads families through Revit: those of the open model, and those inside another model file. Such a file is never opened itself: a
@@ -23,6 +34,7 @@ public sealed class FamilyFiles
     private static readonly TimeSpan ReadTime = TimeSpan.FromSeconds(280);
     private static readonly TimeSpan LeftBehind = TimeSpan.FromMinutes(30);
     private const long SpareBytes = 1L << 30;
+    private static readonly JsonSerializerOptions IndexFormat = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly AgentPaths _paths;
     private readonly IRevitProcessProbe _probe;
@@ -34,8 +46,9 @@ public sealed class FamilyFiles
         _paths = services.Paths;
         _probe = probe;
         // Only opening a file may answer dialogs: a list of the open model has no business with what its user is asked.
+        // Opening acts on the Revit of its user, so the grant and the ceiling are checked when it happens: a big file is copied for minutes before.
         BridgeForwardingTool Tool(bool opens) => new(
-            new BridgeToolDefinition(BridgeToolNames.FamilyRead, ToolPermission.Read, string.Empty, s => s, (int)ReadTime.TotalSeconds, WatchDialogs: opens), client, services, readiness);
+            new BridgeToolDefinition(BridgeToolNames.FamilyRead, opens ? ToolPermission.Write : ToolPermission.Read, string.Empty, s => s, (int)ReadTime.TotalSeconds, WatchDialogs: opens), client, services, readiness);
         _list = Tool(opens: false);
         _open = Tool(opens: true);
     }
@@ -46,19 +59,42 @@ public sealed class FamilyFiles
     public int YearOf(int pid) =>
         _probe.Get(pid) is { IsRevit: true, Year: { } year } ? year : throw GatewayException.NotFound($"No Revit runs with pid {pid} (revit_list_instances).");
 
-    public async Task<OpenModelFamilies> ReadOpenAsync(int pid, string? document, CancellationToken cancellationToken)
+    /// <summary>The loadable families of an open model.</summary>
+    /// <param name="valuesOf">Only these families (<see cref="FamilyEntry.Id"/>), with their details; null = all, without.</param>
+    public async Task<OpenModelFamilies> ReadOpenAsync(int pid, string? document, CancellationToken cancellationToken, IReadOnlyCollection<long>? valuesOf = null)
     {
-        var result = await CallAsync(_list, pid, new JsonObject { ["document"] = document }, cancellationToken).ConfigureAwait(false);
-        return new OpenModelFamilies(Families(result), result.TryGetProperty("journal", out var journal) ? journal.GetString() : null);
+        var args = new JsonObject { ["document"] = document };
+        if (valuesOf is not null)
+        {
+            args["values"] = true;
+            args["ids"] = new JsonArray(valuesOf.Select(id => (JsonNode)id).ToArray());
+        }
+
+        var result = await CallAsync(_list, pid, args, cancellationToken).ConfigureAwait(false);
+        return new OpenModelFamilies(Families(result), result.TryGetProperty("journal", out var journal) ? journal.GetString() : null, result.TryGetProperty("with_values", out _));
     }
 
-    /// <summary>The families of a model file that was read before and has not changed since; null = not read yet by this version of Revit.</summary>
-    public IReadOnlyList<FamilyEntry>? Known(string model, int year)
+    /// <summary>
+    /// The families of a model file that was read before and has not changed since; null = not read yet by this version of Revit. A file that
+    /// an older version of the gateway read gives names only; one that a newer version wrote is read again.
+    /// </summary>
+    public FamilyIndex? Known(string model, int year)
     {
         var index = IndexFile(Key(model, year));
         try
         {
-            return File.Exists(index) ? JsonSerializer.Deserialize<List<FamilyEntry>>(File.ReadAllText(index)) : null;
+            if (!File.Exists(index))
+            {
+                return null;
+            }
+
+            var text = File.ReadAllText(index);
+            if (text.TrimStart().StartsWith('['))
+            {
+                return new FamilyIndex(1, false, JsonSerializer.Deserialize<List<FamilyEntry>>(text)!);
+            }
+
+            return JsonSerializer.Deserialize<FamilyIndex>(text) is { Version: FamilyIndex.Current, Families: not null } known ? known : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -103,7 +139,7 @@ public sealed class FamilyFiles
 
             var key = Key(file.Key, YearOf(pid));
             var folder = Path.Combine(Folder, key);
-            string Target(string name) => Path.Combine(folder, string.Join("_", name.Split(Path.GetInvalidFileNameChars())) + ".rfa");
+            string Target(string name) => Path.Combine(folder, FileNames.Valid(name) + ".rfa"); // as the Bridge names it
             var missing = file.Select(i => Text(i, "name")!).Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !File.Exists(Target(n))).ToList();
             if (missing.Count > 0)
             {
@@ -152,7 +188,7 @@ public sealed class FamilyFiles
                 throw new GatewayException(GatewayErrorCodes.Conflict, $"'{model}' cannot be copied: {ex.Message}", null, ex);
             }
 
-            var args = new JsonObject { ["file"] = copy };
+            var args = new JsonObject { ["file"] = copy, ["values"] = true };
             if (export.Count > 0)
             {
                 args["export"] = new JsonArray(export.Select(n => (JsonNode)n).ToArray());
@@ -160,7 +196,9 @@ public sealed class FamilyFiles
             }
 
             var result = await CallAsync(_open, pid, args, cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(index, JsonSerializer.Serialize(Families(result)), CancellationToken.None).ConfigureAwait(false);
+            var known = new FamilyIndex(FamilyIndex.Current, WithValues(result), Families(result));
+            await File.WriteAllTextAsync(index, JsonSerializer.Serialize(known, IndexFormat), CancellationToken.None).ConfigureAwait(false);
+            Delete(RefusedFile(key));
             return result;
         }
         finally
@@ -182,7 +220,14 @@ public sealed class FamilyFiles
             f.GetProperty("category").GetString(),
             f.GetProperty("builtin").GetString(),
             f.GetProperty("types").EnumerateArray().Select(t => t.GetString()!).ToList(),
-            f.GetProperty("type_count").GetInt32())).ToList();
+            f.GetProperty("type_count").GetInt32())
+        {
+            Id = f.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt64() : null,
+            Part = f.TryGetProperty("part", out var part) ? part.GetString() ?? PartTypes.None : null,
+            Details = FamilyDetails.FromBridge(f),
+        }).ToList();
+
+    private static bool WithValues(JsonElement result) => result.TryGetProperty("with_values", out var with) && with.GetBoolean();
 
     private string IndexFile(string key) => Path.Combine(Folder, "index", key + ".json");
 

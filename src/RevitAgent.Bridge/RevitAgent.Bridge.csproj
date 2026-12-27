@@ -85,15 +85,44 @@
     <Compile Include="..\RevitAgent.Contracts\Bridge\EditVocabulary.cs" Link="Shared\EditVocabulary.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\OwnDialogs.cs" Link="Shared\OwnDialogs.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ExportFiles.cs" Link="Shared\ExportFiles.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\FamilyFacts.cs" Link="Shared\FamilyFacts.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\FileNames.cs" Link="Shared\FileNames.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ItemErrors.cs" Link="Shared\ItemErrors.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\NewElements.cs" Link="Shared\NewElements.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\OpeningSizes.cs" Link="Shared\OpeningSizes.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\SizeWords.cs" Link="Shared\SizeWords.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\PlacementCheck.cs" Link="Shared\PlacementCheck.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\MemberDirection.cs" Link="Shared\MemberDirection.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\MemberPaths.cs" Link="Shared\MemberPaths.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\QueryFilter.cs" Link="Shared\QueryFilter.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\QueryTable.cs" Link="Shared\QueryTable.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\QueryTotals.cs" Link="Shared\QueryTotals.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\QueryUnits.cs" Link="Shared\QueryUnits.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\QueryValue.cs" Link="Shared\QueryValue.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScheduleHeader.cs" Link="Shared\ScheduleHeader.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SolidPart.cs" Link="Shared\SolidPart.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\SandboxSaveGuard.cs" Link="Shared\SandboxSaveGuard.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ScriptCommands.cs" Link="Shared\ScriptCommands.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\ToolInput.cs" Link="Shared\ToolInput.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WallOutline.cs" Link="Shared\WallOutline.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\BareNumbers.cs" Link="Shared\BareNumbers.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Comparison.cs" Link="Shared\Comparison.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\DoorSwing.cs" Link="Shared\DoorSwing.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ElementSource.cs" Link="Shared\ElementSource.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ExactNumber.cs" Link="Shared\ExactNumber.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\LayerWords.cs" Link="Shared\LayerWords.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\NearestNames.cs" Link="Shared\NearestNames.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\PlanGeometry.cs" Link="Shared\PlanGeometry.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ReadBackReport.cs" Link="Shared\ReadBackReport.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\SolidMeasure.cs" Link="Shared\SolidMeasure.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\StoredValue.cs" Link="Shared\StoredValue.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\SwingSample.cs" Link="Shared\SwingSample.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\WindowClasses.cs" Link="Shared\WindowClasses.cs" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Mep\*.cs" Link="Shared\Mep\%(Filename)%(Extension)" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Checks\*.cs" LinkBase="Shared\Checks" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\AlongRuns\*.cs" LinkBase="Shared\AlongRuns" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\Look\*.cs" LinkBase="Shared\Look" />
+    <Compile Include="..\RevitAgent.Contracts\Bridge\ShopDrawing\*.cs" LinkBase="Shared\ShopDrawing" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireJson.cs" Link="Shared\WireJson.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\WireFraming.cs" Link="Shared\WireFraming.cs" />
     <Compile Include="..\RevitAgent.Contracts\Bridge\Wire\BridgeServerCore.cs" Link="Shared\BridgeServerCore.cs" />

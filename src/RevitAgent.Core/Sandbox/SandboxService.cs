@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.RunStore;
@@ -396,7 +397,7 @@ public sealed class SandboxService
             before = Sha256(file, cancellationToken);
             lock (Gate)
             {
-                dest = EnsureUnderRuns(UniqueDestination(targetDir, System.IO.Path.GetFileName(file)), "Copy destination");
+                dest = EnsureUnderRuns(UniqueDestination(targetDir, FileNames.NoDevice(System.IO.Path.GetFileName(file))), "Copy destination");
                 using (new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     // Reserve the name atomically; File.Copy below overwrites only this placeholder we created.
