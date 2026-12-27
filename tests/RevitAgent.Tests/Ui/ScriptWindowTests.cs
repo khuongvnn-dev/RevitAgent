@@ -11,8 +11,9 @@ namespace RevitAgent.Tests.Ui;
 /// <summary>
 /// UI Automation lists the windows that a window owns below it, so a button of Dynamo is also found from the main window of Revit.
 /// Found by the permission audit of 2026-12-26: the window that the call named was checked, not the one that holds the button.
-/// Real windows of a powershell.exe, pattern actions only (works in a locked session).
+/// Real windows of a powershell.exe, pattern actions only.
 /// </summary>
+[Collection(UiDesktopCollection.Name)]
 public sealed class ScriptWindowTests
 {
     private const string Main = "Autodesk Revit 2024.2 - [Test.rvt - Floor Plan: Level 1]";
@@ -36,7 +37,7 @@ public sealed class ScriptWindowTests
         [System.Windows.Forms.Application]::Run($main)
         """;
 
-    [Fact]
+    [DesktopFact]
     public async Task TheWindowThatHoldsTheElement_IsTheOneThatIsChecked()
     {
         var dir = TestGateway.NewTempDir("script_windows_");
