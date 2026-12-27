@@ -35,7 +35,7 @@ namespace RevitAgent.Bridge.Tools
                 return null;
             }
 
-            var found = Nearest(item.Doc, points, isMadeForIt ? AnyHost : OnlyWalls, noFloor: IsSocket(symbol) || HangsOnWalls(symbol), out var noSide);
+            var found = Nearest(item, points, isMadeForIt ? AnyHost : OnlyWalls, noFloor: IsSocket(symbol) || HangsOnWalls(symbol), out var noSide);
             if (found != null)
             {
                 Tell(item, found, noSide);
@@ -63,7 +63,7 @@ namespace RevitAgent.Bridge.Tools
                 return null;
             }
 
-            var found = Nearest(item.Doc, new List<XYZ> { point }, new[] { category }, noFloor: false, out var noSide);
+            var found = Nearest(item, new List<XYZ> { point }, new[] { category }, noFloor: false, out var noSide);
             if (found != null)
             {
                 Tell(item, found, noSide);
@@ -116,13 +116,20 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>
+        /// The host as a caller knows it: Revit puts a family into a member of a stacked wall, which is told as the stacked wall itself unless the
+        /// member is what was <paramref name="named"/>.
+        /// </summary>
+        public static long? HostId(FamilyInstance f, ICollection<long>? named = null) => f.Host == null ? default(long?)
+            : f.Host is Wall { IsStackedWallMember: true } part && named?.Contains(Ids.Of(part.Id)) != true ? Ids.Of(part.StackedWallOwnerId) : Ids.Of(f.Host.Id);
+
         /// <summary>What this class and <see cref="InstanceTurner"/> decided, measured on the finished instance.</summary>
         public static void Compare(ReadBack.Case c, Comparison check, FamilyInstance f)
         {
             var place = c.Place;
             if (place.Found is { } found)
             {
-                check.Text("host", WireValues.AsString(Ids.Of(found)), f.Host == null ? null : WireValues.AsString(Ids.Of(f.Host is Wall { IsStackedWallMember: true } part ? part.StackedWallOwnerId : f.Host.Id)));
+                check.Text("host", WireValues.AsString(Ids.Of(found)), HostId(f) is { } host ? WireValues.AsString(host) : null);
             }
 
             if (place.NoFace != null)
@@ -156,11 +163,13 @@ namespace RevitAgent.Bridge.Tools
                 + (noSide ? ". The point is in the middle of the wall, so it could not tell the side: put it on the face you mean." : "."));
         }
 
-        private static Element? Nearest(Document doc, List<XYZ> points, BuiltInCategory[] categories, bool noFloor, out bool noSide)
+        private static Element? Nearest(CreateItem item, List<XYZ> points, BuiltInCategory[] categories, bool noFloor, out bool noSide)
         {
+            var doc = item.Doc;
             if (doc.IsModifiable) // not in a check, which only reads
             {
                 doc.Regenerate(); // a wall made by an earlier item has no shape before
+                item.Faces.Forget();
             }
 
             var reach = new XYZ(FaceNear.Reach, FaceNear.Reach, FaceNear.Reach);
@@ -169,9 +178,10 @@ namespace RevitAgent.Bridge.Tools
             var hosts = new List<Element>();
             var faces = new List<FaceNear>();
             foreach (var e in new FilteredElementCollector(doc).WhereElementIsNotElementType().WherePasses(new ElementMulticategoryFilter(categories))
-                .WherePasses(new BoundingBoxIntersectsFilter(new Outline(low, high))).Where(e => ModelSource.IsBuilt(e) && !(e is Wall { IsStackedWallMember: true })))
+                .WherePasses(new BoundingBoxIntersectsFilter(new Outline(low, high))).Where(e => ModelSource.IsBuilt(e) && !(e is Wall { IsStackedWallMember: true })).OrderBy(e => e is Wall ? 0 : 1))
             {
-                if (!(CreateModelKinds.NearestFace(e, points) is { } nearest))
+                if ((!(e is Wall) && e.get_BoundingBox(null) is { } box && FaceNear.IsNeedless(faces, noFloor, box.Max.Z, low.Z + FaceNear.Reach))
+                    || !(CreateModelKinds.NearestFace(item.Faces, e, points) is { } nearest))
                 {
                     continue;
                 }

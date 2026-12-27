@@ -65,7 +65,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
             { "conduit", With("sizes", "slope", "element", "element_items") },
             { "level", new[] { "elevation", "name", "set" } },
             { "grid", new[] { "points", "name", "set" } },
-            { "family_instance", With("sizes", "element", "element_items", "opens_to", "hinge_at", "category") },
+            { "family_instance", With("sizes", "element", "element_items", "opens_to", "hinge_at", "category", "rotation") },
             { "floor", With("holes") },
             { "ceiling", With("holes") },
             { "ground", With("holes") },

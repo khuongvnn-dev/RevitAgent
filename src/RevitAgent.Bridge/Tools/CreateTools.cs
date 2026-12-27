@@ -64,6 +64,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The values of <c>set</c> as they were written, with the element each went to.</summary>
         public List<(ElementId Id, AskedValue Value)> Values { get; } = new List<(ElementId Id, AskedValue Value)>();
 
+        /// <summary>The faces read for this item; a check gives one for all its items.</summary>
+        public HostFaces Faces { get; set; } = new HostFaces();
+
         /// <summary>The numbers of the whole call that came without a unit.</summary>
         public BareNumbers? Bare { get; set; }
 

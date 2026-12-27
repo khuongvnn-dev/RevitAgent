@@ -8,6 +8,7 @@ namespace RevitAgent.Contracts.Bridge.Checks
     /// </summary>
     internal static class InstanceTurn
     {
+        private const double DesignTolerance = 1; // degrees: a model that was turned by hand
         private const double Vertical = 0.01; // the z of the normal of a face that stands upright
         private const double Smallest = 1e-6;
 
@@ -48,6 +49,24 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// </summary>
         public static double? Heading(double x, double y, bool handFlipped) =>
             Math.Sqrt((x * x) + (y * y)) < Smallest ? (double?)null : handFlipped ? PlanGeometry.Heading(new[] { -x, -y }) : PlanGeometry.Heading(new[] { x, y });
+
+        /// <summary>
+        /// Compares the turn of an instance in a finished model with the one a design asks for. A family that looks the same after half a turn is not
+        /// excused: its connectors or its front can be on the other side.
+        /// </summary>
+        public static bool CompareDesign(Comparison check, double asked, double? now)
+        {
+            var angles = check.Angles;
+            check.Angles = Math.Max(angles, DesignTolerance);
+            try
+            {
+                return check.Angle("rotation", asked, now);
+            }
+            finally
+            {
+                check.Angles = angles;
+            }
+        }
 
         /// <summary>How far to turn from <paramref name="now"/> to <paramref name="asked"/>, the short way: more than -180 up to 180 degrees.</summary>
         public static double Left(double asked, double now)

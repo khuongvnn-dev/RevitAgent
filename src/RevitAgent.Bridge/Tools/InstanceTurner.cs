@@ -70,6 +70,26 @@ namespace RevitAgent.Bridge.Tools
             }
         }
 
+        /// <summary>The 'rotation' of a design against the instance in the model. What model_create_elements would refuse to turn is not compared.</summary>
+        public static void CompareDesign(ReadBack.Case c, Comparison check, FamilyInstance f)
+        {
+            if (!(c.Item.Number(Property) is { } asked))
+            {
+                return;
+            }
+
+            var placement = f.Symbol.Family.FamilyPlacementType;
+            var normalZ = placement == FamilyPlacementType.WorkPlaneBased ? f.GetTransform().BasisZ.Z : placement == FamilyPlacementType.OneLevelBasedHosted && f.Host is Wall ? 0 : (double?)null;
+            if (InstanceTurn.Refusal(placement.ToString(), InstanceHost.IsOpening(f.Symbol), normalZ) is not { } refusal)
+            {
+                InstanceTurn.CompareDesign(check, asked, Heading(f));
+            }
+            else if (!InstanceTurn.IsNone(asked))
+            {
+                c.Gaps?.Add(refusal, Property);
+            }
+        }
+
         /// <summary>The heading of the instance in degrees, seen from above or in the view it is drawn in; null when it has none.</summary>
         public static double? Heading(FamilyInstance instance)
         {

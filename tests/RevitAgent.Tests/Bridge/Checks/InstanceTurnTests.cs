@@ -54,6 +54,22 @@ public class InstanceTurnTests
     public void Heading_TakesAFlipOfTheHandBack(double x, double y, bool flipped, double heading) =>
         Assert.Equal(0, InstanceTurn.Left(heading, InstanceTurn.Heading(x, y, flipped)!.Value), 9);
 
+    [Theory]
+    [InlineData(45, 45.0, true)] // a column turned by 45 degrees, in the list and in the model
+    [InlineData(45, 45.9, true)]
+    [InlineData(45, 46.5, false)]
+    [InlineData(360, 0.0, true)]
+    [InlineData(-90, 270.0, true)]
+    [InlineData(0, 180.0, false)] // also when it looks the same
+    [InlineData(45, null, false)]
+    public void ADesign_ComparesTheTurnToOneDegree(double asked, double? now, bool isSame)
+    {
+        var check = DesignKinds.Compare("mm");
+        Assert.Equal(isSame, InstanceTurn.CompareDesign(check, asked, now));
+        Assert.Equal(isSame ? [] : ["rotation"], check.Differs.Select(d => d["what"]));
+        Assert.Equal(0.1, check.Angles); // the slope of a pipe is still compared more exactly
+    }
+
     [Fact]
     public void Heading_OfAnAxisThatPointsUp_IsNotKnown() => Assert.Null(InstanceTurn.Heading(0, 1e-9, false));
 

@@ -22,6 +22,8 @@ namespace RevitAgent.Bridge.Tools
         private const string Join = "join";
         private const double Level = 1; // feet above and below the end of a beam where a wall counts as being there
 
+        private static readonly BuiltInCategory[] Holding = { BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralFraming };
+
         /// <summary>Does what 'join' says to a new beam between two points.</summary>
         public static FamilyInstance Settle(CreateItem item, FamilyInstance beam, IReadOnlyList<XYZ> ends)
         {
@@ -79,8 +81,17 @@ namespace RevitAgent.Bridge.Tools
                 var joined = JoinedAt(beam, end);
                 var wall = joined.Count > 0 ? null : CreateModelKinds.WallsAt(c.Doc, asked[i], -Level, Level).Concat(CreateModelKinds.WallsAt(c.Doc, got, -Level, Level)).FirstOrDefault();
                 var isSame = check.Point(word, Full(asked[i]), Full(got), ways);
-                if (isSame && BeamEnds.Body(check, word, past, slack, isCut || joined.Count > 0 || wall != null))
+                var outward = ModelSource.Of(asked[i]) - ModelSource.Of(asked[1 - i]);
+                var isHeld = isCut || joined.Count > 0 || wall != null;
+                var corner = past > check.Places + slack && !c.Place.NoJoin ? Corner(joined, outward) : 0;
+                var held = !isHeld && -past > check.Places + slack ? HeldAt(c.Doc, beam, asked[i], outward) : 0;
+                if (isSame && BeamEnds.Body(check, word, past, slack, isHeld, corner, held))
                 {
+                    if (corner > 0)
+                    {
+                        c.Item.Notes.Add(BeamEnds.AtCorner(word, past, joined.Select(e => Name(c, e)), feet => CheckUnit.Of(c.Item.Unit!.Name)!.Text(feet)));
+                    }
+
                     continue;
                 }
 
@@ -103,6 +114,31 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>A value in 'set' that makes the body longer or shorter on purpose.</summary>
         private static bool IsLength(string? parameter) =>
             parameter != null && new[] { "EXTENSION", "CUTBACK", "SETBACK" }.Any(w => parameter.IndexOf(w, StringComparison.Ordinal) >= 0);
+
+        /// <summary>The width of the beams at an end that is joined to nothing else; 0 when a wall or a column is among them.</summary>
+        private static double Corner(List<Element> joined, P3 outward) =>
+            joined.Count > 0 && joined.All(e => e.Category != null && Ids.Of(e.Category.Id) == (long)BuiltInCategory.OST_StructuralFraming)
+                ? joined.Max(e => WayOf(e) is { } way ? BeamEnds.Across(outward, way, Corners(e)) : 0)
+                : 0;
+
+        /// <summary>
+        /// How far the beam may end before the point because of a column or a beam that stands there. Revit cuts a steel beam back at a flange or a
+        /// web without naming the two as joined.
+        /// </summary>
+        private static double HeldAt(Document doc, FamilyInstance beam, XYZ asked, P3 outward)
+        {
+            var reach = new XYZ(CreateModelKinds.Millimeter, CreateModelKinds.Millimeter, Level);
+            return new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).WherePasses(new ElementMulticategoryFilter(Holding))
+                .WherePasses(new BoundingBoxIntersectsFilter(new Outline(asked - reach, asked + reach)))
+                .Where(e => e.Id != beam.Id && ModelSource.IsBuilt(e))
+                .Select(e => WayOf(e) is { } way ? BeamEnds.HeldByBeam(ModelSource.Of(asked), outward, way, Corners(e))
+                    : e.Location is LocationPoint ? BeamEnds.HeldByColumn(ModelSource.Of(asked), outward, Corners(e)) : 0)
+                .DefaultIfEmpty(0).Max();
+        }
+
+        private static P3? WayOf(Element e) => e.Location is LocationCurve { Curve: Line line } ? ModelSource.Of(line.Direction) : (P3?)null;
+
+        private static List<P3> Corners(Element e) => HostSolids.Solids(e).SelectMany(HostSolids.Corners).Select(ModelSource.Of).ToList();
 
         private static List<Element> JoinedAt(FamilyInstance beam, int end)
         {
