@@ -206,9 +206,11 @@ public class ReadToolTransactionTests
             "CreateTools.cs 3", // model_create_elements
             "EditTools.cs 1", // model_set_values
             "HoleCutter.cs 2", // model_create_elements: opening
+            "JoinOrders.cs 1", // model_create_elements: beams_cut
             "LookTool.cs 2", // view_export_image: ids, points (SandboxWhen)
             "ProjectPositionTools.cs 1", // project_set_position
             "SwingPlans.cs 1", // model_check: opens_to, hinge_at (TellCopy)
+            "TransformJoins.cs 1", // model_transform_elements: join, unjoin, cut_joined
             "TransformTools.cs 5", // model_transform_elements
             "ViewChangeTool.cs 1", // view_change
             "WallJoins.cs 1", // model_create_elements: wall with an outline

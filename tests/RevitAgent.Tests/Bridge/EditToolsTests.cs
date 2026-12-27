@@ -187,6 +187,8 @@ public class EditToolsTests
         { "model_transform_elements", """{"action":"rotate","ids":[1]}""", "rotate needs angle" },
         { "model_transform_elements", """{"action":"attach_top","ids":[1]}""", "attach_top needs target" },
         { "model_transform_elements", """{"action":"flip_facing","ids":[1],"angle":180}""", "flip_facing takes ids only" },
+        { "model_transform_elements", """{"action":"join","ids":[1]}""", "join needs target" },
+        { "model_transform_elements", """{"action":"cut_joined","ids":[1],"vector":[0,0,1],"units":"mm"}""", "cut_joined takes ids and target only" },
         { "model_transform_elements", """{"action":"attach_base","ids":[1],"target":"Roof"}""", "'target' must be an integer" },
         { "model_transform_elements", """{"action":"detach","ids":[1],"target":[2,3]}""", "'target' must be an integer" },
         { "model_create_elements", """{"items":[{"kind":"schedule","category":"OST_Doors"}]}""", "items[0] (schedule) needs fields" },
@@ -501,7 +503,11 @@ public class EditToolsTests
     [InlineData("""{"action":"attach-base","ids":[12],"target":"40"}""", "attach_base", 40L)]
     [InlineData("""{"action":"detach","ids":[12],"target":40}""", "detach", 40L)]
     [InlineData("""{"action":"detach","ids":[12]}""", "detach", null)]
-    public async Task Transform_ForwardsWallAttachments_WithoutAskingForUnits(string json, string action, long? target)
+    [InlineData("""{"action":"join","ids":[12],"target":40}""", "join", 40L)]
+    [InlineData("""{"action":"unjoin","ids":[12]}""", "unjoin", null)]
+    [InlineData("""{"action":"Cut Joined","ids":[12,13]}""", "cut_joined", null)]
+    [InlineData("""{"action":"cut-joined","ids":[12],"target":"40"}""", "cut_joined", 40L)]
+    public async Task Transform_ForwardsAttachmentsAndJoins_WithoutAskingForUnits(string json, string action, long? target)
     {
         var (r, forwarded) = await Forward("model_transform_elements", json);
         Assert.False(r.IsError, Text(r));
@@ -517,6 +523,14 @@ public class EditToolsTests
         Assert.False(r.IsError, Text(r));
         Assert.Equal("mm", forwarded.GetProperty("units").GetString());
         Assert.All(forwarded.GetProperty("items").EnumerateArray(), i => Assert.False(i.TryGetProperty("units", out _)));
+    }
+
+    [Fact]
+    public async Task Create_ForwardsThatTheBeamsCutTheWall()
+    {
+        var (r, forwarded) = await Forward("model_create_elements", """{"items":[{"kind":"wall","units":"mm","points":[[0,0],[1000,0]],"beams_cut":true}]}""");
+        Assert.False(r.IsError, Text(r));
+        Assert.True(forwarded.GetProperty("items")[0].GetProperty("beams_cut").GetBoolean());
     }
 
     [Fact]

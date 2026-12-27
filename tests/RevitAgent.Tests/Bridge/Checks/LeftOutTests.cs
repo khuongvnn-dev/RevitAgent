@@ -50,7 +50,7 @@ public class LeftOutTests
     public void OnlyAWish_IsMissed(string name, object? value, bool asks) => Assert.Equal(asks, LeftOut.Asks(name, value));
 
     [Fact]
-    public void WhetherABeamIsJoined_IsHowItIsMade_SoADesignDoesNotMissIt() => Assert.Empty(DesignKinds.NotLookedAt("family_instance", ["kind", "type", "points", "join"]));
+    public void WhetherABeamIsJoined_IsHowItIsMade_SoADesignDoesNotMissIt() => Assert.Empty(DesignKinds.NotLookedAt("family_instance", ["kind", "type", "points", "join", "beams_cut"]));
 
     [Fact]
     public void ALongValue_IsCut()

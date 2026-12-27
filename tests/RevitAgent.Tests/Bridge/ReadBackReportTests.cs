@@ -109,6 +109,22 @@ public class ReadBackReportTests
         Assert.Equal(50, result["also_changed_total"]);
     }
 
+    /// <summary>A lintel that a new wall emptied and also moved has one row; the emptied ones come first, because the list is cut.</summary>
+    [Fact]
+    public void Others_InBothLists_GetOneRow_WithTheChangesOfBoth()
+    {
+        static WireObject Row(long id, params string[] changes) => new() { { "id", id }, { "name", "n" }, { ReadBackReport.Changes, changes.Select(c => new WireObject { { "what", c } }).ToList() } };
+        var moved = Row(5, "start");
+        moved["note"] = "look";
+
+        var all = ReadBackReport.Together([Row(7, "own volume"), Row(5, "own volume")], [Row(3, "end"), moved, new WireObject { { "id", 9 }, { "deleted", true } }]);
+
+        Assert.Equal([7L, 5, 3, 9], all.Select(r => Convert.ToInt64(r["id"])));
+        Assert.Equal(["own volume", "start"], ((System.Collections.IEnumerable)all[1][ReadBackReport.Changes]!).Cast<WireObject>().Select(c => c["what"]));
+        Assert.Equal("look", all[1]["note"]);
+        Assert.Equal(true, all[3]["deleted"]);
+    }
+
     [Fact]
     public void TheLongestAnswer_StaysBelowTheLimitOfTheGateway()
     {

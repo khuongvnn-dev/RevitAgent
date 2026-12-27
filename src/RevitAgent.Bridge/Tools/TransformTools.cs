@@ -6,15 +6,16 @@ namespace RevitAgent.Bridge.Tools
     using System.Linq;
     using Autodesk.Revit.DB;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
     /// <summary>
-    /// model_transform_elements: moves, copies, rotates, flips or deletes elements, or attaches walls, all or nothing. Positions and
+    /// model_transform_elements: moves, copies, rotates, flips, deletes or joins elements, or attaches walls, all or nothing. Positions and
     /// attachments are read back from the model; elements Revit held back without an error (constrained, hosted, connected) are named
     /// in <c>notes</c>.
     /// </summary>
-    internal static class TransformTools
+    internal static partial class TransformTools
     {
         private const string Tool = "model_transform_elements";
         private const int MaxElements = 1000;
@@ -52,6 +53,10 @@ namespace RevitAgent.Bridge.Tools
                 case "attach_base":
                 case "detach":
                     return Attach(doc, ids, action, args.Long("target"));
+                case JoinOrder.Join:
+                case JoinOrder.Unjoin:
+                case JoinOrder.Cut:
+                    return Join(doc, ids, action, args.Long("target"));
                 default:
                     var radians = Degrees(args) * Math.PI / 180;
                     var center = args.Has("center") ? Points.Parse(args.Raw["center"], unit ?? throw LengthUnit.Missing("'center'"), "center") : null;

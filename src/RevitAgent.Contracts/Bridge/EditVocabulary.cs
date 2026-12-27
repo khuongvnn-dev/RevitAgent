@@ -37,7 +37,7 @@ namespace RevitAgent.Contracts.Bridge
         public static readonly string[] LocationLines = { "center", "core_center", "exterior", "interior", "core_exterior", "core_interior" };
 
         /// <summary>Values of <c>action</c> in model_transform_elements.</summary>
-        public static readonly string[] TransformActions = { "move", "copy", "rotate", "delete", "flip_facing", "flip_hand", "attach_top", "attach_base", "detach" };
+        public static readonly string[] TransformActions = { "move", "copy", "rotate", "delete", "flip_facing", "flip_hand", "attach_top", "attach_base", "detach", "join", "unjoin", "cut_joined" };
 
         /// <summary>
         /// The visual styles of a view: the word in Revit's interface, where "with Edges" is the box Show Edges beside the style, and the

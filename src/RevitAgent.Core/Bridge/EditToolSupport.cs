@@ -90,8 +90,8 @@ public static partial class EditToolSupport
         new JsonObject
         {
             ["ids"] = IdsSchema("Element or type ids."),
-            ["set"] = Values("{key: value}. Key: parameter (name in Revit or BuiltInParameter), Name, Type, Pinned. Value: number in project units, text with unit (\"2.8 m\"), " +
-                             "true/false, choice (\"True North\"), element name or id."),
+            ["set"] = Values("{key: value}. Key: parameter (name in Revit or BuiltInParameter), Name, Type, Pinned. Value: number in project units, text with unit (2.8 m), " +
+                             "true/false, choice (True North), element name or id."),
             ["source"] = Text("As in model_create_elements."),
         },
         "ids");
@@ -113,9 +113,9 @@ public static partial class EditToolSupport
             ["system"] = Text("Pipe or duct system type; circuit: power, data... (default: by its elements)."),
             ["name"] = Text("Of the new element; circuit: its load."),
             ["number"] = Text("Sheet number."),
-            ["view"] = Text("Name or id of the view to draw in, place or duplicate."),
+            ["view"] = Text("Name or id: to draw in, place or duplicate."),
             ["sheet"] = Text("Number or id."),
-            ["element"] = IdsSchema("Ids to tag, join, insulate, cap; the host or runs; what the ends of a route connect to."),
+            ["element"] = IdsSchema("Ids to tag, join, insulate, cap; host or runs; what the ends of a route connect to."),
             ["element_items"] = IdsSchema("Same, by index of earlier items (from 0)."),
             ["for"] = IdsSchema("Opening: runs it is made around."),
             ["refs"] = new JsonObject
@@ -130,14 +130,14 @@ public static partial class EditToolSupport
             ["holes"] = new JsonObject
             {
                 ["type"] = "array",
-                ["description"] = "Openings in a floor, ceiling, ground or roof, each like points.",
+                ["description"] = "In a floor, ceiling, ground or roof, each like points.",
                 ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } } },
             },
             ["slope"] = Number("Roof: degrees, default 30. Route: % fall, points[0] high (negative: low)."),
             ["sizes"] = new JsonObject
             {
                 ["type"] = "array",
-                ["description"] = "[diameter] or [width, height], per segment; for an opening [[diameter]] is round, also in a wall. Door, window: always pass [[width, height]]; a missing type is made.",
+                ["description"] = "[diameter] or [width, height] per segment; opening: [[diameter]] is round, also in a wall. Door, window: always pass [[width, height]]; a missing type is made.",
                 ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" } },
             },
             ["any_size"] = new JsonObject { ["type"] = "boolean" }, // the error about a wrong size explains it
@@ -155,6 +155,7 @@ public static partial class EditToolSupport
             ["opens_to"] = NumbersSchema("Door, window: [x,y] it opens toward."),
             ["hinge_at"] = NumbersSchema("[x,y] at its hinge."),
             ["join"] = Flag("Beam, wall: false keeps their ends."),
+            ["beams_cut"] = Flag("Beam, wall: where joined, the beam cuts."),
             ["width"] = Number("Stair."),
             ["risers"] = Number("Stair: count."),
             ["color"] = NumbersSchema("[r,g,b], 0-255."),
@@ -165,7 +166,7 @@ public static partial class EditToolSupport
                 ["description"] = "{material, thickness, function}, outside or top first. function: structure (default), substrate, insulation, finish1, finish2, membrane.",
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
-            ["path"] = Text("Full path of an .rfa file, or of an .rvt file with name = the family in it."),
+            ["path"] = Text("Full path of an .rfa, or of an .rvt with name = the family in it."),
             ["category"] = Text("Solid: name or OST_*; default Generic Models. Sleeve, hanger: runs, with level, view. Door, window: instead of type."),
             ["material"] = Text("Solid: name or id."),
             ["rotation"] = Number("Degrees, counter-clockwise from above; inline_part: around the run."),
@@ -190,13 +191,13 @@ public static partial class EditToolSupport
             ["wire_type"] = Text(null),
             ["distribution_system"] = Text("For a panel without one."),
             ["volts"] = NumbersSchema("[to ground, line to line]: [230,400]."),
-            ["set"] = Values("Like model_set_values, lengths in units: {\"Diameter\": 100}."),
+            ["set"] = Values("Like model_set_values, lengths in units: {Diameter: 100}."),
             ["source"] = Text("Where the sizes come from: door schedule row 4."),
         },
         "kind"));
 
     internal static Schema Units(this Schema schema, string of) =>
-        schema.String("units", $"Required with {of}; ft for values read with model_get_element.", enumValues: EditVocabulary.LengthUnits);
+        schema.String("units", $"Required with {of}; ft for what model_get_element gives.", enumValues: EditVocabulary.LengthUnits);
 
     private static JsonObject ListOf(string description, JsonObject properties, params string[] required) => new()
     {
@@ -469,6 +470,14 @@ public static partial class EditToolSupport
         else if (action is "attach_top" or "attach_base" && args["target"] is null)
         {
             problems.Add($"{action} needs target, the id of a roof, floor, ceiling or wall");
+        }
+        else if (action is "join" or "unjoin" or "cut_joined" && (args["vector"] ?? args["angle"] ?? args["center"]) is not null)
+        {
+            problems.Add($"{action} takes ids and target only");
+        }
+        else if (action == "join" && args["target"] is null)
+        {
+            problems.Add("join needs target, the id of the element that ids are joined to");
         }
 
         if (args["target"] is { } target && !IsInteger(target))
