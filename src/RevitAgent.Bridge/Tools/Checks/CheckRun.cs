@@ -18,6 +18,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private RunGraph? _graph;
         private List<Element>? _mep;
         private SizeTables? _sizes;
+        private Belonging? _belonging;
         private readonly Dictionary<string, ElementId> _categories = new Dictionary<string, ElementId>();
 
         public CheckRun(ToolContext ctx)
@@ -90,6 +91,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             .Where(e => ModelSource.IsBuilt(e) && MepReader.IsMep(e, Sources[0])).OrderBy(e => Ids.Of(e.Id)).ToList();
 
         public SizeTables Sizes => _sizes ??= new SizeTables(Doc);
+
+        /// <summary>The level of parts and fittings that have none of their own.</summary>
+        public Belonging Belonging => _belonging ??= new Belonging(Doc);
 
         /// <summary>What stands in the building: walls, floors, families, runs, solids; no rooms, lines or insulation (which belongs to its run), and no part of a family.</summary>
         public IEnumerable<Element> Bodies => Elements.Where(IsBody);
@@ -252,7 +256,7 @@ namespace RevitAgent.Bridge.Tools.Checks
                     continue;
                 }
 
-                if (level != null && LevelReader.LevelOf(e)?.Id != level.Id)
+                if (level != null && Belonging.LevelOf(e)?.Id != level.Id)
                 {
                     continue;
                 }

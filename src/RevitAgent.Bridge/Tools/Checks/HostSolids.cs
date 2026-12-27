@@ -78,6 +78,28 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>
+        /// The box around what one can see of a family: its solids and those of its nested families. Its bounding box also holds invisible lines, flow
+        /// arrows and the like. That one is the answer for everything else, and for a family without a solid.
+        /// </summary>
+        public Box? BodyOf(Element e)
+        {
+            if (!(e is FamilyInstance family))
+            {
+                return BoxOf(e);
+            }
+
+            try
+            {
+                return Box.Around(HostSolids.Whole(family).SelectMany(part => HostSolids.Solids(this, part)).SelectMany(HostSolids.Corners).Select(Point)) ?? BoxOf(e);
+            }
+            catch (RevitException ex)
+            {
+                Unread.Add("Revit cannot read its body, so its bounding box was taken, which can be larger: " + Attempt.Why(ex), IdOf(e));
+                return BoxOf(e);
+            }
+        }
+
+        /// <summary>
         /// The elements of the given categories (null: all family instances) whose box touches <paramref name="box"/>, without demolished ones and
         /// those of a design option that is not the primary one.
         /// </summary>
@@ -114,6 +136,11 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>The instance and its shared nested families, which are elements of their own.</summary>
         public static IEnumerable<FamilyInstance> Whole(FamilyInstance f) =>
             new[] { f }.Concat(f.GetSubComponentIds().Select(id => f.Document.GetElement(id)).OfType<FamilyInstance>().SelectMany(Whole));
+
+        /// <summary>Points of a solid that hold all of it: those of its edges, and of the faces that bulge between their edges.</summary>
+        public static IEnumerable<XYZ> Corners(Solid solid) =>
+            solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate())
+                .Concat(solid.Faces.Cast<Face>().Where(f => !(f is PlanarFace || f is CylindricalFace)).SelectMany(f => f.Triangulate()?.Vertices ?? Enumerable.Empty<XYZ>()));
 
         /// <summary>The solids with the name of their sub-category, null for what belongs to the category itself.</summary>
         public static List<(Solid Solid, string? Part)> Parts(ModelSource source, Element e)

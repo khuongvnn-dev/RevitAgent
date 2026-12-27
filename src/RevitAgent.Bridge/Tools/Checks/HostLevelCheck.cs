@@ -21,7 +21,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             void Found(Element e, Finding f)
             {
                 counts[f.Problem] = counts.TryGetValue(f.Problem, out var n) ? n + 1 : 1;
-                result.Add(f.Rank, f.Problem + " " + Ids.Of(e.Id), () =>
+                result.Add(f.Rank, f.Problem + " " + Ids.Of(e.Id) + f.Mark, () =>
                 {
                     var o = MepCheck.With(run.Describe(e), ("problem", f.Problem));
                     if (f.Of != null)
@@ -131,20 +131,20 @@ namespace RevitAgent.Bridge.Tools.Checks
 
         private static IEnumerable<Finding> OfElement(CheckRun run, Element e, List<Level> levels, CheckResult result)
         {
-            var level = LevelReader.LevelOf(e);
+            var whole = run.Belonging.WholeOf(e); // a run of a stair, a panel of a curtain wall: judged with that
+            var level = run.Belonging.LevelOf(e);
             var instance = e as FamilyInstance;
             var needsHost = instance?.Symbol?.Family?.FamilyPlacementType == FamilyPlacementType.OneLevelBasedHosted;
             if (needsHost && instance!.Host == null)
             {
                 yield return new Finding("no_host", 0);
             }
-            else if (level == null && (e is HostObject || MepReader.IsRun(e) || (instance != null && instance.Host == null)) && !(e is Wall { IsStackedWallMember: true }))
+            else if (level == null && whole == null && (e is HostObject || MepReader.IsRun(e) || (instance != null && instance.Host == null)) && !(e is Wall { IsStackedWallMember: true }))
             {
                 yield return new Finding(instance == null ? "no_level" : "no_level_and_no_host", 0);
             }
 
-            var box = run.Sources[0].BoxOf(e);
-            if (box is { } b && level != null && Placing.FarFromLevel(b.Min.Z, b.Max.Z, level.ProjectElevation, levels.Select(l => l.ProjectElevation)) is { } far)
+            if (level != null && (whole == null || e is Wall) && FarFrom(run.Sources[0], e, level, levels) is { } far)
             {
                 yield return new Finding("far_from_level", 1) { By = far, Of = level.Name };
             }
@@ -179,6 +179,13 @@ namespace RevitAgent.Bridge.Tools.Checks
             }
         }
 
+        private static double? FarFrom(ModelSource source, Element e, Level level, List<Level> levels)
+        {
+            var heights = levels.Select(l => l.ProjectElevation).ToList();
+            return source.BoxOf(e) is { } box && Placing.MayBeFar(box.Min.Z, box.Max.Z, level.ProjectElevation, heights) && source.BodyOf(e) is { } body
+                ? Placing.FarFromLevel(body.Min.Z, body.Max.Z, level.ProjectElevation, heights) : null;
+        }
+
         internal static bool IsInsert(Element e) => CheckRun.Is(e, BuiltInCategory.OST_Doors) || CheckRun.Is(e, BuiltInCategory.OST_Windows);
 
         private static List<Level> Levels(Document doc) => new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
@@ -195,7 +202,12 @@ namespace RevitAgent.Bridge.Tools.Checks
 
             measured = true;
             var width = OpeningSizer.SizeOf(e, isWidth: true) ?? 0;
-            return Placing.OutsideWall(ModelSource.Of(at), width, b.Min.Z, b.Max.Z, ModelSource.Of(line.GetEndPoint(0)), ModelSource.Of(line.GetEndPoint(1)), wall.Width, w.Min.Z, w.Max.Z);
+            List<(string What, double By)> Outside(Box own) =>
+                Placing.OutsideWall(ModelSource.Of(at), width, own.Min.Z, own.Max.Z, ModelSource.Of(line.GetEndPoint(0)), ModelSource.Of(line.GetEndPoint(1)), wall.Width, w.Min.Z, w.Max.Z);
+
+            // The body lies in its box, so it is read only when the box is not in the wall: that also holds the invisible lines of the family.
+            var found = Outside(b);
+            return found.Count > 0 && source.BodyOf(e) is { } body ? Outside(body) : found;
         }
 
         /// <summary>What is missing between a wall and the heights it names; null where it reaches them, is attached or names none.</summary>
@@ -229,6 +241,9 @@ namespace RevitAgent.Bridge.Tools.Checks
             public double? By { get; set; }
 
             public string? Of { get; set; }
+
+            /// <summary>Tells two findings of one element with the same problem apart.</summary>
+            public string? Mark { get; set; }
 
             public List<(string Name, object? Value)> More { get; set; } = new List<(string Name, object? Value)>();
         }

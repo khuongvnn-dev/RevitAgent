@@ -97,10 +97,25 @@ namespace RevitAgent.Contracts.Bridge.Checks
         /// </summary>
         public static double? FarFromLevel(double bottom, double top, double level, IEnumerable<double> levels)
         {
+            var (low, high) = Reach(level, levels);
+            return bottom > high ? bottom - level : top < low ? top - level : (double?)null;
+        }
+
+        /// <summary>
+        /// Whether a part of what lies between these heights may be far from the level. The bounding box of a family also holds its invisible lines, so
+        /// only the body tells; it is slow to read, and needed only where this is true.
+        /// </summary>
+        public static bool MayBeFar(double bottom, double top, double level, IEnumerable<double> levels)
+        {
+            var (low, high) = Reach(level, levels);
+            return top > high || bottom < low;
+        }
+
+        /// <summary>From where to where something may stand that belongs to the level.</summary>
+        private static (double Low, double High) Reach(double level, IEnumerable<double> levels)
+        {
             var all = levels.ToList();
-            var above = all.Where(l => l > level + SameStorey).DefaultIfEmpty(level + UsualStorey).Min();
-            var below = all.Where(l => l < level - SameStorey).DefaultIfEmpty(level - UsualStorey).Max();
-            return bottom > above + IntoNextStorey ? bottom - level : top < below - IntoNextStorey ? top - level : (double?)null;
+            return (all.Where(l => l < level - SameStorey).DefaultIfEmpty(level - UsualStorey).Max() - IntoNextStorey, all.Where(l => l > level + SameStorey).DefaultIfEmpty(level + UsualStorey).Min() + IntoNextStorey);
         }
 
         /// <summary>How much a wall is missing up (or down) to the height it names; null when it reaches it. Both differences are above 0 when something is missing.</summary>

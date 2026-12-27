@@ -125,12 +125,12 @@ namespace RevitAgent.Bridge.Tools.Checks
         /// <summary>Where a door stands that is a panel of a curtain wall: the middle of its box on the line of the wall, at the foot of the wall.</summary>
         public static XYZ? PlaceOf(FamilyInstance panel)
         {
-            if (!(CurtainOf(panel) is { Location: LocationCurve { Curve: { } axis } } wall) || !(panel.get_BoundingBox(null) is { } box))
+            if (!(CurtainOf(panel) is { Location: LocationCurve { Curve: { } axis } } wall) || !(ModelSource.Own(panel.Document).BodyOf(panel) is { } box))
             {
                 return null;
             }
 
-            var middle = axis.Project(CreateModelKinds.At((box.Min + box.Max) * 0.5, axis.GetEndPoint(0).Z))?.XYZPoint;
+            var middle = axis.Project(CreateModelKinds.At(new XYZ(box.Middle.X, box.Middle.Y, 0), axis.GetEndPoint(0).Z))?.XYZPoint;
             return middle == null ? null : CreateModelKinds.At(middle, ReadBack.Above(wall, wall.LevelId, BuiltInParameter.WALL_BASE_OFFSET) ?? box.Min.Z);
         }
 

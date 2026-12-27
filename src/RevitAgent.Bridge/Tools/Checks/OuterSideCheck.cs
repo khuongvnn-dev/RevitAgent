@@ -19,7 +19,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         private const double Beside = 1000 / 304.8;
 
         private const string NotStraight = "not a straight wall";
-        private const string NotCut = "not cut 1200 mm above a level: a parapet, a low wall or one between two storeys";
+        internal const string NotCut = "not cut 1200 mm above a level: a parapet, a low wall or one between two storeys";
         private const string Double = "another wall stands within 1000 mm on its open side";
         private const string Unread = "Revit gave an error for it";
 
@@ -134,7 +134,7 @@ namespace RevitAgent.Bridge.Tools.Checks
         }
 
         /// <summary>For each wall what every storey it stands in says; <paramref name="beside"/> has the walls with another one close before them.</summary>
-        private static Dictionary<long, List<OuterSide>> Sides(CheckRun run, List<Wall> walls, IEnumerable<double> levels, CheckResult result, out HashSet<long> beside)
+        internal static Dictionary<long, List<OuterSide>> Sides(CheckRun run, List<Wall> walls, IEnumerable<double> levels, CheckResult result, out HashSet<long> beside)
         {
             var sides = new Dictionary<long, List<OuterSide>>();
             beside = new HashSet<long>();
@@ -198,7 +198,7 @@ namespace RevitAgent.Bridge.Tools.Checks
             var categories = new List<BuiltInCategory> { BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns };
             foreach (var column in new FilteredElementCollector(source.Doc).WherePasses(new ElementMulticategoryFilter(categories)).WhereElementIsNotElementType().Where(ModelSource.IsBuilt))
             {
-                if (source.BoxOf(column) is { } b)
+                if (source.BodyOf(column) is { } b)
                 {
                     var (x, y, m) = (b.Max.X - b.Min.X, b.Max.Y - b.Min.Y, b.Middle);
                     var half = x >= y ? new P3(x / 2, 0, 0) : new P3(0, y / 2, 0);
