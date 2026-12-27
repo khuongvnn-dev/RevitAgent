@@ -60,6 +60,9 @@ namespace RevitAgent.Bridge.Tools
         /// <summary>The caller named a view that does not exist, and a view template has that name.</summary>
         public bool TakenForView { get; set; }
 
+        /// <summary>The entries for the same view that come after this one.</summary>
+        public List<ViewJob> Later { get; } = new List<ViewJob>();
+
         public List<string> Problems { get; } = new List<string>();
 
         public List<string> Notes { get; } = new List<string>();
@@ -169,13 +172,19 @@ namespace RevitAgent.Bridge.Tools
         {
             if (ViewWords.Class(word) is { } all)
             {
-                Unlocked(all switch
+                var tab = all switch
                 {
                     "annotations" => BuiltInParameter.VIS_GRAPHICS_ANNOTATION,
                     "imports" => BuiltInParameter.VIS_GRAPHICS_IMPORT,
                     "analytical" => BuiltInParameter.VIS_GRAPHICS_ANALYTICAL_MODEL,
                     _ => BuiltInParameter.VIS_GRAPHICS_MODEL,
-                });
+                };
+                if (LeftToTemplate(tab, all))
+                {
+                    return;
+                }
+
+                Unlocked(tab);
                 switch (all)
                 {
                     case "annotations":
@@ -197,6 +206,11 @@ namespace RevitAgent.Bridge.Tools
             }
 
             var category = CategoryNamed(_doc, word);
+            if (LeftToTemplate(TabOf(category), "category '" + FullName(category) + "'"))
+            {
+                return;
+            }
+
             Unlocked(TabOf(category));
             if (View.GetCategoryHidden(category.Id) != hide)
             {
@@ -208,7 +222,7 @@ namespace RevitAgent.Bridge.Tools
                 View.SetCategoryHidden(category.Id, hide);
             }
 
-            _categories.Add((category.Id, category.Parent == null ? category.Name : category.Parent.Name + ": " + category.Name, hide)); // many categories have a part of one name
+            _categories.Add((category.Id, FullName(category), hide));
         }
 
         private void Elements(List<long> ids, bool hide)
@@ -252,6 +266,13 @@ namespace RevitAgent.Bridge.Tools
 
             if (_doc.GetElement(View.get_Parameter(BuiltInParameter.VIEWER_VOLUME_OF_INTEREST_CROP)?.AsElementId() ?? ElementId.InvalidElementId) is { } scope)
             {
+                if (LaterSets(nameof(BuiltInParameter.VIEWER_VOLUME_OF_INTEREST_CROP)))
+                {
+                    _overruled.Add("crop");
+                    Notes.Add("its crop is left to the scope box '" + scope.Name + "' of a later entry");
+                    return;
+                }
+
                 throw Conflict("the scope box '" + scope.Name + "' decides its crop. Pass set {\"scope_box\": \"none\"} in the same entry.");
             }
 
@@ -469,19 +490,24 @@ namespace RevitAgent.Bridge.Tools
         // ---- after the commit ----
 
         /// <summary>What this entry asked for, one key each, to find what a later entry for the same view asks again.</summary>
-        public IReadOnlyCollection<string> Asked
+        public IReadOnlyCollection<AskedKey> Asked
         {
             get
             {
-                var keys = _values.Select(v => v.Key).Concat(_classes.Select(c => c.Word)).Concat(_categories.Select(KeyOf)).Concat(_elements.Select(KeyOf)).ToList();
+                var keys = _values.Select(v => new AskedKey(v.Key, TemplatesOver(v.Key)))
+                    .Concat(_classes.Select(c => new AskedKey(c.Word)))
+                    .Concat(_categories.Select(c => new AskedKey(KeyOf(c), CategoryById(_doc, c.Id) is { } category ? Over(category) : new string[0])))
+                    .Concat(_elements.Select(e => new AskedKey(KeyOf(e), _doc.GetElement(e.Id)?.Category is { } category ? Over(category).Concat(new[] { KeyOf(category) }).ToArray() : new string[0])))
+                    .ToList();
                 void Add(bool asked, string key)
                 {
                     if (asked)
                     {
-                        keys.Add(key);
+                        keys.Add(new AskedKey(key));
                     }
                 }
 
+                Add(_change.Set.Keys.Any(ViewWords.IsApplyTemplate), LastAsked.AppliedTemplate);
                 Add(_change.Crop != null, "crop");
                 Add(_change.AnnotationCrop != null, "annotation_crop");
                 Add(_change.SectionBox != null, "section_box");
@@ -509,6 +535,27 @@ namespace RevitAgent.Bridge.Tools
             _elements.RemoveAll(e => _overruled.Contains(KeyOf(e)));
             Notes.Add(LastAsked.Note(overruled));
         }
+
+        /// <summary>What hides or shows a category besides itself: its class and, for a part of a category, the whole one.</summary>
+        private static string[] Over(Category category) => category.Parent is { } whole ? new[] { ClassOf(category), KeyOf(whole) } : new[] { ClassOf(category) };
+
+        /// <summary>The templates that decide a setting: one that is applied once, and the one of the view when it locks this setting.</summary>
+        private string[] TemplatesOver(string setting)
+        {
+            if (setting is ViewWords.Template or "Name")
+            {
+                return new string[0];
+            }
+
+            var parameters = setting == "VIEW_SCALE" ? new[] { setting, nameof(BuiltInParameter.VIEW_SCALE_PULLDOWN_METRIC) } : new[] { setting };
+            var locked = Template is { } template && parameters.Any(p => Enum.TryParse<BuiltInParameter>(p, out var parameter) && Locks(template, parameter));
+            return locked ? new[] { LastAsked.AppliedTemplate, ViewWords.Template } : new[] { LastAsked.AppliedTemplate };
+        }
+
+        private static string KeyOf(Category category) => "category '" + FullName(category) + "'";
+
+        /// <summary>Many categories have a part of one name, such as "Hidden Lines".</summary>
+        private static string FullName(Category category) => category.Parent == null ? category.Name : category.Parent.Name + ": " + category.Name;
 
         private static string KeyOf((ElementId Id, string Name, bool Hide) category) => "category '" + category.Name + "'";
 
@@ -581,13 +628,7 @@ namespace RevitAgent.Bridge.Tools
             string Word(bool hidden) => hidden ? "hidden" : "shown";
             foreach (var (word, hide) in _classes)
             {
-                var hidden = word switch
-                {
-                    "annotations" => View.AreAnnotationCategoriesHidden,
-                    "imports" => View.AreImportCategoriesHidden,
-                    "analytical" => View.AreAnalyticalModelCategoriesHidden,
-                    _ => View.AreModelCategoriesHidden,
-                };
+                var hidden = IsHidden(word);
                 check.Value(word, hidden == hide, Word(hide), Word(hidden));
             }
 
@@ -620,15 +661,25 @@ namespace RevitAgent.Bridge.Tools
 
         private string? HiddenClass(Category? category)
         {
-            var word = category == null ? null : TabOf(category) switch
-            {
-                BuiltInParameter.VIS_GRAPHICS_ANNOTATION => View.AreAnnotationCategoriesHidden ? "annotations" : null,
-                BuiltInParameter.VIS_GRAPHICS_IMPORT => View.AreImportCategoriesHidden ? "imports" : null,
-                BuiltInParameter.VIS_GRAPHICS_ANALYTICAL_MODEL => View.AreAnalyticalModelCategoriesHidden ? "analytical" : null,
-                _ => View.AreModelCategoriesHidden ? "model" : null,
-            };
-            return word == null ? null : "the whole class is hidden: show \"" + word + "\"";
+            var word = category == null ? null : ClassOf(category);
+            return word != null && IsHidden(word) ? "the whole class is hidden: show \"" + word + "\"" : null;
         }
+
+        private static string ClassOf(Category category) => TabOf(category) switch
+        {
+            BuiltInParameter.VIS_GRAPHICS_ANNOTATION => "annotations",
+            BuiltInParameter.VIS_GRAPHICS_IMPORT => "imports",
+            BuiltInParameter.VIS_GRAPHICS_ANALYTICAL_MODEL => "analytical",
+            _ => "model",
+        };
+
+        private bool IsHidden(string word) => word switch
+        {
+            "annotations" => View.AreAnnotationCategoriesHidden,
+            "imports" => View.AreImportCategoriesHidden,
+            "analytical" => View.AreAnalyticalModelCategoriesHidden,
+            _ => View.AreModelCategoriesHidden,
+        };
 
         private void ComparePlace(Comparison check)
         {
@@ -828,6 +879,20 @@ namespace RevitAgent.Bridge.Tools
         {
             var id = new ElementId(parameter);
             return template.GetTemplateParameterIds().Contains(id) && !template.GetNonControlledTemplateParameterIds().Contains(id);
+        }
+
+        private bool LaterSets(string parameter) => Later.Any(j => j._change.Set.Keys.Any(k => ViewWords.Parameter(k) == parameter));
+
+        /// <summary>All settings are written before anything is hidden, so the lock can be of a template that a later entry gives: that one counts.</summary>
+        private bool LeftToTemplate(BuiltInParameter tab, string what)
+        {
+            if (!(Template is { } template) || !Locks(template, tab) || !LaterSets(ViewWords.Template))
+            {
+                return false;
+            }
+
+            Notes.Add(what + " is left to the view template '" + template.Name + "' of a later entry");
+            return true;
         }
 
         private void Unlocked(BuiltInParameter parameter)
