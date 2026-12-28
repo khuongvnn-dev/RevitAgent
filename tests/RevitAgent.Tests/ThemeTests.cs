@@ -5,7 +5,7 @@ namespace RevitAgent.Tests
     using System.IO;
     using System.Linq;
     using System.Xml.Linq;
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
     using RevitAgent.Host.Services;
     using Xunit;
 

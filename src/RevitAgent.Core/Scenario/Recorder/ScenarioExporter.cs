@@ -51,6 +51,7 @@ public static class ScenarioExporter
         ["revit_wait_ready"] = "the runner waits for Revit",
         ["sandbox_create_run"] = "the runner creates RUN_DIR",
         ["sandbox_copy_model"] = "the runner copies 'model' into RUN_DIR",
+        ["doc_new"] = "a scenario starts from a copy of 'model': save the new project and name that file there",
         ["doc_open"] = "the runner opens the model copy",
         ["doc_close"] = "the runner closes the copy without saving",
         ["bridge_install"] = "install the Bridge before running scenarios",
@@ -92,6 +93,9 @@ public static class ScenarioExporter
                         copies.Add(cp);
                     }
 
+                    break;
+                case "doc_new" when ResultFields.FindString(c.Result, "path") is { } made:
+                    copies.Add(made);
                     break;
                 case "doc_open" when Str(c.Args, "path") is { } p && !copies.Contains(p) && model is null:
                     model = p;
@@ -147,7 +151,7 @@ public static class ScenarioExporter
             {
                 result.Skipped.Add($"#{c.Seq} {c.Tool}: {why}");
                 var path = c.Tool == "doc_open" ? Str(c.Args, "path") : null;
-                if (c.Tool == "sandbox_copy_model" || (path is not null && !path.Equals(open, StringComparison.OrdinalIgnoreCase)))
+                if (c.Tool is "sandbox_copy_model" or "doc_new" || (path is not null && !path.Equals(open, StringComparison.OrdinalIgnoreCase)))
                 {
                     // Another copy has nothing of what the calls so far created, and Revit gives the same ids there again.
                     ids.Forget();

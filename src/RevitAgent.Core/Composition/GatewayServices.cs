@@ -28,7 +28,10 @@ public static class GatewayServices
     {
         var scan = assemblies.Length > 0 ? assemblies : new[] { typeof(GatewayServices).Assembly };
 
-        services.AddSingleton(paths ?? new AgentPaths());
+        paths ??= new AgentPaths();
+        Config.OwnerSeal.Start(paths.ConfigDir);
+        RunStore.DataFolderChoice.TakeOverOld(paths);
+        services.AddSingleton(paths);
         services.AddSingleton<AuditLog>();
         services.AddSingleton<GatewayPolicy>();
         services.AddSingleton<GatewayEvents>();

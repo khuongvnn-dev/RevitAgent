@@ -29,6 +29,12 @@ public sealed class SnapshotOptions
     public int OriginY { get; init; }
 
     public TimeSpan Budget { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>The root is Revit's main window: ribbon first, docked panes only by name (<see cref="RevitWindowWalk{T}"/>). Not with <see cref="Raw"/>.</summary>
+    public bool RibbonFirst { get; init; }
+
+    /// <summary>The root is in Revit's main window: asks the Bridge for what is in it (<see cref="InsideWindowReader"/>); null when it cannot tell.</summary>
+    public Func<InsideWindow?>? ReadInside { get; init; }
 }
 
 /// <summary>Result of a snapshot walk: printable lines plus the nodes that received refs (in ref order).</summary>
@@ -38,6 +44,8 @@ public sealed class SnapshotResult
 
     public List<UiNode> RefNodes { get; } = new();
 
+    public string LastRef { get; set; } = string.Empty;
+
     public int Visited { get; set; }
 
     public bool Truncated { get; set; }
@@ -45,6 +53,9 @@ public sealed class SnapshotResult
     public bool DepthLimited { get; set; }
 
     public bool TimedOut { get; set; }
+
+    /// <summary>Elements whose children the application did not give; what is in them is missing from <see cref="Lines"/>.</summary>
+    public int NotAnswered { get; set; }
 
     public long ElapsedMs { get; set; }
 
@@ -58,6 +69,15 @@ public sealed class SnapshotResult
 
     /// <summary>Elements left without a label because label lookups had used their share of the budget.</summary>
     public int LabelsSkipped { get; set; }
+
+    /// <summary>With <see cref="SnapshotOptions.RibbonFirst"/>: how many tabs the ribbon has (0 = it was not found) and which one is active.</summary>
+    public (int Tabs, string? Active, bool Complete)? Ribbon { get; set; }
+
+    /// <summary>The Bridge told the elements; UI Automation was asked only for windows in it that are not WPF.</summary>
+    public bool Inside { get; set; }
+
+    /// <summary>What was named and not read, each with the ref that reads it.</summary>
+    public List<string> LeftOut { get; } = new();
 }
 
 /// <summary>
@@ -79,18 +99,51 @@ public static class TreeSnapshot
 
     private static readonly Regex TypeLikeName = new("^[A-Za-z_][\\w`]*(\\.[A-Za-z_][\\w`+]*){2,}$", RegexOptions.Compiled);
 
+    private const int EmptyWindowTries = 4;
+    private const int EmptyWindowPauseMs = 700;
+
+    /// <summary>
+    /// The children of an element. A busy Revit hands out its window without anything in it, after two seconds and without an
+    /// error (live 2026-12-27); an agent took that for the whole window. So an empty window is asked again a few times.
+    /// </summary>
+    /// <param name="answered">False when the children are missing or may be more.</param>
+    public static List<T> UntilAnswered<T>(Func<(List<T> Children, bool Complete)> ask, bool mustHaveSome, Func<bool> mayWait, out bool answered)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            var (children, complete) = ask();
+            answered = complete && (children.Count > 0 || !mustHaveSome);
+            if (answered || children.Count > 0 || !mustHaveSome || tries >= EmptyWindowTries || !mayWait())
+            {
+                return children;
+            }
+        }
+    }
+
     public static SnapshotResult Take(UiaCore core, IUIAutomationElement start, SnapshotOptions options, Func<int, string> refName, CancellationToken cancellationToken)
     {
         var result = new SnapshotResult();
         var sw = Stopwatch.StartNew();
-        var walker = core.Walker(options.Raw);
-        var cr = core.NewCacheRequest(UiaCore.NodeProperties);
-        var root = start.BuildUpdatedCache(cr);
+        var root = core.ReadLive(start);
         result.RoundTrips++;
-        var rootNode = UiaCore.ReadCached(root);
-        var skipOffscreen = !options.IncludeOffscreen && !rootNode.Offscreen;
-        var w = new Walker(core, walker, cr, options, result, refName, skipOffscreen, sw, cancellationToken);
-        w.Walk(root, rootNode, 0, 0);
+        var skipOffscreen = !options.IncludeOffscreen && !root.Offscreen;
+        var ribbonFirst = options is { RibbonFirst: true, Raw: false };
+        var inside = options.ReadInside?.Invoke();
+        result.Inside = inside is not null;
+        root.Label = inside?.Root.Label;
+        var source = new WindowSource(
+            core, root, inside, () => sw.Elapsed < options.Budget && !cancellationToken.WaitHandle.WaitOne(EmptyWindowPauseMs), skipOffscreen, options.Raw, inParts: ribbonFirst);
+        var w = new Walker(core, source, options, result, refName, skipOffscreen, sw, cancellationToken);
+        if (ribbonFirst)
+        {
+            w.WalkRevit(root);
+        }
+        else
+        {
+            w.Walk(root, 0, 0);
+        }
+
+        result.RoundTrips += source.RoundTrips;
         result.ElapsedMs = sw.ElapsedMilliseconds;
         return result;
     }
@@ -157,7 +210,23 @@ public static class TreeSnapshot
         return label;
     }
 
-    private static List<IUIAutomationElement> CachedChildren(IUIAutomationElement e)
+    /// <summary>The text that a tab shows, with one round trip: the first one directly below its item, in the raw view.</summary>
+    internal static string? TabTitle(UiaCore core, IUIAutomationElement tab)
+    {
+        var cr = core.NewCacheRequest([UIA_PropertyIds.UIA_NamePropertyId, UIA_PropertyIds.UIA_ControlTypePropertyId]);
+        foreach (var child in ElementSearch.Children(core.Native.RawViewWalker, tab, cr))
+        {
+            if (child.GetCachedPropertyValue(UIA_PropertyIds.UIA_ControlTypePropertyId) is ControlTypes.Text &&
+                child.GetCachedPropertyValue(UIA_PropertyIds.UIA_NamePropertyId) is string { Length: > 0 } title)
+            {
+                return title.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    internal static List<IUIAutomationElement> CachedChildren(IUIAutomationElement e)
     {
         var list = new List<IUIAutomationElement>();
         try
@@ -351,8 +420,7 @@ public static class TreeSnapshot
     private sealed class Walker
     {
         private readonly UiaCore _core;
-        private readonly IUIAutomationTreeWalker _walker;
-        private readonly IUIAutomationCacheRequest _cr;
+        private readonly WindowSource _source;
         private readonly SnapshotOptions _o;
         private readonly SnapshotResult _r;
         private readonly Func<int, string> _refName;
@@ -360,11 +428,10 @@ public static class TreeSnapshot
         private readonly Stopwatch _sw;
         private readonly CancellationToken _ct;
 
-        public Walker(UiaCore core, IUIAutomationTreeWalker walker, IUIAutomationCacheRequest cr, SnapshotOptions o, SnapshotResult r, Func<int, string> refName, bool skipOffscreen, Stopwatch sw, CancellationToken ct)
+        public Walker(UiaCore core, WindowSource source, SnapshotOptions o, SnapshotResult r, Func<int, string> refName, bool skipOffscreen, Stopwatch sw, CancellationToken ct)
         {
             _core = core;
-            _walker = walker;
-            _cr = cr;
+            _source = source;
             _o = o;
             _r = r;
             _refName = refName;
@@ -373,7 +440,7 @@ public static class TreeSnapshot
             _ct = ct;
         }
 
-        public void Walk(IUIAutomationElement el, UiNode node, int level, int indent)
+        public void Walk(UiNode node, int level, int indent)
         {
             _ct.ThrowIfCancellationRequested();
             if (_r.RefNodes.Count >= _o.MaxNodes || _r.Visited >= _o.MaxNodes * 20)
@@ -395,46 +462,15 @@ public static class TreeSnapshot
                 return;
             }
 
-            int childIndent = indent;
-            if (!_o.InteractiveOnly || level == 0 || IsInteresting(node))
+            var childIndent = !_o.InteractiveOnly || level == 0 || IsInteresting(node) ? Emit(node, indent) : indent;
+            var (kids, answered) = _source.Children(node);
+            _ct.ThrowIfCancellationRequested();
+            if (!answered)
             {
-                if (NeedsLabel(node))
-                {
-                    // Labels are a nicety: they may use at most a third of the budget, the rest is for the tree itself.
-                    if (_r.LabelMs < _o.Budget.TotalMilliseconds / 3)
-                    {
-                        var t0 = _sw.ElapsedMilliseconds;
-                        try
-                        {
-                            var label = RawLabel(_core, el, node.Type, out var trips);
-                            _r.RoundTrips += trips;
-                            if (label.Length > 0)
-                            {
-                                node.Label = label;
-                            }
-                        }
-                        catch (COMException)
-                        {
-                        }
-
-                        _r.LabelLookups++;
-                        _r.LabelMs += _sw.ElapsedMilliseconds - t0;
-                    }
-                    else
-                    {
-                        _r.LabelsSkipped++;
-                    }
-                }
-
-                var reference = _refName(_r.RefNodes.Count + 1);
-                _r.RefNodes.Add(node);
-                var rel = _o.Bounds && node.Bounds is { } b ? b.RelativeTo(_o.OriginX, _o.OriginY) : (UiRect?)null;
-                _r.Lines.Add(FormatNode(node, reference, indent, rel));
-                childIndent = indent + 1;
+                _r.NotAnswered++;
+                NoAnswer(kids.Count, childIndent);
             }
 
-            _r.RoundTrips++;
-            var kids = ElementSearch.Children(_walker, el, _cr);
             if (kids.Count == 0)
             {
                 return;
@@ -443,28 +479,153 @@ public static class TreeSnapshot
             if (level >= _o.MaxDepth)
             {
                 _r.DepthLimited = true;
-                _r.Lines.Add(new string(' ', childIndent * 2) + "- ... (children hidden; snapshot this ref or raise max_depth)");
+                _r.Lines.Add(new string(' ', childIndent * 2) + TooDeep);
                 return;
             }
 
-            foreach (var k in kids)
+            foreach (var kid in kids)
             {
-                UiNode kn;
-                try
-                {
-                    kn = UiaCore.ReadCached(k);
-                }
-                catch (COMException)
-                {
-                    continue;
-                }
-
-                Walk(k, kn, level + 1, childIndent);
+                Walk(kid, level + 1, childIndent);
                 if (_r.Truncated)
                 {
                     return;
                 }
             }
         }
+
+        /// <summary>Writes the line of an element and gives it a ref. Returns the indent of what is in it.</summary>
+        private int Emit(UiNode node, int indent, bool leftOut = false)
+        {
+            if (NeedsLabel(node) && node.Label is null && !leftOut && !node.IsInside && !(_r.Inside && _r.RefNodes.Count == 0)) // the Bridge told the label of the root too
+            {
+                // Labels are a nicety: they may use at most a third of the budget, the rest is for the tree itself.
+                if (_r.LabelMs < _o.Budget.TotalMilliseconds / (_o.RibbonFirst ? 6 : 3))
+                {
+                    var t0 = _sw.ElapsedMilliseconds;
+                    try
+                    {
+                        // The item of a view has the whole view in it, so only the first level is looked at there.
+                        var trips = 1;
+                        var label = _o.RibbonFirst && node.Type == "TabItem" ? TabTitle(_core, node.Element) ?? string.Empty : RawLabel(_core, node.Element, node.Type, out trips);
+                        _r.RoundTrips += trips;
+                        if (label.Length > 0)
+                        {
+                            node.Label = label;
+                        }
+                    }
+                    catch (COMException)
+                    {
+                    }
+
+                    _r.LabelLookups++;
+                    _r.LabelMs += _sw.ElapsedMilliseconds - t0;
+                }
+                else
+                {
+                    _r.LabelsSkipped++;
+                }
+            }
+
+            var reference = _refName(_r.RefNodes.Count + 1);
+            _r.RefNodes.Add(node);
+            _r.LastRef = reference;
+            var rel = _o.Bounds && node.Bounds is { } b ? b.RelativeTo(_o.OriginX, _o.OriginY) : (UiRect?)null;
+            _r.Lines.Add(FormatNode(node, reference, indent, rel) + (leftOut ? " - not read" : string.Empty));
+            return indent + 1;
+        }
+
+        /// <summary>Revit's main window: reads it in the order of <see cref="RevitWindowWalk{T}"/>, then writes the ribbon before the rest.</summary>
+        public void WalkRevit(UiNode window)
+        {
+            var walk = new RevitWindowWalk<UiNode>(window, WindowSource.Facts, _source.Children, _source.Whole, _source.Title, () => _sw.Elapsed)
+            {
+                Budget = _o.Budget,
+                Everything = !_o.InteractiveOnly,
+                IncludeOffscreen = !_skipOffscreen,
+                MaxDepth = _o.MaxDepth,
+                MaxVisited = _o.MaxNodes * 20,
+            };
+            walk.Run(cancellationToken: _ct);
+            _r.Visited = walk.Visited;
+            _r.Ribbon = (walk.Tabs.Count, walk.ActivePanel is { } panel ? ActiveTab(panel.Facts) : null, walk.RibbonRead);
+
+            var below = Emit(window, 0);
+            var written = new HashSet<WalkNode<UiNode>>();
+            foreach (var part in walk.ActivePanel is null ? walk.Tabs : walk.Tabs.Append(walk.ActivePanel))
+            {
+                Write(part, below, written);
+            }
+
+            Below(walk.Window, below, written);
+            (_r.TimedOut, _r.Truncated) = (walk.TimedOut, _r.Truncated || walk.TimedOut);
+        }
+
+        private static string ActiveTab(WalkFacts panel) => panel.Name.Length > 0 ? panel.Name : panel.Id[..^RevitWindowWalk.ActivePanelSuffix.Length];
+
+        private void Write(WalkNode<UiNode> node, int indent, HashSet<WalkNode<UiNode>> written)
+        {
+            _ct.ThrowIfCancellationRequested();
+            if (_r.Truncated || (_skipOffscreen && node.Facts.Offscreen) || !written.Add(node))
+            {
+                return;
+            }
+
+            if (_r.RefNodes.Count >= _o.MaxNodes)
+            {
+                _r.Truncated = true;
+                return;
+            }
+
+            // The picture and the text of a button say what its line says already.
+            if (_o.InteractiveOnly && node.Facts.Type is "Image" or "Text" && node.Parent is { } parent && RevitWindowWalk.IsLeaf(parent.Facts))
+            {
+                return;
+            }
+
+            node.Item = _source.Complete(node.Item);
+            var leftOut = node.State == WalkState.LeftOut;
+            if (leftOut && !string.IsNullOrEmpty(node.Title))
+            {
+                node.Item.Label = node.Title;
+            }
+
+            if (leftOut || !_o.InteractiveOnly || IsInteresting(node.Item))
+            {
+                indent = Emit(node.Item, indent, leftOut);
+                if (leftOut)
+                {
+                    var name = node.Title is { Length: > 0 } title ? title : node.Item.Name.Length > 0 ? node.Item.Name : node.Item.AutomationId;
+                    _r.LeftOut.Add($"{_r.LastRef} {node.Item.Type}{(name.Length > 0 ? $" \"{UiText.Clip(name, 60)}\"" : string.Empty)}");
+                }
+            }
+
+            Below(node, indent, written);
+        }
+
+        private void Below(WalkNode<UiNode> node, int indent, HashSet<WalkNode<UiNode>> written)
+        {
+            if (!node.Answered)
+            {
+                _r.NotAnswered++;
+                NoAnswer(node.Children.Count, indent);
+            }
+
+            if (node.State == WalkState.TooDeep)
+            {
+                _r.DepthLimited = true;
+                _r.Lines.Add(new string(' ', indent * 2) + TooDeep);
+            }
+
+            foreach (var child in node.Children)
+            {
+                Write(child, indent, written);
+            }
+        }
+
+        private void NoAnswer(int children, int indent) => _r.Lines.Add(new string(' ', indent * 2) + (children == 0
+            ? "- ... (gave nothing of what is in it: busy, or it draws itself; repeat, or ui_screenshot)"
+            : "- ... (stopped answering: more may follow; repeat)"));
+
+        private const string TooDeep = "- ... (children hidden; snapshot this ref or raise max_depth)";
     }
 }

@@ -25,8 +25,10 @@ public static class UiaDialogReader
     private const int MaxBoxChars = 2000;
 
     /// <summary>Elements of the dialog (all descendants for TaskDialogs, buttons + texts + text boxes + combo boxes + progress bars otherwise), or null on timeout/failure.</summary>
-    public static IReadOnlyList<UiaItem>? Read(IntPtr hwnd, bool allDescendants, TimeSpan timeout, out string? note)
+    /// <param name="all">False: these are only the first <see cref="MaxItems"/> of them.</param>
+    public static IReadOnlyList<UiaItem>? Read(IntPtr hwnd, bool allDescendants, TimeSpan timeout, out string? note, out bool all)
     {
+        var count = 0;
         var (completed, value, error) = RunWithTimeout(
             () =>
             {
@@ -36,13 +38,16 @@ public static class UiaDialogReader
                     ? root.FindAllDescendants()
                     : root.FindAllDescendants(cf => cf.ByControlType(ControlType.Button).Or(cf.ByControlType(ControlType.Text)).Or(cf.ByControlType(ControlType.ProgressBar))
                         .Or(cf.ByControlType(ControlType.Edit)).Or(cf.ByControlType(ControlType.Document)).Or(cf.ByControlType(ControlType.ComboBox)));
+                count = elements.Length;
                 return elements.Take(MaxItems).Select(e => allDescendants ? ToItem(e) : TextBox(e, ToItem(e))).ToArray();
             },
             timeout);
 
         note = !completed ? $"UI Automation did not answer within {timeout.TotalSeconds:0.#} s (target busy?)"
             : error is not null ? $"UI Automation failed ({error.GetType().Name})"
+            : count > MaxItems ? $"only the first {MaxItems} of {count} elements were read"
             : null;
+        all = completed && error is null && count <= MaxItems;
         return completed && error is null ? value : null;
     }
 
@@ -157,8 +162,8 @@ public static class UiaDialogReader
         var range = value is null ? e.Patterns.Text.PatternOrDefault?.DocumentRange : null;
         bool? valueReadOnly = value is not null && value.IsReadOnly.TryGetValue(out var v) ? v : null;
         var textReadOnly = range?.GetAttributeValue(e.Automation.TextAttributeLibrary.IsReadOnly) as bool?;
-        var focusable = !item.Enabled || !e.Properties.IsKeyboardFocusable.TryGetValue(out var f) || f;
-        return DialogTextBox.IsReadOnly(document, valueReadOnly, editStyle: null, textReadOnly, focusable)
+        var focusable = !item.Enabled || (e.Properties.IsKeyboardFocusable.TryGetValue(out var f) && f);
+        return DialogTextBox.IsReadOnly(valueReadOnly, editStyle: null, textReadOnly, focusable)
             ? item with { ControlType = ReadOnlyBox, Name = (value is not null ? value.Value.ValueOrDefault : range?.GetText(MaxBoxChars)) ?? Unread }
             : item with { ControlType = nameof(ControlType.Edit), Name = string.Empty };
     }

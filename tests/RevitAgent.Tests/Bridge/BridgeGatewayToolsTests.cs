@@ -24,6 +24,7 @@ public class BridgeGatewayToolsTests
         ["bridge_uninstall"] = ToolPermission.Admin,
         ["doc_info"] = ToolPermission.Read,
         ["doc_list_open"] = ToolPermission.Read,
+        ["doc_new"] = ToolPermission.Write,
         ["doc_open"] = ToolPermission.Write,
         ["doc_close"] = ToolPermission.Write,
         ["doc_save"] = ToolPermission.Write,
@@ -37,6 +38,7 @@ public class BridgeGatewayToolsTests
         ["model_create_elements"] = ToolPermission.Write,
         ["model_transform_elements"] = ToolPermission.Write,
         ["project_set_position"] = ToolPermission.Write,
+        ["model_check"] = ToolPermission.Read,
         ["schedule_list_schedulable_categories"] = ToolPermission.Read,
         ["schedule_read"] = ToolPermission.Read,
         ["schedule_create"] = ToolPermission.Write,
@@ -45,6 +47,7 @@ public class BridgeGatewayToolsTests
         ["command_post"] = ToolPermission.Interact,
         ["view_activate"] = ToolPermission.Interact,
         ["view_export_image"] = ToolPermission.Read,
+        ["view_change"] = ToolPermission.Write,
         ["selection_get"] = ToolPermission.Read,
         ["selection_set"] = ToolPermission.Interact,
         ["dialog_list_events"] = ToolPermission.Read,
@@ -186,7 +189,7 @@ public class BridgeGatewayToolsTests
             return "{\"id\":\"x\",\"ok\":true,\"result\":{\"closed\":true}}";
         });
         await using var sp = BuildGateway(out _, pipe);
-        sp.GetRequiredService<RevitAgent.Core.Policy.GatewayPolicy>().EnforceSandbox = false;
+        SandboxOff(sp);
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync("doc_close", JsonSerializer.SerializeToElement(new { pid = Pid, path = @"C:\runs\copy.rvt", save = false }), "t", CancellationToken.None);
         await server;
         Assert.False(r.IsError);
@@ -284,13 +287,21 @@ public class BridgeGatewayToolsTests
         Assert.Contains("detach_from_central:false", ((TextContent)r.Content[0]).Text);
     }
 
+    /// <summary>The owner's switch off counts in level Auto only.</summary>
+    private static void SandboxOff(IServiceProvider sp)
+    {
+        var policy = sp.GetRequiredService<RevitAgent.Core.Policy.GatewayPolicy>();
+        policy.EnforceSandbox = false;
+        policy.AllowAuto(TimeSpan.FromHours(1));
+    }
+
     [Fact]
     public async Task SandboxEnforcementOff_AllowsOutsidePaths()
     {
         var pipe = BridgeClientProtocolTests.NewPipeName();
         var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) => "{\"id\":\"x\",\"ok\":true,\"result\":{\"opened\":true}}");
         await using var sp = BuildGateway(out _, pipe);
-        sp.GetRequiredService<RevitAgent.Core.Policy.GatewayPolicy>().EnforceSandbox = false;
+        SandboxOff(sp);
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync("doc_open", JsonSerializer.SerializeToElement(new { pid = Pid, path = @"C:\Projects\original.rvt" }), "t", CancellationToken.None);
         await server;
         Assert.False(r.IsError);

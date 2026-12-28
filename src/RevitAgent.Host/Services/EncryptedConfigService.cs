@@ -3,7 +3,7 @@ namespace RevitAgent.Host.Services
     using System;
     using System.Diagnostics;
     using System.IO;
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
 
     public sealed class EncryptedConfigService : IEncryptedConfigService
     {

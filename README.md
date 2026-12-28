@@ -10,13 +10,35 @@ Antigravity, can then observe Revit, act on it like a user, read the model to ve
 
 - **Agent-agnostic:** plain MCP over stdio; the safety rules live in the gateway, not in the client.
 - **Works with any Revit and any add-in:** a UI Automation layer needs nothing installed in Revit; an optional Bridge add-in adds API-level reads and edits and the ribbon of every add-in.
-- **Tools first, UI last:** six general tools change a model through the Revit API (set values, create, move/copy/rotate/delete, True North, save, export), all or nothing and on a sandbox copy only. The UI is for what no tool covers.
+- **Tools first, UI last:** a few general tools change a model through the Revit API (set values, create, move/copy/rotate/delete, change views, True North, new project, save, export), all or nothing and on a sandbox copy only. The UI is for what no tool covers.
+- **Connected systems:** pipes, ducts, trays and conduits with their fittings, sleeves and hangers placed by a rule, electrical circuits. See [What it can build and check](#what-it-can-build-and-check).
+- **Checks by measuring:** open ends, joints, clashes, missing openings, levels, a comparison with what was asked, and a LOD grade by its own rules.
 - **Observe, act, verify:** UI snapshots and screenshots, dialog detection, model/schedule reads to check what the UI did.
 - **Safe by default:** the tools open and edit sandbox copies only, never the original; dialogs that need a human are never answered by the AI.
 - **Scenarios and macros:** a scenario is a folder with a `scenario.yaml` run by the gateway; macros are verified recipes exposed through two tools.
 - **Record and replay:** record one AI-solved run, replay it without an AI.
-- **Small tool surface for small models:** 75 tools; the default `core` profile lists 27.
+- **Small tool surface for small models:** 78 tools; the default `core` profile lists 31.
 - **Audited:** every tool call is logged; evidence of a run goes to the run store.
+
+## What it can build and check
+
+This needs the Bridge. Changes go to sandbox copies. A check only reads, so it also works on the model you have open.
+
+| Job | What the tools do |
+|---|---|
+| New project | From a Revit template, saved in the sandbox (`doc_new`). |
+| Building | Levels, grids, walls, floors, roofs, ceilings, stairs, railings, doors, windows, rooms, openings, dimensions, tags, sheets (`model_create_elements`). `family_search` looks for a fitting family in the model, your folders and Revit's libraries. |
+| Connected MEP | Routes of pipe, duct, cable tray and conduit with elbows, tees, crosses, reducers, valves, caps and insulation. The answer names every end that stays open. |
+| Sleeves and hangers | Placed along the runs by a rule: clearance, sizes, spacing. Runs side by side can share one hanger. Without a hanger family the AI can draw a stand-in of simple shapes, named as one. |
+| Electrical circuits | Sockets, lights and equipment on a circuit of a board; a distribution system made from its voltages. Board, distribution system and elements must have the same voltage. |
+| Views | Crop, section box, scale, view template, visible categories, ends of grid lines, place on the sheet, for many views in one call (`view_change`). |
+| Schedules | Columns, filters, groups and totals, also placed on a sheet. |
+| Checks | `model_check` finds open ends, wrong joints, duplicates, clashes, runs through walls, floors and beams without an opening, and elements without a host or far from their level. It also checks your own rules and compares the model with the list it was built from. |
+| LOD | `model_check` grades elements 200, 300 or 350 by [its own rules](docs/agent-guide/tool-catalog.md#model_check). This is no certificate and does not replace the LOD specification of a contract. |
+
+**What it cannot do:** no tool makes switch systems (the Revit API cannot), wires, reinforcement or steel connections. Reinforcement is possible only in level Auto, with a script that the AI writes itself. In level Safe the AI stops and says what is missing (see [Safety principles](#safety-principles), 5).
+
+Live trials were on Revit 2024 only. Circuits, shared hangers, join order and the measured rules of LOD 350 are new: tried in test projects and on one sample house so far.
 
 ## How it works
 
@@ -36,7 +58,7 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 | `src/RevitAgent.Core` | Gateway logic: tools, policy, UI automation, Revit process/dialog handling, sandbox, scenarios, macros. |
 | `src/RevitAgent.Bridge` | In-Revit add-in, one build per Revit year (net48 for 2022-2024, net8 for 2025-2026). |
 | `src/RevitAgent.Contracts` | Shared constants and wire code (netstandard2.0). |
-| `tools/RevitAgent.E2E` | End-to-end harness against a real Revit; evidence goes to `%REVITAGENT_HOME%\runs`. |
+| `tools/RevitAgent.E2E` | End-to-end harness against a real Revit; evidence goes to `runs` in the data folder. |
 
 ## Install
 
@@ -70,7 +92,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
    ```
 
    Setup for Claude Code, Claude Desktop, Cursor (Grok Build), Antigravity (agy), Codex CLI, other MCP clients and open models, and how to choose a profile per model: section 1 of [docs/agent-guide/README.md](docs/agent-guide/README.md).
-3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 27 tools, `full` lists all 75. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
+3. **Tool profile:** `--profile core|full` (or env `REVITAGENT_PROFILE`; default `core`). `core` lists 31 tools, `full` lists all 78. A direct call to a tool outside the profile is refused (`NOT_FOUND`); macros and scenarios still use those tools internally.
 4. **Acceptance on a real Revit:** open Revit 2024, then `powershell -ExecutionPolicy Bypass -File scripts\acceptance.ps1`.
 
 ## Tool groups
@@ -80,8 +102,8 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `gateway_*`, `bridge_*` | gateway_get_info; bridge_status, list_installs, install, uninstall | Self-description, install the Bridge per Revit year. |
 | `revit_*` | list_installed, list_instances, launch, close, get_state, wait_ready, list_dialogs, handle_dialog | Find, start, close Revit; readiness gate; dialogs. |
 | `ui_*` | list_windows, snapshot, find, inspect, click, type, select, toggle, expand, keys, scroll, wait, expect, read_table, screenshot, run_script | Drive Revit and add-in windows. |
-| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | info, open, close, query_elements, get_element, schedule_read, ... | Read the model through the Bridge. |
-| `model_*`, `project_*`, `doc_*`, `schedule_*` (changes) | model_set_values, model_create_elements, model_transform_elements, project_set_position, doc_save, doc_export, schedule_create | Change, save and export a model through the Revit API; changes only on a sandbox copy, rolled back on any error. |
+| `doc_*`, `model_*`, `schedule_*`, `view_*`, `selection_*` | doc_info, doc_open, doc_close, model_query_elements, model_get_element, model_check, schedule_read, view_export_image, ... | Read and check the model through the Bridge. |
+| `model_*`, `view_*`, `project_*`, `doc_*`, `schedule_*` (changes) | model_set_values, model_create_elements, model_transform_elements, view_change, project_set_position, doc_new, doc_save, doc_export, schedule_create | Change, save and export a model through the Revit API; changes only on a sandbox copy, rolled back on any error. |
 | `family_*` | search, load_online | Find a fitting family: open model, `.rfa` folders, model files; Autodesk's online library only if the owner switches it on. |
 | `ribbon_list_items`, `command_post` | | See and run the ribbon button of any add-in. |
 | `sandbox_*` | create_run, copy_model, list_runs | Model copy plus SHA-256 proof the original is unchanged. |
@@ -89,7 +111,7 @@ src\RevitAgent.Host\bin\Debug\net10.0-windows\RevitAgent.Host.exe   # dashboard:
 | `macro_list`, `macro_run` | built-in `create-schedule`, `run-addin-command`, `run-revit-command`, `read-schedule` | Verified multi-step recipes ([macros](docs/agent-guide/macros.md)). |
 | `human_ask` | | Ask the owner on Telegram with buttons and wait. Scripts and agents without MCP use `RevitAgent.Shim.exe ask` ([guide](docs/agent-guide/README.md#ask-the-owner)). |
 
-The table lists the main groups only. All 75 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
+The table lists the main groups only. All 78 tools are in [docs/agent-guide/tool-catalog.md](docs/agent-guide/tool-catalog.md).
 
 ## Safety principles
 
@@ -102,11 +124,15 @@ Enforced by the gateway for every client:
    - Dialog safety recognises English and Vietnamese Revit; dialogs in other UI languages are left for a human.
 2. **Only a Revit the gateway launched is closed or killed.** Closing the user's own Revit needs the owner's approval (dashboard or Telegram) and is graceful only: one close request, Revit's own save prompt stays for the user, never killed. For the user's own Revit the AI may always read, but may act (click, type, run commands, open/close documents) only after the owner pressed **"Let AI act"** on that Revit in the dashboard. It is time-limited, held in Host memory only, revocable at any moment, and each use is audited.
    - UI input (`ui_*` actions, scripts, `revit_handle_dialog`) reaches only Revit, plus applications the owner lists in the dashboard settings, and never the RevitAgent dashboard or other gateway processes; reading any window stays allowed.
-3. **Models are opened only from the sandbox** (`%REVITAGENT_HOME%\runs`, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
+3. **Models are opened only from the sandbox** (`runs` in the data folder chosen in Settings, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
    - Residual risk: only the Bridge cancels saves, so a Revit without it has no such guard against UI input. In the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
 4. **Every tool call is audited** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); a permission ceiling (Read/Interact/Write/Admin) is set on the dashboard.
-5. **No tool runs arbitrary code.**
+5. **Two levels, set by the owner only** ([ADR-007](docs/architecture/decisions/adr-007-safety-levels.md)). No tool runs arbitrary code. What differs is Revit's own script tools:
+   - **Safe** (default): Dynamo, macros, Python and the Add-In Manager are refused, and tools always edit copies only. When no tool can do a job, the agent stops and names what is missing.
+   - **Auto**: the agent may find a way itself, also with Dynamo, macros and scripts. The owner switches it on in the dashboard for 1, 4 or 12 hours; it ends by itself and with a restart. Rule 1 stays as it is.
+   - Residual risk: script tools are recognised by name, so an unknown add-in with a script box is not. In Auto a script has your Windows rights, and rules 2-4 do not reach it.
 6. **The Bridge install is owner-approved.** `bridge_install` writes the add-in manifest and the Bridge's AddInId to Revit's per-user CodeSigning registry key. Revit 2024 still asks once about each new build when you open it yourself: choose *Always Load*. The installation needs owner approval, and `bridge_uninstall` removes the trust entry again. After an update, RevitAgent replaces the Bridges it installed itself with its new builds without asking again. It never adds a Bridge to a Revit that has none, and it leaves a Bridge from elsewhere alone.
+7. **A closed AI gate stays closed**, also after a restart, until the owner opens it. The owner's limits also hold when the gateway runs without the dashboard (`--headless`).
 
 ## Documentation
 

@@ -8,7 +8,7 @@ using RevitAgent.Core.Mcp;
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.Revit;
 using RevitAgent.Core.Tools;
-using RevitAgent.Host.Config;
+using RevitAgent.Core.Config;
 using RevitAgent.Host.Services;
 
 namespace RevitAgent.Tests;
@@ -22,7 +22,7 @@ internal static class TestGateway
 {
     public static string NewTempDir(string prefix)
     {
-        var dir = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return dir;
     }
@@ -45,6 +45,7 @@ internal static class TestGateway
     public static IServiceCollection AddTestGateway(this IServiceCollection services, AgentPaths paths) =>
         services.AddRevitAgentGateway(paths)
             .AddSingleton<RefusedRevit>()
+            .AddSingleton(sp => new InputTargetGuard(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<ActionGuard>(), sp.GetRequiredService<Core.Bridge.IRevitProcessProbe>()) { ExemptShell = "powershell" })
             .AddSingleton<RevitStarter>(sp => sp.GetRequiredService<RefusedRevit>().Start);
 
     /// <param name="paths">The temp home of this gateway.</param>

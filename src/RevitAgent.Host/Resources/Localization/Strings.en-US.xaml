@@ -26,7 +26,7 @@
 
     <!-- Now: the sentence -->
     <sys:String x:Key="Str_SayGateClosed">The AI gate is closed.</sys:String>
-    <sys:String x:Key="Str_SayGateClosedMore">No AI can call RevitAgent. When you open the gate again, the AI has to connect again.</sys:String>
+    <sys:String x:Key="Str_SayGateClosedMore">No AI can call RevitAgent until you open the gate, also not after a restart. Then the AI has to connect again.</sys:String>
     <sys:String x:Key="Str_SayLocked">The Windows screen is locked.</sys:String>
     <sys:String x:Key="Str_SayLockedMore">The AI can still read the model, but it cannot click or type. Unlock the computer to go on. The overnight schedule needs an unlocked screen too.</sys:String>
     <sys:String x:Key="Str_SayWaitingFmt">Waiting for you: {0}.</sys:String>
@@ -77,7 +77,7 @@
     <sys:String x:Key="Str_Tip_Gate">Hollow valve: open. Solid valve: closed</sys:String>
     <sys:String x:Key="Str_BtnGateClose">Close gate</sys:String>
     <sys:String x:Key="Str_BtnGateOpen">Open gate</sys:String>
-    <sys:String x:Key="Str_Tip_GateButton">Close: cut off every AI at once. Open: each AI has to connect again</sys:String>
+    <sys:String x:Key="Str_Tip_GateButton">Close: cut off every AI at once, also after a restart. Open: each AI has to connect again</sys:String>
     <sys:String x:Key="Str_HubRunning">running</sys:String>
     <sys:String x:Key="Str_HubClosed">gate closed</sys:String>
     <sys:String x:Key="Str_Tip_Hub">This program</sys:String>
@@ -114,6 +114,26 @@
     <sys:String x:Key="Str_Grant4h">4 hours</sys:String>
     <sys:String x:Key="Str_GrantUntilOff">Until turned off</sys:String>
     <sys:String x:Key="Str_GrantRemainingFmt">{0} left</sys:String>
+    <sys:String x:Key="Str_Grant12h">12 hours</sys:String>
+
+    <!-- Now: the level -->
+    <sys:String x:Key="Str_SafeLevel">Level Safe</sys:String>
+    <sys:String x:Key="Str_SafeLevelMore">The AI uses the tools of RevitAgent only, and edits copies only. Dynamo, macros and scripts are blocked. When a function is missing, the AI stops and tells you.</sys:String>
+    <sys:String x:Key="Str_AutoLevelFmt">Level Auto, {0} left</sys:String>
+    <sys:String x:Key="Str_AutoLevelMore">The AI may find a way itself, also with Dynamo, macros and scripts.</sys:String>
+    <sys:String x:Key="Str_BtnAutoBox">Switch on level Auto</sys:String>
+    <sys:String x:Key="Str_Tip_AutoBox">See what it allows, then choose the time</sys:String>
+    <sys:String x:Key="Str_BtnBackToSafe">Back to level Safe</sys:String>
+    <sys:String x:Key="Str_Tip_BackToSafe">Block Dynamo, macros and scripts again, at once</sys:String>
+    <sys:String x:Key="Str_AutoLead">When RevitAgent has no tool for a job, the AI may find a way itself, also by writing and running Dynamo graphs, macros or scripts in Revit.</sys:String>
+    <sys:String x:Key="Str_AutoRisk">A script runs with your Windows rights. It can change or delete files outside Revit too, and RevitAgent cannot stop that.</sys:String>
+    <sys:String x:Key="Str_AutoStillLocked">The tools of RevitAgent still do not answer dialogs about sign-in, licences and unknown add-ins.</sys:String>
+    <sys:String x:Key="Str_AutoCopies">The tools still edit copies only.</sys:String>
+    <sys:String x:Key="Str_AutoOriginals">"Edit copies only" is off in the settings, so the tools can edit original files too.</sys:String>
+    <sys:String x:Key="Str_AutoEnds">When the time is over, or when RevitAgent restarts, level Safe comes back by itself. A script that is still running is not stopped.</sys:String>
+    <sys:String x:Key="Str_Tip_AutoDuration">When level Safe comes back by itself</sys:String>
+    <sys:String x:Key="Str_BtnAutoOn">Switch on</sys:String>
+    <sys:String x:Key="Str_Tip_AutoOn">Let the AI find a way itself for the chosen time</sys:String>
     <sys:String x:Key="Str_AnotherRevit">Another Revit</sys:String>
     <sys:String x:Key="Str_NoRevitOpen">No Revit open</sys:String>
     <sys:String x:Key="Str_OpeningFmt">Opening Revit {0}</sys:String>
@@ -208,7 +228,7 @@
     <sys:String x:Key="Str_Tip_PickScenario">Tick to run</sys:String>
     <sys:String x:Key="Str_NeverRun">Never run</sys:String>
     <sys:String x:Key="Str_LastResultFmt">Last run: {0}, {1}</sys:String>
-    <sys:String x:Key="Str_NoScenarios">No scenarios yet. Put them into the scenario folder (Settings, Folders).</sys:String>
+    <sys:String x:Key="Str_NoScenarios">No scenarios yet. Put them into the folder scenarios in the data folder (Settings, Folders).</sys:String>
     <sys:String x:Key="Str_NotReady">The computer is not ready</sys:String>
     <sys:String x:Key="Str_BtnRunAnyway">Run anyway</sys:String>
     <sys:String x:Key="Str_Tip_RunAnyway">Run although the computer is not ready</sys:String>
@@ -260,7 +280,7 @@
     <sys:String x:Key="Str_LogBridgeUp">Connected to the Bridge in Revit</sys:String>
     <sys:String x:Key="Str_LogBridgeDown">Disconnected from the Bridge in Revit</sys:String>
     <sys:String x:Key="Str_LogSettingsSaved">You saved the settings</sys:String>
-    <sys:String x:Key="Str_LogSettingsReset">The settings went back to default because the configuration file could not be read</sys:String>
+    <sys:String x:Key="Str_LogSettingsReset">The settings went back to default because the configuration file could not be read. The AI gate is closed until you open it</sys:String>
     <sys:String x:Key="Str_LogSettingsDiscarded">You discarded unsaved changes</sys:String>
     <sys:String x:Key="Str_LogTheme">You changed the background</sys:String>
     <sys:String x:Key="Str_LogLanguage">You changed the language</sys:String>
@@ -270,6 +290,9 @@
     <sys:String x:Key="Str_LogScreenshot">You looked at a Revit screen</sys:String>
     <sys:String x:Key="Str_LogGranted">You let the AI act in one of your Revits</sys:String>
     <sys:String x:Key="Str_LogRevoked">The AI can only read your Revit again</sys:String>
+    <sys:String x:Key="Str_LogAutoOn">You switched on level Auto</sys:String>
+    <sys:String x:Key="Str_LogAutoOff">You went back to level Safe</sys:String>
+    <sys:String x:Key="Str_LogAutoEnded">Time is over, RevitAgent is in level Safe again</sys:String>
     <sys:String x:Key="Str_LogAsked">The AI asked for your permission</sys:String>
     <sys:String x:Key="Str_LogApproved">You allowed it</sys:String>
     <sys:String x:Key="Str_LogDenied">The request of the AI was refused</sys:String>
@@ -354,7 +377,7 @@
     <sys:String x:Key="Str_LevelWrite">Edit the model</sys:String>
     <sys:String x:Key="Str_LevelAdmin">Everything, also open and close Revit</sys:String>
     <sys:String x:Key="Str_CopiesOnly">Edit copies only</sys:String>
-    <sys:String x:Key="Str_CopiesOnlyMore">The AI never touches the original file. Better keep it on.</sys:String>
+    <sys:String x:Key="Str_CopiesOnlyMore">The AI never touches the original file. Better keep it on. Always on in level Safe.</sys:String>
     <sys:String x:Key="Str_OtherApps">Other programs the AI may click in</sys:String>
     <sys:String x:Key="Str_OtherAppsMore">When empty the AI only acts in Revit. Better leave it empty.</sys:String>
     <sys:String x:Key="Str_OtherAppsHint">Revit only</sys:String>
@@ -390,10 +413,10 @@
     <sys:String x:Key="Str_AddinErrPattern">This path cannot be used:</sys:String>
     <sys:String x:Key="Str_AddinErrGone">This entry is no longer in the list because it was changed elsewhere. The list was read again.</sys:String>
     <sys:String x:Key="Str_AddinErrDuplicate">This add-in is already in the list.</sys:String>
-    <sys:String x:Key="Str_ScenarioFolder">Scenario folder</sys:String>
-    <sys:String x:Key="Str_ScenarioFolderMore">RevitAgent reads the scenarios from here.</sys:String>
-    <sys:String x:Key="Str_RunsFolder">Run folder</sys:String>
-    <sys:String x:Key="Str_RunsFolderMore">Holds the model copies and the reports.</sys:String>
+    <sys:String x:Key="Str_DataFolder">Data folder</sys:String>
+    <sys:String x:Key="Str_DataFolderMore">RevitAgent makes these inside: scenarios, runs (copies and reports), captures (pictures).</sys:String>
+    <sys:String x:Key="Str_DataFolderTwo">Two separate folders are in use: {0} and {1}. Pick one folder for both; scenarios are copied into it, earlier runs stay where they are.</sys:String>
+    <sys:String x:Key="Str_DataFolderSkipped">These scenarios were not copied because the new folder already has the same name: {0}</sys:String>
     <sys:String x:Key="Str_BtnPick">Choose</sys:String>
     <sys:String x:Key="Str_Tip_FolderPick">Choose another folder</sys:String>
     <sys:String x:Key="Str_BtnOpen">Open</sys:String>
@@ -421,6 +444,8 @@
     <sys:String x:Key="Str_ErrMinutes">The waiting time must be 1 to 240 minutes.</sys:String>
     <sys:String x:Key="Str_MsgSettingsSaved">Changes saved.</sys:String>
     <sys:String x:Key="Str_MsgSettingsNotSaved">The settings could not be saved</sys:String>
+    <sys:String x:Key="Str_MsgGateMayOpen">The AI gate is closed, but it may open when RevitAgent restarts.</sys:String>
+    <sys:String x:Key="Str_MsgGateMayClose">The AI gate is open, but it may close when RevitAgent restarts.</sys:String>
 
     <!-- What a tool call did. {0} is the Revit version or the file, English: "did|do". -->
     <sys:String x:Key="Str_ActOther">used {1}|use {1}</sys:String>
@@ -437,6 +462,7 @@
     <sys:String x:Key="Str_Act_doc_export">exported{0}|export{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_info">read the file information|read the file information</sys:String>
     <sys:String x:Key="Str_Act_doc_list_open">listed the open files|list the open files</sys:String>
+    <sys:String x:Key="Str_Act_doc_new">created a new project{0}|create a new project{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_open">opened{0}|open{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_save">saved{0}|save{0}</sys:String>
     <sys:String x:Key="Str_Act_family_load_online">used Autodesk’s online families|use Autodesk’s online families</sys:String>
@@ -448,6 +474,7 @@
     <sys:String x:Key="Str_Act_macro_run">ran a macro|run a macro</sys:String>
     <sys:String x:Key="Str_Act_model_create_elements">created elements in the model|create elements in the model</sys:String>
     <sys:String x:Key="Str_Act_model_get_element">read an element|read an element</sys:String>
+    <sys:String x:Key="Str_Act_model_check">checked the model by measuring|check the model by measuring</sys:String>
     <sys:String x:Key="Str_Act_model_get_warnings">read the model warnings|read the model warnings</sys:String>
     <sys:String x:Key="Str_Act_model_list_categories">listed the categories|list the categories</sys:String>
     <sys:String x:Key="Str_Act_model_list_views">listed the views|list the views</sys:String>
@@ -499,6 +526,7 @@
     <sys:String x:Key="Str_Act_ui_type">typed text|type text</sys:String>
     <sys:String x:Key="Str_Act_ui_wait">waited for the screen|wait for the screen</sys:String>
     <sys:String x:Key="Str_Act_view_activate">opened a view|open a view</sys:String>
+    <sys:String x:Key="Str_Act_view_change">changed views (crop, visible things)|change views</sys:String>
     <sys:String x:Key="Str_Act_view_create">created views|create views</sys:String>
     <sys:String x:Key="Str_Act_view_export_image">exported a picture of a view|export a picture of a view</sys:String>
 

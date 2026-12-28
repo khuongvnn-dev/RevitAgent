@@ -87,6 +87,7 @@
       <li><a href="#bridge">2. Cài Bridge vào Revit</a></li>
       <li><a href="#connect">3. Kết nối AI</a></li>
       <li><a href="#first">4. Thử việc đầu tiên</a></li>
+      <li><a href="#abilities">AI dựng và kiểm tra được gì</a></li>
       <li><a href="#limits">AI được làm gì</a></li>
       <li><a href="#permission">Khi AI cần bạn cho phép</a></li>
       <li><a href="#stop">Dừng AI ngay</a></li>
@@ -203,8 +204,59 @@
   </ul>
   <p>Để lấy đường dẫn: trong File Explorer, giữ phím Shift, bấm chuột phải vào tệp và chọn <b class="btn">Copy as path</b>.</p>
   <p>Bạn cũng có thể mở sẵn Revit cho AI bằng nút <b class="btn">Mở Revit</b> trên trang <b class="ui">Hiện tại</b>. Trên máy đã thử, Revit 2024 cần khoảng 80 giây để sẵn sàng. Khi xong, RevitAgent báo <b class="ui">Revit 2024 đã mở xong.</b></p>
-  <p>Bản sao và tệp PDF nằm trong thư mục chạy. Để mở nó, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>, dòng <b class="ui">Thư mục chạy</b> và bấm <b class="btn">Mở</b>.</p>
+  <p>Bản sao và tệp PDF nằm trong thư mục chạy. Để mở nó, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>, dòng <b class="ui">Thư mục dữ liệu</b> và bấm <b class="btn">Mở</b>. Các bản sao nằm trong thư mục con <b>runs</b>.</p>
   <p>AI có thể hiểu sai hoặc làm sai. Hãy xem lại kết quả trước khi dùng.</p>
+</section>
+
+<section id="abilities">
+  <h2>AI dựng và kiểm tra được gì</h2>
+  <p>AI cần có <a href="#bridge">Bridge</a> để làm các việc này. Nó dựng trong bản sao. Kiểm tra thì chỉ đọc, nên làm được cả trên mô hình bạn đang mở.</p>
+  <dl class="rows">
+    <div>
+      <dt>Dự án mới</dt>
+      <dd>Tạo từ template của Revit, lưu trong thư mục chạy.</dd>
+    </div>
+    <div>
+      <dt>Công trình</dt>
+      <dd>Tầng, lưới trục, tường, sàn, mái, trần, cầu thang, lan can, cửa đi, cửa sổ, phòng, lỗ mở, kích thước và sheet. AI tìm được family phù hợp trong mô hình, trong thư mục của bạn và trong thư viện của Revit.</dd>
+    </div>
+    <div>
+      <dt>Ống nước, ống gió, máng cáp, ống luồn dây</dt>
+      <dd>Dựng thành hệ thống nối liền, có co, tê, chữ thập, côn thu, van và bảo ôn. AI được báo mọi đầu còn hở.</dd>
+    </div>
+    <div>
+      <dt>Ống lồng và giá treo</dt>
+      <dd>Đặt dọc theo ống nước và ống gió, theo quy tắc bạn đưa ra: khe hở, cỡ, khoảng cách. Các tuyến chạy cạnh nhau có thể dùng chung một giá treo. Khi không có family giá treo, AI có thể vẽ khối tạm để bạn thay sau.</dd>
+    </div>
+    <div>
+      <dt>Mạch điện</dt>
+      <dd>Đưa ổ cắm, đèn và thiết bị vào mạch của một tủ điện. Tủ điện, hệ phân phối điện (distribution system) của nó và các thiết bị phải cùng điện áp.</dd>
+    </div>
+    <div>
+      <dt>Khung nhìn (view)</dt>
+      <dd>Vùng cắt, section box, tỉ lệ, view template, ẩn hiện category, đầu lưới trục và vị trí trên sheet, làm cho nhiều view cùng lúc.</dd>
+    </div>
+    <div>
+      <dt>Bảng thống kê (schedule)</dt>
+      <dd>Có cột, bộ lọc, nhóm và tổng, đặt được lên sheet.</dd>
+    </div>
+  </dl>
+
+  <h3>Nhờ AI kiểm tra mô hình</h3>
+  <p>AI đo chứ không đoán bằng mắt. Nó tìm đầu hở, mối nối sai, phần tử trùng nhau, va chạm, ống xuyên tường, sàn hoặc dầm mà không có lỗ mở, và phần tử nằm xa tầng của nó. Gửi một trong các câu này:</p>
+  <ul class="say">
+    <li><q>Kiểm tra mô hình đang mở: tìm các đầu ống còn hở và chỗ ống gió va chạm với dầm. Cho tôi id của những chỗ nặng nhất.</q></li>
+    <li><q>Chấm LOD các phần tử ở tầng 1 của mô hình đang mở và cho tôi biết vì sao có phần tử chưa đạt 300.</q></li>
+  </ul>
+  <p>Trong lúc kiểm tra, Revit không phản hồi. Với mô hình lớn, việc này có thể mất vài phút.</p>
+  <p>LOD cho biết một phần tử được dựng chi tiết tới đâu. RevitAgent chấm 200, 300 hoặc 350 theo <a href="https://github.com/khuongvnn-dev/RevitAgent/blob/uat/docs/agent-guide/tool-catalog.md#model_check">quy tắc riêng của nó</a>. 300 nghĩa là đúng loại, vật liệu và kích thước, nằm đúng chỗ. 350 nghĩa là còn khớp nối với các phần tử bên cạnh, ví dụ một ống đã nối ở cả hai đầu. Điểm này không phải chứng nhận và không thay cho yêu cầu LOD trong hợp đồng của bạn.</p>
+
+  <h3>Những gì chưa làm được</h3>
+  <ul>
+    <li>RevitAgent không có công cụ cho hệ công tắc (switch system), dây điện, cốt thép và liên kết thép.</li>
+    <li>Cốt thép chỉ làm được ở <a href="#levels">mức Tự động</a>, bằng script do AI tự viết.</li>
+    <li>Đến nay RevitAgent mới được thử trên Revit 2024. Mạch điện, giá treo dùng chung và các quy tắc LOD 350 còn mới, chỉ mới thử trên các dự án thử và một ngôi nhà mẫu, nên hãy xem lại thật kỹ.</li>
+  </ul>
 </section>
 
 <section id="limits">
@@ -234,11 +286,18 @@
     <p><b>Khi bạn đã cho, AI bấm và gõ được như người ngồi trước máy.</b> Nó có thể sửa mô hình đang mở, lưu đè lên tệp gốc, đồng bộ với tệp trung tâm của cả nhóm hoặc đóng Revit. Chỉ cho khi bạn ngồi xem, hoặc khi Revit đó đang mở một bản sao.</p>
   </div>
 
+  <h3 id="levels">Mức An toàn và mức Tự động</h3>
+  <p>RevitAgent luôn bắt đầu ở <b class="ui">Mức An toàn</b>: AI chỉ dùng công cụ của RevitAgent và chỉ sửa trên bản sao. Dynamo, macro và các công cụ script khác mà RevitAgent nhận ra được thì bị chặn. Thiếu chức năng nào, AI phải dừng lại và báo bạn.</p>
+  <p>Muốn AI tự tìm cách làm, kể cả viết và chạy Dynamo, bấm <b class="btn">Bật mức Tự động</b> trên trang <b class="ui">Hiện tại</b> và chọn 1, 4 hoặc 12 giờ. Chỉ bạn bật được mức này. Hết giờ, hoặc khi RevitAgent khởi động lại, mức An toàn tự trở lại. Bấm <b class="btn">Về mức An toàn</b> để dừng sớm.</p>
+  <div class="note">
+    <p><b>Script chạy bằng quyền Windows của bạn.</b> Nó sửa hoặc xóa được cả tệp gốc và tệp ngoài Revit, và RevitAgent không chặn được việc đó. Khi mức Tự động kết thúc, script đang chạy dở không bị dừng.</p>
+  </div>
+
   <h3>Đặt giới hạn chung cho AI</h3>
   <p>Vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Quyền của AI</b>. Dòng <b class="ui">AI được làm tới đâu</b> có bốn mức, từ <b class="ui">Chỉ xem</b> đến <b class="ui">Toàn quyền, gồm mở và đóng Revit</b>. Mặc định là toàn quyền. Nếu bạn mới dùng và chỉ muốn AI đọc, chọn <b class="ui">Chỉ xem</b> rồi bấm <b class="btn">Lưu thay đổi</b>.</p>
-  <p>Cũng ở mục đó, <b class="ui">Chỉ sửa trên bản sao</b> đang bật. Hãy để nguyên: các công cụ sửa chỉ làm trên bản sao, và Bridge chỉ chặn lưu đè, khi nó đang bật.</p>
+  <p>Cũng ở mục đó, <b class="ui">Chỉ sửa trên bản sao</b> đang bật. Hãy để nguyên. Ở mức An toàn, các công cụ luôn chỉ sửa trên bản sao. Nếu bạn tắt nó và bật mức Tự động, các công cụ sửa được cả tệp gốc, và Revit mở trong lúc đó không được Bridge chặn lưu đè.</p>
   <p>Các giới hạn này áp dụng cho những việc AI làm qua RevitAgent. Chương trình AI có thể có quyền riêng trên máy bạn, ví dụ đọc và sửa tệp: hãy xem cài đặt của chính nó.</p>
-<p>Giới hạn chỉ có hiệu lực khi RevitAgent mở được. Nếu RevitAgent không mở được mà AI vẫn dùng được công cụ của nó, hãy <a href="#remove">bỏ kết nối</a> trong chương trình AI cho tới khi sửa xong.</p>
+<p>Khi cửa sổ RevitAgent không mở được, AI vẫn có thể dùng công cụ của nó, với đúng các giới hạn bạn đã lưu và luôn ở mức An toàn.</p>
   <p>Trang <b class="ui">Nhật ký</b> cho xem AI và RevitAgent đã làm gì. Lúc đầu nó chỉ hiện việc đáng chú ý: chọn <b class="btn">Tất cả</b> để thấy cả những lần AI đọc và bấm.</p>
 </section>
 
@@ -264,7 +323,7 @@
     <p><svg class="valve shut" aria-hidden="true"><use href="#valve"/></svg>Van đặc: cổng đang tắt</p>
   </div>
   <div class="note">
-<p><b>Cổng chỉ tắt trong lúc RevitAgent còn mở.</b> Mỗi lần RevitAgent khởi động, kể cả khi chương trình AI tự mở nó, cổng lại mở. Muốn chặn lâu dài, hãy để RevitAgent mở với cổng tắt, hoặc <a href="#remove">bỏ kết nối</a> trong chương trình AI.</p>
+<p><b>Cổng tắt cho tới khi chính bạn mở lại.</b> Đóng RevitAgent, khởi động lại máy hay để chương trình AI tự mở RevitAgent đều không mở cổng.</p>
 </div>
 <p>Muốn dùng lại, bấm <b class="btn">Mở cổng</b>, rồi đóng chương trình AI và mở lại để nó nối lại.</p>
   <p>Nếu chỉ muốn lấy lại một Revit bạn đã cho AI thao tác, bấm <b class="btn">Thu hồi</b> ở Revit đó. Van trên đường tới Revit đó đặc lại: AI chỉ còn đọc được.</p>
@@ -365,7 +424,7 @@
   <p>Hãy làm theo thứ tự này, vì gỡ RevitAgent không gỡ Bridge khỏi Revit.</p>
   <ol>
     <li>Đóng Revit. Trong RevitAgent, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Revit và Bridge</b>, và bấm <b class="btn">Gỡ Bridge</b> ở từng bản Revit. Bản bạn đã bấm <b class="btn">Xóa khỏi danh sách</b> vẫn còn Bridge: thêm nó lại bằng <b class="btn">Thêm bản Revit</b> trước.</li>
-    <li>Mở thư mục chạy (trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>) và chép ra nơi khác những gì bạn muốn giữ.</li>
+    <li>Mở thư mục dữ liệu (trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>) và chép ra nơi khác những gì bạn muốn giữ.</li>
     <li>Bỏ kết nối trong chương trình AI. Với Claude Code hoặc Antigravity, chạy lệnh của nó trong cửa sổ dòng lệnh:
       <ul class="say">
         <li><span>Claude Code</span><code>claude mcp remove revitagent</code></li>
@@ -373,7 +432,7 @@
       </ul>
       Với Cursor, mở tệp <code>%USERPROFILE%\.cursor\mcp.json</code> và xóa mục <code>revitagent</code>. Với chương trình khác, xóa mục đó trong tệp cấu hình MCP của nó.</li>
     <li>Đóng chương trình AI và RevitAgent. Trong phần cài đặt của Windows, mở danh sách ứng dụng, chọn RevitAgent và gỡ nó.</li>
-    <li>Xóa dữ liệu còn lại: nhấn phím Windows và R, gõ <code>%LOCALAPPDATA%</code>, nhấn Enter, rồi xóa thư mục <b>RevitAgent</b>. Cũng ở đó, trong thư mục <b>velopack</b>, xóa tệp <b>velopack_RevitAgentApp.log</b>. Nếu bạn đã chọn thư mục chạy ở nơi khác, xóa cả thư mục đó.</li>
+    <li>Xóa dữ liệu còn lại: nhấn phím Windows và R, gõ <code>%LOCALAPPDATA%</code>, nhấn Enter, rồi xóa thư mục <b>RevitAgent</b>. Cũng ở đó, trong thư mục <b>velopack</b>, xóa tệp <b>velopack_RevitAgentApp.log</b>. Nếu bạn đã chọn thư mục dữ liệu ở nơi khác, xóa trong đó các thư mục con <b>runs</b>, <b>scenarios</b> và <b>captures</b>; những tệp khác trong thư mục ấy không phải của RevitAgent thì giữ lại. Nếu trước đây bạn đã chọn riêng thư mục chạy hay thư mục kịch bản ở nơi khác, xóa cả các thư mục đó.</li>
   </ol>
 <p>Lỡ gỡ RevitAgent trước khi gỡ Bridge? Đóng Revit, nhấn phím Windows và R, gõ <code>%APPDATA%\Autodesk\Revit\Addins</code>, nhấn Enter, rồi xóa tệp <b>RevitAgent.Bridge.addin</b> trong thư mục của từng đời Revit.</p>
 </section>

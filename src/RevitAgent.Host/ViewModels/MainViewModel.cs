@@ -29,6 +29,7 @@ namespace RevitAgent.Host.ViewModels
         RunScenarios,
         Schedule,
         AddRevit,
+        AutoLevel,
         Addin,
         Report,
         About,
@@ -50,6 +51,7 @@ namespace RevitAgent.Host.ViewModels
         public MainViewModel(
             DashboardViewModel dashboard,
             NowViewModel now,
+            SafetyLevelViewModel level,
             SettingsViewModel settings,
             ActivityLogViewModel log,
             RunHistoryViewModel runs,
@@ -63,6 +65,7 @@ namespace RevitAgent.Host.ViewModels
         {
             Dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
             Now = now ?? throw new ArgumentNullException(nameof(now));
+            Level = level ?? throw new ArgumentNullException(nameof(level));
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Log = log ?? throw new ArgumentNullException(nameof(log));
             Runs = runs ?? throw new ArgumentNullException(nameof(runs));
@@ -77,6 +80,7 @@ namespace RevitAgent.Host.ViewModels
             Scenarios.RunStarted += CloseOverlay;
             Scenarios.ScheduleSaved += CloseOverlay;
             Addins.Saved += CloseOverlay;
+            Level.SwitchedOn += CloseOverlay;
             Settings.PipeNameChanged += name => _ = RestartGatewayAsync(name);
             Dashboard.Grants.Changed += (row, granted) => _auditLogService.AddLog("GRANT", granted ? "Granted" : "Revoked", row.Label);
         }
@@ -84,6 +88,9 @@ namespace RevitAgent.Host.ViewModels
         public DashboardViewModel Dashboard { get; }
 
         public NowViewModel Now { get; }
+
+        /// <summary>Level Safe or Auto.</summary>
+        public SafetyLevelViewModel Level { get; }
 
         public SettingsViewModel Settings { get; }
 
@@ -180,7 +187,10 @@ namespace RevitAgent.Host.ViewModels
 
             try
             {
-                await _ipcService.StartServerAsync(PipeName(Settings.IpcPipeName));
+                if (!Dashboard.IsGateClosedByOwner)
+                {
+                    await _ipcService.StartServerAsync(PipeName(Settings.IpcPipeName));
+                }
             }
             catch (Exception ex)
             {
@@ -216,6 +226,7 @@ namespace RevitAgent.Host.ViewModels
             Scenarios.OnTick();
             Now.RunningScenario = Scenarios.IsRunning ? Scenarios.CurrentScenario : null;
             Now.OnTick();
+            Level.OnTick();
             About.OnTick();
             if (Page == AppPage.Runs)
             {

@@ -13,7 +13,8 @@ Every run is stored in the central **Run Data Store** with its `trigger` (`manua
 
 - **Location**
   - Default: `%REVITAGENT_HOME%\scenarios` (usually `%LOCALAPPDATA%\RevitAgent\scenarios`).
-  - Custom: set it in **Settings**, Folders, "Scenario folder", or write `%REVITAGENT_HOME%\config\scenarios.json`:
+  - With a data folder chosen in **Settings**, Folders, "Data folder": `<data>\scenarios`.
+  - Without one, another folder can be set in `%REVITAGENT_HOME%\config\scenarios.json`:
     ```json
     {
       "library_dir": "C:\\path\\to\\Scenarios"
@@ -41,7 +42,7 @@ Page **Runs**, button **Run scenarios**:
 
 Runs tests periodically when nobody is at the machine. *Set schedule* on the page **Runs** holds the switch, start time, days, scenarios and Revit version; it needs at least one day and one scenario.
 
-- **Config file:** `%REVITAGENT_HOME%\config\schedule.json`
+- **Config file:** `%REVITAGENT_HOME%\config\schedule.json`. It is written by the dashboard; a file that was changed by hand is not used.
   ```json
   {
     "enabled": true,
@@ -92,7 +93,8 @@ For UI scenarios and Revit actions to succeed without anyone watching:
 
 1. **The RevitAgent Host must keep running** (do not close the dashboard).
 2. **The desktop must stay open and unlocked** (UI Automation cannot act on a locked screen or a disconnected session).
-3. **Run the readiness script** before leaving the machine:
+3. **Scenarios that run Dynamo or macros need level Auto** (page **Now**), switched on for a time that covers the run, at most 12 hours. In level Safe such a step fails with `PERMISSION_DENIED`, and a restart of the Host brings level Safe back.
+4. **Run the readiness script** before leaving the machine:
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\check-unattended.ps1 -Year 2024
    ```

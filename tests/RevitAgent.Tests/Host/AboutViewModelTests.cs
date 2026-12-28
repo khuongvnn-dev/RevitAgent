@@ -119,7 +119,7 @@ public class AboutViewModelTests
         await WaitFor(() => updates.Status.State == UpdateState.Ready);
         Assert.Equal("2.1.0-pre.1", updates.Status.Version);
         Assert.Contains("2.1.0 Pre 1", about.UpdateText);
-        Assert.True(new EncryptedConfigService(new RevitAgent.Host.Config.EncryptedConfigManager(rig.Config.ConfigFilePath)).LoadConfig().EarlyAccess);
+        Assert.True(new EncryptedConfigService(new RevitAgent.Core.Config.EncryptedConfigManager(rig.Config.ConfigFilePath)).LoadConfig().EarlyAccess);
         Assert.True(rig.NewAbout().EarlyAccess);
 
         rig.NewSettings().SaveConfig(); // the Settings page writes the same file

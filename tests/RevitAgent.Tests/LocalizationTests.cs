@@ -10,7 +10,7 @@ namespace RevitAgent.Tests
     using System.Xml.Linq;
     using Microsoft.Extensions.DependencyInjection;
     using RevitAgent.Host;
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
     using RevitAgent.Host.Services;
     using RevitAgent.Host.ViewModels;
     using Xunit;

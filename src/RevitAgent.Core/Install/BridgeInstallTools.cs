@@ -35,6 +35,10 @@ internal static class InstallToolArgs
         return new OwnerApprovalRequest(call.Name, call.SessionId, shown.Distinct().OrderBy(y => y).ToArray(), OwnerApprovalRequest.DefaultTimeout);
     }
 
+    /// <summary>The years the owner approved. None shown = nothing to do (an empty list would mean every installed Revit).</summary>
+    public static IReadOnlyList<int> Approved(OwnerApprovalRequest request) =>
+        request.Years.Count > 0 ? request.Years : throw GatewayException.NotFound("No installed Revit was found. Nothing was done.");
+
     public static IReadOnlyList<int>? Years(ToolCall call)
     {
         if (call.Raw("years") is not { } raw)
@@ -143,8 +147,9 @@ public sealed class BridgeInstallTool : GatewayTool
     public override async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var years = InstallToolArgs.Years(call);
-        await _approval.EnsureApprovedAsync(InstallToolArgs.Approval(call, _installer, years), cancellationToken).ConfigureAwait(false);
-        var results = _installer.Install(years);
+        var request = InstallToolArgs.Approval(call, _installer, years);
+        await _approval.EnsureApprovedAsync(request, cancellationToken).ConfigureAwait(false);
+        var results = _installer.Install(InstallToolArgs.Approved(request)); // what the owner saw, not what is installed by now
         return ToolResult.Json(new
         {
             addin_id = BridgeWire.AddInId,
@@ -183,7 +188,8 @@ public sealed class BridgeUninstallTool : GatewayTool
     public override async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
     {
         var years = InstallToolArgs.Years(call);
-        await _approval.EnsureApprovedAsync(InstallToolArgs.Approval(call, _installer, years), cancellationToken).ConfigureAwait(false);
-        return ToolResult.Json(new { results = _installer.Uninstall(years) });
+        var request = InstallToolArgs.Approval(call, _installer, years);
+        await _approval.EnsureApprovedAsync(request, cancellationToken).ConfigureAwait(false);
+        return ToolResult.Json(new { results = _installer.Uninstall(InstallToolArgs.Approved(request)) });
     }
 }

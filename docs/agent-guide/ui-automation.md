@@ -82,6 +82,17 @@ Actions in parentheses: `invoke`, `toggle`, `expand`, `select`, `type`, `range`,
 Default: interactive elements (and trees, grids, tables and lists that scroll or have an id or name), 400 nodes, depth 25; the JSON header lists `also_open` windows of the
 same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a window is large.
 
+**The main window of Revit** is read by the Bridge, inside Revit (`perf.source` is `bridge`). Without a Bridge that knows this, or when Revit
+is busy for longer than two seconds, UI Automation reads it from outside (`ui_automation`), and with a model open that takes 7 to 15 s.
+The same goes for a snapshot of one element in it (`ref`, `selector`), with `raw` too. What the Bridge told only leads to an element: an action
+that uses its ref finds it in UI Automation first and reads it again.
+It has its own order: first the tabs of the ribbon,
+then the panels of the active tab, then the rest for at most 12 s. The header says `ribbon {tabs, active}`. Pictures and texts inside
+buttons are left away. Docked panes (Properties, Project Browser, panes of add-ins), trees, tables and lists outside the ribbon can be huge: each gets one
+line with `- not read`, and `left_out` lists them; `ui_snapshot ref=…` reads one. `interactive_only=false` reads them too, after the ribbon.
+`id=…` without `index`, and `ui_find`, search the window in the same order. With `stopped` in its answer `ui_find` did not see everything
+(no time left, or a part did not answer): there may be more matches than `count`.
+
 ## 5. Tools
 
 | Tool | Permission | What it does |
@@ -91,11 +102,11 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 | `ui_find` | Read | Selector → matches with refs. |
 | `ui_inspect` | Read | All properties, supported patterns, values, bounds (screen + window-relative), default action. |
 | `ui_read_table` | Read | Grid/table/list → `headers` + `rows` (GridPattern/TablePattern, else row children; WinForms DataGridView "Top Row"). Virtualized grids return realized rows only. |
-| `ui_screenshot` | Read | PNG of the window or an element, returned scaled to ≤ `max_width` (1600) + `{path, width, height, scale}`; saved in the session's current run `evidence\` folder (see [run-data.md](run-data.md)), else under `<home>\captures`, or at `save_path` inside the gateway captures/runs folders. Report the `path` of the result; it is listed in `evidence\index.jsonl`. Every result has `method` and `captured_window {pid, title}`. See "Screenshot methods" below. Never activates or restores the window. |
+| `ui_screenshot` | Read | PNG of the window or an element, returned scaled to ≤ `max_width` (1600) + `{path, width, height, scale}`; saved in the session's current run `evidence\` folder (see [run-data.md](run-data.md)), else under `<data>\captures` (`<data>`: see [run-data.md](run-data.md)), or at `save_path` inside the gateway captures/runs folders. Report the `path` of the result; it is listed in `evidence\index.jsonl`. Every result has `method` and `captured_window {pid, title}`. See "Screenshot methods" below. Never activates or restores the window. |
 | `ui_wait` | Read | Window appears / gone, element appears / gone / enabled; `TIMEOUT` error with the last state. |
 | `ui_expect` | Read | Retrying assertion → `{pass, message, actual, target}`; `is` (exists, gone, enabled, disabled, visible, hidden, focused, checked, unchecked, mixed, selected, expanded, collapsed), `text` (+`exact`), `match` (regex), `count`. |
 | `ui_click` | Interact | Pattern first: Invoke → Toggle → SelectionItem → ExpandCollapse → default action; then a real mouse click. `button=right`, `double=true`, `mouse=true` force the mouse. `x`,`y` without ref/selector = window-relative pixels (canvas). |
-| `ui_type` | Interact | Value pattern (`append`, `verify`); `keyboard=true` real Unicode keystrokes after Ctrl+A; `clear=true` empties the field first (alone: only empties it; needs a target); no target = focused element. Refuses password fields. |
+| `ui_type` | Interact | Value pattern (`append`, `verify`); `keyboard=true` real Unicode keystrokes after Ctrl+A; `clear=true` empties the field first (alone: only empties it; needs a target); no target = focused element. In the file name box of a file dialog it types with keys by itself (`note` says so): the dialog ignores a value that is only set; a line break or tab in the name is refused, and typing stops when another window comes in front. Refuses password fields. |
 | `ui_select` | Interact | `item` (name: exact, then contains) or `index` inside a combo/list/tab/tree (expands and collapses combos); no item = select the target itself (a ribbon tab). |
 | `ui_toggle` | Interact | `state=on/off` (idempotent) or flip. |
 | `ui_expand` | Interact | Expand / `collapse=true`. |
@@ -110,7 +121,7 @@ same process (modal dialogs!). Snapshot a subtree (`ref`/`selector`) when a wind
 3. `screen`: the image is black and (2) does not apply. Screen pixels of the window rectangle only, and only if the session renders (not locked, not a disconnected Remote Desktop session), the window is not minimized, and a grid of points across the rectangle all hit the target window (checked again after the copy).
 4. Otherwise `TARGET_NOT_READY` with `details.reason` = `covered`, `minimized`, `session_locked` or `desktop_not_rendered`, and a hint to use `view_export_image`. Other windows' titles are never reported.
 
-The `from_screen` parameter no longer exists. To check the Revit model view, call `view_export_image` directly: it renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected, and returns `{path, width, height, view_id, view_name, document}`. Check `method` and `captured_window` before treating an image as evidence.
+The `from_screen` parameter no longer exists. To check the Revit model view, call `view_export_image` directly: it renders through the Revit API, so it works when Revit is covered, minimized, locked or RDP-disconnected, and returns `{path, width, height, view_id, view_name, document}`; with `ids` it shows those elements closely (see [tool-catalog.md](tool-catalog.md)). Check `method` and `captured_window` before treating an image as evidence.
 
 An action on a window that a modal window has disabled is refused with `MODAL_BLOCKED`, naming the window to
 act on first; the read tools still work on it. A window that is disabled for a moment only (its dialog is closing) is waited for: up to 3 s, within `timeout_s`.
@@ -246,7 +257,18 @@ localized equivalents included). An unknown `action` is a validation error. Warn
     an add-in are data.
 
   "Read-only" also means a native text box of several lines without a tab stop: Revit shows its warnings ("319 elements and 4 views
-  will be deleted") in one. A message that cannot be read is refused too, and so is a modal prompt that did not come back completely (a busy Revit): the error says so. Take a `ui_screenshot`, wait a moment and try again.
+  will be deleted") in one. A text box that does not say whether somebody types there counts as read-only. A message that cannot be read is refused too, and so is a modal prompt that did not come back completely (a busy Revit), that shows nothing at all, or whose controls changed while it was read: the error says so. Take a `ui_screenshot`, wait a moment and try again.
+- In level Safe (the default, [README.md](README.md), section 4) input to a script tool is refused with `PERMISSION_DENIED`: the ribbon
+  buttons of Dynamo, macros, Python and the Add-In Manager, also when clicked at coordinates, their windows, and the windows these own.
+  Snapshots and screenshots of them still work. F10 and Alt+letter (key tips) are refused in the main window of Revit too.
+- While only copies may be edited (always in level Safe), a file dialog (Open, Save As, Browse) takes only this:
+  1. `ui_type` a full path into the file name box: `type=Edit id=1001`, in the Open dialog of Windows `type=Edit id=1148` (a refusal names the right one);
+  2. `ui_click` the main button: `id=1 type=Button`.
+
+  *Cancel* (`id=2`), file types, options and check boxes work as well. The file list, folders, address bar, *Delete*, *Tools*, clicks at
+  coordinates and keys other than Esc are refused. A file is saved only in the run folder. A Revit file outside it is not opened: copy it
+  with `sandbox_copy_model`. The same for an IFC file (`extra_files`), because Revit writes files beside it. Recent files are refused for the same reason.
+- Clicks and keys are refused (`SANDBOX_VIOLATION`) while the active model is a file outside the run folder. `doc_open` your copy again to make it the active one.
 - Tests (`tests/RevitAgent.Tests/Ui`) only target the test app they start, kill it at the end, and skip
   (not fail) when the desktop is locked, non-interactive, or `REVITAGENT_SKIP_UI_TESTS=1`.
 
@@ -255,4 +277,4 @@ localized equivalents included). An unknown `action` is a validation error. Warn
 - Applications running elevated cannot be automated from a non-elevated gateway (UIPI).
 - Owner-drawn / DirectX surfaces (Revit canvas) have no tree: screenshot + coordinates only.
 - Virtualized lists/grids expose only realized items: scroll, then read again.
-- UIA calls are cross-process; a full Revit main-window snapshot can take seconds — snapshot subtrees.
+- UI Automation asks Revit from outside, and Revit answers each property of each element with a message of its own: 2 to 6 ms with a model open, so 0.1 to 1 s for the children of one element. The main window, or an element in it, is read through the Bridge instead (section 4). An add-in window is not, nor a search with `in=`.

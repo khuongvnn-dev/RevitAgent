@@ -288,6 +288,25 @@ public static class Win32Windows
             NativeMethods.GetWindowLong(h, NativeMethods.GwlStyle))).ToArray();
     }
 
+    /// <summary>The visible descendants of a window (message-free). Another answer a moment later: the window is being built, torn down or changed.</summary>
+    public static IReadOnlyList<IntPtr> VisibleChildren(IntPtr parent)
+    {
+        var handles = new List<IntPtr>();
+        NativeMethods.EnumChildWindows(
+            parent,
+            (h, _) =>
+            {
+                if (NativeMethods.IsWindowVisible(h))
+                {
+                    handles.Add(h);
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return handles;
+    }
+
     /// <summary>
     /// Text of a control via WM_GETTEXT with SendMessageTimeout (SMTO_ABORTIFHUNG), so a hung target
     /// costs at most <paramref name="timeoutMs"/>. Returns null on timeout/failure.

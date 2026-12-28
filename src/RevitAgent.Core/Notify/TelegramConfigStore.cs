@@ -54,7 +54,7 @@ public sealed class TelegramConfigStore
             // Load plain settings
             try
             {
-                if (File.Exists(JsonPath))
+                if (File.Exists(JsonPath) && Config.OwnerSeal.IsGenuine(JsonPath))
                 {
                     var json = File.ReadAllText(JsonPath, Encoding.UTF8);
                     var cfg = JsonSerializer.Deserialize<TelegramConfigFile>(json, GatewayJson.Options);
@@ -135,6 +135,7 @@ public sealed class TelegramConfigStore
 
             var json = JsonSerializer.Serialize(plainConfig, GatewayJson.Options);
             WriteAtomically(JsonPath, new UTF8Encoding(false).GetBytes(json));
+            Config.OwnerSeal.Write(JsonPath);
 
             // 2. Save encrypted bot token using DPAPI CurrentUser
             if (!string.IsNullOrWhiteSpace(options.BotToken))

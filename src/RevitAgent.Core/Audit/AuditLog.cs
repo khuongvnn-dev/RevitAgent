@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace RevitAgent.Core.Audit;
 
-/// <summary>One audited tool call: tool, args summary, result.</summary>
+/// <summary>One audited tool call: tool, args summary, result. <c>Level</c> is "auto" for a call in level Auto, else absent.</summary>
 public sealed record AuditEntry(
     DateTimeOffset At,
     string CallId,
@@ -15,7 +15,8 @@ public sealed record AuditEntry(
     string? ErrorCode,
     long DurationMs,
     string? Note = null,
-    bool GrantUsed = false);
+    bool GrantUsed = false,
+    string? Level = null);
 
 /// <summary>
 /// Append-only JSONL audit log at <c>&lt;root&gt;\audit\yyyyMMdd.jsonl</c>, plus an in-memory ring

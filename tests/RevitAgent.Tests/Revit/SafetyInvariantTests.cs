@@ -212,6 +212,8 @@ public class SafetyInvariantTests
         Assert.Contains(Path.GetFullPath(paths.RunsDir).TrimEnd('\\'), guard.Roots, StringComparer.OrdinalIgnoreCase);
 
         policy.EnforceSandbox = false;
+        Assert.NotNull(processes.LaunchEnvironment()[SandboxSaveGuard.SandboxRootVariable]); // level Safe edits copies only
+        policy.AllowAuto(TimeSpan.FromHours(1));
         var off = processes.LaunchEnvironment();
         Assert.Equal("1", off[SandboxSaveGuard.LaunchedVariable]);
         Assert.Null(off[SandboxSaveGuard.SandboxRootVariable]);

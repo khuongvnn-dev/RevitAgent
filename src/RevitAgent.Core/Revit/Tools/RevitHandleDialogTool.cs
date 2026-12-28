@@ -8,9 +8,13 @@ public sealed class RevitHandleDialogTool : GatewayTool
     private readonly RevitReadiness _readiness;
     private readonly LaunchedProcessRegistry _launched;
     private readonly Policy.InputTargetGuard _inputGuard;
+    private readonly Policy.GatewayPolicy _policy;
+    private readonly AgentPaths _paths;
 
-    public RevitHandleDialogTool(RevitReadiness readiness, LaunchedProcessRegistry launched, Policy.InputTargetGuard inputGuard)
+    public RevitHandleDialogTool(RevitReadiness readiness, LaunchedProcessRegistry launched, Policy.InputTargetGuard inputGuard, Policy.GatewayPolicy policy, AgentPaths paths)
     {
+        _policy = policy;
+        _paths = paths;
         _readiness = readiness;
         _launched = launched;
         _inputGuard = inputGuard;
@@ -50,6 +54,15 @@ public sealed class RevitHandleDialogTool : GatewayTool
         if (Win32Windows.IsProcessAlive(pid))
         {
             _inputGuard.EnsureAllowed(pid, Name); // the dialog's own process (HandleDialog checks the hwnd belongs to pid)
+        }
+
+        if (Ui.TopLevelWindows.Describe(hwnd) is { } dialog)
+        {
+            Ui.UiSafety.EnsureNoScriptTool(_policy, dialog);
+            if (Ui.FileDialogGuard.Read(dialog) is { } files)
+            {
+                Ui.FileDialogGuard.EnsureButton(_policy, _paths, files, button);
+            }
         }
 
         using var actionLock = _readiness.AcquireActionLock(pid);

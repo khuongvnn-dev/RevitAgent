@@ -40,8 +40,17 @@ public sealed class GatewayInfoTool : GatewayTool
         {
             name = McpGatewayServer.ServerName,
             version = McpGatewayServer.Version,
-            paths = new { root = _paths.Root, runs = _paths.RunsDir, audit = _paths.AuditDir, captures = _paths.CapturesDir, config = _paths.ConfigDir },
-            policy = new { max_permission = _policy.MaxPermission.ToString(), enforce_sandbox = _policy.EnforceSandbox },
+            paths = new { root = _paths.Root, runs = _paths.RunsDir, scenarios = Scenario.ScenarioLibraryOptions.GetEffectiveLibraryDir(_paths), audit = _paths.AuditDir, captures = _paths.CapturesDir, config = _paths.ConfigDir },
+            policy = new
+            {
+                level = _policy.Level.ToString().ToLowerInvariant(),
+                level_ends = _policy.AutoUntil,
+                level_rule = _policy.Level == SafetyLevel.Safe
+                    ? "Tools of RevitAgent only. Dynamo, macros and scripts are refused; when no tool can do the job, stop and tell the user which function is missing."
+                    : "Tools of RevitAgent first. When none can do the job you may use Dynamo, macros or scripts through the UI; say in your report what you ran.",
+                max_permission = _policy.MaxPermission.ToString(),
+                enforce_sandbox = _policy.CopiesOnly,
+            },
             profile,
             tools_listed = listed,
             tools_total = registry.Tools.Count,

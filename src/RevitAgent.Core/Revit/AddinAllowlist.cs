@@ -41,6 +41,11 @@ public class AddinAllowlist
                     return AddinAllowlistSnapshot.Empty;
                 }
 
+                if (!Config.OwnerSeal.IsGenuine(path))
+                {
+                    return new AddinAllowlistSnapshot(Array.Empty<AddinAllowlistEntry>(), "not written by the dashboard");
+                }
+
                 var file = JsonSerializer.Deserialize<AddinAllowlistFile>(File.ReadAllText(path, Encoding.UTF8), AddinAllowlistJson.Options);
                 if (file is null)
                 {
@@ -135,6 +140,7 @@ public sealed class AddinAllowlistStore : AddinAllowlist
             var tmp = FilePath + "." + Environment.ProcessId + ".tmp";
             File.WriteAllText(tmp, json, new UTF8Encoding(false));
             File.Move(tmp, FilePath, overwrite: true);
+            Config.OwnerSeal.Write(FilePath);
         }
     }
 

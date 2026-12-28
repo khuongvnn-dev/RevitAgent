@@ -4,8 +4,10 @@ namespace RevitAgent.Bridge.Tools
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using Autodesk.Revit.DB;
     using Autodesk.Revit.UI;
+    using RevitAgent.Contracts.Bridge;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -132,6 +134,7 @@ namespace RevitAgent.Bridge.Tools
                     if (activate && !wasActive)
                     {
                         app.OpenAndActivateDocument(full);
+                        EmptyProject.CloseWhenIdle(ctx);
                     }
 
                     return new WireObject
@@ -215,6 +218,7 @@ namespace RevitAgent.Bridge.Tools
             }
 
             DocumentOrigins.Remember(doc, full);
+            EmptyProject.CloseWhenIdle(ctx);
             var result = new WireObject
             {
                 { "opened", true },
@@ -257,18 +261,31 @@ namespace RevitAgent.Bridge.Tools
 
             var openCount = CountOpen(ctx.App);
             WireObject? activated = null;
-            if (ctx.IsActive(doc) && ctx.Args.Bool("activate_other", false))
+            var activateOther = ctx.Args.Bool("activate_other", false);
+            var helperFolder = ctx.Args.Str(ClosePlan.HelperFolder); // the gateway passes it for a Revit that it launched
+            var isEmpty = EmptyProject.Is(doc);
+            var other = ctx.IsActive(doc) ? PickOtherToActivate(ctx, doc, ctx.Args.Str("activate_document")) : null;
+            // The helper is no other model: the last one closes by the same rule whether or not the helper is still open.
+            var hasOther = other != null && !(helperFolder != null && EmptyProject.Is(other));
+            var losesChanges = doc.IsModified && !ctx.Args.Bool(ClosePlan.MayDiscard, false);
+            var step = ClosePlan.First(ctx.IsActive(doc), activateOther, hasOther, helperFolder != null, isEmpty, losesChanges);
+            if (step == CloseStep.SwitchToOther)
             {
-                var other = PickOtherToActivate(ctx, doc, ctx.Args.Str("activate_document"));
-                if (other != null)
+                // other is ALREADY open (picked from app.Documents just now, on Revit's API thread): this only switches the active
+                // document, it never opens a file.
+                ctx.App.OpenAndActivateDocument(other!.PathName);
+            }
+            else if (step == CloseStep.OpenEmptyProject)
+            {
+                other = EmptyProject.Activate(ctx, helperFolder!);
+            }
+
+            if (other != null && step != CloseStep.Refuse && ctx.IsActive(other))
+            {
+                activated = new WireObject { { "title", other.Title }, { "path", other.PathName } };
+                if (step == CloseStep.OpenEmptyProject)
                 {
-                    // other is ALREADY open (picked from app.Documents just now, on Revit's API thread): this only switches the active
-                    // document, it never opens a file.
-                    ctx.App.OpenAndActivateDocument(other.PathName);
-                    if (ctx.IsActive(other))
-                    {
-                        activated = new WireObject { { "title", other.Title }, { "path", other.PathName } };
-                    }
+                    activated["note"] = "An empty helper project, because no other open document has a file. It closes by itself when doc_open opens the next model.";
                 }
             }
 
@@ -276,14 +293,8 @@ namespace RevitAgent.Bridge.Tools
             {
                 throw new BridgeToolException(
                     GatewayErrorCodes.Conflict,
-                    openCount <= 1
-                        ? "'" + doc.Title + "' is the only open document and therefore the active one; Revit cannot close the active document through the API. " +
-                          "Close Revit instead (revit_close), or open another document with doc_open(activate=true) first and then close this one."
-                        : "'" + doc.Title + "' is the active document; Revit cannot close the active document through the API" +
-                          (ctx.Args.Bool("activate_other", false)
-                              ? " and no other open document could be activated (activate_other needs one saved to a local file). Close it from the Revit UI, or close Revit."
-                              : ". Pass activate_other=true to switch to another open document first, or activate one yourself (doc_open with its path), then call doc_close again."),
-                    new WireObject { { "title", doc.Title }, { "open_documents", openCount } });
+                    ClosePlan.Refusal(doc.Title, activateOther, hasOther, helperFolder != null, isEmpty, losesChanges),
+                    new WireObject { { "title", doc.Title }, { "open_documents", openCount }, { "is_modified", doc.IsModified } });
             }
 
             var title = doc.Title;
@@ -307,23 +318,20 @@ namespace RevitAgent.Bridge.Tools
 
         /// <summary>
         /// An open, non-linked document other than <paramref name="target"/> that can be made active by path: the one named by
-        /// <paramref name="preferred"/> (title or path) when it qualifies, else the first that does. Only documents saved to a local
-        /// file qualify (OpenAndActivateDocument takes a path; detached copies and cloud models have none).
+        /// <paramref name="preferred"/> (title or path) when it qualifies, else the first that does, the empty helper last. Only documents
+        /// saved to a local file qualify (OpenAndActivateDocument takes a path; detached copies and cloud models have none).
         /// </summary>
         private static Document? PickOtherToActivate(ToolContext ctx, Document target, string? preferred)
         {
             bool Qualifies(Document? d) =>
                 d != null && !d.IsLinked && !d.Equals(target) && !string.IsNullOrEmpty(d.PathName) && Path.IsPathRooted(d.PathName) && File.Exists(d.PathName);
 
+            Document? named = null;
             if (!string.IsNullOrWhiteSpace(preferred))
             {
                 try
                 {
-                    var named = ctx.FindOpenDocument(preferred!);
-                    if (Qualifies(named))
-                    {
-                        return named;
-                    }
+                    named = ctx.FindOpenDocument(preferred!);
                 }
                 catch (BridgeToolException)
                 {
@@ -331,15 +339,8 @@ namespace RevitAgent.Bridge.Tools
                 }
             }
 
-            foreach (Document d in ctx.App.Application.Documents)
-            {
-                if (Qualifies(d))
-                {
-                    return d;
-                }
-            }
-
-            return null;
+            var open = ctx.App.Application.Documents.Cast<Document>().Where(Qualifies).ToList();
+            return ClosePlan.PickOther(Qualifies(named) ? named : null, open, EmptyProject.Is);
         }
 
         private static int CountOpen(UIApplication app)

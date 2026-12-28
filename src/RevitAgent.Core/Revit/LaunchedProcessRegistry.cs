@@ -19,6 +19,9 @@ public sealed record LaunchedProcess
     public DateTime LaunchedAtUtc { get; init; }
 
     public bool TiedToGateway { get; init; }
+
+    /// <summary>Started with the save guard of the Bridge. False also for entries of an older version: not known counts as no.</summary>
+    public bool SaveGuard { get; init; }
 }
 
 /// <summary>
@@ -44,7 +47,7 @@ public sealed class LaunchedProcessRegistry
     public string FilePath => _file;
 
     /// <summary>Records <paramref name="process"/> as launched by the gateway.</summary>
-    public LaunchedProcess Register(Process process, int? year = null, bool tiedToGateway = false)
+    public LaunchedProcess Register(Process process, int? year = null, bool tiedToGateway = false, bool saveGuard = false)
     {
         ArgumentNullException.ThrowIfNull(process);
         var start = Win32Windows.ProcessStartUtc(process)
@@ -67,6 +70,7 @@ public sealed class LaunchedProcessRegistry
             Year = year,
             LaunchedAtUtc = DateTime.UtcNow,
             TiedToGateway = tiedToGateway,
+            SaveGuard = saveGuard,
         };
 
         lock (_gate)

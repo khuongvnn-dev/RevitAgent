@@ -1,33 +1,50 @@
 using System.Collections.Concurrent;
-using System.Text;
 using System.Text.RegularExpressions;
-using System.Xml;
-using System.Xml.Linq;
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.Revit;
 
 namespace RevitAgent.Core.Families;
 
 /// <summary>A loadable family: its name, its category as the file or Revit writes it, the OST_ name when known, and its types.</summary>
-public sealed record FamilyEntry(string Name, string? Category, string? Builtin, IReadOnlyList<string> Types, int TypeCount);
+public sealed record FamilyEntry(string Name, string? Category, string? Builtin, IReadOnlyList<string> Types, int TypeCount)
+{
+    /// <summary>In the open model.</summary>
+    public long? Id { get; init; }
+
+    /// <summary>The part type (<see cref="PartTypes"/>), or the text of a file in another language; null when it is not known.</summary>
+    public string? Part { get; init; }
+
+    /// <summary>Null until they are read.</summary>
+    public FamilyDetails? Details { get; init; }
+}
 
 /// <summary>What a family_search looks for. Words are alternatives; all parts of one ("sliding door") must occur, in any order.</summary>
 public sealed class FamilyQuery
 {
     private readonly string[][] _words;
     private readonly string? _category;
+    private readonly IReadOnlySet<string>? _parts;
 
-    public FamilyQuery(IEnumerable<string> words, string? category)
+    /// <param name="parts">The part types that fit (<see cref="PartTypes.Meaning"/>); null = any.</param>
+    public FamilyQuery(IEnumerable<string> words, string? category, IReadOnlySet<string>? parts = null)
     {
+        _parts = parts;
         _words = words.Select(w => Plain(w).Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(w => w.Length > 0).ToArray();
         _category = string.IsNullOrWhiteSpace(category) ? null : Category(category);
     }
 
-    public bool IsEmpty => _words.Length == 0 && _category is null;
+    public bool IsEmpty => _words.Length == 0 && _category is null && _parts is null;
+
+    public bool NeedsPart => _parts is not null;
 
     /// <summary>0 = no match. A word found in the name counts more than one found in the category, a type or the folder.</summary>
     /// <param name="folder">Folder names of the file; also stand for the category when the file does not say it.</param>
-    public int Score(FamilyEntry family, string? folder = null)
+    public int Score(FamilyEntry family, string? folder = null) => _parts?.Contains(family.Part ?? string.Empty) == false ? 0 : ScoreOfAnyPart(family, folder);
+
+    /// <summary>It would match, but nothing tells its part type: it was not read, or its file has it in another language.</summary>
+    public bool MissesPart(FamilyEntry family, string? folder = null) => _parts is not null && !PartTypes.IsKnown(family.Part) && ScoreOfAnyPart(family, folder) > 0;
+
+    private int ScoreOfAnyPart(FamilyEntry family, string? folder)
     {
         if (_category is not null && !IsCategory(family, folder))
         {
@@ -110,6 +127,7 @@ public static class FamilyFolders
     private static readonly Regex Location = new(@"[^=,]+=\s*(.*?)\s*(?=,[^=,]+=|$)");
     private static readonly Regex Backup = new(@"\.\d{4}\.rfa$", RegexOptions.IgnoreCase); // Chair.0001.rfa: an older save of Chair.rfa
     private static readonly ConcurrentDictionary<(string Path, long Length, DateTime Written), Header?> Headers = new();
+    private static readonly ConcurrentDictionary<(string Path, long Length, DateTime Written), FamilyDetails?> Values = new();
 
     private sealed record Header(FamilyEntry Family, int? Year);
 
@@ -162,31 +180,23 @@ public static class FamilyFolders
         }
     }
 
-    /// <summary>
-    /// Revit writes a summary into every .rfa as plain XML (an Atom entry): category and types, both in the language of the file, and the
-    /// version. Null when it is not there or is cut into pieces.
-    /// </summary>
-    private static Header? ParseHeader(FamilyEntry byName, byte[] file)
+    /// <summary>The values of each type of the family in <paramref name="file"/>; null when the file does not tell them.</summary>
+    public static FamilyDetails? ReadDetails(string file)
     {
-        var start = file.AsSpan().IndexOf("<entry"u8);
-        var length = start < 0 ? -1 : file.AsSpan(start).IndexOf("</entry>"u8);
-        if (length < 0)
-        {
-            return null;
-        }
-
         try
         {
-            var entry = XElement.Parse(Encoding.UTF8.GetString(file, start, length + "</entry>".Length));
-            XNamespace atom = "http://www.w3.org/2005/Atom", part = "urn:schemas-autodesk-com:partatom";
-            var category = entry.Elements(atom + "category").FirstOrDefault(c => (string?)c.Element(atom + "scheme") == "adsk:revit:grouping")?.Element(atom + "term")?.Value;
-            var types = entry.Elements(part + "family").Elements(part + "part").Select(p => (string?)p.Element(atom + "title")).OfType<string>().ToList();
-            var version = entry.Descendants(part + "product-version").FirstOrDefault()?.Value;
-            return new Header(byName with { Category = category, Types = types, TypeCount = types.Count }, int.TryParse(version, out var year) ? year : null);
+            var info = new FileInfo(file);
+            var details = Values.GetOrAdd((file, info.Length, info.LastWriteTimeUtc), _ => FamilySummary.Read(File.ReadAllBytes(file))?.Details());
+            return details is not null && File.Exists(Path.ChangeExtension(file, ".txt")) ? details with { NotAll = ["the type catalogue beside it (.txt) is not read"] } : details;
         }
-        catch (XmlException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
+
+    private static Header? ParseHeader(FamilyEntry byName, byte[] file) =>
+        FamilySummary.Read(file) is { } summary
+            ? new Header(byName with { Category = summary.Category, Types = summary.Types, TypeCount = summary.Types.Count, Part = summary.PartType }, summary.Year)
+            : null;
 }

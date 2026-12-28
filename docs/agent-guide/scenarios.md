@@ -112,7 +112,7 @@ Use `{step:...}` for ids that Revit gives during the run, for example `view_id: 
 
 What a run does, in order:
 
-1. **Validate**, then **create the run folder** through `sandbox_create_run` (inside the sandbox, `<home>\runs\...`; home defaults to `%LOCALAPPDATA%\RevitAgent`, override with `REVITAGENT_HOME`). The scenario is frozen into `scenario\` of the run folder.
+1. **Validate**, then **create the run folder** through `sandbox_create_run` (inside the sandbox, `<data>\runs\...`; `<data>` is the data folder of [run-data.md](run-data.md), by default `%LOCALAPPDATA%\RevitAgent`). The scenario is frozen into `scenario\` of the run folder.
 2. **Attach or launch Revit**: `launch: true` runs `revit_launch {year}` + `revit_wait_ready`; `pid` is checked against `revit_list_instances`.
 3. **Model copy**: sha256 of the original, `sandbox_copy_model` into the run folder, `doc_open` of the copy, then `doc_info` must report a path inside the run folder or the run stops (ENV).
 4. **Each step**: a readiness check (`revit_get_state`) first: busy or loading is waited for up to 90 s; a modal dialog, an unresponsive or exited Revit stops the run (ENV). One exception: the window that a `command_post` step opened is left to the `ui` step right after it (never a forbidden dialog).
@@ -232,7 +232,7 @@ recorder_export {name: "room-schedule-ui"}
 - `recorder_start {name?, restart?}` records the **successful** calls of the current MCP session. Already recording: `CONFLICT` unless `restart: true`.
 - Recorded: action and write tools (UI click/type/select..., Revit commands, model writes) and verification reads (`ui_expect`, `ui_wait`, `ui_read_table`, `model_query_elements`, `schedule_read`, `doc_info`). Not recorded: failed calls, `recorder_*`, `scenario_*`, `gateway_*`, and `macro_run` itself (its steps are recorded, so a replay needs no macro). At most 5000 calls per session, kept in memory until the gateway restarts.
 - `recorder_stop` stops and returns the call counts per tool.
-- `recorder_export {name, out_dir?, overwrite?, session_id?}`: `name` is lower-case letters, digits, `-`, `_`. Default target `<home>\scenarios\<name>\`; `out_dir` must be inside the home folder. An existing folder is `CONFLICT` unless `overwrite: true`.
+- `recorder_export {name, out_dir?, overwrite?, session_id?}`: `name` is lower-case letters, digits, `-`, `_`. Default target `<data>\scenarios\<name>\`; `out_dir` must be inside the home folder or `<data>\scenarios`. An existing folder is `CONFLICT` unless `overwrite: true`, which replaces only a folder that the recorder made.
 
 The draft it writes:
 
@@ -247,6 +247,6 @@ After exporting: open `scenario.yaml`, resolve the TODOs (the answer lists every
 
 ## 7. Differences worth knowing
 
-- The run folder lives in the gateway sandbox (`<home>\runs\...`), never next to the scenario.
+- The run folder lives in the gateway sandbox (`<data>\runs\...`), never next to the scenario.
 - A model copy is always kept in the run folder; nothing in a run folder is ever deleted.
 - Not supported: grouped counts, image comparison, baseline comparison. Anything the expression language cannot express is checked by a person or an agent reading the report, and is not a check.

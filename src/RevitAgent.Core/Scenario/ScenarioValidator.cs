@@ -96,7 +96,7 @@ public static class ScenarioValidator
                 v.Issues.Add(ScenarioIssue.Error("step-retry-delay-range", $"Step {step.Index + 1}: retry_delay_sec must be non-negative (got {rds}).", scenarioFile, step.Line));
             }
 
-            dataNames.Add(step.Code + ".json");
+            dataNames.Add(ScenarioRunner.SafeName(step.Code) + ".json");
             if (step.IsUi)
             {
                 CheckUiStep(step, vars, datasetDir, v);

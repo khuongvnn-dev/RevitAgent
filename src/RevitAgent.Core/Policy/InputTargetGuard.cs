@@ -26,6 +26,16 @@ public sealed class InputTargetGuard
     /// <summary>Gateway executables that no allowlist entry can make reachable.</summary>
     private static readonly string[] GatewayProcessNames = { "RevitAgent.Host", "RevitAgent.Shim", "RevitAgent.E2E" };
 
+    /// <summary>Programs that run other programs or change Windows: input to them is a way around every limit, so never in level Safe.</summary>
+    private static readonly string[] Shells =
+    {
+        "cmd", "powershell", "pwsh", "powershell_ise", "WindowsTerminal", "conhost", "OpenConsole", "explorer", "Code", "devenv",
+        "python", "pythonw", "wscript", "cscript", "mshta", "mmc", "regedit", "Taskmgr",
+    };
+
+    /// <summary>Test seam: the desktop tests drive windows of a powershell.exe.</summary>
+    public string? ExemptShell { get; init; }
+
     private readonly GatewayPolicy _policy;
     private readonly ActionGuard _actions;
     private readonly IRevitProcessProbe _probe;
@@ -53,6 +63,12 @@ public sealed class InputTargetGuard
     /// </summary>
     public bool EnsureAllowed(int pid, string what)
     {
+        // Asked for every input, not only when the call came in: a UI script runs for minutes and the owner may lower the ceiling meanwhile.
+        if (_policy.MaxPermission < ToolPermission.Interact)
+        {
+            throw GatewayException.Denied($"{what} refused: UI input needs permission '{ToolPermission.Interact}', but the gateway currently allows up to '{_policy.MaxPermission}'. Ask the user to raise it in the dashboard.");
+        }
+
         var info = _probe.Get(pid)
             ?? throw GatewayException.NotFound($"The target process (pid {pid}) is not running; nothing was sent. Take a new ui_snapshot.");
         var name = info.ProcessName ?? string.Empty;
@@ -72,7 +88,30 @@ public sealed class InputTargetGuard
                 new { pid, process = name, needs = "allowed_input_process" });
         }
 
+        if (_policy.Level == SafetyLevel.Safe && Shells.Contains(name, StringComparer.OrdinalIgnoreCase) && !string.Equals(name, ExemptShell, StringComparison.OrdinalIgnoreCase))
+        {
+            throw GatewayException.Denied(
+                $"{what} refused: '{name}' (pid {pid}) can run any program, so level Safe never sends input to it, also when it is on the owner's list.",
+                new { pid, process = name, needs = "owner" });
+        }
+
+        EnsureSaveGuard(pid, what);
         return _actions.EnsureGrant(what, pid);
+    }
+
+    /// <summary>
+    /// While only copies may be edited, a Revit without save guard gets no input and no command: it may show an original, and
+    /// nothing would stop a save there.
+    /// </summary>
+    public void EnsureSaveGuard(int pid, string what)
+    {
+        if (_policy.CopiesOnly && _actions.LacksSaveGuard(pid))
+        {
+            throw GatewayException.Denied(
+                $"{what} refused: Revit pid {pid} was started without the save guard (in level Auto with originals allowed, or without the Bridge), so nothing in it " +
+                "stops a save over an original. Now only copies may be edited. Close it with revit_close, install the Bridge if it is missing, and start a new one with revit_launch.",
+                new { pid, needs = "relaunch" });
+        }
     }
 
     private bool IsGatewayProcess(string name, string? exePath)

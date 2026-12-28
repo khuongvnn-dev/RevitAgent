@@ -35,6 +35,12 @@ internal sealed class FakeRevitProbe : IRevitProcessProbe
     public IReadOnlyList<RevitProcessInfo> ListRevit() => _processes.Values.Where(p => p.IsRevit).ToArray();
 }
 
+/// <summary>Every process counts as started by the gateway, with the save guard: no grant and no look at the active model.</summary>
+internal sealed class OwnedByGateway : RevitAgent.Core.Policy.IOwnedProcessLookup
+{
+    public bool IsOwned(int pid) => true;
+}
+
 /// <summary>Simulates Revit's UI thread: one thread running queued work; can be paused (a modal dialog is up).</summary>
 internal sealed class FakeRevitThread : IDisposable
 {
@@ -76,7 +82,7 @@ internal sealed class FakeRevitThread : IDisposable
     }
 }
 
-/// <summary>Same state machine as the add-in's RevitWorkItem (Pending → Running → Done, or Cancelled).</summary>
+/// <summary>Same state machine as QuietWork without its wait (Pending → Running → Done, or Cancelled).</summary>
 internal sealed class FakeWork : IBridgeWork
 {
     private readonly Func<object?> _work;
@@ -145,7 +151,7 @@ internal sealed class FakeExecutor : IBridgeExecutor
     public object? RunImmediate(string tool, WireObject args, BridgeServerCore server) =>
         new WireObject { { "pong", true }, { "busy_tool", server.BusyTool } };
 
-    public IBridgeWork Schedule(string tool, WireObject args)
+    public IBridgeWork Schedule(string tool, WireObject args, TimeSpan timeout)
     {
         var work = new FakeWork(() => tool switch
         {

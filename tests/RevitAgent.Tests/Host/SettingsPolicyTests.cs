@@ -1,7 +1,7 @@
 using System.IO;
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.Tools;
-using RevitAgent.Host.Config;
+using RevitAgent.Core.Config;
 
 namespace RevitAgent.Tests.Host;
 

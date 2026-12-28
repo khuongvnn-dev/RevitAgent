@@ -13,7 +13,7 @@ using RevitAgent.Core.Revit;
 using RevitAgent.Core.Scenario;
 using RevitAgent.Core.Schedule;
 using RevitAgent.Core.Tools;
-using RevitAgent.Host.Config;
+using RevitAgent.Core.Config;
 using RevitAgent.Host.Services;
 using RevitAgent.Host.ViewModels;
 
@@ -229,8 +229,10 @@ internal sealed class HostRig : IDisposable
         PayloadRoots = () => [],
     };
 
+    public SafetyLevelViewModel NewLevel() => new(Policy, Log, Localization, Notifications, () => Now);
+
     public MainViewModel NewMain(SettingsViewModel? settings = null) =>
-        new(Dashboard, NewNow(), settings ?? NewSettings(), NewLog(), new RunHistoryViewModel(Provider.GetRequiredService<RevitAgent.Core.RunStore.RunStore>(), Log, Localization), NewScenarios(), NewAddins(), NewReport(), NewAbout(), Ipc, Log, Notifications);
+        new(Dashboard, NewNow(), NewLevel(), settings ?? NewSettings(), NewLog(), new RunHistoryViewModel(Provider.GetRequiredService<RevitAgent.Core.RunStore.RunStore>(), Log, Localization), NewScenarios(), NewAddins(), NewReport(), NewAbout(), Ipc, Log, Notifications);
 
     /// <summary>One call of an AI, as the gateway reports it to its observers.</summary>
     public async Task<ToolResult> AiCallsAsync(string tool, object? args = null) =>

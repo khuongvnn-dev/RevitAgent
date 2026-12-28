@@ -13,7 +13,7 @@ namespace RevitAgent.Host
     using RevitAgent.Core.Mcp;
     using RevitAgent.Core.Policy;
     using RevitAgent.Core.Report;
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
     using RevitAgent.Host.Services;
     using RevitAgent.Host.ViewModels;
 
@@ -173,6 +173,7 @@ namespace RevitAgent.Host
             services.AddSingleton<SettingsViewModel>();
             services.AddSingleton<DashboardViewModel>();
             services.AddSingleton<NowViewModel>();
+            services.AddSingleton<SafetyLevelViewModel>();
             services.AddSingleton<AddinAllowlistViewModel>();
             services.AddSingleton<RunHistoryViewModel>();
             services.AddSingleton<ScenarioRunnerViewModel>();
@@ -225,29 +226,53 @@ namespace RevitAgent.Host
             await StartServicesAsync(_host.Services, config);
         }
 
+        /// <summary>The settings, or the defaults with a closed AI gate when the file cannot be read.</summary>
+        internal static AppConfig LoadConfig(IEncryptedConfigService configService, AuditLog? gatewayLog, IAuditLogService? log)
+        {
+            try
+            {
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        return configService.LoadConfig();
+                    }
+                    catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
+                    {
+                        Thread.Sleep(200); // a backup or a virus scanner may hold it for a moment
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // A damaged file, or one written by another user/machine (DPAPI), must not stop the app from starting:
+                // keep it aside for inspection and continue with defaults. The defaults allow everything, so the AI gate stays closed
+                // until the owner opens it; saved, because the next start finds no file and would open it.
+                var moved = new EncryptedConfigManager(configService.ConfigFilePath).QuarantineConfigFile();
+                gatewayLog?.Diagnostic(
+                    $"Configuration file '{configService.ConfigFilePath}' could not be read; " +
+                    (moved is null ? "continuing with defaults" : $"moved to '{moved}' and continuing with defaults") + " and a closed AI gate.", ex);
+                log?.AddLog("Config", "ConfigReset",
+                    (moved is null ? "Configuration unreadable; defaults used" : $"Configuration unreadable; saved aside as {System.IO.Path.GetFileName(moved)}; defaults used") + "; the AI gate is closed.");
+                var config = configService.CurrentConfig;
+                config.GateClosed = true;
+                config.GatewayMaxPermission = nameof(RevitAgent.Core.Tools.ToolPermission.Read); // the owner's ceiling is unknown: opening the gate must not give more than reading
+                if (moved is not null)
+                {
+                    configService.SaveConfig(config);
+                }
+
+                return config;
+            }
+        }
+
         private AppConfig ShowWindow(IServiceProvider services)
         {
             // Initialize Localization and Theme from DPAPI encrypted config
             var configService = services.GetRequiredService<IEncryptedConfigService>();
             var localizationService = services.GetRequiredService<ILocalizationService>();
             var themeService = services.GetRequiredService<IThemeService>();
-            AppConfig config;
-            try
-            {
-                config = configService.LoadConfig();
-            }
-            catch (Exception ex)
-            {
-                // A damaged file, or one written by another user/machine (DPAPI), must not stop the app from starting:
-                // keep it aside for inspection and continue with defaults.
-                var moved = new EncryptedConfigManager(configService.ConfigFilePath).QuarantineConfigFile();
-                services.GetService<AuditLog>()?.Diagnostic(
-                    $"Configuration file '{configService.ConfigFilePath}' could not be read; " +
-                    (moved is null ? "continuing with defaults." : $"moved to '{moved}' and continuing with defaults."), ex);
-                services.GetService<IAuditLogService>()?.AddLog("Config", "ConfigReset",
-                    moved is null ? "Configuration unreadable; defaults used." : $"Configuration unreadable; saved aside as {System.IO.Path.GetFileName(moved)}; defaults used.");
-                config = new AppConfig();
-            }
+            var config = LoadConfig(configService, services.GetService<AuditLog>(), services.GetService<IAuditLogService>());
 
             localizationService.SetLanguage(config.Language);
 
@@ -295,9 +320,9 @@ namespace RevitAgent.Host
             // Start the nightly schedule service if configured
             services.GetService<RevitAgent.Core.Schedule.ScheduleService>()?.Start();
 
-            // The MCP gateway must be up whenever the dashboard runs ("just turn the tool on").
+            // The MCP gateway is up whenever the dashboard runs ("just turn the tool on"), unless the owner closed the gate.
             var ipc = services.GetRequiredService<IHostIpcService>();
-            if (!ipc.IsRunning)
+            if (!ipc.IsRunning && !config.GateClosed)
             {
                 await ipc.StartServerAsync(config.IpcPipeName);
             }

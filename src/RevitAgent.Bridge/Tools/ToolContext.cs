@@ -10,6 +10,7 @@ namespace RevitAgent.Bridge.Tools
     using Autodesk.Revit.UI;
     using RevitAgent.Bridge.Runtime;
     using RevitAgent.Contracts.Bridge;
+    using RevitAgent.Contracts.Bridge.Checks;
     using RevitAgent.Contracts.Bridge.Wire;
     using RevitAgent.Contracts.Protocol;
 
@@ -58,6 +59,9 @@ namespace RevitAgent.Bridge.Tools
         public string Framework { get; }
 
         public string LogFile { get; }
+
+        /// <summary>For what an answer must not carry, such as a stack trace.</summary>
+        public IBridgeLog? Log { get; set; }
 
         public WireObject RevitInfo() => new WireObject
         {
@@ -195,6 +199,9 @@ namespace RevitAgent.Bridge.Tools
 
         public DialogEventRecorder Dialogs { get; }
 
+        /// <summary>Runs from the start of the call; over before the gateway stops waiting for the answer.</summary>
+        public CheckClock Clock { get; } = new CheckClock(200);
+
         public Document? ActiveDocument => App.ActiveUIDocument?.Document;
 
         /// <summary>
@@ -212,6 +219,19 @@ namespace RevitAgent.Bridge.Tools
             }
 
             return FindOpenDocument(key);
+        }
+
+        /// <summary>The same for who only asks about it; the tool says better what is wrong with its arguments.</summary>
+        public Document? DocumentOrNull()
+        {
+            try
+            {
+                return Document();
+            }
+            catch (BridgeToolException)
+            {
+                return null;
+            }
         }
 
         /// <summary>

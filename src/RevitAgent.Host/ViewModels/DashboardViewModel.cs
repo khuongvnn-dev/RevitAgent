@@ -840,17 +840,38 @@ namespace RevitAgent.Host.ViewModels
 
         // ---------------------------------------------------------------- gateway toggle
 
+        /// <summary>The owner closed the gate, in this run or an earlier one: nothing but the owner's button opens it.</summary>
+        public bool IsGateClosedByOwner => _configService.CurrentConfig.GateClosed;
+
+        /// <summary>The owner's button of the AI gate. Its state is saved, so that a closed gate is still closed after a restart.</summary>
         [RelayCommand]
         public async Task ToggleServerAsync()
         {
             if (IsServerRunning)
             {
+                RememberGate(closed: true); // first: closing waits up to 5 s for the running sessions
                 await _ipcService.StopServerAsync();
             }
             else
             {
                 string pipeName = _configService.CurrentConfig.IpcPipeName ?? HostInstance.PipeName;
                 await _ipcService.StartServerAsync(pipeName);
+                RememberGate(closed: false);
+            }
+        }
+
+        private void RememberGate(bool closed)
+        {
+            try
+            {
+                var config = _configService.CurrentConfig;
+                config.GateClosed = closed;
+                _configService.SaveConfig(config);
+            }
+            catch (Exception ex)
+            {
+                _auditLogService.AddLog("ERROR", "Save Gate Failed", ex.Message);
+                Notify(NotificationKind.Error, L("Str_MsgSettingsNotSaved"), L(closed ? "Str_MsgGateMayOpen" : "Str_MsgGateMayClose"));
             }
         }
 

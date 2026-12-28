@@ -7,6 +7,17 @@ using RevitAgent.Core.Ui;
 
 namespace RevitAgent.Core.Revit;
 
+/// <summary>What the native controls of a window say, read without UI Automation.</summary>
+/// <param name="Boxes">Text boxes nobody types into.</param>
+/// <param name="Unread">The windows of labels and such boxes whose text did not come back in time: nobody knows what they say. A label has no Box.</param>
+/// <param name="DrawsOwnTexts">The window (WPF) or a part of it (WPF, the content of a TaskDialog) has texts that only UI Automation can read.</param>
+public sealed record NativeTexts(IReadOnlyList<string> Labels, IReadOnlyList<DialogTextBox> Boxes, IReadOnlyList<(IntPtr Window, DialogTextBox? Box)> Unread, bool DrawsOwnTexts)
+{
+    public static NativeTexts None { get; } = new([], [], [], false);
+
+    public IEnumerable<string> All => Labels.Concat(Boxes.Select(b => b.Text ?? string.Empty));
+}
+
 /// <summary>
 /// Reads the texts and buttons of a blocking window.
 /// Classic dialogs (#32770 MessageBox etc.): Win32 child controls — Static/Edit text via WM_GETTEXT with
@@ -24,15 +35,26 @@ public static class DialogInspector
 
     public static DialogDetails Inspect(WindowInfo window, TimeSpan uiaTimeout)
     {
+        var controls = Win32Windows.VisibleChildren(window.Hwnd);
+        var details = Read(window, uiaTimeout);
+        return controls.SequenceEqual(Win32Windows.VisibleChildren(window.Hwnd))
+            ? details
+            : details with { Complete = false, Note = Join([.. details.Note is { } note ? [note] : Array.Empty<string>(), "the dialog changed while it was read"]) };
+    }
+
+    private static DialogDetails Read(WindowInfo window, TimeSpan uiaTimeout)
+    {
         var children = Win32Windows.Children(window.Hwnd);
         var isTaskDialog = window.IsDialogClass && children.Any(c => c.ClassName == "DirectUIHWND");
         var win32Progress = children.Any(c => c.Visible && WindowClasses.IsProgressBar(c.ClassName));
         var notes = new List<string>();
 
-        var texts = new List<string>(TextsOfHiddenOwner(window));
+        var hidden = TextsOfHiddenOwner(window);
+        var texts = new List<string>(hidden.All);
         var typed = new List<string>();
         var win32Buttons = new List<(ChildControl Control, string Text)>();
-        var complete = true;
+        var unread = new List<ChildControl>();
+        var complete = hidden.Unread.Count == 0;
         var sw = Stopwatch.StartNew();
         foreach (var c in children.Where(c => c.Visible))
         {
@@ -48,7 +70,7 @@ public static class DialogInspector
                 var label = Win32Windows.ReadText(c.Hwnd, 300);
                 if (label is null)
                 {
-                    complete = false;
+                    unread.Add(c);
                 }
                 else if (!string.IsNullOrWhiteSpace(label))
                 {
@@ -60,7 +82,7 @@ public static class DialogInspector
                 var text = Win32Windows.ReadText(c.Hwnd, MaxTextChars);
                 if (text is null)
                 {
-                    complete = false;
+                    unread.Add(c);
                 }
                 else if (!string.IsNullOrWhiteSpace(text))
                 {
@@ -83,13 +105,13 @@ public static class DialogInspector
                 Buttons = win32Buttons.Select(b => ClassicButton(b.Control, b.Text, win32Buttons)).ToArray(),
                 IsTaskDialog = false,
                 Source = nothing ? "title_only" : "win32",
-                Complete = complete && !nothing,
+                Complete = complete && unread.Count == 0 && !nothing,
                 Note = Join(notes),
                 HasProgressBar = win32Progress,
             };
         }
 
-        var items = UiaDialogReader.Read(window.Hwnd, allDescendants: isTaskDialog, uiaTimeout, out var uiaNote);
+        var items = UiaDialogReader.Read(window.Hwnd, allDescendants: isTaskDialog, uiaTimeout, out var uiaNote, out var all);
         if (uiaNote is not null)
         {
             notes.Add(uiaNote);
@@ -182,11 +204,15 @@ public static class DialogInspector
             Typed = typed,
             Buttons = buttons,
             IsTaskDialog = isTaskDialog,
-            Complete = !message || !items.Any(i => i is { ControlType: UiaDialogReader.ReadOnlyBox, Name: UiaDialogReader.Unread }),
+            Complete = complete && all && unread.All(Answered) && texts.Count + buttons.Count > 0 && // a dialog that says nothing is not there yet, or not any more
+                (!message || !items.Any(i => i is { ControlType: UiaDialogReader.ReadOnlyBox, Name: UiaDialogReader.Unread })),
             Source = win32Buttons.Count > 0 ? "win32+uia" : "uia",
             Note = Join(notes),
             HasProgressBar = win32Progress || items.Any(i => i.ControlType == "ProgressBar"),
         };
+
+        // UI Automation waits longer than the 0.4 s of a native read. The window of a TaskDialog button stands in another one, which has the name.
+        bool Answered(ChildControl c) => items.Any(i => (i.Hwnd == c.Hwnd || (isTaskDialog && i.Hwnd == c.Parent)) && !string.IsNullOrWhiteSpace(i.Name) && i.Name != UiaDialogReader.Unread);
     }
 
     /// <summary>
@@ -194,46 +220,51 @@ public static class DialogInspector
     /// that it owns, with a tree of the elements and the same OK, but without the message ("319 elements and 4 views will be deleted", seen
     /// live on 2026-12-25). Without it nobody can tell what OK does.
     /// </summary>
-    public static IReadOnlyList<string> TextsOfHiddenOwner(WindowInfo window)
+    public static NativeTexts TextsOfHiddenOwner(WindowInfo window)
     {
         if (!window.IsDialogClass || !window.IsOwned || Win32Windows.IsVisible(window.Owner) || Win32Windows.ClassName(window.Owner) != Win32Windows.DialogClass)
         {
-            return Array.Empty<string>();
+            return NativeTexts.None;
         }
 
         // The parent is hidden, so none of its controls is visible now; their style tells which ones showed up in it.
-        return Messages(window.Owner, c => (c.Style & NativeMethods.WsVisible) != 0).Select(m => m.Text).ToArray();
+        return Messages(window.Owner, c => (c.Style & NativeMethods.WsVisible) != 0);
     }
 
     /// <summary>
     /// What the native controls of a window say: its labels, and the text boxes nobody types into. Read without UI Automation, which can come back
     /// without an element while the application is busy.
     /// </summary>
-    public static (IReadOnlyList<string> Labels, IReadOnlyList<DialogTextBox> Boxes) NativeMessages(IntPtr hwnd)
-    {
-        var found = Messages(hwnd, c => c.Visible).ToLookup(m => IsLabelClass(m.Control.ClassName));
-        return (found[true].Select(m => m.Text).ToArray(),
-            found[false].Select(m => new DialogTextBox(ReadOnly: true, (m.Control.Style & DialogTextBox.EsMultiline) != 0, m.Text)).ToArray());
-    }
+    public static NativeTexts NativeMessages(IntPtr hwnd) => Messages(hwnd, c => c.Visible);
 
-    private static List<(ChildControl Control, string Text)> Messages(IntPtr hwnd, Func<ChildControl, bool> shown)
+    private static NativeTexts Messages(IntPtr hwnd, Func<ChildControl, bool> shown)
     {
-        var found = new List<(ChildControl, string)>();
+        var labels = new List<string>();
+        var boxes = new List<DialogTextBox>();
+        var unread = new List<(IntPtr, DialogTextBox?)>();
+        var children = Win32Windows.Children(hwnd).Where(shown).ToArray();
         var sw = Stopwatch.StartNew();
-        foreach (var c in Win32Windows.Children(hwnd).Where(c => shown(c) && IsTextClass(c.ClassName) && !IsPasswordEdit(c) && !IsInput(c)))
+        foreach (var c in children.Where(c => IsTextClass(c.ClassName) && !IsPasswordEdit(c) && !IsInput(c)))
         {
-            if (sw.Elapsed > Win32TextBudget)
+            var text = sw.Elapsed > Win32TextBudget ? null : Win32Windows.ReadText(c.Hwnd, MaxTextChars)?.Trim();
+            var box = IsLabelClass(c.ClassName) ? null : new DialogTextBox(ReadOnly: true, (c.Style & DialogTextBox.EsMultiline) != 0, text);
+            if (text is null)
             {
-                break;
+                unread.Add((c.Hwnd, box));
             }
-
-            if (Win32Windows.ReadText(c.Hwnd, MaxTextChars) is { } text && !string.IsNullOrWhiteSpace(text))
+            else if (text.Length > 0 && box is null)
             {
-                found.Add((c, text.Trim()));
+                labels.Add(text);
+            }
+            else if (text.Length > 0)
+            {
+                boxes.Add(box!);
             }
         }
 
-        return found;
+        return new NativeTexts(labels, boxes, unread, children.Select(c => c.ClassName).Append(Win32Windows.ClassName(hwnd)).Any(DrawsOwnTexts));
+
+        static bool DrawsOwnTexts(string cls) => cls == "DirectUIHWND" || cls.StartsWith(Win32Windows.WpfClassPrefix, StringComparison.Ordinal);
     }
 
     private static DialogButton ClassicButton(ChildControl c, string text, List<(ChildControl Control, string Text)> all)
@@ -261,7 +292,7 @@ public static class DialogInspector
 
     /// <summary>A box somebody types into, by the same rule as for the ui tools.</summary>
     private static bool IsInput(ChildControl c) =>
-        !IsLabelClass(c.ClassName) && !DialogTextBox.IsReadOnly(document: false, valuePattern: null, c.Style, textPattern: null, focusable: c.Enabled);
+        !IsLabelClass(c.ClassName) && !DialogTextBox.IsReadOnly(valuePattern: null, c.Style, textPattern: null, focusable: c.Enabled);
 
     private static bool IsLabelClass(string cls) =>
         string.Equals(cls, "Static", StringComparison.OrdinalIgnoreCase) || cls.Contains(".STATIC.", StringComparison.OrdinalIgnoreCase);

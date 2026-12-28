@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using Interop.UIAutomationClient;
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Audit;
 using RevitAgent.Core.Tools;
@@ -97,9 +98,14 @@ public sealed class UiAutomationService : IDisposable
     private readonly SemaphoreSlim _inputLock = new(1, 1);
     private readonly AuditLog _audit;
     private readonly Policy.InputTargetGuard _inputGuard;
+    private readonly Bridge.ActiveModelGuard? _models;
+    private readonly InsideWindowReader? _inside;
 
-    public UiAutomationService(AgentPaths paths, AuditLog audit, Policy.InputTargetGuard inputGuard, Sandbox.EvidenceService? evidence = null)
+    public UiAutomationService(AgentPaths paths, AuditLog audit, Policy.InputTargetGuard inputGuard, Policy.GatewayPolicy policy, Sandbox.EvidenceService? evidence = null, Bridge.ActiveModelGuard? models = null, InsideWindowReader? inside = null)
     {
+        _inside = inside;
+        _models = models;
+        Policy = policy;
         Paths = paths;
         _audit = audit;
         _inputGuard = inputGuard;
@@ -110,6 +116,9 @@ public sealed class UiAutomationService : IDisposable
     public Sandbox.EvidenceService Evidence { get; }
 
     public AgentPaths Paths { get; }
+
+    /// <summary>The level (safe or auto) decides whether input may go to a script tool.</summary>
+    public Policy.GatewayPolicy Policy { get; }
 
     public UiaCore Core { get; } = new();
 
@@ -239,6 +248,47 @@ public sealed class UiAutomationService : IDisposable
     /// </summary>
     public void EnsureInputTarget(int pid, string what) => _inputGuard.EnsureAllowed(pid, what);
 
+    /// <summary>Throws SANDBOX_VIOLATION when input would go to an original that is open in a Revit of the user (<see cref="Bridge.ActiveModelGuard"/>).</summary>
+    public void EnsureActiveModel(UiOp op, TopLevelWindow w, string what) =>
+        _models?.EnsureCopy(w.ProcessId, w.IsModalDialog || !w.Enabled, what, op.Token);
+
+    /// <summary>
+    /// The window that really holds the element. UI Automation lists the windows that a window owns below it, so an element found from Revit's
+    /// main window can be in Dynamo or in a dialog: the checks must see that one. A popup without a title counts as the window that owns it.
+    /// </summary>
+    public TopLevelWindow WindowOf(UiOp op, IUIAutomationElement element, TopLevelWindow searched)
+    {
+        var walker = op.Core.Walker(false);
+        var handle = IntPtr.Zero;
+        for (var e = element; e is not null && handle == IntPtr.Zero; e = walker.GetParentElement(e))
+        {
+            handle = e.CurrentNativeWindowHandle;
+        }
+
+        var own = handle == IntPtr.Zero ? null : TopLevelWindows.Describe(NativeMethods.GetAncestor(handle, NativeMethods.GaRoot));
+        for (var i = 0; i < 64 && own is { Title.Length: 0, IsDialogClass: false } && own.Owner != 0 && own.Hwnd != searched.Hwnd; i++)
+        {
+            own = TopLevelWindows.Describe(new IntPtr(own.Owner));
+        }
+
+        if (own is null || own.Hwnd == searched.Hwnd)
+        {
+            return searched;
+        }
+
+        if (op.RestrictPid is { } pid && own.ProcessId != pid)
+        {
+            throw GatewayException.Denied($"The element is in window {own.HwndHex} \"{own.Title}\" of process {own.ProcessId}; this run may only drive process {pid}.");
+        }
+
+        return own;
+    }
+
+    private UiTarget InItsWindow(UiOp op, UiTarget t) =>
+        WindowOf(op, t.Element, t.Window) is var own && own.Hwnd == t.Window.Hwnd
+            ? t
+            : new UiTarget { Window = own, Element = t.Element, Node = t.Node, Ref = t.Ref, Selector = t.Selector, IsWindow = t.IsWindow };
+
     // ---------------------------------------------------------------- targets
 
     /// <summary>
@@ -249,7 +299,7 @@ public sealed class UiAutomationService : IDisposable
     {
         if (!string.IsNullOrWhiteSpace(reference))
         {
-            return ResolveRef(op, spec, reference.Trim());
+            return InItsWindow(op, ResolveRef(op, spec, reference.Trim()));
         }
 
         var window = ResolveWindow(op, spec);
@@ -266,13 +316,19 @@ public sealed class UiAutomationService : IDisposable
 
         if (Selector.LooksLikeRef(selector))
         {
-            return ResolveRef(op, spec, selector.Trim());
+            return InItsWindow(op, ResolveRef(op, spec, selector.Trim()));
         }
 
         var sel = Selector.Parse(selector);
         var searchRoot = SearchRoot(op, spec, window, root, sel);
         var budget = searchBudget ?? TimeSpan.FromSeconds(15);
-        var found = ElementSearch.Find(op.Core, searchRoot, sel, sel.Index + 1, budget, op.Token);
+        var ribbonFirst = RibbonFirst(window, sel) && sel is { Id: not null, HasIndex: false };
+        if (ribbonFirst && budget < RibbonSearch)
+        {
+            budget = RibbonSearch;
+        }
+
+        var found = ElementSearch.Find(op.Core, searchRoot, sel, sel.Index + 1, budget, op.Token, ribbonFirst: ribbonFirst, readInside: ReadInside(op, window, everything: true, includeOffscreen: false));
         if (found.Matches.Count <= sel.Index)
         {
             var why = found.Stopped is null ? string.Empty : $"; search stopped early ({found.Stopped}, {found.Visited} elements checked) — narrow it with in=<container> or a closer window";
@@ -282,7 +338,7 @@ public sealed class UiAutomationService : IDisposable
         }
 
         var el = found.Matches[sel.Index];
-        return new UiTarget { Window = window, Element = el, Node = op.Core.ReadLive(el), Selector = selector };
+        return InItsWindow(op, new UiTarget { Window = window, Element = el, Node = op.Core.ReadLive(el), Selector = selector });
     }
 
     /// <summary>
@@ -305,6 +361,12 @@ public sealed class UiAutomationService : IDisposable
                 if (needEnabled && !t.Node.Enabled)
                 {
                     throw GatewayException.NotReady($"{t.Node.Describe()} is disabled.", new { target = TargetInfo(op, t, computeSelector: false) });
+                }
+
+                if (op.Input)
+                {
+                    var name = t.Node.Name.Length == 0 && Policy.Level == global::RevitAgent.Core.Policy.SafetyLevel.Safe && TreeSnapshot.NeedsLabel(t.Node) ? TreeSnapshot.RawLabel(op.Core, t.Element) : t.Node.Name;
+                    UiSafety.EnsureNoScriptButton(Policy, t.Node.ControlTypeId, t.Node.AutomationId, name);
                 }
 
                 return t;
@@ -338,10 +400,28 @@ public sealed class UiAutomationService : IDisposable
         var root = op.Core.FromHandle(window.Hwnd);
         var sel = Selector.Parse(selector);
         var searchRoot = SearchRoot(op, spec, window, root, sel);
-        var found = ElementSearch.Find(op.Core, searchRoot, sel, need, budget, op.Token, includeOffscreen);
+        var found = ElementSearch.Find(op.Core, searchRoot, sel, need, budget, op.Token, includeOffscreen, ribbonFirst: need == int.MaxValue && RibbonFirst(window, sel), readInside: ReadInside(op, window, everything: true, includeOffscreen));
         sel.ApplyIndex(found.Matches);
         return (window, found);
     }
+
+    /// <summary>Time for an element of Revit's main window that is named by its id: the ribbon alone can take several seconds while Revit is busy.</summary>
+    private static readonly TimeSpan RibbonSearch = TimeSpan.FromSeconds(15);
+
+    /// <summary>The main window of Revit is searched from the ribbon on (<see cref="RevitWindowWalk{T}"/>), unless the selector names a container.</summary>
+    private bool RibbonFirst(TopLevelWindow window, Selector sel) => sel.In is not { Length: > 0 } && IsRevitMain(window);
+
+    /// <summary>How the elements of Revit's main window are asked from the Bridge; null when nobody can.</summary>
+    public Func<InsideWindow?>? ReadInside(UiOp op, TopLevelWindow window, bool everything, bool includeOffscreen) =>
+        _inside is { } reader ? () => reader.Read(op.Core, window, new WindowTreeRequest { Everything = everything, IncludeOffscreen = includeOffscreen }, null, op.Token) : null;
+
+    /// <summary>How the Bridge is asked for a snapshot of Revit's main window, or of an element in it; null for any other window.</summary>
+    public Func<InsideWindow?>? ReadInside(UiOp op, UiTarget root, bool interactive, bool includeOffscreen, bool raw) =>
+        _inside is { } reader && IsRevitMain(root.Window)
+            ? () => reader.Read(op.Core, root.Window, InsideWindowReader.ForSnapshot(root.Node, root.IsWindow, interactive, includeOffscreen, raw), root.IsWindow ? null : root.Node, op.Token)
+            : null;
+
+    public bool IsRevitMain(TopLevelWindow w) => string.Equals(w.ProcessName, "Revit", StringComparison.OrdinalIgnoreCase) && !w.IsModalDialog && IsMainWindow(w);
 
     /// <summary>Snapshot/find bookkeeping: register an element in the window's ref set and return its ref.</summary>
     public string AddRef(RefSet set, UiNode node) => set.FindByRuntimeId(node.RuntimeId) ?? set.Add(node);
@@ -421,7 +501,8 @@ public sealed class UiAutomationService : IDisposable
 
             // Replay resolves a selector to its first match, so "our element is the first match" is enough (and stops the
             // search early on big trees such as the Revit main window); otherwise look a little further for its index.
-            var first = ElementSearch.Find(op.Core, root, sel, 1, TimeSpan.FromSeconds(1.5), op.Token, includeOffscreen: n.Offscreen);
+            var ribbonFirst = sel.Id is not null && RibbonFirst(t.Window, sel);
+            var first = ElementSearch.Find(op.Core, root, sel, 1, TimeSpan.FromSeconds(1.5), op.Token, includeOffscreen: n.Offscreen, ribbonFirst: ribbonFirst, readInside: ReadInside(op, t.Window, everything: true, n.Offscreen));
             if (first.Matches.Count > 0 && op.Core.SameElement(first.Matches[0], t.Element))
             {
                 return c;
@@ -439,7 +520,7 @@ public sealed class UiAutomationService : IDisposable
                 {
                     if (i == 0)
                     {
-                        return c;
+                        return ribbonFirst && first.Matches.Count > 0 ? c + ";index=0" : c; // with an index the search keeps the order of the window
                     }
 
                     fallback ??= c + ";index=" + i;
@@ -522,12 +603,18 @@ public sealed class UiAutomationService : IDisposable
             }
 
             var sel = Selector.Parse(string.Join(";", parts));
-            var found = ElementSearch.Find(op.Core, op.Core.FromHandle(window.Hwnd), sel, 2, TimeSpan.FromSeconds(3), op.Token);
-            if (found.Matches.Count == 1)
+            var found = ElementSearch.Find(op.Core, op.Core.FromHandle(window.Hwnd), sel, 2, TimeSpan.FromSeconds(3), op.Token, ribbonFirst: sel.Id is not null && RibbonFirst(window, sel), readInside: ReadInside(op, window, everything: true, includeOffscreen: false));
+            if (found.IsUnique)
             {
                 op.Notes.Add($"ref {reference} was re-created by the app; matched it uniquely by type+id+name");
                 var node = op.Core.ReadLive(found.Matches[0]);
                 return new UiTarget { Window = window, Element = node.Element, Node = node, Ref = reference };
+            }
+
+            if (found.Matches.Count == 1)
+            {
+                throw GatewayException.NotFound(
+                    $"Ref '{reference}' is stale (the UI changed or the element is gone). One element like it was found, but the search stopped early ({found.Stopped}), so it may be another one. Take a new ui_snapshot, or pass a selector.");
             }
         }
 
@@ -571,7 +658,7 @@ public sealed class UiAutomationService : IDisposable
         }
 
         var csel = Selector.Parse(container);
-        var hits = ElementSearch.Find(op.Core, root, csel, csel.Index + 1, TimeSpan.FromSeconds(10), op.Token);
+        var hits = ElementSearch.Find(op.Core, root, csel, csel.Index + 1, TimeSpan.FromSeconds(10), op.Token, ribbonFirst: csel is { Id: not null, HasIndex: false } && RibbonFirst(window, csel), readInside: ReadInside(op, window, everything: true, includeOffscreen: false));
         if (hits.Matches.Count <= csel.Index)
         {
             throw GatewayException.NotFound($"Container '{container}' (in=) not found in window \"{UiText.Clip(window.Title, 60)}\".");

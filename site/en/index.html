@@ -87,6 +87,7 @@
       <li><a href="#bridge">2. Install the Bridge</a></li>
       <li><a href="#connect">3. Connect your AI</a></li>
       <li><a href="#first">4. Try a first job</a></li>
+      <li><a href="#abilities">What the AI can build and check</a></li>
       <li><a href="#limits">What the AI may do</a></li>
       <li><a href="#permission">When the AI needs you</a></li>
       <li><a href="#stop">Stop the AI at once</a></li>
@@ -203,8 +204,59 @@
   </ul>
   <p>To get the path: in File Explorer, hold Shift, right-click the file and choose <b class="btn">Copy as path</b>.</p>
   <p>You can also open a Revit for the AI beforehand, with <b class="btn">Open Revit</b> on the page <b class="ui">Now</b>. On the computer it was tried on, Revit 2024 needed about 80 seconds to be ready. When it is done, RevitAgent says <b class="ui">Revit 2024 is open.</b></p>
-  <p>The copy and the PDF are in the run folder. To open it, go to the page <b class="ui">Settings</b>, section <b class="ui">Folders</b>, line <b class="ui">Run folder</b>, and press <b class="btn">Open</b>.</p>
+  <p>The copy and the PDF are in the run folder. To open it, go to the page <b class="ui">Settings</b>, section <b class="ui">Folders</b>, line <b class="ui">Data folder</b>, and press <b class="btn">Open</b>. The copies are in its subfolder <b>runs</b>.</p>
   <p>The AI can misunderstand you or make mistakes. Check the result before you use it.</p>
+</section>
+
+<section id="abilities">
+  <h2>What the AI can build and check</h2>
+  <p>The AI needs <a href="#bridge">the Bridge</a> for this. It builds in a copy. A check only reads, so it also works in the model you have open.</p>
+  <dl class="rows">
+    <div>
+      <dt>New project</dt>
+      <dd>From a Revit template, saved in the run folder.</dd>
+    </div>
+    <div>
+      <dt>Building</dt>
+      <dd>Levels, grids, walls, floors, roofs, ceilings, stairs, railings, doors, windows, rooms, openings, dimensions and sheets. The AI can look for a fitting family in the model, in your folders and in Revit’s libraries.</dd>
+    </div>
+    <div>
+      <dt>Pipes, ducts, trays, conduits</dt>
+      <dd>As connected systems, with elbows, tees, crosses, reducers, valves and insulation. The AI is told every end that stays open.</dd>
+    </div>
+    <div>
+      <dt>Sleeves and hangers</dt>
+      <dd>Along the pipes and ducts, by a rule you give: clearance, sizes, spacing. Runs side by side can share one hanger. Without a hanger family the AI can draw a stand-in of simple shapes, which you replace later.</dd>
+    </div>
+    <div>
+      <dt>Electrical circuits</dt>
+      <dd>Sockets, lights and equipment on a circuit of a panel. The panel, its distribution system and the elements must have the same voltage.</dd>
+    </div>
+    <div>
+      <dt>Views</dt>
+      <dd>Crop, section box, scale, view template, visible categories, ends of the grid lines and the place on the sheet, for many views at once.</dd>
+    </div>
+    <div>
+      <dt>Schedules</dt>
+      <dd>With columns, filters, groups and totals, also placed on a sheet.</dd>
+    </div>
+  </dl>
+
+  <h3>Have a model checked</h3>
+  <p>The AI measures instead of judging by eye. It finds open ends, wrong joints, duplicates, clashes, pipes and ducts that go through walls, floors or beams without an opening, and elements far from their level. Send one of these sentences:</p>
+  <ul class="say">
+    <li><q>Check the open model for open pipe ends and for clashes between ducts and beams. Give me the ids of the worst ones.</q></li>
+    <li><q>Grade the elements on Level 1 of the open model by LOD and tell me what keeps them below 300.</q></li>
+  </ul>
+  <p>Revit does not react while a check runs. In a large model that can take some minutes.</p>
+  <p>LOD says how far an element is worked out. RevitAgent grades 200, 300 or 350 by <a href="https://github.com/khuongvnn-dev/RevitAgent/blob/uat/docs/agent-guide/tool-catalog.md#model_check">its own rules</a>. 300 means: the right type, material and size, at its place. 350 means: also joined to its neighbours, for example a pipe that is connected at both ends. The grade is no certificate and does not replace the LOD requirements of your contract.</p>
+
+  <h3>What it cannot do</h3>
+  <ul>
+    <li>RevitAgent has no tool for switch systems, wires, reinforcement or steel connections.</li>
+    <li>Reinforcement is possible only in <a href="#levels">level Auto</a>, with a script that the AI writes itself.</li>
+    <li>So far RevitAgent has been tried on Revit 2024 only. Circuits, shared hangers and the rules for LOD 350 are new, tried only in test projects and on one sample house, so check them with special care.</li>
+  </ul>
 </section>
 
 <section id="limits">
@@ -234,11 +286,18 @@
     <p><b>Once you allow it, the AI can click and type like a person at the keyboard.</b> It can change the open model, save over your original file, synchronize with your team’s central file or close Revit. Allow it only while you watch, or while a copy is open in that Revit.</p>
   </div>
 
+  <h3 id="levels">Level Safe and level Auto</h3>
+  <p>RevitAgent always starts in <b class="ui">Level Safe</b>: the AI uses the tools of RevitAgent only, and edits copies only. Dynamo, macros and the other script tools that RevitAgent recognises are blocked. When a function is missing, the AI has to stop and tell you.</p>
+  <p>To let the AI find a way itself, also by writing and running Dynamo graphs, press <b class="btn">Switch on level Auto</b> on the page <b class="ui">Now</b> and choose 1, 4 or 12 hours. Only you can switch it on. When the time is over, or when RevitAgent restarts, level Safe comes back by itself. Press <b class="btn">Back to level Safe</b> to end it earlier.</p>
+  <div class="note">
+    <p><b>A script runs with your Windows rights.</b> It can change or delete original files and files outside Revit, and RevitAgent cannot stop that. When level Auto ends, a script that is still running is not stopped.</p>
+  </div>
+
   <h3>Set a general limit for the AI</h3>
   <p>Go to the page <b class="ui">Settings</b>, section <b class="ui">What the AI may do</b>. The line <b class="ui">How far the AI may go</b> has four levels, from <b class="ui">Look only</b> to <b class="ui">Everything, also open and close Revit</b>. The default is everything. If you are new to this and only want the AI to read, choose <b class="ui">Look only</b> and press <b class="btn">Save changes</b>.</p>
-  <p>In the same section, <b class="ui">Edit copies only</b> is on. Leave it on: the editing tools keep to copies, and the Bridge blocks saving over originals, only while it is on.</p>
+  <p>In the same section, <b class="ui">Edit copies only</b> is on. Leave it on. In level Safe the tools always edit copies only. If you turn it off and switch on level Auto, the tools can edit original files too, and in a Revit opened during that time the Bridge does not block saving over originals.</p>
   <p>These limits cover what the AI does through RevitAgent. The AI program may have rights of its own on your computer, for example to read and change files: look at its own settings.</p>
-<p>The limits hold only while RevitAgent can start. If it does not start but the AI can still use its tools, <a href="#remove">remove the connection</a> in the AI program until that is fixed.</p>
+<p>When the RevitAgent window does not open, the AI may still be able to use its tools, with the limits you saved and always in level Safe.</p>
   <p>The page <b class="ui">Log</b> shows what the AI and RevitAgent did. At first it shows only what is worth noting: choose <b class="btn">All</b> to see reading and clicking too.</p>
 </section>
 
@@ -264,7 +323,7 @@
     <p><svg class="valve shut" aria-hidden="true"><use href="#valve"/></svg>Solid valve: the gate is closed</p>
   </div>
   <div class="note">
-<p><b>The gate stays closed only while RevitAgent is open.</b> Every time RevitAgent starts, also when an AI program starts it, the gate is open again. To keep an AI out for longer, leave RevitAgent open with the gate closed, or <a href="#remove">remove the connection</a> in the AI program.</p>
+<p><b>The gate stays closed until you open it yourself.</b> Closing RevitAgent, restarting the computer or an AI program that starts RevitAgent does not open it.</p>
 </div>
 <p>To go on later, press <b class="btn">Open gate</b>, then close the AI program and open it again so that it reconnects.</p>
   <p>To take back only one Revit that you let the AI act in, press <b class="btn">Take back</b> on that Revit. The valve on the line to it turns solid: the AI can only read.</p>
@@ -365,7 +424,7 @@
   <p>Keep to this order, because removing RevitAgent does not remove the Bridge from Revit.</p>
   <ol>
     <li>Close Revit. In RevitAgent, go to the page <b class="ui">Settings</b>, section <b class="ui">Revit and Bridge</b>, and press <b class="btn">Remove Bridge</b> for each Revit version. A version you took off with <b class="btn">Remove from list</b> still has the Bridge: add it again with <b class="btn">Add a Revit version</b> first.</li>
-    <li>Open the run folder (page <b class="ui">Settings</b>, section <b class="ui">Folders</b>) and copy what you want to keep to another place.</li>
+    <li>Open the data folder (page <b class="ui">Settings</b>, section <b class="ui">Folders</b>) and copy what you want to keep to another place.</li>
     <li>Remove the connection in your AI program. For Claude Code or Antigravity, run its command in a terminal:
       <ul class="say">
         <li><span>Claude Code</span><code>claude mcp remove revitagent</code></li>
@@ -373,7 +432,7 @@
       </ul>
       For Cursor, open the file <code>%USERPROFILE%\.cursor\mcp.json</code> and delete the entry <code>revitagent</code>. For another program, delete that entry in its own MCP configuration file.</li>
     <li>Close the AI program and RevitAgent. In the Windows settings, open the list of apps, choose RevitAgent and uninstall it.</li>
-    <li>Delete the remaining data: press the Windows key and R, type <code>%LOCALAPPDATA%</code>, press Enter, then delete the folder <b>RevitAgent</b>. In the same place, in the folder <b>velopack</b>, delete the file <b>velopack_RevitAgentApp.log</b>. If you chose another run folder, delete that folder too.</li>
+    <li>Delete the remaining data: press the Windows key and R, type <code>%LOCALAPPDATA%</code>, press Enter, then delete the folder <b>RevitAgent</b>. In the same place, in the folder <b>velopack</b>, delete the file <b>velopack_RevitAgentApp.log</b>. If you chose a data folder elsewhere, delete its subfolders <b>runs</b>, <b>scenarios</b> and <b>captures</b>; keep other files in it that are not from RevitAgent. If you once chose a separate run folder or scenario folder elsewhere, delete those folders too.</li>
   </ol>
 <p>Did you remove RevitAgent before the Bridge? Close Revit, press the Windows key and R, type <code>%APPDATA%\Autodesk\Revit\Addins</code>, press Enter, and delete the file <b>RevitAgent.Bridge.addin</b> in the folder of each Revit version.</p>
 </section>

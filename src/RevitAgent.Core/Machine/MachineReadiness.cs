@@ -228,6 +228,9 @@ public sealed class MachineReadiness
         };
     }
 
+    /// <summary>A Remote Desktop window that was closed leaves the session without a screen: it looks locked, but nobody locked it.</summary>
+    internal static bool IsSessionDisconnected() => ProbeRdpNative().State == MachineNative.WTSDisconnected;
+
     private static (bool IsRemote, int State, int Protocol) ProbeRdpNative()
     {
         bool isRemote = MachineNative.GetSystemMetrics(MachineNative.SM_REMOTESESSION) != 0;

@@ -86,7 +86,9 @@ public class UiSafetyClassificationTests
         Assert.Equal("PERMISSION_DENIED", ex.Code);
         Assert.Contains("could not be read", ex.Message);
 
-        Check("Purge", new[] { "Note" }, new[] { "OK", "Cancel" }, true, ReadOnly(null, multiLine: true));
+        // Next to a tree it would be refused with "delete" in it, so also when nobody knows what is in it. In a window to fill in it is data.
+        Assert.Throws<GatewayException>(() => Check("Purge", new[] { "Note" }, new[] { "OK", "Cancel" }, true, ReadOnly(null, multiLine: true)));
+        Check("Purge", new[] { "Note" }, new[] { "OK", "Cancel" }, true, ReadOnly(null, multiLine: true), Editable("Block 11"));
     }
 
     /// <summary>
@@ -108,6 +110,8 @@ public class UiSafetyClassificationTests
         Assert.Contains("'delete'", Refusal(missed.With(["Warning"], [ReadOnly(Message, multiLine: true)])));
         Assert.Contains("'delete'", Refusal(DialogContent.Unread.With([Message], [])));
         Assert.Null(Refusal(DialogContent.Unread.With(["The walls overlap."], [])));
+        Assert.Contains("could not be read", Refusal(DialogContent.Unread.With(["The walls overlap."], [], wholeDialog: false))); // the rest of it is drawn by WPF
+        Assert.Contains("'delete'", Refusal(new DialogContent([Message], ["OK", "Cancel"], false, [], Complete: false))); // trying again would not help
     }
 
     private const long Multiline = 0x0004;
@@ -115,26 +119,25 @@ public class UiSafetyClassificationTests
     private const long TabStop = 0x00010000;
 
     [Theory]
-    [InlineData(false, true, 0L, null, true)] // the value pattern first
-    [InlineData(true, false, EsReadOnly, true, false)]
-    [InlineData(false, null, EsReadOnly, null, true)] // then the style of a native edit
-    [InlineData(true, null, Multiline | TabStop, true, false)]
-    [InlineData(true, false, Multiline, null, true)] // Revit's warnings: not marked read-only, but the TAB key does not go there
-    [InlineData(false, false, Multiline, false, true)]
-    [InlineData(true, false, Multiline | TabStop, null, false)] // Revit's window for a multi-line parameter
-    [InlineData(false, false, 0L, null, false)] // the cell of a grid that is being edited has no tab stop either
-    [InlineData(false, null, null, true, true)] // then the text pattern
-    [InlineData(true, null, null, false, false)]
-    [InlineData(true, null, null, null, true)] // nothing tells
-    [InlineData(false, null, null, null, false)]
-    public void TextBox_IsReadOnly_AsTheFirstSourceSaysThatKnows(bool document, bool? valuePattern, long? style, bool? textPattern, bool expected) =>
-        Assert.Equal(expected, DialogTextBox.IsReadOnly(document, valuePattern, style, textPattern));
+    [InlineData(true, 0L, null, true)] // the value pattern first
+    [InlineData(false, EsReadOnly, true, false)]
+    [InlineData(null, EsReadOnly, null, true)] // then the style of a native edit
+    [InlineData(null, Multiline | TabStop, true, false)]
+    [InlineData(false, Multiline, null, true)] // Revit's warnings: not marked read-only, but the TAB key does not go there
+    [InlineData(false, Multiline, false, true)]
+    [InlineData(false, Multiline | TabStop, null, false)] // Revit's window for a multi-line parameter
+    [InlineData(false, 0L, null, false)] // the cell of a grid that is being edited has no tab stop either
+    [InlineData(null, null, true, true)] // then the text pattern
+    [InlineData(null, null, false, false)]
+    [InlineData(null, null, null, true)] // nothing tells: its text is checked
+    public void TextBox_IsReadOnly_AsTheFirstSourceSaysThatKnows(bool? valuePattern, long? style, bool? textPattern, bool expected) =>
+        Assert.Equal(expected, DialogTextBox.IsReadOnly(valuePattern, style, textPattern));
 
     [Theory]
     [InlineData(null)]
     [InlineData(false)]
     public void TextBox_ThatNeverGetsTheKeyboard_IsNoInput(bool? valuePattern) =>
-        Assert.True(DialogTextBox.IsReadOnly(document: false, valuePattern, editStyle: null, textPattern: false, focusable: false));
+        Assert.True(DialogTextBox.IsReadOnly(valuePattern, editStyle: null, textPattern: false, focusable: false));
 
     // ---------------------------------------------------------------- real text boxes
 
@@ -153,14 +156,8 @@ public class UiSafetyClassificationTests
     [InlineData("Win32 edit of Revit's warnings")] // not marked read-only, no tab stop
     public async Task RealTextBox_IsAMessageWhenReadOnly_AndInputWhenNot(string kind)
     {
-        // revit_handle_dialog reads the same window in another way and must come to the same answer.
-        var (refusal, answer) = await AskBoth(parent => TextBox(kind, readOnly: true, parent));
-        Assert.Contains("'delete'", refusal);
-        Assert.Equal("delete", answer.ForbiddenTerm);
-
-        (refusal, answer) = await AskBoth(parent => TextBox(kind, readOnly: false, parent));
-        Assert.Null(refusal);
-        Assert.False(answer.IsForbidden, answer.Reason);
+        await BothFind("delete", parent => TextBox(kind, readOnly: true, parent));
+        await BothFind(null, parent => TextBox(kind, readOnly: false, parent));
     }
 
     private static object TextBox(string kind, bool readOnly, IntPtr parent)
@@ -190,35 +187,25 @@ public class UiSafetyClassificationTests
 
     /// <summary>The log of an add-in in a window to fill in is data, for revit_handle_dialog too.</summary>
     [Fact]
-    public async Task ReadOnlyBox_NextToAnInput_DoesNotLockTheWindow()
-    {
-        var (refusal, answer) = await AskBoth(_ =>
+    public async Task ReadOnlyBox_NextToAnInput_DoesNotLockTheWindow() =>
+        await BothFind(null, _ =>
         {
             var form = new StackPanel();
             form.Children.Add(new TextBox { IsReadOnly = true, Text = Message });
             form.Children.Add(new TextBox { Text = "Block 11" });
             return form;
         });
-        Assert.Null(refusal);
-        Assert.False(answer.IsForbidden, answer.Reason);
-    }
 
     [Theory]
     [InlineData(1, "Everything is fine.", null)] // the second try reads it
-    [InlineData(1, Message, "'delete'")]
-    [InlineData(2, "Everything is fine.", "could not be read")]
-    public async Task MessageThatFailsToRead_GetsOneMoreTry(int failures, string text, string? refusal)
-    {
-        var message = await RefusalOf(_ => new FailingTextBox(failures, text));
-        if (refusal is null)
-        {
-            Assert.Null(message);
-        }
-        else
-        {
-            Assert.Contains(refusal, message);
-        }
-    }
+    [InlineData(1, Message, "delete")]
+    [InlineData(3, "Everything is fine.", null)] // the second look at the dialog reads it
+    [InlineData(3, Message, "delete")]
+    public async Task MessageThatFailsToRead_GetsMoreTries(int failures, string text, string? term) =>
+        await BothFind(term, _ => new FailingTextBox(failures, text));
+
+    [Fact]
+    public async Task MessageThatNeverReads_IsRefused() => await BothMissAText(_ => new FailingTextBox(1000, "Everything is fine."));
 
     /// <summary>A read-only text box that throws the first times somebody asks for its text.</summary>
     private sealed class FailingTextBox(int failures, string text) : TextBox
@@ -239,6 +226,131 @@ public class UiSafetyClassificationTests
         }
     }
 
+    /// <summary>A text box of WPF that does not say whether somebody types there or reads there. Taken for input, it made the warning a form.</summary>
+    [Theory]
+    [InlineData(Silence.Keyboard, "delete")] // the rest of it answers, so its text is checked
+    [InlineData(Silence.Enabled, "delete")]
+    [InlineData(Silence.Patterns, null)]
+    [InlineData(Silence.Text, null)]
+    public async Task TextBoxThatDoesNotSayWhatItIs_IsNoInput(Silence silence, string? term)
+    {
+        // Each time only the silent part could tell: that the box never gets the keyboard, or that it is marked read-only.
+        object Box(IntPtr parent) => new MuteTextBox(silence) { Text = Message, IsReadOnly = term is null, Focusable = term is null };
+        await (term is null ? BothMissAText(Box) : BothFind(term, Box));
+    }
+
+    public enum Silence
+    {
+        Keyboard,
+        Enabled,
+        Patterns,
+        Text,
+    }
+
+    private sealed class MuteTextBox(Silence silence) : TextBox
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this, silence);
+
+        private sealed class Peer(TextBox owner, Silence silence) : TextBoxAutomationPeer(owner), ITextProvider
+        {
+            protected override bool IsKeyboardFocusableCore() => silence == Silence.Keyboard ? throw new InvalidOperationException("busy") : base.IsKeyboardFocusableCore();
+
+            protected override bool IsEnabledCore() => silence == Silence.Enabled ? throw new InvalidOperationException("busy") : base.IsEnabledCore();
+
+            public ITextRangeProvider DocumentRange => throw new InvalidOperationException("busy");
+
+            public System.Windows.Automation.SupportedTextSelection SupportedTextSelection => System.Windows.Automation.SupportedTextSelection.None;
+
+            public ITextRangeProvider[] GetSelection() => throw new InvalidOperationException("busy");
+
+            public ITextRangeProvider[] GetVisibleRanges() => throw new InvalidOperationException("busy");
+
+            public ITextRangeProvider RangeFromChild(IRawElementProviderSimple childElement) => throw new InvalidOperationException("busy");
+
+            public ITextRangeProvider RangeFromPoint(Point screenLocation) => throw new InvalidOperationException("busy");
+
+            public override object? GetPattern(PatternInterface pattern) => silence switch
+            {
+                Silence.Patterns => throw new InvalidOperationException("busy"),
+                Silence.Text => pattern == PatternInterface.Text ? this : null,
+                _ => base.GetPattern(pattern),
+            };
+        }
+    }
+
+    /// <summary>A dialog that is just built or torn down: "nothing forbidden in it" says nothing.</summary>
+    [Fact]
+    public async Task DialogWithNothingInIt_IsRefused() => await BothMissAText(_ => null);
+
+    /// <summary>revit_handle_dialog reads the first 120 elements: what stands after them can be the message.</summary>
+    [Fact]
+    public async Task DialogWithMoreElementsThanAreRead_IsNotAnswered()
+    {
+        var (_, answer) = await AskBoth(_ =>
+        {
+            var many = new StackPanel();
+            for (var i = 0; i < 130; i++)
+            {
+                many.Children.Add(new TextBlock { Text = "Wall " + i });
+            }
+
+            many.Children.Add(new TextBlock { Text = Message });
+            return many;
+        });
+        Assert.True(answer.IsForbidden);
+    }
+
+    /// <summary>The label is there, but its text does not come back. One that is only slow is read by UI Automation, which waits longer.</summary>
+    [Theory]
+    [InlineData(false, "could not be read")]
+    [InlineData(true, null)]
+    public async Task LabelThatDoesNotAnswerInTime_RefusesTheDialog_UnlessUiAutomationReadIt(bool answers, string? expected)
+    {
+        var refusal = await RefusalOf(parent => new BusyLabel(Label("The walls overlap.", parent), () => Thread.Sleep(600), answers));
+        if (expected is null)
+        {
+            Assert.Null(refusal);
+        }
+        else
+        {
+            Assert.Contains(expected, refusal);
+        }
+    }
+
+    [Fact]
+    public async Task DialogWhoseControlsChangeWhileItIsRead_IsRefused() =>
+        Assert.Contains("could not be read", await RefusalOf(parent => new BusyLabel(Label("The walls overlap.", parent), () => Label(string.Empty, parent), answers: true)));
+
+    private static IntPtr Label(string text, IntPtr parent) =>
+        CreateWindowEx(0, "STATIC", text, 0x50000000, 0, 0, 300, 40, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+
+    /// <summary>A native control in which something happens each time somebody asks for its text.</summary>
+    internal sealed class BusyLabel : Forms.NativeWindow
+    {
+        private readonly Action _asked;
+        private readonly bool _answers;
+
+        public BusyLabel(IntPtr hwnd, Action asked, bool answers)
+        {
+            (_asked, _answers) = (asked, answers);
+            AssignHandle(hwnd);
+        }
+
+        protected override void WndProc(ref Forms.Message m)
+        {
+            const int getText = 0x000D, getTextLength = 0x000E;
+            if (m.Msg == getText)
+            {
+                _asked();
+            }
+
+            if (_answers || m.Msg is not (getText or getTextLength))
+            {
+                base.WndProc(ref m);
+            }
+        }
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
 
@@ -246,11 +358,56 @@ public class UiSafetyClassificationTests
     private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     /// <summary>
+    /// The guard of the ui_* tools and that of revit_handle_dialog, which reads in another way, both refuse the warning for this term, or both let it
+    /// through (null). On a busy PC a dialog is not always read within the time limit: that is a refusal too, and the caller asks again. So does this,
+    /// each time with a new dialog. But a warning that gets through once is a fault, however busy the PC is.
+    /// </summary>
+    private static async Task BothFind(string? term, Func<IntPtr, object?> textBox)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            var (refusal, answer) = await AskBoth(textBox);
+            if (term is not null)
+            {
+                Assert.NotNull(refusal);
+                Assert.True(answer.IsForbidden);
+            }
+
+            if (tries < 3 && (refusal?.Contains(NotRead) == true || answer.ForbiddenTerm == "incomplete read"))
+            {
+                continue;
+            }
+
+            if (term is null)
+            {
+                Assert.Null(refusal);
+            }
+            else
+            {
+                Assert.Contains($"'{term}'", refusal);
+            }
+
+            Assert.Equal(term, answer.ForbiddenTerm);
+            return;
+        }
+    }
+
+    private static async Task BothMissAText(Func<IntPtr, object?> textBox)
+    {
+        var (refusal, answer) = await AskBoth(textBox);
+        Assert.Contains(NotRead, refusal);
+        Assert.True(answer.IsForbidden);
+    }
+
+    private const string NotRead = "could not be read";
+
+    /// <summary>
     /// Why input into a warning with this text box is refused, or null. The dialog is far outside the screen and is shown without the focus.
     /// </summary>
-    private static async Task<string?> RefusalOf(Func<IntPtr, object> textBox) => (await AskBoth(textBox)).Refusal;
+    private static async Task<string?> RefusalOf(Func<IntPtr, object?> textBox) => (await AskBoth(textBox)).Refusal;
 
-    private static async Task<(string? Refusal, DialogSafetyVerdict Answer)> AskBoth(Func<IntPtr, object> textBox)
+    /// <param name="textBox">Gives an element of WPF, a control of WinForms, or anything else for a native control it made itself; null: the dialog stays empty.</param>
+    private static async Task<(string? Refusal, DialogSafetyVerdict Answer)> AskBoth(Func<IntPtr, object?> textBox)
     {
         const string title = "Autodesk Revit 2024";
         const int showNoActivate = 8;
@@ -266,6 +423,7 @@ public class UiSafetyClassificationTests
                 ExtendedWindowStyle = 0x08000080, // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
             });
             var box = textBox(dialog.Handle);
+            var controls = new List<Forms.Control>();
             if (box is UIElement element)
             {
                 var panel = new StackPanel();
@@ -276,9 +434,9 @@ public class UiSafetyClassificationTests
 
                 dialog.RootVisual = panel;
             }
-            else
+            else if (box is not null)
             {
-                var controls = new List<Forms.Control> { new Forms.Label { Text = "Warning" }, new Forms.Button { Text = "OK" }, new Forms.Button { Text = "Cancel" } };
+                controls.AddRange([new Forms.Label { Text = "Warning" }, new Forms.Button { Text = "OK" }, new Forms.Button { Text = "Cancel" }]);
                 if (box is Forms.Control control)
                 {
                     controls.Add(control);
@@ -291,6 +449,11 @@ public class UiSafetyClassificationTests
             var window = UiFixTests.Win(dialog.Handle, title, cls: "#32770");
             refusal = await UiFixTests.InAction(op => Record.Exception(() => UiSafety.EnsureActionAllowed(op, window)));
             answer = await Task.Run(() => RevitReadiness.VerdictOf(title, DialogInspector.Inspect(Win32Windows.Describe(dialog.Handle)!, TimeSpan.FromSeconds(5))));
+
+            // Nothing else holds the controls, and WinForms destroys the window of a collected one: in a full Release run on 2026-12-27 the
+            // dialog was empty before it was read, and nothing was left to refuse.
+            controls.ForEach(c => c.Dispose());
+            GC.KeepAlive(box);
         });
         return (refusal?.Message, answer!);
     }

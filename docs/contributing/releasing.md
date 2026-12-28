@@ -44,7 +44,7 @@ Only a packaged RevitAgent (Setup) updates itself. A build folder does not.
 - **Check.** The dashboard looks at start and once a day, half an hour later when that failed, and downloads what it finds. It is always the full package, about 82 MB.
 - **Apply.** The download is installed when the dashboard closes, or at once with *Install and reopen*. It waits for a later close or start while another RevitAgent from the same folder is at work (a second dashboard, or a Shim that runs the gateway itself). A start by the Shim does not install it.
 - **Never older.** A program is not taken back to an older version. After *Pre versions* is switched off, it keeps its version until the Stable one is newer. A download that is no longer offered is deleted.
-- **Rescue.** If a start died before its first look for a newer release was over (the file `starting` is still in the data folder), the next start looks for one before anything else, and installs it. A running Pre version also looks in the Pre feed. A start by the Shim skips this.
+- **Rescue.** If a start died before its first look for a newer release was over (the file `starting` is still in the home folder), the next start looks for one before anything else, and installs it. A running Pre version also looks in the Pre feed. A start by the Shim skips this.
 - **Bridge renewal.** At its start, the dashboard replaces the Bridges that were installed from its own app folder and differ from the build that lies there now. A Revit without a Bridge stays without one. Revit loads the new Bridge at its next start.
 
 ## 3. A bad release
@@ -80,7 +80,7 @@ You need what [package-release.ps1](../../scripts/package-release.ps1) lists: th
 2. Unzip `RevitAgentApp-win-Portable.zip` from there into an empty folder. That copy updates itself like an installed one and leaves the Start menu and an installed RevitAgent alone, with one exception: its update makes the entry in Windows' list of apps point to that copy. If this computer has RevitAgent installed, run its Setup again (*Repair*) afterwards. The workflow does not publish the ZIP.
 3. Package a higher version into the same folder. For the Stable feed use `C:\feed\latest\download`.
 4. Serve `C:\feed` with any static web server.
-5. In one PowerShell window, set `$env:REVITAGENT_UPDATE_FEED` (the address of that server) and `$env:REVITAGENT_HOME` (an empty data folder), then start `current\RevitAgent.Host.exe` from the unzipped copy. It runs beside your usual dashboard, with settings and a pipe of its own.
+5. In one PowerShell window, set `$env:REVITAGENT_UPDATE_FEED` (the address of that server) and `$env:REVITAGENT_HOME` (an empty home folder), then start `current\RevitAgent.Host.exe` from the unzipped copy. It runs beside your usual dashboard, with settings and a pipe of its own.
 
 Do not install the Bridge from that copy: the Revit add-in folder is shared.
 

@@ -74,7 +74,7 @@ public sealed class UiSnapshotTool : UiToolBase
 
     public override string Description =>
         "UI Automation tree of a window as text, one element per line with a ref (e12) for actions. " +
-        "Big window: snapshot a subtree (ref/selector), e.g. the Revit ribbon. The header lists other windows of the process (dialogs). " +
+        "Revit's main window: ribbon tabs and active panel first; docked panes are only named, read one by its ref. The header lists other windows of the process (dialogs). " +
         "The Revit canvas has no tree: use ui_screenshot and ui_click x/y. Read-only.";
 
     public override ToolPermission Permission => ToolPermission.Read;
@@ -112,6 +112,8 @@ public sealed class UiSnapshotTool : UiToolBase
                 Bounds = bounds,
                 IncludeOffscreen = offscreen,
                 Raw = raw,
+                RibbonFirst = t.IsWindow && op.Service.IsRevitMain(t.Window),
+                ReadInside = op.Service.ReadInside(op, t, interactive, offscreen, raw),
                 OriginX = t.Window.Left,
                 OriginY = t.Window.Top,
                 Budget = TimeSpan.FromSeconds(30),
@@ -142,11 +144,21 @@ public sealed class UiSnapshotTool : UiToolBase
                 sb.AppendLine(line);
             }
 
+            if (snap.LeftOut.Count > 0)
+            {
+                sb.AppendLine("# NOT READ, because they can be huge (ui_snapshot with the ref reads one): " + string.Join("; ", snap.LeftOut));
+            }
+
             if (snap.Truncated)
             {
                 sb.AppendLine(snap.TimedOut
-                    ? $"# TRUNCATED after {options.Budget.TotalSeconds:0}s — snapshot a subtree (ref/selector) or a smaller window"
+                    ? $"# TRUNCATED after {snap.ElapsedMs / 1000}s — {(snap.Ribbon is { Complete: true } ? "the ribbon is complete, the rest is not; " : string.Empty)}snapshot a subtree (ref/selector) or a smaller window"
                     : $"# TRUNCATED at {snap.RefNodes.Count} nodes — use interactive_only, snapshot a subtree ref, or raise max_nodes");
+            }
+
+            if (snap.NotAnswered > 0)
+            {
+                sb.AppendLine($"# NOT THE WHOLE WINDOW: {snap.NotAnswered} element(s) did not say what is in them");
             }
 
             if (snap.LabelsSkipped > 0)
@@ -161,10 +173,14 @@ public sealed class UiSnapshotTool : UiToolBase
                 ["refs"] = snap.RefNodes.Count,
                 ["visited"] = snap.Visited,
                 ["truncated"] = snap.Truncated,
+                ["ribbon"] = snap.Ribbon is not { } ribbon ? null : ribbon.Tabs == 0 ? "not found" : new { tabs = ribbon.Tabs, active = ribbon.Active },
+                ["left_out"] = snap.LeftOut.Count > 0 ? snap.LeftOut : null,
                 ["depth_limited"] = snap.DepthLimited ? true : null,
+                ["not_answered"] = snap.NotAnswered > 0 ? snap.NotAnswered : null,
                 ["elapsed_ms"] = snap.ElapsedMs,
                 ["perf"] = new
                 {
+                    source = snap.Inside ? "bridge" : "ui_automation",
                     round_trips = snap.RoundTrips,
                     ms_per_round_trip = snap.RoundTrips > 0 ? Math.Round((double)snap.ElapsedMs / snap.RoundTrips, 1) : 0,
                     label_lookups = snap.LabelLookups,
@@ -352,9 +368,9 @@ public sealed class UiScreenshotTool : UiToolBase
     public override string Name => "ui_screenshot";
 
     public override string Description =>
-        "PNG of a window or element (ref/selector), scaled to max_width: {path, scale, method, captured_window}. " +
-        "method: print_window (works covered); revit_api (black Revit canvas: Bridge-rendered active model view, no UI); " +
-        "screen (that window's rectangle only, if uncovered and the session renders). Else TARGET_NOT_READY. ui_click x/y = pixel / scale.";
+        "PNG of a window or element (ref/selector), scaled to max_width; for the model use view_export_image. " +
+        "method: print_window (works covered), revit_api (black canvas: the active view without UI) or " +
+        "screen (uncovered window only). ui_click x/y = pixel / scale.";
 
     public override ToolPermission Permission => ToolPermission.Read;
 
@@ -365,8 +381,8 @@ public sealed class UiScreenshotTool : UiToolBase
 
     protected override Schema BuildSchema() => ElementArgs(Targeting(Schema.Object()), "an element to crop to")
         .String("save_path", "PNG path in captures or runs.")
-        .Integer("max_width", "Max image width.", defaultValue: 1600, minimum: 100, maximum: 4000)
-        .Boolean("include_image", "Return the image (false: only save).", defaultValue: true);
+        .Raw("max_width", new System.Text.Json.Nodes.JsonObject { ["type"] = "integer", ["default"] = 1600, ["minimum"] = 100, ["maximum"] = 4000 })
+        .Boolean("include_image", "false: only save.", defaultValue: true);
 
     private sealed record Outcome(Dictionary<string, object?>? Info, byte[]? Png, int PendingPid, string? PendingTitle);
 

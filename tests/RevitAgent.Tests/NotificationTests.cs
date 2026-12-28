@@ -80,13 +80,13 @@ namespace RevitAgent.Tests
         {
             // Arrange
             using var service = new NotificationService();
+            var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.ToastDismissed += _ => dismissed.TrySetResult();
 
             // Act: Show with 1 second duration
-            var item = service.ShowInfo("Auto Disappearing", "Will close soon", durationSeconds: 1);
+            service.ShowInfo("Auto Disappearing", "Will close soon", durationSeconds: 1);
             Assert.Single(service.ActiveToasts);
-
-            // Wait 1.3 seconds
-            await Task.Delay(1300);
+            await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(30)); // a busy machine is late
 
             // Assert: Toast auto-dismissed from active stack, but remains in history
             Assert.Empty(service.ActiveToasts);

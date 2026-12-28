@@ -394,6 +394,8 @@ public sealed class UiScriptRunner
             MaxNodes = s.MaxNodes ?? 400,
             IncludeOffscreen = s.Flag("include_offscreen"),
             Raw = s.Flag("raw"),
+            RibbonFirst = t.IsWindow && _ui.IsRevitMain(t.Window),
+            ReadInside = _ui.ReadInside(_op, t, !s.Has("interactive_only") || s.Flag("interactive_only"), s.Flag("include_offscreen"), s.Flag("raw")),
             Budget = TimeSpan.FromSeconds(30),
         }, _ => { names.Add(_ui.Refs.NextRef()); return names[^1]; }, _op.Token);
         var set = _ui.Refs.Replace(_op.Session, t.Window);
@@ -580,7 +582,7 @@ public sealed class UiScriptRunner
             w = _ui.ResolveWindow(_op, s.Spec(this));
         }
 
-        UiSafety.EnsureActionAllowed(_op, w);
+        UiSafety.EnsureActionAllowed(_op, w, new UiInput { On = t is null ? null : UiInput.Of(t.Node).On, Keys = strokes });
         UiActions.EnsureAltF4Safe(_op, strokes, w);
         InputSender.EnsureForeground(w.Handle, _pid, "keys", _op.Token);
         UiActions.EnsureForegroundIsTarget(_op, w, "keys");
@@ -833,13 +835,13 @@ public sealed class UiScriptRunner
                         }
 
                         var node = _op.Core.ReadLive(hit);
-                        var res = UiActions.Click(_op, new UiTarget { Window = w, Element = hit, Node = node }, "left", false, r.Mouse);
+                        var res = UiActions.Click(_op, new UiTarget { Window = _ui.WindowOf(_op, hit, w), Element = hit, Node = node }, "left", false, r.Mouse);
                         msg = $"{res["action"]} {node.Describe()}";
                     }
                     else if (!string.IsNullOrEmpty(r.Keys))
                     {
                         var strokes = InputSender.ParseSendKeys(r.Keys);
-                        UiSafety.EnsureActionAllowed(_op, w); // same checks as the click branch (process, forbidden, unrecognised language)
+                        UiSafety.EnsureActionAllowed(_op, w, new UiInput { Keys = strokes }); // same checks as the click branch (process, forbidden, unrecognised language)
                         UiActions.EnsureAltF4Safe(_op, strokes, w);
                         InputSender.EnsureForeground(w.Handle, _pid, "a dialog rule", _op.Token);
                         UiActions.EnsureAltF4Safe(_op, strokes, w, afterActivation: true);
@@ -960,7 +962,15 @@ public sealed class UiScriptRunner
         {
             var h = CurrentHwnd();
             var w = TopLevelWindows.Describe(new IntPtr(h));
-            var snap = TreeSnapshot.Take(_op.Core, _op.Core.FromHandle(h), new SnapshotOptions { InteractiveOnly = true, MaxNodes = 300, MaxDepth = 25, Budget = TimeSpan.FromSeconds(15) }, _ => _ui.Refs.NextRef(), _op.Token);
+            var snap = TreeSnapshot.Take(_op.Core, _op.Core.FromHandle(h), new SnapshotOptions
+            {
+                InteractiveOnly = true,
+                MaxNodes = 300,
+                MaxDepth = 25,
+                RibbonFirst = w is not null && _ui.IsRevitMain(w),
+                ReadInside = w is not null && _ui.IsRevitMain(w) ? _ui.ReadInside(_op, w, everything: false, includeOffscreen: false) : null,
+                Budget = TimeSpan.FromSeconds(15),
+            }, _ => _ui.Refs.NextRef(), _op.Token);
             var sb = new StringBuilder();
             sb.AppendLine($"# window: {UiText.Hex(h)} \"{w?.Title}\" pid={_pid}");
             foreach (var o in TopLevelWindows.List(_pid).Where(o => o.Hwnd != h))

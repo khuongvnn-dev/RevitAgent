@@ -4,6 +4,8 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RevitAgent.Contracts.Bridge;
+using RevitAgent.Contracts.Bridge.Checks;
+using RevitAgent.Contracts.Bridge.Mep;
 using RevitAgent.Contracts.Protocol;
 using RevitAgent.Core.Composition;
 using RevitAgent.Core.Install;
@@ -48,7 +50,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
     public JsonElement InputSchema { get; }
 
-    public TimeSpan Timeout => TimeSpan.FromSeconds(_definition.TimeoutSeconds);
+    /// <summary>With the time that the Bridge may wait for Revit's own calculation before the tool begins.</summary>
+    public TimeSpan Timeout => TimeSpan.FromSeconds(_definition.TimeoutSeconds + QuietRules.ExtraSeconds(Name));
 
     /// <summary>How often <see cref="BridgeToolDefinition.WatchDialogs"/> looks for rule-matched dialogs (tests shorten it).</summary>
     internal TimeSpan DialogWatchInterval { get; init; } = TimeSpan.FromSeconds(1.5);
@@ -60,6 +63,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     {
         var pid = call.RequireInt("pid");
         var args = BridgeToolCatalog.ForwardedArgs(call.Arguments);
+        var stillAllowed = StillAllowed(pid, () => NeedsCopy(args), () => args[CheckVocabulary.OnCopy] is not null);
         if (_definition.Prepare is not null)
         {
             args = _definition.Prepare(call, args, _services);
@@ -67,13 +71,14 @@ internal sealed class BridgeForwardingTool : IGatewayTool
 
         var handled = new List<HandledDialog>();
         WindowInfo? inTheWay = null;
+        var sent = false; // the call itself, not the question before it which document it is
         using var callCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var watcher = _readiness is not null ? WatchDialogsAsync(pid, handled, GiveBack, watchCts.Token) : Task.CompletedTask;
         JsonElement result;
         try
         {
-            result = await CallBridgeAsync(pid, args, callCts.Token).ConfigureAwait(false);
+            result = await CallBridgeAsync(pid, args, () => { stillAllowed(); sent = true; }, callCts.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is GatewayException or OperationCanceledException)
         {
@@ -81,6 +86,16 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             await watcher.ConfigureAwait(false);
             if (inTheWay is not null && !cancellationToken.IsCancellationRequested)
             {
+                if (!sent || (ex is GatewayException back && DidNotStart(back)))
+                {
+                    // The window need not be what Revit waits for: the Bridge leaves one alone that does not lock Revit, and Revit can be calculating.
+                    throw new GatewayException(
+                        GatewayErrorCodes.ModalBlocked,
+                        $"'{Name}' waited in Revit pid {pid} while the window '{inTheWay.Label}' was open, and was taken back: it did NOT run. Call it again. If the same happens, " +
+                        "the window has to be closed first: by the user in Revit, or by you with revit_handle_dialog where that is allowed (revit_list_dialogs shows text and buttons).",
+                        new { started = false, hwnd = inTheWay.HwndHex, dialog = inTheWay.Label, handled_dialogs = handled.ToArray() });
+                }
+
                 throw new GatewayException(
                     GatewayErrorCodes.ModalBlocked,
                     $"Revit pid {pid} shows the dialog '{inTheWay.Label}' and waits for an answer, so '{Name}' has not finished. It goes on by itself once somebody answers: " +
@@ -118,7 +133,8 @@ internal sealed class BridgeForwardingTool : IGatewayTool
             result = JsonSerializer.SerializeToElement(obj);
         }
 
-        return ToolResult.Json(result);
+        var answer = ToolResult.Json(result);
+        return _definition.Picture?.Invoke(result) is { } png ? answer.AddImage(png) : answer;
 
         void GiveBack(WindowInfo dialog)
         {
@@ -131,16 +147,21 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// Sends the call. The Bridge gives it back when a dialog stands in its way; it has not run then. When that dialog goes away by itself
     /// (<see cref="IRevitReadiness.ClearsByItself"/>, a progress window), the call is sent again within the time of the tool.
     /// </summary>
-    private async Task<JsonElement> CallBridgeAsync(int pid, JsonObject args, CancellationToken cancellationToken)
+    private async Task<JsonElement> CallBridgeAsync(int pid, JsonObject args, Action stillAllowed, CancellationToken cancellationToken)
     {
         var clock = Stopwatch.StartNew();
         while (true)
         {
             try
             {
-                if (_definition.SandboxDocument)
+                if (NeedsCopy(args))
                 {
+                    _services.Actions?.EnsureGrant(CopyRule.What, pid); // nobody has asked yet when the tool has the permission Read
                     args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
+                }
+                else if (_definition.TellCopy?.Invoke(args) == true)
+                {
+                    args = await TellCopyAsync(pid, args, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (_families is not null)
@@ -149,11 +170,11 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 }
 
                 var left = Timeout - clock.Elapsed;
-                return await _client.CallAsync(pid, Name, JsonSerializer.SerializeToElement(args), left > TimeToRepeat ? left : TimeToRepeat, cancellationToken).ConfigureAwait(false);
+                return await _client.CallAsync(pid, Name, JsonSerializer.SerializeToElement(args), left > TimeToRepeat ? left : TimeToRepeat, cancellationToken, stillAllowed).ConfigureAwait(false);
             }
             catch (GatewayException ex) when (_readiness is not null && WasGivenBackForADialog(ex))
             {
-                if (!await Task.Run(() => _readiness.ClearsByItself(pid), cancellationToken).ConfigureAwait(false))
+                if (!await Task.Run(() => _readiness.ClearsByItself(pid), CancellationToken.None).ConfigureAwait(false))
                 {
                     throw;
                 }
@@ -169,15 +190,69 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         }
     }
 
+    /// <summary>
+    /// The checks of the start of the call once more, for the moment it is sent: it may have waited for another call or a progress
+    /// window, and the owner may have lowered the limits, ended level Auto or taken "Let AI act" back meanwhile.
+    /// Whether the call ran is not known here: <see cref="BridgeClient"/> adds that.
+    /// </summary>
+    /// <param name="needsCopy">The call starts a transaction, whatever permission its tool has.</param>
+    /// <param name="mayUseCopy">The Bridge was told that it may start one (<see cref="BridgeToolDefinition.TellCopy"/>).</param>
+    private Action StillAllowed(int pid, Func<bool> needsCopy, Func<bool> mayUseCopy)
+    {
+        var policy = _services.Policy;
+        var (level, copiesOnly) = (policy.Level, policy.CopiesOnly);
+        return () =>
+        {
+            policy.EnsureAllowed(this);
+            var told = mayUseCopy();
+            if (Permission < ToolPermission.Interact && !told && !needsCopy())
+            {
+                return;
+            }
+
+            if (!told)
+            {
+                _services.Actions?.EnsureGrant(CopyRule.What, pid);
+            }
+
+            if (Permission == ToolPermission.Interact)
+            {
+                _services.Input?.EnsureSaveGuard(pid, Name);
+            }
+
+            if ((policy.CopiesOnly && !copiesOnly) || (policy.Level == SafetyLevel.Safe && level != SafetyLevel.Safe) || (told && !MayAct(pid)))
+            {
+                throw GatewayException.Denied($"The owner took rights back while '{Name}' waited for Revit pid {pid}. Look at gateway_get_info, then decide whether to call it again.");
+            }
+        };
+    }
+
     /// <summary>A call is not sent again for less than this.</summary>
     private static readonly TimeSpan TimeToRepeat = TimeSpan.FromSeconds(8);
 
     private static bool WasGivenBackForADialog(GatewayException ex) =>
-        ex.Code == GatewayErrorCodes.ModalBlocked && ex.Details is JsonElement { ValueKind: JsonValueKind.Object } details &&
+        ex.Code == GatewayErrorCodes.ModalBlocked && DidNotStart(ex);
+
+    private static bool DidNotStart(GatewayException ex) =>
+        ex.Details is not null && JsonSerializer.SerializeToElement(ex.Details) is { ValueKind: JsonValueKind.Object } details &&
         details.TryGetProperty("started", out var started) && started.ValueKind == JsonValueKind.False;
 
+    private bool NeedsCopy(JsonObject args) => _definition.SandboxDocument || _definition.SandboxWhen?.Invoke(args) == true;
+
+    private bool MayAct(int pid) => _services.Actions?.MayAct(pid) != false;
+
+    /// <summary>What the calls that need a sandbox copy are called in an error, why they need one, and the way out.</summary>
+    private (string What, string Why, string WayOut) CopyRule => Name switch
+    {
+        BridgeToolNames.ViewExportImage => (Name + " with ids or points", "makes a temporary view", Contracts.Bridge.Look.LookWords.WayOut),
+        BridgeToolNames.DocExport => (Name + " to ifc", EditVocabulary.IfcNeeds, EditVocabulary.IfcWayOut),
+        BridgeToolNames.FamilyRead => ("family_search with read_models, or kind family out of an .rvt file", "opens a file", string.Empty),
+        _ => (Name, "changes the model", "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document."),
+    };
+
     /// <summary>
-    /// Model-changing tools work on sandbox copies only. The Bridge does not know the sandbox root, so the gateway asks it
+    /// Model-changing tools work on sandbox copies only, unless the owner allows originals (<see cref="GatewayPolicy.CopiesOnly"/>). A tool of
+    /// permission Read that starts a transaction gets no original at all: who may only read expects none, not even one that is rolled back. The Bridge does not know the sandbox root, so the gateway asks it
     /// (doc_info) which document the <c>document</c> argument resolves to and checks that file: the document's path, or for a
     /// copy detached from central (no path until saved) the sandbox file doc_open opened it from (<c>opened_from</c>).
     /// <c>document</c> is then pinned to that full path, which the Bridge matches exactly, so the call cannot land on
@@ -185,7 +260,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// </summary>
     private async Task<JsonObject> PinSandboxDocumentAsync(int pid, JsonObject args, CancellationToken cancellationToken)
     {
-        if (!_services.Policy.EnforceSandbox)
+        if (!_services.Policy.CopiesOnly && Permission >= ToolPermission.Interact)
         {
             return args;
         }
@@ -199,12 +274,13 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         var info = await _client.CallAsync(pid, BridgeToolNames.DocInfo, JsonSerializer.SerializeToElement(probe), DocumentProbeBudget, cancellationToken).ConfigureAwait(false);
         var title = Text(info, "title") ?? "(untitled)";
         var file = Text(info, "path") ?? Text(info, "opened_from");
+        var (what, why, wayOut) = CopyRule;
+        var rule = $"{what} {why} and works on sandbox copies only";
         if (file is null)
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} changes the model and works on sandbox copies only. '{title}' has no file path (never saved, or not opened by doc_open), so it cannot be verified as a sandbox copy. " +
-                "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.",
+                $"{rule}. '{title}' has no file path (never saved, or not opened by doc_open), so it cannot be verified as a sandbox copy. {wayOut}",
                 new { document = title });
         }
 
@@ -212,12 +288,45 @@ internal sealed class BridgeForwardingTool : IGatewayTool
         {
             throw new GatewayException(
                 GatewayErrorCodes.SandboxViolation,
-                $"{Name} changes the model and works on sandbox copies only: '{file}' is outside the gateway sandbox. " +
-                "Copy the model with sandbox_copy_model, open the copy with doc_open and pass it as document.",
+                $"{(Name == BridgeToolNames.CommandPost ? Name + " works on the active document, which must be a sandbox copy" : rule)}: '{file}' is outside the gateway sandbox. {wayOut}",
                 new { document = title, path = file });
         }
 
+        if (Name == BridgeToolNames.CommandPost)
+        {
+            _services.Models?.NoteCopy(pid);
+            return args; // a posted command has no document of its own: it works on the active one, which was just checked
+        }
+
         args["document"] = Path.GetFullPath(file);
+        return args;
+    }
+
+    /// <summary>
+    /// Adds <see cref="CheckVocabulary.OnCopy"/> when the Bridge may start a transaction: the document is a sandbox copy, in a Revit that the
+    /// gateway launched or that the owner has released. Else the call goes on without, and <see cref="CheckVocabulary.NoPlanBecause"/> says which of both is missing.
+    /// </summary>
+    private async Task<JsonObject> TellCopyAsync(int pid, JsonObject args, CancellationToken cancellationToken)
+    {
+        args.Remove(CheckVocabulary.OnCopy); // the limits may have changed since the first try
+        args.Remove(CheckVocabulary.NoPlanBecause);
+        if (!MayAct(pid))
+        {
+            args[CheckVocabulary.NoPlanBecause] = CheckVocabulary.NoGrant;
+            return args;
+        }
+
+        try
+        {
+            args = await PinSandboxDocumentAsync(pid, args, cancellationToken).ConfigureAwait(false);
+        }
+        catch (GatewayException ex) when (ex.Code == GatewayErrorCodes.SandboxViolation)
+        {
+            args[CheckVocabulary.NoPlanBecause] = CheckVocabulary.Original;
+            return args;
+        }
+
+        args[CheckVocabulary.OnCopy] = true;
         return args;
     }
 
@@ -262,7 +371,7 @@ internal sealed class BridgeForwardingTool : IGatewayTool
     /// While the Bridge call waits on Revit (e.g. a model opening), answers informational dialogs that match a rule — the
     /// same rules as the readiness gate — and, in a Revit this gateway launched, presses the safe-dismiss button (Close /
     /// Cancel / Later, <see cref="SafeDismissPolicy"/>) of a harmless dialog in the way. Forbidden dialogs are never touched.
-    /// At most two tries per dialog window. A tool without <see cref="BridgeToolDefinition.WatchDialogs"/> only gets Revit's save
+    /// At most two presses per dialog window. A tool without <see cref="BridgeToolDefinition.WatchDialogs"/> only gets Revit's save
     /// reminder out of its way, which a call before it left open.
     /// What stays open for <see cref="DialogPatience"/> needs a person (always so in a Revit that the owner opened): the call is given back,
     /// or the AI would wait for minutes without knowing why.
@@ -291,9 +400,13 @@ internal sealed class BridgeForwardingTool : IGatewayTool
                 var skip = attempts.Where(a => a.Value >= 2).Select(a => a.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var h in await Task.Run(() => _readiness!.AnswerRuledDialogs(pid, skip), ct).ConfigureAwait(false))
                 {
-                    attempts[h.Hwnd] = attempts.GetValueOrDefault(h.Hwnd) + 1;
+                    handled.RemoveAll(before => before.Hwnd == h.Hwnd && before.Method == HandledDialog.NotPressed);
                     handled.Add(h);
                     skip.Add(h.Hwnd); // a rule just answered it: not safe-dismissed in the same pass
+                    if (h.Method != HandledDialog.NotPressed) // on a busy PC a dialog is there before its buttons are: that look is no try
+                    {
+                        attempts[h.Hwnd] = attempts.GetValueOrDefault(h.Hwnd) + 1;
+                    }
                 }
 
                 foreach (var h in await Task.Run(() => _readiness!.SafeDismissDialogs(pid, Name, skip), ct).ConfigureAwait(false))
@@ -340,8 +453,10 @@ public sealed class BridgeModule : IGatewayModule
         services.TryAddSingleton<IRevitProcessProbe, SystemRevitProcessProbe>();
         services.TryAddSingleton(new BridgeClientOptions());
         services.TryAddSingleton<BridgeClient>();
+        services.TryAddSingleton(sp => new ActiveModelGuard(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<ActionGuard>(), sp.GetRequiredService<BridgeClient>()));
         services.TryAddSingleton<Sandbox.EvidenceService>();
-        services.TryAddSingleton(sp => new BridgeToolServices(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<Sandbox.EvidenceService>()));
+        services.TryAddSingleton(sp => new BridgeToolServices(sp.GetRequiredService<GatewayPolicy>(), sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<Sandbox.EvidenceService>(),
+            sp.GetRequiredService<InputTargetGuard>(), sp.GetRequiredService<ActionGuard>(), sp.GetRequiredService<ActiveModelGuard>()));
         services.TryAddSingleton(sp => BridgeInstallEnvironment.ForCurrentUser(sp.GetRequiredService<AgentPaths>(), sp.GetRequiredService<IRevitProcessProbe>()));
         services.TryAddSingleton<BridgeInstaller>();
 

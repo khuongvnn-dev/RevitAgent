@@ -27,7 +27,7 @@ AI agents read English most reliably, whatever the model.
    - Messages between agents, notes and status records are written in English.
    - Vietnamese strings stay in code only where they match Vietnamese UI text (dialog labels and buttons).
 3. **No project or company data in the repository.**
-   - Developer verification runs (the E2E tool, `scripts/acceptance.ps1`) write to the run store (`%REVITAGENT_HOME%\runs`, trigger `cli`), like every other run.
+   - Developer verification runs (the E2E tool, `scripts/acceptance.ps1`) write to the run store (`runs` in the data folder, trigger `cli`), like every other run.
    - `docs/evidence/` is git-ignored.
    - Internal working documents (old reports, specs, the v1 archive) live outside the repository.
    - Examples and tests use neutral names.

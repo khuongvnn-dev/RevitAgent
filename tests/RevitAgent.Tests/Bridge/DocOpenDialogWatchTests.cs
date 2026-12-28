@@ -44,6 +44,30 @@ public class DocOpenDialogWatchTests
         Assert.Contains(readiness.Skips, skip => skip.Contains("0xABC")); // after two tries the window is skipped
     }
 
+    /// <summary>Seen live on a busy PC: the dialog was there before its buttons were, two looks at it used up both tries, and nobody pressed it.</summary>
+    [Fact]
+    public async Task ADialogWithoutButtonsYet_IsLookedAtAgain_UntilItsButtonIsPressed()
+    {
+        var pressed = new HandledDialog { Hwnd = "0xABC", Title = "Unresolved References", Button = "Ignore and continue", By = "rule: unresolved-references", Method = "tdm_click_button", DialogClosed = true };
+        var notYet = pressed with { Method = HandledDialog.NotPressed, DialogClosed = false, Error = "no buttons readable" };
+        var readiness = new WatchOnlyReadiness(pressed) { NotYet = notYet, LooksWithoutButtons = 3 };
+        var pipe = BridgeClientProtocolTests.NewPipeName();
+        var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(8)); // five looks, 1.5 s apart
+            return "{\"id\":\"x\",\"ok\":true,\"result\":{\"opened\":true}}";
+        });
+
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, pipe, configure: s => s.AddSingleton<IRevitReadiness>(readiness));
+        var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync("doc_open", JsonSerializer.SerializeToElement(new { pid = Pid, path = Path.Combine(paths.RunsDir, "r1", "model.rvt") }), "t", CancellationToken.None);
+        await server;
+
+        Assert.False(r.IsError, (r.Content[0] as TextContent)?.Text);
+        var handled = r.Structured!.Value.GetProperty("handled_dialogs").EnumerateArray().ToList();
+        Assert.All(handled, h => Assert.True(h.GetProperty("dialog_closed").GetBoolean())); // the looks without a button are no news once it is pressed
+        Assert.NotEmpty(handled);
+    }
+
     [Theory]
     [InlineData("doc_info")]
     [InlineData("family_search")] // lists the families of a model that is open already
@@ -78,25 +102,24 @@ public class DocOpenDialogWatchTests
         var pipe = BridgeClientProtocolTests.NewPipeName();
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, pipe, configure: s => s.AddSingleton<IRevitReadiness>(readiness));
         var copy = Path.Combine(paths.RunsDir, "r1", "model.rvt");
-        string Answer(string json)
+        string Answer(byte[] header, string json)
         {
+            if (JsonDocument.Parse(json).RootElement.GetProperty("tool").GetString() != "doc_info")
+            {
+                return "{\"id\":\"x\",\"ok\":true,\"result\":{\"changed\":1}}";
+            }
+
             Thread.Sleep(TimeSpan.FromSeconds(2)); // the first call waits behind the open dialog
-            return "{\"id\":\"x\",\"ok\":true,\"result\":" + json + "}";
+            return "{\"id\":\"x\",\"ok\":true,\"result\":" + JsonSerializer.Serialize(new { title = "m", path = copy }) + "}";
         }
 
-        var server = Task.Run(async () =>
-        {
-            await BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) => Answer(JsonSerializer.Serialize(new { title = "m", path = copy })));
-            if (tool != "doc_info")
-            {
-                await BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) => "{\"id\":\"x\",\"ok\":true,\"result\":{\"changed\":1}}");
-            }
-        });
+        // All pipes are there before the call: on a busy PC it came before the first one, or between two, and nobody answered it.
+        var server = Task.WhenAll(Enumerable.Range(0, tool == "doc_info" ? 1 : 2).Select(_ => BridgeClientProtocolTests.RunFakeBridge(pipe, Answer)).ToList());
         object args = tool == "doc_info" ? new { pid = Pid } : new { pid = Pid, changes = new[] { new { ids = new[] { 1 }, set = new { Comments = "x" } } } };
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None);
-        await server;
 
         Assert.False(r.IsError, (r.Content[0] as TextContent)?.Text);
+        await server;
         Assert.Equal("0xD4", Assert.Single(r.Structured!.Value.GetProperty("handled_dialogs").EnumerateArray()).GetProperty("hwnd").GetString());
         Assert.Contains((Pid, tool), readiness.ReminderCalls);
         Assert.Empty(readiness.Pids); // no other dialog is looked at
@@ -111,9 +134,10 @@ public class DocOpenDialogWatchTests
         var dialog = new WindowInfo(0x5E, "Unresolved References", "#32770", true, true, false, false, 1, 400, 300, 0, 0);
         var readiness = new WatchOnlyReadiness(null) { Clears = progress, Blocker = new RawBlocker(dialog, BlockerKinds.Dialog) };
         var pipe = BridgeClientProtocolTests.NewPipeName();
+        var closed = new ManualResetEventSlim();
         var server = BridgeClientProtocolTests.RunFakeBridge(pipe, (_, _) =>
         {
-            Thread.Sleep(TimeSpan.FromSeconds(9)); // Revit is inside OpenDocument
+            closed.Wait(TimeSpan.FromSeconds(progress ? 9 : 60)); // Revit is inside OpenDocument until somebody closes the question
             return "{\"id\":\"x\",\"ok\":true,\"result\":{\"opened\":true}}";
         });
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, configure: s => s.AddSingleton<IRevitReadiness>(readiness)
@@ -122,6 +146,7 @@ public class DocOpenDialogWatchTests
         var time = System.Diagnostics.Stopwatch.StartNew();
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(
             "doc_open", JsonSerializer.SerializeToElement(new { pid = Pid, path = Path.Combine(paths.RunsDir, "r1", "model.rvt") }), "t", CancellationToken.None);
+        closed.Set();
 
         if (progress)
         {
@@ -130,11 +155,60 @@ public class DocOpenDialogWatchTests
         }
 
         Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
-        Assert.InRange(time.Elapsed.TotalSeconds, 3, 8.5);
+        Assert.InRange(time.Elapsed.TotalSeconds, 3, 18); // about 6 s on a free PC: its patience, then up to 2 s to take the call back
         var text = Assert.IsType<TextContent>(r.Content[0]).Text;
         Assert.Contains("'Unresolved References'", text);
         Assert.Contains("call doc_open again", text);
         await server.ContinueWith(_ => { }); // its answer finds nobody any more
+    }
+
+    /// <summary>
+    /// A window that does not lock Revit (the Bridge leaves it alone) while the call waits for a calculation. After its patience the gateway takes the call back
+    /// for good; the agent must not wait for it to go on by itself.
+    /// </summary>
+    [Theory]
+    [InlineData("doc_save", false)]
+    [InlineData("doc_save", true)] // waits already with the question which document it is
+    [InlineData("doc_export", false)]
+    public async Task ACallThatWasTakenBackBehindAWindow_SaysThatItDidNotRun(string tool, bool withDocInfo)
+    {
+        using var revit = new RightsWhileWaitingTests.BusyRevit { WaitsWithDocInfo = withDocInfo };
+        var r = await CallBehindAWindow(revit, tool);
+        revit.Ui.Resume();
+        await Task.Delay(100);
+
+        Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
+        var text = Assert.IsType<TextContent>(r.Content[0]).Text;
+        Assert.Contains("'Add-in progress'", text);
+        Assert.Contains("did NOT run. Call it again", text);
+        Assert.DoesNotContain("goes on by itself", text);
+        Assert.False(r.Structured!.Value.GetProperty("details").GetProperty("started").GetBoolean());
+        Assert.DoesNotContain(tool, revit.Ran);
+    }
+
+    [Fact]
+    public async Task ACallThatHasBegunBehindAWindow_GoesOn()
+    {
+        using var end = new ManualResetEventSlim();
+        using var revit = new RightsWhileWaitingTests.BusyRevit { Works = end };
+        var r = await CallBehindAWindow(revit, "doc_save");
+        end.Set();
+
+        Assert.Equal("MODAL_BLOCKED", r.ErrorCode);
+        Assert.Contains("goes on by itself", Assert.IsType<TextContent>(r.Content[0]).Text);
+        Assert.True(r.Structured!.Value.GetProperty("details").GetProperty("started").GetBoolean());
+        Assert.Contains("doc_save", revit.Ran);
+    }
+
+    private static async Task<ToolResult> CallBehindAWindow(RightsWhileWaitingTests.BusyRevit revit, string tool)
+    {
+        var window = new WindowInfo(0x5E, "Add-in progress", "#32770", true, true, false, false, 1, 400, 300, 0, 0);
+        var readiness = new WatchOnlyReadiness(null) { Blocker = new RawBlocker(window, BlockerKinds.Dialog) };
+        await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, configure: s => s.AddSingleton<IRevitReadiness>(readiness)
+            .AddSingleton(new BridgeClientOptions { PipeNameForPid = _ => revit.PipeName, DialogPatience = TimeSpan.FromSeconds(1) }));
+        revit.File = Path.Combine(paths.RunsDir, "r1", "house.rvt");
+        object args = tool == "doc_save" ? new { pid = Pid } : new { pid = Pid, format = "pdf", views = new[] { "A101" } };
+        return await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
     }
 
     private const string GivenBack =
@@ -170,19 +244,15 @@ public class DocOpenDialogWatchTests
         await using var sp = BridgeGatewayToolsTests.BuildGateway(out var paths, pipe, configure: s => s.AddSingleton<IRevitReadiness>(readiness));
         var copy = Path.Combine(paths.RunsDir, "r1", "model.rvt");
         var sent = new List<string>();
-        var server = Task.Run(async () =>
+        string Answer(byte[] header, string json)
         {
-            for (var i = 0; i < calls; i++)
-            {
-                await BridgeClientProtocolTests.RunFakeBridge(pipe, (_, json) =>
-                {
-                    var name = JsonDocument.Parse(json).RootElement.GetProperty("tool").GetString()!;
-                    var first = !sent.Contains(name);
-                    sent.Add(name);
-                    return first ? GivenBack : "{\"id\":\"x\",\"ok\":true,\"result\":" + JsonSerializer.Serialize(new { title = "m", path = copy }) + "}";
-                });
-            }
-        });
+            var name = JsonDocument.Parse(json).RootElement.GetProperty("tool").GetString()!;
+            var first = !sent.Contains(name);
+            sent.Add(name);
+            return first ? GivenBack : "{\"id\":\"x\",\"ok\":true,\"result\":" + JsonSerializer.Serialize(new { title = "m", path = copy }) + "}";
+        }
+
+        var server = Task.WhenAll(Enumerable.Range(0, calls).Select(_ => BridgeClientProtocolTests.RunFakeBridge(pipe, Answer)).ToList());
         object args = tool == "doc_info" ? new { pid = Pid } : new { pid = Pid, changes = new[] { new { ids = new[] { 1 }, set = new { Comments = "x" } } } };
         var r = await sp.GetRequiredService<ToolRegistry>().InvokeAsync(tool, JsonSerializer.SerializeToElement(args), "t", CancellationToken.None);
         await server.WaitAsync(TimeSpan.FromSeconds(20));
@@ -288,6 +358,11 @@ public class DocOpenDialogWatchTests
 
         public bool Clears { get; init; }
 
+        /// <summary>What the first <see cref="LooksWithoutButtons"/> looks give instead of the answered dialog.</summary>
+        public HandledDialog? NotYet { get; init; }
+
+        public int LooksWithoutButtons { get; init; }
+
         public bool ClearsByItself(int pid) => Clears;
 
         public ConcurrentQueue<int> Pids { get; } = new();
@@ -306,7 +381,7 @@ public class DocOpenDialogWatchTests
         {
             Pids.Enqueue(pid);
             Skips.Enqueue(skipHwnds is null ? new HashSet<string>() : new HashSet<string>(skipHwnds));
-            return dialog is null || skipHwnds?.Contains(dialog.Hwnd) == true ? Array.Empty<HandledDialog>() : new[] { dialog };
+            return dialog is null || skipHwnds?.Contains(dialog.Hwnd) == true ? Array.Empty<HandledDialog>() : new[] { Pids.Count <= LooksWithoutButtons ? NotYet! : dialog };
         }
 
         public RevitSnapshot Detect(int pid) => new(pid, true, "Revit", null, Blocker is null ? [] : [Blocker]);

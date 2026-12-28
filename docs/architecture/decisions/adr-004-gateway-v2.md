@@ -1,7 +1,7 @@
 # ADR-004: RevitAgent v2, a standalone gateway for AI control of any Revit version and of add-ins without source code
 
 - **Date:** 2026-11-20
-- **Status:** Accepted (owner approved 2026-11-19). Decision 7 is superseded by ADR-006.
+- **Status:** Accepted (owner approved 2026-11-19). Decision 7 is superseded by ADR-006. ADR-007 extends decisions 2, 5 and 6.
 - **Supersedes:** the scope of ADR-001..003 for the MCP layer
 
 ## Context

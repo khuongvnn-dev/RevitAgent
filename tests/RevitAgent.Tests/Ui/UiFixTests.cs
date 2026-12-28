@@ -79,8 +79,7 @@ public class UiFixTests
     /// <summary>Runs <paramref name="work"/> as an input action that may go to the (fake) process of <see cref="Win"/>.</summary>
     internal static async Task<T> InAction<T>(Func<UiOp, T> work)
     {
-        await using var sp = TestGateway.BuildProvider(out _, s => s.AddSingleton<IRevitProcessProbe>(new FakeRevitProbe().Add(1)));
-        sp.GetRequiredService<Core.Policy.ActionGrantStore>().Grant(Core.Policy.GrantScope.Pid, 1, TimeSpan.FromMinutes(5));
+        await using var sp = TestGateway.BuildProvider(out _, s => s.AddSingleton<IRevitProcessProbe>(new FakeRevitProbe().Add(1)).AddSingleton<Core.Policy.IOwnedProcessLookup>(new OwnedByGateway()));
         return await sp.GetRequiredService<UiAutomationService>().RunAsync("s", TimeSpan.FromSeconds(20), input: true, CancellationToken.None, work);
     }
 

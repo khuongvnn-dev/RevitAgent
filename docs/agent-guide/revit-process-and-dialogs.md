@@ -30,7 +30,7 @@ wrong pid can never make the gateway read or click another application's windows
 **Acting on the user's own Revit (action grant).** A Revit the gateway did not launch
 (`launched_by_gateway: false`) may always be *read*, but any tool with permission Interact or higher that targets it
 (by `pid`, or by `window` / `hwnd` that belongs to it: `ui_click`, `ui_type`, `ui_select`, `ui_toggle`, `ui_expand`,
-`ui_keys`, `ui_scroll`, `ui_run_script`, `command_post`, `view_activate`, `selection_set`, `doc_open`, `doc_close`,
+`ui_keys`, `ui_scroll`, `ui_run_script`, `command_post`, `view_activate`, `selection_set`, `doc_new`, `doc_open`, `doc_close`,
 `revit_wait_ready`, `revit_handle_dialog` and `scenario_run {pid}`) returns
 `PERMISSION_DENIED` until the user presses **"Let AI act"** on that Revit on the first page of the RevitAgent dashboard
 (15 min / 1 h / 4 h / until turned off; kept in Host memory only, ended with "Take back"). When you get it,
@@ -44,9 +44,10 @@ revit_list_instances                         → pick the pid (or, only if the u
 revit_wait_ready {pid}                       → ready, or MODAL_BLOCKED / TARGET_NOT_READY with details
 sandbox_copy_model {source_path}             → copy_path inside runs\<run_id>\ (original_unchanged: true)
 doc_open {pid, path: copy_path}              → (Bridge tools, package B)
+   or, for an empty project: doc_new {pid, template?, name?}  → makes the run, saves the file in it and opens it
 ... observe → act → verify (revit_wait_ready between long steps) ...
 doc_save  {pid}                                        → optional: saves the copy in place (save_as: a new file in the sandbox)
-doc_close {pid, path: copy_path}                       → closes the copy, never saves
+doc_close {pid, path: copy_path, activate_other: true} → closes the copy, never saves; also the last model (an empty helper project takes its place; with unsaved changes pass save: false)
 revit_close {pid, discard_changes: true}              → only for a Revit the gateway launched
 ```
 
@@ -112,6 +113,9 @@ answered with its **don't-save** button (`No`, `Don't save`, `Discard` or the lo
 `discard_changes: true` — to `revit_handle_dialog` or `revit_close`. Do this only for sandbox copies or when the user
 agreed to lose the changes. In any other Revit the user answers save prompts. Saving (`Yes`) is never clicked.
 
+A dialog that belongs to a script tool (Dynamo, Macro Manager...) is refused in level Safe, whatever its category ([README.md](README.md), section 4).
+A file dialog follows its own rule, also for `revit_handle_dialog`: [ui-automation.md](ui-automation.md), section 9.
+
 ### 4a. Unsigned add-ins: the allowlist exception
 
 Every Revit start can show the TaskDialog **`Security - Unsigned Add-In`** (text lines `Name: ...` and `Location: ...`; buttons
@@ -122,7 +126,7 @@ for you — `revit_handle_dialog`, `ui_click` and `ui_keys` refuse it, even for 
 - the pid was launched by the gateway (`launched_by_gateway: true`); a Revit the user started is never touched;
 - the dialog was read completely, `Name:` and `Location:` were parsed unambiguously, `Location` is a full path, and no other
   forbidden term (license, delete, ...) appears in the dialog;
-- `%REVITAGENT_HOME%\config\addin-allowlist.json` is readable (a corrupt file = nothing is pressed).
+- `%REVITAGENT_HOME%\config\addin-allowlist.json` is readable and was written by the dashboard (a corrupt file, or one changed by hand = nothing is pressed).
 
 Decision: an **enabled** entry whose `name` equals the dialog's name (case-insensitive) and whose `path_pattern` matches the full
 path (case-insensitive glob: `*` = any characters except `\`, `**` = any characters, `?` = one character) → **Load Once**;
@@ -138,8 +142,8 @@ Bridge build: the user chooses *Always Load*. `bridge_install` / `bridge_uninsta
 approval (first page of the dashboard, or Telegram when configured; no answer in 5 minutes = denied). An agent cannot approve it; the owner can also use the
 dashboard's Install Bridge button (Settings, Revit and Bridge) directly.
 
-Rules are applied only to dialogs that were read completely (`Complete`): when a text could not be read in time or UI
-Automation did not answer, the dialog stays `unknown` and nothing is clicked automatically. Password edit fields are
+Rules are applied only to dialogs that were read completely (`Complete`): when a text could not be read in time, UI
+Automation did not answer, or the dialog was empty or changed while it was read, it stays `unknown` and nothing is clicked automatically. Password edit fields are
 never read.
 
 ### 4b. Telegram escalation (unattended runs)
@@ -184,9 +188,11 @@ When a dialog blocks a gateway operation in progress — `revit_close`, the dial
   then `Close`, then `Cancel` (two hits in the same tier → nothing is pressed).
   `revit_close` never presses `Cancel` (on a closing question it would cancel the close).
 
-OK, Yes, No, Apply, Update or any other button is never pressed, with one exception: while `doc_open` waits, Revit's own warnings
+OK, Yes, No, Apply, Update or any other button is never pressed, with two exceptions: while `doc_open` waits, Revit's own warnings
 window (`Show` / `More Info` / `Expand >>`, "1 of 39") gets `OK`, which keeps the warnings and finishes the open; its `Cancel`
-would cancel the open. With an unresolved error (OK disabled, or a button that resolves it) `OK` is not pressed. Each press is listed in `handled[]` /
+would cancel the open. With an unresolved error (OK disabled, or a button that resolves it) `OK` is not pressed. The second exception: while a family is only read
+(`family_search` with `read_models`, kind `family` out of an .rvt file), a known warning about its constraints ("Constraints between geometry in the family can behave
+unpredictably ...") gets `OK` too; its `Remove Constraints` is never pressed. Each press is listed in `handled[]` /
 `handled_dialogs` (also in the error details when `doc_open` fails afterwards) as `{by: "safe_dismiss: <operation>",
 safe_dismiss: {operation, text, screenshot_path}}`, written to the audit log as tool `safe_dismiss`, saved as a screenshot
 under `captures\dialogs\` (or the run's `evidence\`), shown as a dashboard status event, and sent to the owner's Telegram
@@ -202,6 +208,8 @@ their timeout: after 20 s the call is given back with `MODAL_BLOCKED` and the ti
 
 Inside Revit, the edit tools of the Bridge answer three known dialogs of their own transactions, in any Revit they may change: "rename
 corresponding views?" after a level or a plan got a new name (No) and "Failed to open document." for a family file (Close). The result says so.
+While the Bridge opens a model file to read or take out its families, Revit's warnings about that file and its families are dismissed before a window opens, in any Revit: they are
+closed without saving. Errors, and every warning about a document that was open before, are shown.
 
 ## 5. Clicking precisely (`revit_handle_dialog`)
 
@@ -279,9 +287,11 @@ Launch arguments that name an existing file or folder, or a model / template / f
   name collisions get `-2`, `-3`; returns `{copy_path (open that), run_id, source_sha256_before, source_sha256_after,
   copy_sha256, original_unchanged, copies[]}` (`copies[]` repeats the hashes per file, extra files included).
   The source is only read; the copy is made writable. `extra_files` accepts model-related types only (.rvt .rfa .rte
-  .rft .txt .csv .tsv .xlsx .xls .json .xml .yaml .yml .ifc .dwg .dxf .dgn .sat .skp .nwc .nwd .pdf and images); the
-  gateway's own data folder (config, audit, logs) is never copied.
+  .rft .txt .csv .tsv .xlsx .xls .json .xml .yaml .yml .ifc .ifczip .ifcxml .dwg .dxf .dgn .sat .skp .nwc .nwd .pdf and images); the
+  gateway's own home folder (config, audit, logs) is never copied.
   `CONFLICT` when the source changed during the copy (the copy is discarded).
+- `doc_new {pid, template?, name?, run_id?}` → a new project in the run, open and active: `{path, run_id, run_dir, template, template_unchanged}`.
+  `template` is a full path or a file name; without it, the default template of that Revit. Templates are only read.
 - `run_id` must be a single folder name under the runs folder: traversal (`..`, separators, drive paths) → `VALIDATION_FAILED`;
   every write is checked to stay inside the runs folder and not to pass through a junction/symlink (`SANDBOX_VIOLATION`).
 - Copies and their hashes are appended to `run-info.json` (evidence for "the original was not modified").

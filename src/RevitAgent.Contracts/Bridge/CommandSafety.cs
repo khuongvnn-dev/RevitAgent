@@ -20,7 +20,7 @@ namespace RevitAgent.Contracts.Bridge
         // Built-in ribbon/command ids (upper-cased, contains): save, sync, relinquish, reload latest, exit, close project.
         private static readonly string[] BlockedIdFragments =
         {
-            "SAVE", "SYNC", "RELINQUISH", "RELOAD_LATEST", "RELOADLATEST", "APP_EXIT", "ID_EXIT", "EXIT_REVIT", "FILE_CLOSE", "CLOSE_PROJECT",
+            "SAVE", "SYNC", "RELINQUISH", "RELOAD_LATEST", "RELOADLATEST", "APP_EXIT", "ID_EXIT", "EXIT_REVIT", "FILE_CLOSE", "CLOSE_PROJECT", "FILE_MRU",
         };
 
         /// <summary>Returns a human-readable reason when <paramref name="command"/> must not be posted; null when allowed.</summary>
@@ -142,7 +142,7 @@ namespace RevitAgent.Contracts.Bridge
 
         private static string Describe(string command) =>
             "command_post refuses '" + command + "': it would save, synchronize with central, relinquish/reload worksharing, " +
-            "close the project or exit Revit — a risk to real models. Work on sandbox copies (doc_close discards changes); " +
+            "open a recent file, close the project or exit Revit — a risk to real models. Work on sandbox copies (doc_close discards changes); " +
             "saving or syncing a real model is a human decision.";
     }
 }

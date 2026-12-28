@@ -73,6 +73,7 @@ public static class ControlTypes
     public const int DataGrid = 50028;
     public const int DataItem = 50029;
     public const int Document = 50030;
+    public const int SplitButton = 50031;
     public const int Window = 50032;
     public const int Pane = 50033;
     public const int Header = 50034;

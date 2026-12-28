@@ -26,7 +26,7 @@
 
     <!-- Now: the sentence -->
     <sys:String x:Key="Str_SayGateClosed">Cổng AI đang tắt.</sys:String>
-    <sys:String x:Key="Str_SayGateClosedMore">AI không gọi được RevitAgent. Khi bạn mở lại cổng, AI phải nối lại.</sys:String>
+    <sys:String x:Key="Str_SayGateClosedMore">AI không gọi được RevitAgent cho tới khi bạn mở lại cổng, kể cả sau khi khởi động lại. Khi đó AI phải nối lại.</sys:String>
     <sys:String x:Key="Str_SayLocked">Màn hình Windows đang khóa.</sys:String>
     <sys:String x:Key="Str_SayLockedMore">AI vẫn đọc được mô hình, nhưng không bấm hay gõ được. Mở khóa máy để chạy tiếp. Lịch chạy đêm cũng cần màn hình mở.</sys:String>
     <sys:String x:Key="Str_SayWaitingFmt">Có {0} việc chờ bạn.</sys:String>
@@ -77,7 +77,7 @@
     <sys:String x:Key="Str_Tip_Gate">Van rỗng: đang mở. Van đặc: đang tắt</sys:String>
     <sys:String x:Key="Str_BtnGateClose">Tắt cổng</sys:String>
     <sys:String x:Key="Str_BtnGateOpen">Mở cổng</sys:String>
-    <sys:String x:Key="Str_Tip_GateButton">Tắt: ngắt mọi AI ngay. Mở lại: AI phải tự nối lại</sys:String>
+    <sys:String x:Key="Str_Tip_GateButton">Tắt: ngắt mọi AI ngay, khởi động lại vẫn tắt. Mở lại: AI phải tự nối lại</sys:String>
     <sys:String x:Key="Str_HubRunning">đang chạy</sys:String>
     <sys:String x:Key="Str_HubClosed">cổng tắt</sys:String>
     <sys:String x:Key="Str_Tip_Hub">Chính chương trình này</sys:String>
@@ -114,6 +114,26 @@
     <sys:String x:Key="Str_Grant4h">4 giờ</sys:String>
     <sys:String x:Key="Str_GrantUntilOff">Đến khi tắt</sys:String>
     <sys:String x:Key="Str_GrantRemainingFmt">còn {0}</sys:String>
+    <sys:String x:Key="Str_Grant12h">12 giờ</sys:String>
+
+    <!-- Now: the level -->
+    <sys:String x:Key="Str_SafeLevel">Mức An toàn</sys:String>
+    <sys:String x:Key="Str_SafeLevelMore">AI chỉ dùng công cụ của RevitAgent và chỉ sửa trên bản sao. Dynamo, macro và script bị chặn. Thiếu chức năng nào, AI dừng lại và báo bạn.</sys:String>
+    <sys:String x:Key="Str_AutoLevelFmt">Mức Tự động, còn {0}</sys:String>
+    <sys:String x:Key="Str_AutoLevelMore">AI được tự tìm cách làm, kể cả chạy Dynamo, macro và script.</sys:String>
+    <sys:String x:Key="Str_BtnAutoBox">Bật mức Tự động</sys:String>
+    <sys:String x:Key="Str_Tip_AutoBox">Xem mức này cho phép gì, rồi chọn thời gian</sys:String>
+    <sys:String x:Key="Str_BtnBackToSafe">Về mức An toàn</sys:String>
+    <sys:String x:Key="Str_Tip_BackToSafe">Chặn lại Dynamo, macro và script ngay</sys:String>
+    <sys:String x:Key="Str_AutoLead">Khi RevitAgent không có công cụ cho một việc, AI được tự tìm cách, kể cả viết và chạy Dynamo, macro hoặc script trong Revit.</sys:String>
+    <sys:String x:Key="Str_AutoRisk">Script chạy bằng quyền Windows của bạn. Nó sửa hoặc xóa được cả tệp ngoài Revit, và RevitAgent không chặn được việc đó.</sys:String>
+    <sys:String x:Key="Str_AutoStillLocked">Công cụ của RevitAgent vẫn không trả lời hộp thoại đăng nhập, bản quyền và add-in lạ.</sys:String>
+    <sys:String x:Key="Str_AutoCopies">Các công cụ vẫn chỉ sửa trên bản sao.</sys:String>
+    <sys:String x:Key="Str_AutoOriginals">"Chỉ sửa trên bản sao" đang tắt trong Cài đặt, nên các công cụ sửa được cả tệp gốc.</sys:String>
+    <sys:String x:Key="Str_AutoEnds">Hết giờ, hoặc khi RevitAgent khởi động lại, mức An toàn tự trở lại. Script đang chạy dở thì không bị dừng.</sys:String>
+    <sys:String x:Key="Str_Tip_AutoDuration">Sau bao lâu thì tự về mức An toàn</sys:String>
+    <sys:String x:Key="Str_BtnAutoOn">Bật</sys:String>
+    <sys:String x:Key="Str_Tip_AutoOn">Cho AI tự tìm cách làm trong thời gian đã chọn</sys:String>
     <sys:String x:Key="Str_AnotherRevit">Thêm Revit</sys:String>
     <sys:String x:Key="Str_NoRevitOpen">Chưa có Revit nào</sys:String>
     <sys:String x:Key="Str_OpeningFmt">Đang mở Revit {0}</sys:String>
@@ -208,7 +228,7 @@
     <sys:String x:Key="Str_Tip_PickScenario">Đánh dấu để chạy</sys:String>
     <sys:String x:Key="Str_NeverRun">Chưa chạy lần nào</sys:String>
     <sys:String x:Key="Str_LastResultFmt">Lần gần nhất: {0}, {1}</sys:String>
-    <sys:String x:Key="Str_NoScenarios">Chưa có kịch bản nào. Đặt kịch bản vào Thư mục kịch bản (Cài đặt, Thư mục).</sys:String>
+    <sys:String x:Key="Str_NoScenarios">Chưa có kịch bản nào. Đặt kịch bản vào thư mục scenarios trong Thư mục dữ liệu (Cài đặt, Thư mục).</sys:String>
     <sys:String x:Key="Str_NotReady">Máy chưa sẵn sàng</sys:String>
     <sys:String x:Key="Str_BtnRunAnyway">Vẫn chạy</sys:String>
     <sys:String x:Key="Str_Tip_RunAnyway">Chạy dù máy chưa sẵn sàng</sys:String>
@@ -260,7 +280,7 @@
     <sys:String x:Key="Str_LogBridgeUp">Đã nối với Bridge trong Revit</sys:String>
     <sys:String x:Key="Str_LogBridgeDown">Đã ngắt khỏi Bridge trong Revit</sys:String>
     <sys:String x:Key="Str_LogSettingsSaved">Bạn đã lưu cài đặt</sys:String>
-    <sys:String x:Key="Str_LogSettingsReset">Cài đặt đã trở về mặc định vì tệp cấu hình không đọc được</sys:String>
+    <sys:String x:Key="Str_LogSettingsReset">Cài đặt đã trở về mặc định vì tệp cấu hình không đọc được. Cổng AI tắt cho tới khi bạn mở</sys:String>
     <sys:String x:Key="Str_LogSettingsDiscarded">Bạn đã bỏ các thay đổi chưa lưu</sys:String>
     <sys:String x:Key="Str_LogTheme">Bạn đã đổi màu nền</sys:String>
     <sys:String x:Key="Str_LogLanguage">Bạn đã đổi ngôn ngữ</sys:String>
@@ -270,6 +290,9 @@
     <sys:String x:Key="Str_LogScreenshot">Bạn đã xem màn hình Revit</sys:String>
     <sys:String x:Key="Str_LogGranted">Bạn đã cho AI thao tác trong một Revit của bạn</sys:String>
     <sys:String x:Key="Str_LogRevoked">AI trở lại chỉ đọc Revit của bạn</sys:String>
+    <sys:String x:Key="Str_LogAutoOn">Bạn đã bật mức Tự động</sys:String>
+    <sys:String x:Key="Str_LogAutoOff">Bạn đã đưa về mức An toàn</sys:String>
+    <sys:String x:Key="Str_LogAutoEnded">Hết giờ, RevitAgent đã về mức An toàn</sys:String>
     <sys:String x:Key="Str_LogAsked">AI đã xin phép bạn</sys:String>
     <sys:String x:Key="Str_LogApproved">Bạn đã cho phép</sys:String>
     <sys:String x:Key="Str_LogDenied">Đã từ chối yêu cầu của AI</sys:String>
@@ -354,7 +377,7 @@
     <sys:String x:Key="Str_LevelWrite">Sửa mô hình</sys:String>
     <sys:String x:Key="Str_LevelAdmin">Toàn quyền, gồm mở và đóng Revit</sys:String>
     <sys:String x:Key="Str_CopiesOnly">Chỉ sửa trên bản sao</sys:String>
-    <sys:String x:Key="Str_CopiesOnlyMore">AI không động tới tệp gốc. Nên để bật.</sys:String>
+    <sys:String x:Key="Str_CopiesOnlyMore">AI không động tới tệp gốc. Nên để bật. Ở mức An toàn thì luôn bật.</sys:String>
     <sys:String x:Key="Str_OtherApps">Ứng dụng khác AI được bấm</sys:String>
     <sys:String x:Key="Str_OtherAppsMore">Để trống thì AI chỉ thao tác trong Revit. Nên để trống.</sys:String>
     <sys:String x:Key="Str_OtherAppsHint">Chỉ Revit</sys:String>
@@ -390,10 +413,10 @@
     <sys:String x:Key="Str_AddinErrPattern">Đường dẫn không dùng được:</sys:String>
     <sys:String x:Key="Str_AddinErrGone">Mục này không còn trong danh sách vì đã bị sửa ở nơi khác. Danh sách vừa được đọc lại.</sys:String>
     <sys:String x:Key="Str_AddinErrDuplicate">Add-in này đã có trong danh sách.</sys:String>
-    <sys:String x:Key="Str_ScenarioFolder">Thư mục kịch bản</sys:String>
-    <sys:String x:Key="Str_ScenarioFolderMore">RevitAgent đọc kịch bản từ đây.</sys:String>
-    <sys:String x:Key="Str_RunsFolder">Thư mục chạy</sys:String>
-    <sys:String x:Key="Str_RunsFolderMore">Nơi lưu bản sao mô hình và báo cáo.</sys:String>
+    <sys:String x:Key="Str_DataFolder">Thư mục dữ liệu</sys:String>
+    <sys:String x:Key="Str_DataFolderMore">RevitAgent tự tạo bên trong: scenarios (kịch bản), runs (bản sao và báo cáo), captures (ảnh chụp).</sys:String>
+    <sys:String x:Key="Str_DataFolderTwo">Đang dùng hai thư mục riêng: {0} và {1}. Chọn một thư mục để dùng chung; kịch bản được chép sang, các lần chạy cũ vẫn ở thư mục cũ.</sys:String>
+    <sys:String x:Key="Str_DataFolderSkipped">Không chép các kịch bản này vì thư mục mới đã có tên trùng: {0}</sys:String>
     <sys:String x:Key="Str_BtnPick">Chọn</sys:String>
     <sys:String x:Key="Str_Tip_FolderPick">Chọn thư mục khác</sys:String>
     <sys:String x:Key="Str_BtnOpen">Mở</sys:String>
@@ -421,6 +444,8 @@
     <sys:String x:Key="Str_ErrMinutes">Thời gian chờ phải từ 1 tới 240 phút.</sys:String>
     <sys:String x:Key="Str_MsgSettingsSaved">Đã lưu thay đổi.</sys:String>
     <sys:String x:Key="Str_MsgSettingsNotSaved">Không lưu được cài đặt</sys:String>
+    <sys:String x:Key="Str_MsgGateMayOpen">Cổng AI đang tắt, nhưng có thể mở lại khi RevitAgent khởi động lại.</sys:String>
+    <sys:String x:Key="Str_MsgGateMayClose">Cổng AI đang mở, nhưng có thể tắt khi RevitAgent khởi động lại.</sys:String>
 
     <!-- What a tool call did. {0} is the Revit version or the file, English: "did|do". -->
     <sys:String x:Key="Str_ActOther">dùng {1}</sys:String>
@@ -437,6 +462,7 @@
     <sys:String x:Key="Str_Act_doc_export">xuất tệp{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_info">xem thông tin tệp</sys:String>
     <sys:String x:Key="Str_Act_doc_list_open">xem các tệp đang mở</sys:String>
+    <sys:String x:Key="Str_Act_doc_new">tạo dự án mới{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_open">mở tệp{0}</sys:String>
     <sys:String x:Key="Str_Act_doc_save">lưu tệp{0}</sys:String>
     <sys:String x:Key="Str_Act_family_load_online">dùng family trên mạng của Autodesk</sys:String>
@@ -448,6 +474,7 @@
     <sys:String x:Key="Str_Act_macro_run">chạy một macro</sys:String>
     <sys:String x:Key="Str_Act_model_create_elements">tạo đối tượng trong mô hình</sys:String>
     <sys:String x:Key="Str_Act_model_get_element">đọc một đối tượng</sys:String>
+    <sys:String x:Key="Str_Act_model_check">đo kiểm mô hình</sys:String>
     <sys:String x:Key="Str_Act_model_get_warnings">đọc cảnh báo của mô hình</sys:String>
     <sys:String x:Key="Str_Act_model_list_categories">xem các loại đối tượng</sys:String>
     <sys:String x:Key="Str_Act_model_list_views">đọc danh sách view</sys:String>
@@ -499,6 +526,7 @@
     <sys:String x:Key="Str_Act_ui_type">gõ chữ</sys:String>
     <sys:String x:Key="Str_Act_ui_wait">chờ màn hình thay đổi</sys:String>
     <sys:String x:Key="Str_Act_view_activate">mở một view</sys:String>
+    <sys:String x:Key="Str_Act_view_change">chỉnh view (vùng cắt, ẩn hiện)</sys:String>
     <sys:String x:Key="Str_Act_view_create">tạo view</sys:String>
     <sys:String x:Key="Str_Act_view_export_image">xuất ảnh một view</sys:String>
 

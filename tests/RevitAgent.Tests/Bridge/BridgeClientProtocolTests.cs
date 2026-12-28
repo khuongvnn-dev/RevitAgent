@@ -146,15 +146,25 @@ public class BridgeClientProtocolTests
             QueueWait = queueWait ?? BridgeClient.DefaultQueueWait,
         });
 
-    /// <summary>One-connection fake Bridge. respond returns the response JSON, null = never answer, "__close__" = drop the connection.</summary>
+    /// <summary>One-connection fake Bridge, listening when this returns; several can share a pipe name. respond returns the response JSON, null = never answer, "__close__" = drop the connection.</summary>
     internal static Task RunFakeBridge(string pipeName, Func<byte[], string, string?> respond, CancellationToken stop = default)
     {
-        var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         return Task.Run(async () =>
         {
             await using (server)
             {
-                await server.WaitForConnectionAsync(stop);
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                patience.CancelAfter(TimeSpan.FromMinutes(1));
+                try
+                {
+                    await server.WaitForConnectionAsync(patience.Token);
+                }
+                catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                {
+                    throw new TimeoutException("No call reached the fake Bridge within a minute."); // the call has failed before: never wait for it without end
+                }
+
                 var header = new byte[4];
                 await server.ReadExactlyAsync(header, stop);
                 var payload = new byte[BinaryPrimitives.ReadUInt32LittleEndian(header)];

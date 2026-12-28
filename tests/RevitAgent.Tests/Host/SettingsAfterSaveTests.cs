@@ -11,7 +11,7 @@ public class SettingsAfterSaveTests
         vm.TelegramChatIdText = " 00123 ";
         vm.TelegramTimeoutText = " 045 ";
         vm.IpcPipeName = "  a-pipe  ";
-        vm.RunStoreRoot = string.Empty;
+        vm.DataFolder = string.Empty;
 
         vm.SaveConfigCommand.Execute(null);
 
@@ -19,7 +19,7 @@ public class SettingsAfterSaveTests
         Assert.Equal("123", vm.TelegramChatIdText);
         Assert.Equal("45", vm.TelegramTimeoutText);
         Assert.Equal("a-pipe", vm.IpcPipeName);
-        Assert.Equal(rig.Paths.RunsDir, vm.RunStoreRoot);
+        Assert.Equal(rig.Paths.Root, vm.DataFolder);
         Assert.False(vm.HasChanges);
     }
 }

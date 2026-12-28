@@ -27,7 +27,13 @@ public static class UiActions
 
     public static Dictionary<string, object?> Click(UiOp op, UiTarget t, string button, bool doubleClick, bool forceMouse)
     {
-        UiSafety.EnsureActionAllowed(op, t.Window);
+        UiSafety.EnsureActionAllowed(op, t.Window, UiInput.Of(t.Node) with { Press = !doubleClick && string.Equals(button, "left", StringComparison.OrdinalIgnoreCase) });
+        UiSafety.EnsureNoScriptButton(op.Service.Policy, t.Node.ControlTypeId, t.Node.AutomationId, t.Node.Name);
+        if (t.Node.ControlTypeId == ControlTypes.Button && t.Node.AutomationId == "Close" && op.Service.IsMainWindow(t.Window)) // the X of the title bar, as Alt+F4
+        {
+            throw GatewayException.Denied($"This button would close the application's main window \"{UiText.Clip(t.Window.Title, 60)}\". Close Revit with revit_close.");
+        }
+
         var r = new Dictionary<string, object?>();
         var d = t.Node.Describe();
         bool mouse = forceMouse || doubleClick || !string.Equals(button, "left", StringComparison.OrdinalIgnoreCase);
@@ -110,6 +116,8 @@ public static class UiActions
             op.Notes.Add("no invoke/toggle/select/expand pattern; used a real mouse click");
         }
 
+        EnsureNoScriptButtonAround(op, t.Element); // the mouse presses the button that this text or picture belongs to
+
         var count = doubleClick ? 2 : 1;
         var p = MouseOnElement(op, t, button, count);
         r["action"] = "mouse";
@@ -131,6 +139,7 @@ public static class UiActions
         int sx = w.Left + x, sy = w.Top + y;
         InputSender.EnsureForeground(w.Handle, w.ProcessId, "a mouse click", op.Token);
         EnsureForegroundIsTarget(op, w, "a mouse click");
+        EnsureNoScriptButtonAt(op, sx, sy);
         InputSender.Click(sx, sy, button, doubleClick ? 2 : 1, w.ProcessId, op.Token, requireRoot: w.Handle);
         string? hit = null;
         try
@@ -153,6 +162,58 @@ public static class UiActions
             ["point"] = new { x, y, screen_x = sx, screen_y = sy },
             ["hit"] = hit,
         };
+    }
+
+    /// <summary>A point may lie on the picture or the text of a button, so the elements around it count too.</summary>
+    private static void EnsureNoScriptButtonAt(UiOp op, int x, int y)
+    {
+        if (!op.Service.Policy.CopiesOnly) // level Safe is always copies only
+        {
+            return;
+        }
+
+        try
+        {
+            if (op.Core.Native.ElementFromPoint(new tagPOINT { x = x, y = y }) is { } e)
+            {
+                EnsureNoScriptButtonAround(op, e);
+            }
+        }
+        catch (COMException)
+        {
+            // Not readable: the window that opens is still refused.
+        }
+    }
+
+    private static void EnsureNoScriptButtonAround(UiOp op, IUIAutomationElement? e)
+    {
+        var inside = new List<string>();
+        try
+        {
+            var walker = op.Core.Walker(false);
+            for (var i = 0; e is not null && i < 5; i++)
+            {
+                var node = op.Core.ReadLive(e);
+                if (node.ControlTypeId == ControlTypes.Window)
+                {
+                    return;
+                }
+
+                UiSafety.EnsureNoScriptButton(op.Service.Policy, node.ControlTypeId, node.AutomationId, node.Name);
+                inside.Add(node.Name);
+                if (node.ControlTypeId is ControlTypes.Button or ControlTypes.SplitButton or ControlTypes.MenuItem)
+                {
+                    inside.ForEach(n => Policy.ScriptDoors.EnsureCommandAllowed(op.Service.Policy, n)); // a button may have no name but the text in it
+                    return;
+                }
+
+                e = walker.GetParentElement(e);
+            }
+        }
+        catch (COMException)
+        {
+            // Not readable: the window that opens is still refused.
+        }
     }
 
     public static (int X, int Y) MouseOnElement(UiOp op, UiTarget t, string button, int count)
@@ -202,7 +263,7 @@ public static class UiActions
 
     public static Dictionary<string, object?> Type(UiOp op, UiTarget t, string text, bool keyboard, bool append, bool verify)
     {
-        UiSafety.EnsureActionAllowed(op, t.Window);
+        UiSafety.EnsureActionAllowed(op, t.Window, UiInput.Of(t.Node) with { Text = append ? null : text });
         EnsureNotPassword(t.Node);
         var r = new Dictionary<string, object?>();
         var el = t.Wrap(op.Core);
@@ -210,6 +271,15 @@ public static class UiActions
         if (!t.Node.Enabled)
         {
             throw GatewayException.NotReady($"{d} is disabled.");
+        }
+
+        // A file name is typed only while its very dialog is in front: another window of Revit that comes up meanwhile gets none of it.
+        var isFileName = FileDialogGuard.TakesOnlyKeys(FileDialogGuard.Read(t.Window), UiInput.Of(t.Node).On, text);
+        var front = isFileName ? t.Window.Handle : IntPtr.Zero;
+        if (isFileName && !keyboard)
+        {
+            (keyboard, verify) = (true, true);
+            r["note"] = "Typed with keys: a file dialog ignores a file name that is only set.";
         }
 
         if (!keyboard && t.Node.HasValue && !t.Node.ReadOnly && el.Patterns.Value.TryGetPattern(out var vp))
@@ -255,14 +325,14 @@ public static class UiActions
             InputSender.EnsureForeground(t.Window.Handle, t.Window.ProcessId, "typing", op.Token);
             FocusElement(op, el);
             EnsureFocusWithin(op, t);
-            InputSender.SendStrokes(InputSender.ParseSendKeys(append ? "^{END}" : "^a"), t.Window.ProcessId, op.Token);
+            InputSender.SendStrokes(InputSender.ParseSendKeys(append ? "^{END}" : "^a"), t.Window.ProcessId, op.Token, requireRoot: front);
             if (text.Length == 0 && !append)
             {
-                InputSender.SendStrokes(InputSender.ParseSendKeys("{DELETE}"), t.Window.ProcessId, op.Token);
+                InputSender.SendStrokes(InputSender.ParseSendKeys("{DELETE}"), t.Window.ProcessId, op.Token, requireRoot: front);
             }
             else
             {
-                InputSender.TypeText(text, t.Window.ProcessId, op.Token);
+                InputSender.TypeText(text, t.Window.ProcessId, op.Token, requireRoot: front);
             }
 
             op.Sleep(120);
@@ -346,7 +416,7 @@ public static class UiActions
 
     public static Dictionary<string, object?> Select(UiOp op, UiTarget t, string? item, int? index)
     {
-        UiSafety.EnsureActionAllowed(op, t.Window);
+        UiSafety.EnsureActionAllowed(op, t.Window, UiInput.Of(t.Node) with { Press = true });
         var el = t.Wrap(op.Core);
         var d = t.Node.Describe();
         var r = new Dictionary<string, object?>();
@@ -423,6 +493,20 @@ public static class UiActions
         }
 
         var itemNode = op.Core.ReadLive(hit);
+        try
+        {
+            UiSafety.EnsureNoScriptButton(op.Service.Policy, itemNode.ControlTypeId, itemNode.AutomationId, itemNode.Name);
+            if (op.Service.WindowOf(op, hit, t.Window) is var own && own.Hwnd != t.Window.Hwnd)
+            {
+                UiSafety.EnsureActionAllowed(op, own);
+            }
+        }
+        catch (GatewayException)
+        {
+            CollapseIf(ec, expandedByUs);
+            throw;
+        }
+
         var itemEl = op.Core.Wrap(hit);
         if (itemEl.Patterns.ScrollItem.TryGetPattern(out var sci))
         {
@@ -502,7 +586,7 @@ public static class UiActions
 
     public static Dictionary<string, object?> Toggle(UiOp op, UiTarget t, string? state)
     {
-        UiSafety.EnsureActionAllowed(op, t.Window);
+        UiSafety.EnsureActionAllowed(op, t.Window, UiInput.Of(t.Node) with { Press = true });
         var el = t.Wrap(op.Core);
         if (!el.Patterns.Toggle.TryGetPattern(out var tg))
         {
@@ -541,7 +625,7 @@ public static class UiActions
 
     public static Dictionary<string, object?> Expand(UiOp op, UiTarget t, bool collapse)
     {
-        UiSafety.EnsureActionAllowed(op, t.Window);
+        UiSafety.EnsureActionAllowed(op, t.Window, UiInput.Of(t.Node) with { Press = true });
         var el = t.Wrap(op.Core);
         if (!el.Patterns.ExpandCollapse.TryGetPattern(out var ec))
         {
@@ -565,7 +649,7 @@ public static class UiActions
 
     public static Dictionary<string, object?> Scroll(UiOp op, UiTarget t, string direction, int amount)
     {
-        UiSafety.EnsureActionAllowed(op, t.Window);
+        UiSafety.EnsureActionAllowed(op, t.Window, UiInput.Of(t.Node) with { Looks = true });
         var dir = direction.ToLowerInvariant();
         var el = t.Wrap(op.Core);
         if (dir == "into")

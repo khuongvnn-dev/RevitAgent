@@ -314,7 +314,7 @@ public sealed class UiKeysTool : UiActionToolBase
             }
 
             CheckTarget(w);
-            UiSafety.EnsureActionAllowed(op, w);
+            UiSafety.EnsureActionAllowed(op, w, new UiInput { On = t is null ? null : UiInput.Of(t.Node).On, Keys = strokes });
             UiActions.EnsureAltF4Safe(op, strokes, w);
             InputSender.EnsureForeground(w.Handle, w.ProcessId, "keys", op.Token);
             UiActions.EnsureForegroundIsTarget(op, w, "keys");

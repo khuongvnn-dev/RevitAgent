@@ -1,3 +1,4 @@
+using RevitAgent.Contracts.Bridge;
 using RevitAgent.Core.Policy;
 using RevitAgent.Core.Tools;
 
@@ -22,19 +23,36 @@ public static class UiPaths
             throw GatewayException.Validation($"Invalid path '{requested}': {ex.Message}");
         }
 
+        // "run.json:x.png" is no new file but a hidden stream of run.json.
+        if (full.LastIndexOf(':') > 1)
+        {
+            throw GatewayException.Validation($"Invalid path '{requested}': a file name cannot contain ':'.");
+        }
+
+        RefuseDevice(full, requested);
+
         // The real target counts: a junction inside an evidence folder must not lead out of it.
         if (!RealPath.IsInside(full, paths.RunsDir) && !RealPath.IsInside(full, paths.CapturesDir))
         {
-            if (RealPath.IsInside(full, paths.DefaultRunsDir))
+            if (RealPath.IsInside(full, paths.DefaultRunsDir) || RealPath.IsInside(full, paths.DefaultCapturesDir))
             {
-                return full; // a run made before the owner chose another run folder
+                return full; // made before the owner chose another data folder
             }
 
-            throw GatewayException.Denied(
+            throw RunStore.DataFolderChoice.Unavailable(paths) ?? GatewayException.Denied(
                 $"Path '{full}' is outside the gateway evidence folders ({paths.RunsDir} or {paths.CapturesDir}); write evidence under ${{env:REVITAGENT_UI_OUT}} / the captures folder.");
         }
 
         return full;
+    }
+
+    /// <summary>VALIDATION_FAILED when Windows takes a part of <paramref name="full"/> for a device: "con.png" is the console, not a file.</summary>
+    public static void RefuseDevice(string full, string requested)
+    {
+        if (FileNames.DeviceIn(full) is { } device)
+        {
+            throw GatewayException.Validation($"Invalid path '{requested}': Windows keeps the name '{device}' for a device. Take another name.");
+        }
     }
 
     /// <summary>

@@ -279,6 +279,33 @@
                             </Grid>
                         </StackPanel>
                     </Grid>
+
+                    <!-- The level: safe, or auto with its countdown -->
+                    <Border BorderBrush="{DynamicResource BrushRule}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,22,0,0">
+                        <DockPanel>
+                            <Grid DockPanel.Dock="Right" VerticalAlignment="Center" Margin="20,0,0,0">
+                                <Button Content="{DynamicResource Str_BtnAutoBox}" ToolTip="{DynamicResource Str_Tip_AutoBox}" Command="{Binding OpenOverlayCommand}" CommandParameter="{x:Static vm:OverlayKind.AutoLevel}"
+                                        Visibility="{Binding Level.IsAuto, Converter={StaticResource HideIf}}" AutomationProperties.AutomationId="OpenAutoLevel"/>
+                                <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnBackToSafe}" ToolTip="{DynamicResource Str_Tip_BackToSafe}" Command="{Binding Level.BackToSafeCommand}"
+                                        Visibility="{Binding Level.IsAuto, Converter={StaticResource ShowIf}}" AutomationProperties.AutomationId="BackToSafe"/>
+                            </Grid>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Level.Title}" AutomationProperties.AutomationId="LevelTitle">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource NodeTitle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Level.IsAuto}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource PipeAmber}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Style="{StaticResource Soft}" Text="{Binding Level.Detail}" Margin="0,2,0,0" AutomationProperties.AutomationId="LevelDetail"/>
+                                <TextBlock Style="{StaticResource Soft}" Text="{Binding Level.CopiesText}" Visibility="{Binding Level.IsAuto, Converter={StaticResource ShowIf}}" AutomationProperties.AutomationId="LevelCopies"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
             </Border>
 

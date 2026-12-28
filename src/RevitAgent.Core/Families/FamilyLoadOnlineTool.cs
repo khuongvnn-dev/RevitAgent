@@ -145,7 +145,11 @@ public sealed class FamilyLoadOnlineTool : UiToolBase
             var ready = false;
             try
             {
-                await _bridge.CallAsync(pid, BridgeToolNames.CommandPost, JsonSerializer.SerializeToElement(new { command = "LoadAutodeskFamily" }), TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+                await _bridge.CallAsync(pid, BridgeToolNames.CommandPost, JsonSerializer.SerializeToElement(new { command = "LoadAutodeskFamily" }), TimeSpan.FromSeconds(30), cancellationToken, () =>
+                {
+                    _policy.EnsureAllowed(this);
+                    Ui.EnsureInputTarget(pid, Name);
+                }).ConfigureAwait(false);
                 BridgeToolCatalog.StartPostedCommand(pid);
                 if (!await WaitAsync(() => (window = Opened()) is not null, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false))
                 {

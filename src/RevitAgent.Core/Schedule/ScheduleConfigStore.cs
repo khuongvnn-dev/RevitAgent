@@ -25,7 +25,7 @@ public sealed class ScheduleConfigStore
     public ScheduleConfig Load()
     {
         var file = ConfigFilePath;
-        if (File.Exists(file))
+        if (File.Exists(file) && Config.OwnerSeal.IsGenuine(file))
         {
             try
             {
@@ -50,5 +50,6 @@ public sealed class ScheduleConfigStore
         Directory.CreateDirectory(_paths.ConfigDir);
         var json = JsonSerializer.Serialize(config, JsonOptions);
         File.WriteAllText(ConfigFilePath, json);
+        Config.OwnerSeal.Write(ConfigFilePath);
     }
 }

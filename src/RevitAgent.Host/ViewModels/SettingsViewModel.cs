@@ -13,9 +13,8 @@ namespace RevitAgent.Host.ViewModels
     using RevitAgent.Core.Notify;
     using RevitAgent.Core.Policy;
     using RevitAgent.Core.RunStore;
-    using RevitAgent.Core.Scenario;
     using RevitAgent.Core.Tools;
-    using RevitAgent.Host.Config;
+    using RevitAgent.Core.Config;
     using RevitAgent.Host.Services;
 
     public partial class SettingsViewModel : ObservableObject
@@ -57,11 +56,9 @@ namespace RevitAgent.Host.ViewModels
         [ObservableProperty]
         private string _allowedInputProcesses = string.Empty;
 
+        /// <summary>The data folder; empty while an older setup uses two folders of its own.</summary>
         [ObservableProperty]
-        private string _runStoreRoot = string.Empty;
-
-        [ObservableProperty]
-        private string _scenarioLibraryDir = string.Empty;
+        private string _dataFolder = string.Empty;
 
         [ObservableProperty]
         private string _telegramBotToken = string.Empty;
@@ -117,10 +114,20 @@ namespace RevitAgent.Host.ViewModels
         {
             nameof(TelegramEnabled), nameof(TelegramBotToken), nameof(TelegramChatIdText), nameof(TelegramTimeoutText),
             nameof(SelectedMaxPermission), nameof(EnforceSandbox), nameof(AllowedInputProcesses), nameof(FamilyPlaces), nameof(AllowOnlineFamilies),
-            nameof(ScenarioLibraryDir), nameof(RunStoreRoot), nameof(IpcPipeName),
+            nameof(DataFolder), nameof(IpcPipeName),
         };
 
         private string[]? _saved;
+
+        /// <summary>The data folder box as it was loaded: the folders are only changed when the box was.</summary>
+        private string _savedDataFolder = string.Empty;
+
+        private (string Scenarios, string Runs)? _separateFolders;
+
+        /// <summary>The line under "Data folder".</summary>
+        public string DataFolderMore => _separateFolders is { } two
+            ? string.Format(CultureInfo.CurrentCulture, _localizationService.GetString("Str_DataFolderTwo"), two.Scenarios, two.Runs)
+            : _localizationService.GetString("Str_DataFolderMore");
 
         public SettingsViewModel(
             IEncryptedConfigService configService,
@@ -145,6 +152,7 @@ namespace RevitAgent.Host.ViewModels
             _localizationService.LanguageChanged += _ =>
             {
                 OnPropertyChanged(nameof(ChangesText));
+                OnPropertyChanged(nameof(DataFolderMore));
                 Check();
             };
 
@@ -164,7 +172,7 @@ namespace RevitAgent.Host.ViewModels
         {
             TelegramEnabled.ToString(), TelegramBotToken, TelegramChatIdText.Trim(), TelegramTimeoutText.Trim(),
             SelectedMaxPermission, EnforceSandbox.ToString(), AllowedInputProcesses.Trim(), FamilyPlaces.Trim(), AllowOnlineFamilies.ToString(),
-            ScenarioLibraryDir.Trim(), RunStoreRoot.Trim(), IpcPipeName.Trim(),
+            DataFolder.Trim(), IpcPipeName.Trim(),
         };
 
         private void CountChanges()
@@ -290,8 +298,7 @@ namespace RevitAgent.Host.ViewModels
                 AllowedInputProcesses = string.Join(", ", GatewayPolicySettings.CleanProcessNames(cfg.GatewayAllowedInputProcesses));
                 FamilyPlaces = string.Join("; ", cfg.GatewayFamilyPlaces);
                 AllowOnlineFamilies = cfg.GatewayAllowOnlineFamilies;
-                RunStoreRoot = RunStoreOptions.Load(_paths).GetEffectiveRoot(_paths);
-                ScenarioLibraryDir = ScenarioLibraryOptions.GetEffectiveLibraryDir(_paths);
+                ReadDataFolder();
                 GatewayPolicySettings.Apply(cfg, _policy);
 
                 var tg = _telegramConfigStore.Load();
@@ -312,10 +319,18 @@ namespace RevitAgent.Host.ViewModels
             Remember();
         }
 
+        private void ReadDataFolder()
+        {
+            _separateFolders = DataFolderChoice.SeparateFolders(_paths);
+            DataFolder = _separateFolders is null ? _paths.DataDir : string.Empty;
+            OnPropertyChanged(nameof(DataFolderMore));
+        }
+
         /// <summary>What the fields hold now is what is saved.</summary>
         private void Remember()
         {
             _saved = CurrentValues();
+            _savedDataFolder = DataFolder.Trim();
             CountChanges();
         }
 
@@ -324,12 +339,15 @@ namespace RevitAgent.Host.ViewModels
         [RelayCommand(CanExecute = nameof(CanSave))]
         public void SaveConfig()
         {
+            var folderChosen = false;
             try
             {
-                // Checked first so nothing is saved when the run-data folder is not allowed (it is part of the sandbox).
-                if (RunStoreOptions.Validate(RunStoreRoot) is { } invalidRoot)
+                // Checked first so nothing is saved when the data folder is not allowed (its runs folder is part of the sandbox).
+                var folder = DataFolder.Trim();
+                var folderChanged = folder != _savedDataFolder;
+                if (folderChanged && DataFolderChoice.ValidateNew(folder, _paths) is { } invalidFolder)
                 {
-                    throw new ArgumentException("Run-data folder: " + invalidRoot);
+                    throw new ArgumentException("Data folder: " + invalidFolder);
                 }
 
                 var cfg = new AppConfig
@@ -344,12 +362,30 @@ namespace RevitAgent.Host.ViewModels
                     GatewayFamilyPlaces = GatewayPolicySettings.ParsePlaces(FamilyPlaces),
                     GatewayAllowOnlineFamilies = AllowOnlineFamilies,
                     EarlyAccess = _configService.CurrentConfig.EarlyAccess,
+                    GateClosed = _configService.CurrentConfig.GateClosed,
                 };
 
+                // Stricter limits count at once, also when the file cannot be written.
+                if (GatewayPolicySettings.ParsePermission(SelectedMaxPermission) is var most && most < _policy.MaxPermission)
+                {
+                    _policy.MaxPermission = most;
+                }
+
+                _policy.EnforceSandbox |= EnforceSandbox;
+
                 var pipeBefore = _configService.CurrentConfig.IpcPipeName;
+                if (folderChanged)
+                {
+                    var skipped = DataFolderChoice.Choose(folder, _paths); // first: it copies files, and when that fails nothing is saved
+                    folderChosen = true;
+                    if (skipped.Count > 0)
+                    {
+                        _notificationService?.ShowWarning(_localizationService.GetString("Str_NavSettings"),
+                            string.Format(CultureInfo.CurrentCulture, _localizationService.GetString("Str_DataFolderSkipped"), string.Join(", ", skipped)));
+                    }
+                }
+
                 _configService.SaveConfig(cfg);
-                RunStoreOptions.Save(_paths, new RunStoreOptions { Root = RunStoreRoot });
-                ScenarioLibraryOptions.Save(_paths, ScenarioLibraryDir);
                 GatewayPolicySettings.Apply(cfg, _policy);
 
                 var tg = new TelegramOptions
@@ -375,6 +411,14 @@ namespace RevitAgent.Host.ViewModels
                 IsConfigStatusSuccess = false;
                 _auditLogService.AddLog("ERROR", "Save Config Failed", ex.Message);
                 _notificationService?.ShowError(_localizationService.GetString("Str_MsgSettingsNotSaved"), ex.Message);
+                if (folderChosen)
+                {
+                    // The folder did change: the page shows what is in use.
+                    ReadDataFolder();
+                    _savedDataFolder = DataFolder.Trim();
+                    _saved![Array.IndexOf(Tracked, nameof(DataFolder))] = _savedDataFolder;
+                    CountChanges();
+                }
             }
         }
 
@@ -429,11 +473,11 @@ namespace RevitAgent.Host.ViewModels
             }
         }
 
-        [RelayCommand]
-        public void OpenScenarioFolder() => OpenFolder(ScenarioLibraryDir);
+        /// <summary>What the button Open shows: the folder in the box, with two separate folders the run folder.</summary>
+        public string FolderToOpen => !string.IsNullOrWhiteSpace(DataFolder) ? DataFolder.Trim() : _separateFolders?.Runs ?? _paths.DataDir;
 
         [RelayCommand]
-        public void OpenRunsFolder() => OpenFolder(RunStoreRoot);
+        public void OpenDataFolder() => OpenFolder(FolderToOpen);
 
         private void OpenFolder(string folder)
         {
@@ -450,44 +494,23 @@ namespace RevitAgent.Host.ViewModels
         }
 
         [RelayCommand]
-        public void BrowseScenarioLibraryDir()
+        public void BrowseDataFolder()
         {
             try
             {
                 var dialog = new Microsoft.Win32.OpenFolderDialog
                 {
-                    Title = _localizationService.GetString("Str_ScenarioFolder"),
-                    InitialDirectory = Directory.Exists(ScenarioLibraryDir) ? ScenarioLibraryDir : Path.Combine(_paths.Root, "scenarios"),
+                    Title = _localizationService.GetString("Str_DataFolder"),
+                    InitialDirectory = Directory.Exists(DataFolder) ? DataFolder : _paths.Root,
                 };
                 if (dialog.ShowDialog() == true)
                 {
-                    ScenarioLibraryDir = dialog.FolderName;
+                    DataFolder = dialog.FolderName;
                 }
             }
             catch (Exception ex)
             {
-                _auditLogService.AddLog("ERROR", "Browse Scenario Library Dir", ex.Message);
-            }
-        }
-
-        [RelayCommand]
-        public void BrowseRunStoreRoot()
-        {
-            try
-            {
-                var dialog = new Microsoft.Win32.OpenFolderDialog
-                {
-                    Title = _localizationService.GetString("Str_RunsFolder"),
-                    InitialDirectory = Directory.Exists(RunStoreRoot) ? RunStoreRoot : _paths.DefaultRunsDir,
-                };
-                if (dialog.ShowDialog() == true)
-                {
-                    RunStoreRoot = dialog.FolderName;
-                }
-            }
-            catch (Exception ex)
-            {
-                _auditLogService.AddLog("ERROR", "Browse Run Store Root", ex.Message);
+                _auditLogService.AddLog("ERROR", "Browse Data Folder", ex.Message);
             }
         }
     }

@@ -108,6 +108,28 @@
             </DockPanel>
         </Border>
 
+        <!-- Level Auto: what it allows and what can go wrong, before it is switched on -->
+        <Border Style="{StaticResource BoxMiddle}" AutomationProperties.Name="{DynamicResource Str_BtnAutoBox}" AutomationProperties.AutomationId="BoxAutoLevel" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.AutoLevel}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnClose}" ToolTip="{DynamicResource Str_Tip_Close}" Command="{Binding CloseOverlayCommand}" AutomationProperties.AutomationId="CloseBox"/>
+                    <TextBlock Style="{StaticResource SheetTitle}" Text="{DynamicResource Str_BtnAutoBox}"/>
+                </DockPanel>
+                <StackPanel>
+                    <TextBlock Text="{DynamicResource Str_AutoLead}" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource ProblemText}" Text="{DynamicResource Str_AutoRisk}" Margin="0,12,0,0"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_AutoStillLocked}" Margin="0,12,0,0"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{Binding Level.CopiesText}" AutomationProperties.AutomationId="AutoCopies"/>
+                    <TextBlock Style="{StaticResource Soft}" Text="{DynamicResource Str_AutoEnds}" Margin="0,12,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <ComboBox ItemsSource="{Binding Level.Options}" SelectedItem="{Binding Level.SelectedDuration}" DisplayMemberPath="Label" MinWidth="112"
+                                  ToolTip="{DynamicResource Str_Tip_AutoDuration}" AutomationProperties.Name="{DynamicResource Str_Name_Duration}" AutomationProperties.AutomationId="AutoDuration"/>
+                        <Button Style="{StaticResource BtnMain}" Content="{DynamicResource Str_BtnAutoOn}" ToolTip="{DynamicResource Str_Tip_AutoOn}" Margin="7,0,0,0" Command="{Binding Level.SwitchOnCommand}" AutomationProperties.AutomationId="AutoOn"/>
+                    </StackPanel>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <Border Style="{StaticResource BoxPicture}" AutomationProperties.Name="{DynamicResource Str_BtnScreen}" AutomationProperties.AutomationId="BoxScreenshot" Visibility="{Binding Overlay, Converter={StaticResource Match}, ConverterParameter={x:Static vm:OverlayKind.Screenshot}}">
             <DockPanel LastChildFill="True">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">

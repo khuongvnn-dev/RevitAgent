@@ -17,14 +17,32 @@ namespace RevitAgent.Tests;
 public class ToolProfileTests
 {
     /// <summary>Core tools/list without macro_list / macro_run + server instructions, in characters.</summary>
-    private const int CoreBudgetChars = 32_600;
+    private const int CoreBudgetChars = 43_030;
 
     /// <summary>The same with the macro tools (≈ 8k tokens; model_get_element and the six editing tools added to core on 2026-12-23, ADR-005;
     /// +300 on 2026-12-24 for title, from, columns and confirm of human_ask;
     /// +1,300 on 2026-12-24 for the eight building kinds of model_create_elements;
     /// +1,000 on 2026-12-24 for its kinds solid and family_type and for attaching walls with model_transform_elements;
-    /// +2,000 on 2026-12-25 for family_search and family_load_online).</summary>
-    private const int CoreWithMacrosBudgetChars = 34_100;
+    /// +2,000 on 2026-12-25 for family_search and family_load_online;
+    /// +600 on 2026-12-27 for group_by, totals and filter units of model_query_elements;
+    /// +500 on 2026-12-27 for part, needs, units and values of family_search;
+    /// +1,100 on 2026-12-27 for connected pipe, duct, tray and conduit systems: the kinds fitting, inline_part, insulation, cap, mep_type, sizes and slope;
+    /// +700 on 2026-12-27 for the exact line and top of a wall, the opening side of a door and the source of sizes;
+    /// +1,300 on 2026-12-27 for model_check, which measures what an agent would otherwise only claim;
+    /// +700 on 2026-12-27 for the kinds sleeve and hanger of model_create_elements;
+    /// +500 on 2026-12-27 for view_export_image, with which an agent looks closely at what it made;
+    /// +700 on 2026-12-27 for the kinds opening, dimension, room and space of model_create_elements;
+    /// +80 on 2026-12-27 for format table of model_query_elements;
+    /// +500 on 2026-12-27 for two rules in the instructions: build from data, and check what you made before you say done;
+    /// +150 on 2026-12-27 for the check design of model_check, which compares the model with the list it was built from;
+    /// +260 on 2026-12-27 for the kinds railing and room_separation of model_create_elements, round openings and what tilt turns about;
+    /// +60 on 2026-12-27 for the sizes of doors and windows in model_create_elements;
+    /// +40 on 2026-12-27 for what a wall without flip does;
+    /// +1,900 on 2026-12-27 for view_change and the kind schedule: crop, hide, section box, grid ends and schedules had no tool;
+    /// +650 on 2026-12-27 for doc_new and closing the last document;
+    /// +90 on 2026-12-27 for rotation, join and replace of model_create_elements;
+    /// +600 on 2026-12-28 for the kinds circuit and distribution_system of model_create_elements).</summary>
+    private const int CoreWithMacrosBudgetChars = 44_530;
 
     /// <summary>Legacy revision with the initialize handshake; null = the SDK default (2026-07-28: server/discover + per-request _meta).</summary>
     private const string LegacyProtocol = "2025-06-18";
@@ -58,7 +76,7 @@ public class ToolProfileTests
 
         Assert.True(total <= CoreBudgetChars, $"core tools/list (without macro_*) + instructions = {total} chars > {CoreBudgetChars}:\n{table}");
         Assert.True(totalWithMacros <= CoreWithMacrosBudgetChars, $"core tools/list + instructions = {totalWithMacros} chars > {CoreWithMacrosBudgetChars}:\n{table}");
-        Assert.True(AgentInstructions.Text.Length <= 2_000, $"instructions are {AgentInstructions.Text.Length} chars (target ≤ 2,000)");
+        Assert.True(AgentInstructions.Text.Length <= 2_500, $"instructions are {AgentInstructions.Text.Length} chars (target ≤ 2,500)");
     }
 
     [Fact]

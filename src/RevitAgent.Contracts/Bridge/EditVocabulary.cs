@@ -16,7 +16,12 @@ namespace RevitAgent.Contracts.Bridge
             "wall", "pipe", "duct", "cable_tray", "conduit", "level", "grid", "family_instance",
             "view", "sheet", "viewport", "tag", "text",
             "floor", "ceiling", "ground", "roof", "stair", "material", "layered_type", "family", "family_type", "solid",
+            "fitting", "inline_part", "insulation", "cap", "mep_type",
+            "sleeve", "hanger", "opening", "dimension", "room", "space", "room_separation", "railing", "schedule", "circuit", "distribution_system",
         };
+
+        /// <summary>Values of <c>junction</c>: what a branch gets where it meets the middle of a run.</summary>
+        public static readonly string[] Junctions = { "tee", "takeoff" };
 
         /// <summary>Values of <c>view_type</c> for kind view; the duplicate_* ones copy the view named by <c>view</c>.</summary>
         public static readonly string[] CreateViewTypes =
@@ -25,8 +30,14 @@ namespace RevitAgent.Contracts.Bridge
             "duplicate", "duplicate_with_detailing", "duplicate_as_dependent",
         };
 
+        /// <summary>
+        /// Values of <c>location_line</c> for kind wall: the line of the wall that <c>points</c> follow. The order is that of Revit's
+        /// WallLocationLine, so the index is the value of the parameter Location Line.
+        /// </summary>
+        public static readonly string[] LocationLines = { "center", "core_center", "exterior", "interior", "core_exterior", "core_interior" };
+
         /// <summary>Values of <c>action</c> in model_transform_elements.</summary>
-        public static readonly string[] TransformActions = { "move", "copy", "rotate", "delete", "flip_facing", "flip_hand", "attach_top", "attach_base", "detach" };
+        public static readonly string[] TransformActions = { "move", "copy", "rotate", "delete", "flip_facing", "flip_hand", "attach_top", "attach_base", "detach", "join", "unjoin", "cut_joined" };
 
         /// <summary>
         /// The visual styles of a view: the word in Revit's interface, where "with Edges" is the box Show Edges beside the style, and the
@@ -40,6 +51,12 @@ namespace RevitAgent.Contracts.Bridge
 
         /// <summary>Values of <c>format</c> in doc_export.</summary>
         public static readonly string[] ExportFormats = { "pdf", "dwg", "ifc" };
+
+        /// <summary>The format that Revit writes only inside a transaction, so only for a sandbox copy: an original gets none, not even one that is rolled back.</summary>
+        public const string Ifc = "ifc";
+
+        public const string IfcNeeds = "needs a transaction in the model";
+        public const string IfcWayOut = "Copy the model with sandbox_copy_model, open the copy with doc_open and export that; pdf and dwg work from every model.";
 
         /// <summary>The API name of the visual style that <paramref name="word"/> means, in any spelling of case, spaces and dashes; null when there is none.</summary>
         public static string? VisualStyle(string? word)
