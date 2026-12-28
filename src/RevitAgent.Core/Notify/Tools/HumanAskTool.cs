@@ -110,13 +110,13 @@ public sealed class HumanAskTool : GatewayTool
                 throw GatewayException.Validation($"Screenshot file '{screenshotPath}' does not exist.");
             }
 
-            // Pictures of a run lie outside the home folder when the owner chose another run folder.
-            var root = Path.GetFullPath(Ui.UiPaths.IsUnder(fullScreenshot, _paths.RunsDir) ? _paths.RunsDir : _paths.Root);
+            // Pictures of a run and captures lie outside the home folder when the owner chose another data folder.
+            var root = Path.GetFullPath(new[] { _paths.RunsDir, _paths.CapturesDir }.FirstOrDefault(d => Ui.UiPaths.IsUnder(fullScreenshot, d)) ?? _paths.Root);
             // Compare with a trailing separator: a sibling such as "<root>X\a.png" must not pass.
             var rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!fullScreenshot.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) || !RealPath.IsInside(fullScreenshot, root))
             {
-                throw GatewayException.Validation($"Argument 'screenshot_path' must be under REVITAGENT_HOME ('{root}') or in the run folder.");
+                throw GatewayException.Validation($"Argument 'screenshot_path' must be under REVITAGENT_HOME ('{root}') or in the run or captures folder.");
             }
 
             screenshotPath = fullScreenshot;

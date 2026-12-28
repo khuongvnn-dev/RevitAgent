@@ -34,12 +34,12 @@ public static class UiPaths
         // The real target counts: a junction inside an evidence folder must not lead out of it.
         if (!RealPath.IsInside(full, paths.RunsDir) && !RealPath.IsInside(full, paths.CapturesDir))
         {
-            if (RealPath.IsInside(full, paths.DefaultRunsDir))
+            if (RealPath.IsInside(full, paths.DefaultRunsDir) || RealPath.IsInside(full, paths.DefaultCapturesDir))
             {
-                return full; // a run made before the owner chose another run folder
+                return full; // made before the owner chose another data folder
             }
 
-            throw GatewayException.Denied(
+            throw RunStore.DataFolderChoice.Unavailable(paths) ?? GatewayException.Denied(
                 $"Path '{full}' is outside the gateway evidence folders ({paths.RunsDir} or {paths.CapturesDir}); write evidence under ${{env:REVITAGENT_UI_OUT}} / the captures folder.");
         }
 

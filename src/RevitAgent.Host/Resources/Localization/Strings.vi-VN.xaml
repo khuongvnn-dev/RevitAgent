@@ -228,7 +228,7 @@
     <sys:String x:Key="Str_Tip_PickScenario">Đánh dấu để chạy</sys:String>
     <sys:String x:Key="Str_NeverRun">Chưa chạy lần nào</sys:String>
     <sys:String x:Key="Str_LastResultFmt">Lần gần nhất: {0}, {1}</sys:String>
-    <sys:String x:Key="Str_NoScenarios">Chưa có kịch bản nào. Đặt kịch bản vào Thư mục kịch bản (Cài đặt, Thư mục).</sys:String>
+    <sys:String x:Key="Str_NoScenarios">Chưa có kịch bản nào. Đặt kịch bản vào thư mục scenarios trong Thư mục dữ liệu (Cài đặt, Thư mục).</sys:String>
     <sys:String x:Key="Str_NotReady">Máy chưa sẵn sàng</sys:String>
     <sys:String x:Key="Str_BtnRunAnyway">Vẫn chạy</sys:String>
     <sys:String x:Key="Str_Tip_RunAnyway">Chạy dù máy chưa sẵn sàng</sys:String>
@@ -413,10 +413,10 @@
     <sys:String x:Key="Str_AddinErrPattern">Đường dẫn không dùng được:</sys:String>
     <sys:String x:Key="Str_AddinErrGone">Mục này không còn trong danh sách vì đã bị sửa ở nơi khác. Danh sách vừa được đọc lại.</sys:String>
     <sys:String x:Key="Str_AddinErrDuplicate">Add-in này đã có trong danh sách.</sys:String>
-    <sys:String x:Key="Str_ScenarioFolder">Thư mục kịch bản</sys:String>
-    <sys:String x:Key="Str_ScenarioFolderMore">RevitAgent đọc kịch bản từ đây.</sys:String>
-    <sys:String x:Key="Str_RunsFolder">Thư mục chạy</sys:String>
-    <sys:String x:Key="Str_RunsFolderMore">Nơi lưu bản sao mô hình và báo cáo.</sys:String>
+    <sys:String x:Key="Str_DataFolder">Thư mục dữ liệu</sys:String>
+    <sys:String x:Key="Str_DataFolderMore">RevitAgent tự tạo bên trong: scenarios (kịch bản), runs (bản sao và báo cáo), captures (ảnh chụp).</sys:String>
+    <sys:String x:Key="Str_DataFolderTwo">Đang dùng hai thư mục riêng: {0} và {1}. Chọn một thư mục để dùng chung; kịch bản được chép sang, các lần chạy cũ vẫn ở thư mục cũ.</sys:String>
+    <sys:String x:Key="Str_DataFolderSkipped">Không chép các kịch bản này vì thư mục mới đã có tên trùng: {0}</sys:String>
     <sys:String x:Key="Str_BtnPick">Chọn</sys:String>
     <sys:String x:Key="Str_Tip_FolderPick">Chọn thư mục khác</sys:String>
     <sys:String x:Key="Str_BtnOpen">Mở</sys:String>

@@ -43,8 +43,21 @@ public static class OwnerSeal
         }
     }
 
-    public static void Write(string path) =>
-        File.WriteAllBytes(path + Extension, ProtectedData.Protect(SHA256.HashData(File.ReadAllBytes(path)), Entropy(path), DataProtectionScope.CurrentUser));
+    public static void Write(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.WriteAllBytes(path + Extension, ProtectedData.Protect(SHA256.HashData(File.ReadAllBytes(path)), Entropy(path), DataProtectionScope.CurrentUser));
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 10)
+            {
+                Thread.Sleep(50); // another process may be reading the file or its seal
+            }
+        }
+    }
 
     public static bool IsGenuine(string path)
     {

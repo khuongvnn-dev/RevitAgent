@@ -34,9 +34,11 @@ public sealed class ToolRegistry
     private readonly ActionGuard _guard;
     private readonly AuditLog _audit;
     private readonly IReadOnlyList<IToolCallObserver> _observers;
+    private readonly AgentPaths? _paths;
 
-    public ToolRegistry(IEnumerable<IGatewayTool> tools, GatewayPolicy policy, ActionGuard guard, AuditLog audit, IEnumerable<IToolCallObserver> observers)
+    public ToolRegistry(IEnumerable<IGatewayTool> tools, GatewayPolicy policy, ActionGuard guard, AuditLog audit, IEnumerable<IToolCallObserver> observers, AgentPaths? paths = null)
     {
+        _paths = paths;
         _policy = policy;
         _guard = guard;
         _audit = audit;
@@ -148,7 +150,8 @@ public sealed class ToolRegistry
         catch (Exception ex)
         {
             _audit.Diagnostic($"Tool {call.Name} (call {call.CallId}) failed", ex);
-            result = ToolResult.Error(new GatewayException(
+            var missing = ex is IOException or UnauthorizedAccessException && _paths is not null ? RunStore.DataFolderChoice.Unavailable(_paths) : null;
+            result = ToolResult.Error(missing ?? new GatewayException(
                 GatewayErrorCodes.Internal,
                 $"Tool '{call.Name}' failed unexpectedly ({ex.GetType().Name}). Details are in the gateway log (call id {call.CallId})."));
         }

@@ -13,7 +13,8 @@ Every run is stored in the central **Run Data Store** with its `trigger` (`manua
 
 - **Location**
   - Default: `%REVITAGENT_HOME%\scenarios` (usually `%LOCALAPPDATA%\RevitAgent\scenarios`).
-  - Custom: set it in **Settings**, Folders, "Scenario folder", or write `%REVITAGENT_HOME%\config\scenarios.json`:
+  - With a data folder chosen in **Settings**, Folders, "Data folder": `<data>\scenarios`.
+  - Without one, another folder can be set in `%REVITAGENT_HOME%\config\scenarios.json`:
     ```json
     {
       "library_dir": "C:\\path\\to\\Scenarios"

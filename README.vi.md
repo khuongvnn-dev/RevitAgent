@@ -60,7 +60,7 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 | `src/RevitAgent.Core` | Logic gateway: tool, policy, UI automation, xử lý tiến trình/hộp thoại Revit, sandbox, kịch bản, macro. |
 | `src/RevitAgent.Bridge` | Add-in chạy trong Revit, mỗi năm Revit một bản build (net48 cho 2022-2024, net8 cho 2025-2026). |
 | `src/RevitAgent.Contracts` | Hằng số và mã wire dùng chung (netstandard2.0). |
-| `tools/RevitAgent.E2E` | Bộ kiểm thử đầu-cuối trên Revit thật; bằng chứng ghi vào `%REVITAGENT_HOME%\runs`. |
+| `tools/RevitAgent.E2E` | Bộ kiểm thử đầu-cuối trên Revit thật; bằng chứng ghi vào `runs` trong thư mục dữ liệu. |
 
 ## Cài đặt
 
@@ -126,7 +126,7 @@ Do gateway thực thi, đúng cho mọi client:
    - Kiểm tra an toàn hộp thoại chỉ nhận biết Revit tiếng Anh và tiếng Việt; hộp thoại ở ngôn ngữ giao diện khác để người trả lời.
 2. **Chỉ đóng/kill Revit do gateway mở.** Đóng Revit của chính người dùng cần chủ máy duyệt (dashboard hoặc Telegram) và chỉ đóng nhẹ nhàng: gửi một yêu cầu đóng, hộp thoại lưu của Revit để người dùng trả lời, không bao giờ kill. Với Revit của chính người dùng, AI luôn được đọc, nhưng chỉ được thao tác (click, gõ, chạy lệnh, mở/đóng tài liệu) sau khi chủ máy bấm **"Cho AI thao tác"** ở Revit đó trên dashboard. Quyền này có thời hạn, chỉ lưu trong bộ nhớ Host, thu hồi được bất cứ lúc nào, và mỗi lần dùng đều được audit.
    - Thao tác giao diện (`ui_*`, script, `revit_handle_dialog`) chỉ tới Revit và các ứng dụng chủ máy liệt kê trong cài đặt dashboard, không bao giờ tới dashboard RevitAgent hay tiến trình khác của gateway; đọc mọi cửa sổ vẫn được.
-3. **Model chỉ mở từ sandbox** (`%REVITAGENT_HOME%\runs`, mặc định `%LOCALAPPDATA%\RevitAgent\runs`) và không bao giờ lưu đè bản gốc. Trong Revit do gateway mở, Bridge huỷ mọi lần lưu ra ngoài sandbox và mọi lần đồng bộ với central; bản sao workshared luôn được mở tách khỏi central.
+3. **Model chỉ mở từ sandbox** (`runs` trong thư mục dữ liệu chọn ở Cài đặt, mặc định `%LOCALAPPDATA%\RevitAgent\runs`) và không bao giờ lưu đè bản gốc. Trong Revit do gateway mở, Bridge huỷ mọi lần lưu ra ngoài sandbox và mọi lần đồng bộ với central; bản sao workshared luôn được mở tách khỏi central.
    - Rủi ro còn lại: chỉ Bridge mới huỷ được việc lưu, nên Revit chưa có Bridge không có lớp chặn này trước thao tác giao diện. Trong Revit của chính người dùng khi đã bấm "Cho AI thao tác", đó là phiên làm việc của người dùng, nên thao tác giao diện (ví dụ Ctrl+S) vẫn có thể lưu model đang mở ở đó.
 4. **Mọi lời gọi tool đều được audit** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); trần quyền (Read/Interact/Write/Admin) chỉnh ở dashboard.
 5. **Hai mức, chỉ chủ máy đổi được** ([ADR-007](docs/architecture/decisions/adr-007-safety-levels.md)). Không có tool nào chạy mã tuỳ ý. Khác nhau ở các công cụ script có sẵn trong Revit:

@@ -68,7 +68,7 @@ public static class AskCommand
         Ask the owner on Telegram and wait for the pressed button.
 
         RevitAgent.Shim.exe ask --from <job> --title <heading> --text <question> --options "A|B|C" --safe <one of them>
-                                [--timeout <minutes 1-240>] [--image <png under REVITAGENT_HOME>]
+                                [--timeout <minutes 1-240>] [--image <png under REVITAGENT_HOME, the run folder or captures>]
                                 [--columns <1-8>] [--confirm | --no-confirm]
                                 [--pipe <name>] [--no-autostart] [--host-exe <path>]
 

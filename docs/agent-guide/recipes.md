@@ -131,7 +131,7 @@ Shortcut: `macro_run run-addin-command {pid, text: "<button text>", wait_window:
    ```json
    { "tool": "recorder_export", "args": { "name": "room-schedule-ui" } }
    ```
-   The result lists `files`, `todos` and `not_exported`. By default the folder is `<home>\scenarios\room-schedule-ui\` and it contains `scenario.yaml` (and `ui\*.json` UI scripts).
+   The result lists `files`, `todos` and `not_exported`. By default the folder is `<data>\scenarios\room-schedule-ui\` (`<data>`: the data folder of [run-data.md](run-data.md)) and it contains `scenario.yaml` (and `ui\*.json` UI scripts).
 5. Fix the TODOs in `scenario.yaml`: `TODO-ref:...` selectors become `id=<AutomationId>` (`ui_inspect`); set `model:` to the original model (the runner copies it into the run folder); set `revit_version`; review the expected values in `checks` (they come from the recording and need a person to confirm them).
 6. Validate, then run:
    ```json
