@@ -42,6 +42,6 @@ Assert.Equal(payload, read);
 
 Tests that need a real Revit carry `[Trait("Category", "RequiresRevit")]` and are skipped unless their environment variables are set (for the Bridge: `REVITAGENT_LIVE_REVIT_PID`, `REVITAGENT_LIVE_MODEL`, `REVITAGENT_LIVE_INSTALL_YEARS`, ...; see [../components/bridge-v2.md](../components/bridge-v2.md)).
 
-End-to-end checks against a real Revit use `scripts/acceptance.ps1`. Its evidence goes to the run store (`%REVITAGENT_HOME%\runs`, default `%LOCALAPPDATA%\RevitAgent\runs`).
+End-to-end checks against a real Revit use `scripts/acceptance.ps1`. Its evidence goes to the run store (`runs` in the data folder, default `%LOCALAPPDATA%\RevitAgent\runs`).
 
 Never use a real project model in a committed test or example. Use a sample model supplied by Autodesk or a tiny file you created.

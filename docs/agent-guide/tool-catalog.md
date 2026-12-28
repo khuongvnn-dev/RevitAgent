@@ -104,7 +104,7 @@
 
 | Tool | Core | Permission | Parameters | Description (short) |
 |---|---|---|---|---|
-| `recorder_export` |  | Write | `name`*, `out_dir`, `overwrite`, `session_id` | Write this session's recording as a DRAFT scenario folder (default <gateway home>\scenarios\<name>\): scenario.yaml (consecutive ui_* actions become one 'ui' step with a generated UI script ui\NN-ui.json, other calls bec |
+| `recorder_export` |  | Write | `name`*, `out_dir`, `overwrite`, `session_id` | Write this session's recording as a DRAFT scenario folder (default <data folder>\scenarios\<name>\): scenario.yaml (consecutive ui_* actions become one 'ui' step with a generated UI script ui\NN-ui.json, other calls beco |
 | `recorder_start` |  | Read | `name`, `restart` | Start recording THIS session's successful tool calls, to turn an exploration into a replayable scenario: UI actions (ui_click/type/select/toggle/keys/wait/expect...), Revit commands and writes, plus your verification rea |
 | `recorder_stop` |  | Read | — | Stop recording this session. |
 

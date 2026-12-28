@@ -212,18 +212,11 @@
 
                         <StackPanel x:Name="SectionFolders" Margin="0,34,0,0">
                             <TextBlock Style="{StaticResource GroupTitle}" Text="{DynamicResource Str_SetFolders}"/>
-                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_ScenarioFolder}" Tag="{DynamicResource Str_ScenarioFolderMore}">
+                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_DataFolder}" Tag="{Binding Settings.DataFolderMore}">
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnOpen}" ToolTip="{DynamicResource Str_Tip_FolderOpen}" Command="{Binding Settings.OpenScenarioFolderCommand}" AutomationProperties.AutomationId="ScenarioFolderOpen"/>
-                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnPick}" ToolTip="{DynamicResource Str_Tip_FolderPick}" Command="{Binding Settings.BrowseScenarioLibraryDirCommand}" Margin="7,0,2,0" AutomationProperties.AutomationId="ScenarioFolderPick"/>
-                                    <TextBox Text="{Binding Settings.ScenarioLibraryDir, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Settings.ScenarioLibraryDir}" AutomationProperties.Name="{DynamicResource Str_ScenarioFolder}" AutomationProperties.AutomationId="ScenarioFolder"/>
-                                </DockPanel>
-                            </HeaderedContentControl>
-                            <HeaderedContentControl Style="{StaticResource SettingRow}" Header="{DynamicResource Str_RunsFolder}" Tag="{DynamicResource Str_RunsFolderMore}">
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnOpen}" ToolTip="{DynamicResource Str_Tip_FolderOpen}" Command="{Binding Settings.OpenRunsFolderCommand}" AutomationProperties.AutomationId="RunsFolderOpen"/>
-                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnPick}" ToolTip="{DynamicResource Str_Tip_FolderPick}" Command="{Binding Settings.BrowseRunStoreRootCommand}" Margin="7,0,2,0" AutomationProperties.AutomationId="RunsFolderPick"/>
-                                    <TextBox Text="{Binding Settings.RunStoreRoot, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Settings.RunStoreRoot}" AutomationProperties.Name="{DynamicResource Str_RunsFolder}" AutomationProperties.AutomationId="RunsFolder"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnText}" Content="{DynamicResource Str_BtnOpen}" ToolTip="{DynamicResource Str_Tip_FolderOpen}" Command="{Binding Settings.OpenDataFolderCommand}" AutomationProperties.AutomationId="DataFolderOpen"/>
+                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_BtnPick}" ToolTip="{DynamicResource Str_Tip_FolderPick}" Command="{Binding Settings.BrowseDataFolderCommand}" Margin="7,0,2,0" AutomationProperties.AutomationId="DataFolderPick"/>
+                                    <TextBox Text="{Binding Settings.DataFolder, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Settings.DataFolder}" AutomationProperties.Name="{DynamicResource Str_DataFolder}" AutomationProperties.AutomationId="DataFolder"/>
                                 </DockPanel>
                             </HeaderedContentControl>
                         </StackPanel>

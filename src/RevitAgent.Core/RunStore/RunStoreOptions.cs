@@ -6,6 +6,7 @@ namespace RevitAgent.Core.RunStore;
 /// <summary>
 /// Persisted options for the run data store (%REVITAGENT_HOME%\config\run-store.json).
 /// Default root is AgentPaths.DefaultRunsDir (%REVITAGENT_HOME%\runs); AgentPaths.RunsDir is the root in use.
+/// <see cref="Folder"/> is the data folder of <see cref="DataFolderChoice"/>; when set, the runs folder is in it.
 /// </summary>
 public sealed record RunStoreOptions
 {
@@ -13,12 +14,30 @@ public sealed record RunStoreOptions
 
     public string? Root { get; init; }
 
+    /// <summary>The data folder the owner chose (the home folder = the defaults). It wins over <see cref="Root"/>.</summary>
+    public string? Folder { get; init; }
+
+    /// <summary>
+    /// The chosen data folder, or null: none chosen, or one that is not allowed (<see cref="DataFolderChoice.Validate"/>).
+    /// </summary>
+    public string? GetEffectiveFolder(AgentPaths paths) =>
+        string.IsNullOrWhiteSpace(Folder) || DataFolderChoice.IsDefault(Folder, paths) || DataFolderChoice.Validate(Folder, paths) is not null
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(Folder.Trim()));
+
     /// <summary>
     /// The configured root, or the default runs folder when none is set OR the configured one is not allowed
     /// (<see cref="Validate"/>): the root is part of the gateway sandbox, so a hand-edited file must never widen it.
     /// </summary>
-    public string GetEffectiveRoot(AgentPaths paths) =>
-        string.IsNullOrWhiteSpace(Root) || Validate(Root, paths) is not null ? paths.DefaultRunsDir : Path.GetFullPath(Root.Trim());
+    public string GetEffectiveRoot(AgentPaths paths)
+    {
+        if (!string.IsNullOrWhiteSpace(Folder))
+        {
+            return GetEffectiveFolder(paths) is { } folder ? Path.Combine(folder, DataFolderChoice.RunsName) : paths.DefaultRunsDir;
+        }
+
+        return string.IsNullOrWhiteSpace(Root) || Validate(Root, paths) is not null ? paths.DefaultRunsDir : Path.GetFullPath(Root.Trim());
+    }
 
     /// <summary>
     /// <see cref="Validate(string?)"/>, and the root must not hold the settings of RevitAgent: an AI may change what lies in it.
@@ -145,10 +164,9 @@ public sealed record RunStoreOptions
         {
             var json = File.ReadAllText(file);
             using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement.TryGetProperty("root", out var p) && p.ValueKind == JsonValueKind.String
-                ? p.GetString()
-                : null;
-            return new RunStoreOptions { Root = root };
+            string? Text(string name) =>
+                doc.RootElement.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+            return new RunStoreOptions { Root = Text("root"), Folder = Text("folder") };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -158,7 +176,8 @@ public sealed record RunStoreOptions
 
     public static void Save(AgentPaths paths, RunStoreOptions options)
     {
-        if (ValidateNew(options.Root, paths) is { } invalid)
+        var chosen = string.IsNullOrWhiteSpace(options.Folder) ? null : options.Folder.Trim();
+        if ((chosen is null ? ValidateNew(options.Root, paths) : DataFolderChoice.ValidateNew(chosen, paths)) is { } invalid)
         {
             throw new ArgumentException(invalid, nameof(options));
         }
@@ -166,13 +185,37 @@ public sealed record RunStoreOptions
         Directory.CreateDirectory(paths.ConfigDir);
         var file = Path.Combine(paths.ConfigDir, FileName);
         var tmp = file + ".tmp";
+        // With a data folder, "root" is only for older versions.
         var obj = new JsonObject
         {
-            ["root"] = options.Root,
+            ["root"] = chosen is null ? options.Root : Path.Combine(chosen, DataFolderChoice.RunsName),
         };
+        if (chosen is not null)
+        {
+            obj["folder"] = chosen;
+        }
+
         var json = obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var former = File.Exists(file) ? File.ReadAllBytes(file) : null;
         File.WriteAllText(tmp, json);
         File.Move(tmp, file, overwrite: true);
-        Config.OwnerSeal.Write(file);
+        try
+        {
+            Config.OwnerSeal.Write(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Without its seal the new choice does not count; the former seal is still there and fits the former file.
+            if (former is null)
+            {
+                File.Delete(file);
+            }
+            else
+            {
+                File.WriteAllBytes(file, former);
+            }
+
+            throw;
+        }
     }
 }

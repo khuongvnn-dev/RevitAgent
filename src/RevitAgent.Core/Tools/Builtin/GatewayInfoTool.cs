@@ -40,7 +40,7 @@ public sealed class GatewayInfoTool : GatewayTool
         {
             name = McpGatewayServer.ServerName,
             version = McpGatewayServer.Version,
-            paths = new { root = _paths.Root, runs = _paths.RunsDir, audit = _paths.AuditDir, captures = _paths.CapturesDir, config = _paths.ConfigDir },
+            paths = new { root = _paths.Root, runs = _paths.RunsDir, scenarios = Scenario.ScenarioLibraryOptions.GetEffectiveLibraryDir(_paths), audit = _paths.AuditDir, captures = _paths.CapturesDir, config = _paths.ConfigDir },
             policy = new
             {
                 level = _policy.Level.ToString().ToLowerInvariant(),

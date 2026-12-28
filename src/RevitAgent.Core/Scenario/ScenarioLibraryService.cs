@@ -3,7 +3,7 @@ using RevitAgent.Core.RunStore;
 namespace RevitAgent.Core.Scenario;
 
 /// <summary>
-/// Service that discovers scenarios in the configured library folder (%REVITAGENT_HOME%\scenarios).
+/// Service that discovers scenarios in the library folder (<see cref="ScenarioLibraryOptions.GetEffectiveLibraryDir"/>).
 /// </summary>
 public sealed class ScenarioLibraryService
 {
@@ -18,11 +18,6 @@ public sealed class ScenarioLibraryService
 
     public string LibraryDir => ScenarioLibraryOptions.GetEffectiveLibraryDir(_paths);
 
-    public void SetLibraryDir(string dir)
-    {
-        ScenarioLibraryOptions.Save(_paths, dir);
-    }
-
     public IReadOnlyList<ScenarioLibraryItem> ListScenarios(string? customDir = null)
     {
         var dir = customDir ?? LibraryDir;
@@ -35,7 +30,7 @@ public sealed class ScenarioLibraryService
         foreach (var subDir in Directory.EnumerateDirectories(dir))
         {
             var scenarioPath = Path.Combine(subDir, ScenarioDefinition.FileName);
-            if (!File.Exists(scenarioPath))
+            if (!File.Exists(scenarioPath) || subDir.EndsWith(DataFolderChoice.CopyingSuffix, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

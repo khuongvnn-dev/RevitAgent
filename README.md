@@ -58,7 +58,7 @@ AI client --stdio MCP--> RevitAgent.Shim --\\.\pipe\revitagent-mcp--> RevitAgent
 | `src/RevitAgent.Core` | Gateway logic: tools, policy, UI automation, Revit process/dialog handling, sandbox, scenarios, macros. |
 | `src/RevitAgent.Bridge` | In-Revit add-in, one build per Revit year (net48 for 2022-2024, net8 for 2025-2026). |
 | `src/RevitAgent.Contracts` | Shared constants and wire code (netstandard2.0). |
-| `tools/RevitAgent.E2E` | End-to-end harness against a real Revit; evidence goes to `%REVITAGENT_HOME%\runs`. |
+| `tools/RevitAgent.E2E` | End-to-end harness against a real Revit; evidence goes to `runs` in the data folder. |
 
 ## Install
 
@@ -124,7 +124,7 @@ Enforced by the gateway for every client:
    - Dialog safety recognises English and Vietnamese Revit; dialogs in other UI languages are left for a human.
 2. **Only a Revit the gateway launched is closed or killed.** Closing the user's own Revit needs the owner's approval (dashboard or Telegram) and is graceful only: one close request, Revit's own save prompt stays for the user, never killed. For the user's own Revit the AI may always read, but may act (click, type, run commands, open/close documents) only after the owner pressed **"Let AI act"** on that Revit in the dashboard. It is time-limited, held in Host memory only, revocable at any moment, and each use is audited.
    - UI input (`ui_*` actions, scripts, `revit_handle_dialog`) reaches only Revit, plus applications the owner lists in the dashboard settings, and never the RevitAgent dashboard or other gateway processes; reading any window stays allowed.
-3. **Models are opened only from the sandbox** (`%REVITAGENT_HOME%\runs`, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
+3. **Models are opened only from the sandbox** (`runs` in the data folder chosen in Settings, default `%LOCALAPPDATA%\RevitAgent\runs`) and are never saved over the original. In a Revit the gateway launched, the Bridge cancels saves outside the sandbox and every synchronize with central; workshared copies are always opened detached.
    - Residual risk: only the Bridge cancels saves, so a Revit without it has no such guard against UI input. In the user's own Revit with "Let AI act" on, that is the user's own session, and UI input (for example Ctrl+S) can still save the open model there.
 4. **Every tool call is audited** (`%LOCALAPPDATA%\RevitAgent\audit\*.jsonl`); a permission ceiling (Read/Interact/Write/Admin) is set on the dashboard.
 5. **Two levels, set by the owner only** ([ADR-007](docs/architecture/decisions/adr-007-safety-levels.md)). No tool runs arbitrary code. What differs is Revit's own script tools:

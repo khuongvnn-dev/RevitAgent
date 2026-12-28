@@ -204,7 +204,7 @@
   </ul>
   <p>Để lấy đường dẫn: trong File Explorer, giữ phím Shift, bấm chuột phải vào tệp và chọn <b class="btn">Copy as path</b>.</p>
   <p>Bạn cũng có thể mở sẵn Revit cho AI bằng nút <b class="btn">Mở Revit</b> trên trang <b class="ui">Hiện tại</b>. Trên máy đã thử, Revit 2024 cần khoảng 80 giây để sẵn sàng. Khi xong, RevitAgent báo <b class="ui">Revit 2024 đã mở xong.</b></p>
-  <p>Bản sao và tệp PDF nằm trong thư mục chạy. Để mở nó, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>, dòng <b class="ui">Thư mục chạy</b> và bấm <b class="btn">Mở</b>.</p>
+  <p>Bản sao và tệp PDF nằm trong thư mục chạy. Để mở nó, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>, dòng <b class="ui">Thư mục dữ liệu</b> và bấm <b class="btn">Mở</b>. Các bản sao nằm trong thư mục con <b>runs</b>.</p>
   <p>AI có thể hiểu sai hoặc làm sai. Hãy xem lại kết quả trước khi dùng.</p>
 </section>
 
@@ -424,7 +424,7 @@
   <p>Hãy làm theo thứ tự này, vì gỡ RevitAgent không gỡ Bridge khỏi Revit.</p>
   <ol>
     <li>Đóng Revit. Trong RevitAgent, vào trang <b class="ui">Cài đặt</b>, mục <b class="ui">Revit và Bridge</b>, và bấm <b class="btn">Gỡ Bridge</b> ở từng bản Revit. Bản bạn đã bấm <b class="btn">Xóa khỏi danh sách</b> vẫn còn Bridge: thêm nó lại bằng <b class="btn">Thêm bản Revit</b> trước.</li>
-    <li>Mở thư mục chạy (trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>) và chép ra nơi khác những gì bạn muốn giữ.</li>
+    <li>Mở thư mục dữ liệu (trang <b class="ui">Cài đặt</b>, mục <b class="ui">Thư mục</b>) và chép ra nơi khác những gì bạn muốn giữ.</li>
     <li>Bỏ kết nối trong chương trình AI. Với Claude Code hoặc Antigravity, chạy lệnh của nó trong cửa sổ dòng lệnh:
       <ul class="say">
         <li><span>Claude Code</span><code>claude mcp remove revitagent</code></li>
@@ -432,7 +432,7 @@
       </ul>
       Với Cursor, mở tệp <code>%USERPROFILE%\.cursor\mcp.json</code> và xóa mục <code>revitagent</code>. Với chương trình khác, xóa mục đó trong tệp cấu hình MCP của nó.</li>
     <li>Đóng chương trình AI và RevitAgent. Trong phần cài đặt của Windows, mở danh sách ứng dụng, chọn RevitAgent và gỡ nó.</li>
-    <li>Xóa dữ liệu còn lại: nhấn phím Windows và R, gõ <code>%LOCALAPPDATA%</code>, nhấn Enter, rồi xóa thư mục <b>RevitAgent</b>. Cũng ở đó, trong thư mục <b>velopack</b>, xóa tệp <b>velopack_RevitAgentApp.log</b>. Nếu bạn đã chọn thư mục chạy ở nơi khác, xóa cả thư mục đó.</li>
+    <li>Xóa dữ liệu còn lại: nhấn phím Windows và R, gõ <code>%LOCALAPPDATA%</code>, nhấn Enter, rồi xóa thư mục <b>RevitAgent</b>. Cũng ở đó, trong thư mục <b>velopack</b>, xóa tệp <b>velopack_RevitAgentApp.log</b>. Nếu bạn đã chọn thư mục dữ liệu ở nơi khác, xóa trong đó các thư mục con <b>runs</b>, <b>scenarios</b> và <b>captures</b>; những tệp khác trong thư mục ấy không phải của RevitAgent thì giữ lại. Nếu trước đây bạn đã chọn riêng thư mục chạy hay thư mục kịch bản ở nơi khác, xóa cả các thư mục đó.</li>
   </ol>
 <p>Lỡ gỡ RevitAgent trước khi gỡ Bridge? Đóng Revit, nhấn phím Windows và R, gõ <code>%APPDATA%\Autodesk\Revit\Addins</code>, nhấn Enter, rồi xóa tệp <b>RevitAgent.Bridge.addin</b> trong thư mục của từng đời Revit.</p>
 </section>

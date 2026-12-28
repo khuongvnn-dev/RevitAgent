@@ -36,14 +36,14 @@
    - Recent files are not opened, by a click or by a command.
    - A tool of permission Read that starts a transaction, also one that is always rolled back, needs what a changing tool needs: a sandbox copy, and *Let AI act* in a Revit that the user started. *Edit copies only* does not lift it: it is about changing originals, and a call that only looks has no reason to.
    - A Revit that was started without the save guard of the Bridge (in Auto with *Edit copies only* off, or without the Bridge) gets no input and no command as long as only copies may be edited.
-8. **Settings files in plain text carry a seal** (`OwnerSeal`): run folder, allowed add-ins, schedule and Telegram settings. A file that RevitAgent did not write, or that was changed by hand, is not used. The first start of this version accepts the files that are there, once.
+8. **Settings files in plain text carry a seal** (`OwnerSeal`): data folder, allowed add-ins, schedule and Telegram settings. A file that RevitAgent did not write, or that was changed by hand, is not used. The first start of this version accepts the files that are there, once.
 
 ## Consequences
 
 - Turning off *Edit copies only* has an effect in level Auto only. Before, it counted always.
 - A scenario with a Dynamo or macro step fails with `PERMISSION_DENIED` in level Safe, also in the nightly schedule. The owner has to switch on Auto for a time that covers the run.
 - Settings files can no longer be changed by hand; use the dashboard.
-- The run folder must be new or empty, because an agent may change everything in it.
+- The `runs` folder of the data folder must be new, empty or one that RevitAgent used before, because an agent may change everything in it. Only `runs` is the sandbox, never the whole data folder.
 - Applications that can run any program (`cmd`, PowerShell, Explorer...) get no input in level Safe, also when the owner listed them.
 - An agent in level Safe stops more often. What it reports as missing shows which tool to build next (ADR-005, decision 6).
 

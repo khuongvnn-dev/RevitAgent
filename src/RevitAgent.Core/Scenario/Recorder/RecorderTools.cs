@@ -88,13 +88,13 @@ public sealed class RecorderExportTool : GatewayTool
     public override string Name => "recorder_export";
 
     public override string Description =>
-        "Write this session's recording as a DRAFT scenario folder (default <gateway home>\\scenarios\\<name>\\): scenario.yaml (consecutive ui_* actions become one 'ui' step with a generated UI script ui\\NN-ui.json, other calls become tool steps; launching Revit, sandbox and open/close are left to scenario_run) with 'checks' C01.. built from your verification reads, using the recorded values as expectations. Selectors that could not be resolved are marked TODO. Review the draft, scenario_validate it, then replay with scenario_run.";
+        "Write this session's recording as a DRAFT scenario folder (default <data folder>\\scenarios\\<name>\\): scenario.yaml (consecutive ui_* actions become one 'ui' step with a generated UI script ui\\NN-ui.json, other calls become tool steps; launching Revit, sandbox and open/close are left to scenario_run) with 'checks' C01.. built from your verification reads, using the recorded values as expectations. Selectors that could not be resolved are marked TODO. Review the draft, scenario_validate it, then replay with scenario_run.";
 
     public override ToolPermission Permission => ToolPermission.Write;
 
     protected override Schema BuildSchema() => Schema.Object()
         .String("name", "Scenario name = folder name: lower-case letters, digits, '-' or '_' (e.g. room-schedule-ui).", required: true)
-        .String("out_dir", "Target scenario folder (must be inside the gateway home folder). Default <home>\\scenarios\\<name>.")
+        .String("out_dir", "Target scenario folder (must be inside the gateway home folder or the scenarios folder of the data folder). Default <data folder>\\scenarios\\<name>.")
         .Boolean("overwrite", "Replace an existing folder of the same name.", defaultValue: false)
         .String("session_id", "Export another session's recording (default: this session; recorder_stop returns the id).");
 
@@ -113,14 +113,21 @@ public sealed class RecorderExportTool : GatewayTool
             throw GatewayException.Validation("The recording is empty: nothing to export.");
         }
 
-        var root = Path.GetFullPath(_paths.Root).TrimEnd('\\', '/');
-        var dir = call.GetString("out_dir") is { Length: > 0 } od ? Path.GetFullPath(od) : Path.Combine(root, "scenarios", name);
+        var home = Path.GetFullPath(_paths.Root).TrimEnd('\\', '/');
+        var scenarios = Path.GetFullPath(_paths.ScenariosDir).TrimEnd('\\', '/');
+        var dir = call.GetString("out_dir") is { Length: > 0 } od ? Path.GetFullPath(od) : Path.Combine(scenarios, name);
         Ui.UiPaths.RefuseDevice(dir, dir);
+        var root = new[] { home, scenarios }.FirstOrDefault(r => dir.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        if (root == scenarios && RunStore.DataFolderChoice.Unavailable(_paths) is { } missing)
+        {
+            throw missing;
+        }
+
         // ui\ and scenario.yaml too: they are written and, on overwrite, deleted.
-        if (!dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+        if (root is null
             || new[] { dir, Path.Combine(dir, "ui"), Path.Combine(dir, ScenarioDefinition.FileName) }.Any(p => !RealPath.IsInside(p, root)))
         {
-            throw GatewayException.Denied($"out_dir must be inside the gateway home folder ({root}).");
+            throw GatewayException.Denied($"out_dir must be inside the gateway home folder ({home}) or the scenarios folder ({scenarios}).");
         }
 
         if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any())

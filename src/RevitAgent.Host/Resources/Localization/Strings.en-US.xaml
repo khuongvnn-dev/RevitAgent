@@ -228,7 +228,7 @@
     <sys:String x:Key="Str_Tip_PickScenario">Tick to run</sys:String>
     <sys:String x:Key="Str_NeverRun">Never run</sys:String>
     <sys:String x:Key="Str_LastResultFmt">Last run: {0}, {1}</sys:String>
-    <sys:String x:Key="Str_NoScenarios">No scenarios yet. Put them into the scenario folder (Settings, Folders).</sys:String>
+    <sys:String x:Key="Str_NoScenarios">No scenarios yet. Put them into the folder scenarios in the data folder (Settings, Folders).</sys:String>
     <sys:String x:Key="Str_NotReady">The computer is not ready</sys:String>
     <sys:String x:Key="Str_BtnRunAnyway">Run anyway</sys:String>
     <sys:String x:Key="Str_Tip_RunAnyway">Run although the computer is not ready</sys:String>
@@ -413,10 +413,10 @@
     <sys:String x:Key="Str_AddinErrPattern">This path cannot be used:</sys:String>
     <sys:String x:Key="Str_AddinErrGone">This entry is no longer in the list because it was changed elsewhere. The list was read again.</sys:String>
     <sys:String x:Key="Str_AddinErrDuplicate">This add-in is already in the list.</sys:String>
-    <sys:String x:Key="Str_ScenarioFolder">Scenario folder</sys:String>
-    <sys:String x:Key="Str_ScenarioFolderMore">RevitAgent reads the scenarios from here.</sys:String>
-    <sys:String x:Key="Str_RunsFolder">Run folder</sys:String>
-    <sys:String x:Key="Str_RunsFolderMore">Holds the model copies and the reports.</sys:String>
+    <sys:String x:Key="Str_DataFolder">Data folder</sys:String>
+    <sys:String x:Key="Str_DataFolderMore">RevitAgent makes these inside: scenarios, runs (copies and reports), captures (pictures).</sys:String>
+    <sys:String x:Key="Str_DataFolderTwo">Two separate folders are in use: {0} and {1}. Pick one folder for both; scenarios are copied into it, earlier runs stay where they are.</sys:String>
+    <sys:String x:Key="Str_DataFolderSkipped">These scenarios were not copied because the new folder already has the same name: {0}</sys:String>
     <sys:String x:Key="Str_BtnPick">Choose</sys:String>
     <sys:String x:Key="Str_Tip_FolderPick">Choose another folder</sys:String>
     <sys:String x:Key="Str_BtnOpen">Open</sys:String>

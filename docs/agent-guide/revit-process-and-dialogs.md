@@ -288,7 +288,7 @@ Launch arguments that name an existing file or folder, or a model / template / f
   copy_sha256, original_unchanged, copies[]}` (`copies[]` repeats the hashes per file, extra files included).
   The source is only read; the copy is made writable. `extra_files` accepts model-related types only (.rvt .rfa .rte
   .rft .txt .csv .tsv .xlsx .xls .json .xml .yaml .yml .ifc .ifczip .ifcxml .dwg .dxf .dgn .sat .skp .nwc .nwd .pdf and images); the
-  gateway's own data folder (config, audit, logs) is never copied.
+  gateway's own home folder (config, audit, logs) is never copied.
   `CONFLICT` when the source changed during the copy (the copy is discarded).
 - `doc_new {pid, template?, name?, run_id?}` → a new project in the run, open and active: `{path, run_id, run_dir, template, template_unchanged}`.
   `template` is a full path or a file name; without it, the default template of that Revit. Templates are only read.

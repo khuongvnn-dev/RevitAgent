@@ -30,6 +30,7 @@ public static class GatewayServices
 
         paths ??= new AgentPaths();
         Config.OwnerSeal.Start(paths.ConfigDir);
+        RunStore.DataFolderChoice.TakeOverOld(paths);
         services.AddSingleton(paths);
         services.AddSingleton<AuditLog>();
         services.AddSingleton<GatewayPolicy>();

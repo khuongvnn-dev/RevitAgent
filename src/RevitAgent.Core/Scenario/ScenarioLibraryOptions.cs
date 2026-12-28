@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace RevitAgent.Core.Scenario;
 
 /// <summary>
-/// Persisted options for the scenario library folder (%REVITAGENT_HOME%\config\scenarios.json).
+/// The scenario library folder an older version stored (%REVITAGENT_HOME%\config\scenarios.json). A chosen data folder wins.
 /// </summary>
 public sealed class ScenarioLibraryOptions
 {
@@ -15,9 +15,9 @@ public sealed class ScenarioLibraryOptions
     public static string GetEffectiveLibraryDir(AgentPaths paths)
     {
         var loaded = Load(paths);
-        return !string.IsNullOrWhiteSpace(loaded.LibraryDir)
+        return !string.IsNullOrWhiteSpace(loaded.LibraryDir) && string.IsNullOrWhiteSpace(RunStore.RunStoreOptions.Load(paths).Folder)
             ? Path.GetFullPath(loaded.LibraryDir)
-            : Path.Combine(paths.Root, "scenarios");
+            : paths.ScenariosDir;
     }
 
     public static ScenarioLibraryOptions Load(AgentPaths paths)

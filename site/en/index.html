@@ -204,7 +204,7 @@
   </ul>
   <p>To get the path: in File Explorer, hold Shift, right-click the file and choose <b class="btn">Copy as path</b>.</p>
   <p>You can also open a Revit for the AI beforehand, with <b class="btn">Open Revit</b> on the page <b class="ui">Now</b>. On the computer it was tried on, Revit 2024 needed about 80 seconds to be ready. When it is done, RevitAgent says <b class="ui">Revit 2024 is open.</b></p>
-  <p>The copy and the PDF are in the run folder. To open it, go to the page <b class="ui">Settings</b>, section <b class="ui">Folders</b>, line <b class="ui">Run folder</b>, and press <b class="btn">Open</b>.</p>
+  <p>The copy and the PDF are in the run folder. To open it, go to the page <b class="ui">Settings</b>, section <b class="ui">Folders</b>, line <b class="ui">Data folder</b>, and press <b class="btn">Open</b>. The copies are in its subfolder <b>runs</b>.</p>
   <p>The AI can misunderstand you or make mistakes. Check the result before you use it.</p>
 </section>
 
@@ -424,7 +424,7 @@
   <p>Keep to this order, because removing RevitAgent does not remove the Bridge from Revit.</p>
   <ol>
     <li>Close Revit. In RevitAgent, go to the page <b class="ui">Settings</b>, section <b class="ui">Revit and Bridge</b>, and press <b class="btn">Remove Bridge</b> for each Revit version. A version you took off with <b class="btn">Remove from list</b> still has the Bridge: add it again with <b class="btn">Add a Revit version</b> first.</li>
-    <li>Open the run folder (page <b class="ui">Settings</b>, section <b class="ui">Folders</b>) and copy what you want to keep to another place.</li>
+    <li>Open the data folder (page <b class="ui">Settings</b>, section <b class="ui">Folders</b>) and copy what you want to keep to another place.</li>
     <li>Remove the connection in your AI program. For Claude Code or Antigravity, run its command in a terminal:
       <ul class="say">
         <li><span>Claude Code</span><code>claude mcp remove revitagent</code></li>
@@ -432,7 +432,7 @@
       </ul>
       For Cursor, open the file <code>%USERPROFILE%\.cursor\mcp.json</code> and delete the entry <code>revitagent</code>. For another program, delete that entry in its own MCP configuration file.</li>
     <li>Close the AI program and RevitAgent. In the Windows settings, open the list of apps, choose RevitAgent and uninstall it.</li>
-    <li>Delete the remaining data: press the Windows key and R, type <code>%LOCALAPPDATA%</code>, press Enter, then delete the folder <b>RevitAgent</b>. In the same place, in the folder <b>velopack</b>, delete the file <b>velopack_RevitAgentApp.log</b>. If you chose another run folder, delete that folder too.</li>
+    <li>Delete the remaining data: press the Windows key and R, type <code>%LOCALAPPDATA%</code>, press Enter, then delete the folder <b>RevitAgent</b>. In the same place, in the folder <b>velopack</b>, delete the file <b>velopack_RevitAgentApp.log</b>. If you chose a data folder elsewhere, delete its subfolders <b>runs</b>, <b>scenarios</b> and <b>captures</b>; keep other files in it that are not from RevitAgent. If you once chose a separate run folder or scenario folder elsewhere, delete those folders too.</li>
   </ol>
 <p>Did you remove RevitAgent before the Bridge? Close Revit, press the Windows key and R, type <code>%APPDATA%\Autodesk\Revit\Addins</code>, press Enter, and delete the file <b>RevitAgent.Bridge.addin</b> in the folder of each Revit version.</p>
 </section>

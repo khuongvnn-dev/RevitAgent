@@ -251,7 +251,7 @@ if ($LASTEXITCODE -eq 0 -and $answer.choice -eq "Go on") { "continue" } else { "
 | `--title`* | `title` | Heading, up to 200 characters. |
 | `--from`* | `from` | Who asks (job, project), up to 100 characters. Several agents share one chat, so always give it. |
 | `--timeout` | `timeout_minutes` | 1-240 minutes; default from the dashboard settings (30). |
-| `--image` | `screenshot_path` | A PNG under `REVITAGENT_HOME` or in the run folder; copy other pictures there first. |
+| `--image` | `screenshot_path` | A PNG under `REVITAGENT_HOME`, or in `runs` or `captures` of the data folder; copy other pictures there first. |
 | `--columns` | `columns` | Buttons per row, 1-8. Leave it out unless the automatic layout is wrong. |
 | `--confirm`, `--no-confirm` | `confirm` | Ask "is that right?" after a choice. Automatic over 20 options; switch it on for a risky question. |
 
